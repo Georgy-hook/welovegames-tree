@@ -1,6 +1,7 @@
 import { useState, useEffect, memo, useMemo } from 'react'
 import { Silhouette } from '../tree/Tree'
 import { growth } from '../tree/growth'
+import { Portrait } from '../profile/Identity'
 
 export function Art({ name, size = 27 }) {
   return <img alt="" className="soc-art" width={size} height={size} src={'/art/' + name + '.webp'} />
@@ -39,17 +40,9 @@ export function Lookup({ query, search, t, focus = false }) {
 }
 
 export function Avatar({ player, t }) {
-  const fallback = '/art/avatar.webp'
   return (
     <span className="soc-avatar">
-      <img
-        alt=""
-        loading="lazy"
-        src={player.avatar || fallback}
-        onError={(e) => {
-          if (e.currentTarget.getAttribute('src') !== fallback) e.currentTarget.src = fallback
-        }}
-      />
+      <Portrait player={player} lazy />
       {player.online && <i role="img" aria-label={t('В сети', 'Online')} />}
     </span>
   )

@@ -5,6 +5,7 @@ import { directory, rank, matches } from './directory'
 import Lab from './Lab'
 import { stacks, priority } from '../collection'
 import { fallback } from '../session'
+import { IdentityCard, StyledName } from '../profile/Identity'
 import './social.css'
 
 const tabs = [
@@ -60,7 +61,7 @@ const Board = memo(function Board({
         </small>
       )}
       {mine && (
-        <button className="soc-own" onClick={() => inspect(self)}>
+        <button className="soc-own" onClick={() => inspect(self, true)}>
           <Art name="cup" size={46} />
           <b>
             {t('Ваше место', 'Your rank')} · {mine.place}
@@ -83,7 +84,7 @@ const Board = memo(function Board({
               </span>
               <Avatar player={player} t={t} />
               <span className="soc-grow">
-                <b>{player.name}</b>
+                <StyledName player={player} t={t} />
                 <small>
                   {player.id === self ? (
                     t('Это вы', 'You')
@@ -181,7 +182,7 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
   )
 }
 
-function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
+function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
   const [panel, setPanel] = useState('')
   const options = useRef(null)
   useEffect(() => {
@@ -208,17 +209,27 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
   const giftWait = !me.giftsLeft && me.giftsReset > now
   return (
     <>
+      <IdentityCard player={player} t={t} />
       <div className="soc-profile">
-        <Avatar player={player} t={t} />
+        <Mini {...player} />
         <div className="soc-bio">
-          <strong>{player.name}</strong>
-          {player.twitchName && <small>Twitch · {player.twitchName}</small>}
+          <Genes tree={player} t={t} />
           <small>
-            {player.online ? t('В сети', 'Online') : t('Не в сети', 'Offline')} ·{' '}
-            <Genes tree={player} t={t} />
+            {player.online ? t('В сети', 'Online') : t('Не в сети', 'Offline')}
+            {player.twitchName && (
+              <>
+                {' '}
+                · Twitch <bdi>@{player.twitchName}</bdi>
+              </>
+            )}
           </small>
         </div>
-        <Mini {...player} />
+        {target === me.id && open && (
+          <button className="btn soft open-studio" onClick={() => open('studio')}>
+            <Art name="profile" />
+            {t('Примерочная', 'Dressing room')}
+          </button>
+        )}
       </div>
       <div className="soc-stats">
         {tabs.slice(0, 3).map(([key, art, ru, en]) => (
@@ -317,6 +328,7 @@ export default function Social({
   players,
   catalog,
   act,
+  open,
   lang,
   visit,
   initial = 'height',
@@ -339,10 +351,12 @@ export default function Social({
   const [busy, setBusy] = useState(false)
   const container = useRef(null)
   const previous = useRef(null)
+  const fromPinned = useRef(false)
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const find = useMemo(() => directory(players), [players])
   const catalogMap = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
-  const inspect = useCallback((id) => {
+  const inspect = useCallback((id, pinned = false) => {
+    fromPinned.current = pinned
     setSelected(id)
     setNotice('')
   }, [])
@@ -377,7 +391,10 @@ export default function Social({
       const row = Array.from(node.querySelectorAll('[data-player]')).find(
         (el) => el.dataset.player === previous.current,
       )
-      const focus = row || node.querySelector('[aria-pressed=true]')
+      const focus =
+        (fromPinned.current && node.querySelector('.soc-own')) ||
+        row ||
+        node.querySelector('[aria-pressed=true]')
       focus?.focus()
     }
     previous.current = selected
@@ -455,7 +472,8 @@ export default function Social({
       ) : selected ? (
         <Profile
           {...common}
-          player={players.find((p) => p.id === selected)}
+          player={selected === me.id ? me : players.find((p) => p.id === selected)}
+          open={open}
           toy={toy}
           lab={lab}
           inbox={() => {

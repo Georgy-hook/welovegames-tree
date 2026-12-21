@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
 import { Art, Avatar, Genes, Lookup, Mini, Timer } from './Common'
 import { hybrid, matches } from './directory'
+import { StyledName } from '../profile/Identity'
 
 function Experiment({ recipient, donor, t, own = false }) {
   const result = hybrid(recipient, donor)
@@ -191,7 +192,7 @@ function Picker({ options, choose, find, t }) {
           <button key={player.id} className="soc-person" onClick={() => choose(player.id)}>
             <Avatar player={player} t={t} />
             <span className="soc-grow">
-              <b>{player.name}</b>
+              <StyledName player={player} t={t} />
               <small>
                 <Genes tree={offer || player} t={t} />
               </small>
@@ -371,7 +372,7 @@ export default function Lab({
           <Avatar player={player} t={t} />
           <span className="soc-grow">
             <small>{receiving ? t('От кого', 'From') : t('Кому', 'To')}</small>
-            <b>{player.name}</b>
+            <StyledName player={player} t={t} />
           </span>
           <Art name="find" size={25} />
           <ChevronDown size={16} />

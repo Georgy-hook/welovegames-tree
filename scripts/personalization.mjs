@@ -1,0 +1,305 @@
+// Run after a production build: node scripts/personalization.mjs
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+
+import { fileURLToPath } from 'node:url'
+import { chromium, expect } from '@playwright/test'
+import { createGameServer } from '../server/app.mjs'
+import { slots, cosmetics, byId } from '../shared/cosmetics.mjs'
+
+const paid = slots.map((slot) => cosmetics.find((item) => item.slot === slot && item.price > 0))
+const total = paid.reduce((sum, item) => sum + item.price, 0)
+const equipped = Object.fromEntries(paid.map((item) => [item.slot, item.id]))
+const defaults = Object.fromEntries(slots.map((slot) => [slot, '']))
+const owned = paid.map((item) => item.id).sort()
+const title = byId.get(equipped.title)
+const ink = byId.get(equipped.ink)
+
+const accountDir = fileURLToPath(new URL('../work/account-test/', import.meta.url))
+async function visibleArt(locator, src) {
+  await expect(locator).toBeVisible()
+  await expect(locator).toHaveAttribute('src', src)
+  await expect.poll(() => locator.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true)
+}
+const color = (hex) =>
+  'rgb(' +
+  hex
+    .match(/[a-f0-9]{2}/gi)
+    .map((pair) => parseInt(pair, 16))
+    .join(', ') +
+  ')'
+async function dressed(card, lang) {
+  await expect(card.locator('.look-title')).toHaveText(title[lang])
+  await expect(card.locator('.look-name')).toHaveCSS('color', color(ink.night))
+  for (const [slot, selector] of Object.entries({
+    portrait: '.look-photo',
+    frame: '.look-ring',
+    banner: '.look-scene',
+    badge: '.look-badge',
+  }))
+    await visibleArt(card.locator(selector), byId.get(equipped[slot]).image)
+}
+
+const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+let browser, url, timer
+const issues = []
+const close = async (page) => {
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.shade')).toHaveCount(0)
+}
+
+async function register(mobile) {
+  const name = mobile ? 'Polar Finch' : 'Зимняя Лиса'
+  const lang = mobile ? 'en' : 'ru'
+  const page = await browser.newPage({
+    locale: lang,
+    hasTouch: mobile,
+    isMobile: mobile,
+    viewport: mobile ? { width: 320, height: 568 } : { width: 1366, height: 768 },
+  })
+  page.setDefaultTimeout(5800)
+  page.on('pageerror', (e) => issues.push(e.message))
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+  )
+  await page.addInitScript((lang) => {
+    localStorage.setItem('lang', lang)
+    localStorage.setItem('theme', lang === 'en' ? 'day' : 'night')
+  }, lang)
+  const { me } = await (await page.request.post(url + '/api/session')).json()
+  const balance = total - Number(mobile)
+  assert(balance >= me.coins, 'Test outfit must cost more than the starting balance')
+  if (balance > me.coins) app.store.reward(me.id, balance - me.coins)
+
+  const read = () => app.store.me(me.id)
+  const get = (selector) => page.locator(selector)
+  const hit = (locator) => (mobile ? locator.tap() : locator.click())
+  const click = (selector) => hit(get(selector))
+  const studio = get('.modal-studio')
+  await page.goto(url)
+  await get('.avatar').waitFor()
+  await get('.offline').waitFor({ state: 'hidden' })
+  await click('.avatar')
+  const nickname = get('.modal-profile input[autocomplete=nickname]')
+  await nickname.fill(name)
+  // Use only bundled artwork. Exercise a real upload, crop and cancellation.
+  await get('.modal-profile input[type=file]').setInputFiles('dist/art/toy1.webp')
+  await get('button.photo-crop-frame').waitFor()
+  await hit(
+    get('.photo-crop').getByRole('button', { name: mobile ? 'Zoom in' : 'Увеличить', exact: true }),
+  )
+  await expect(get('.photo-crop-range input')).toHaveValue('125')
+  if (mobile) {
+    await hit(page.getByRole('button', { name: 'Cancel', exact: true }))
+    await expect(get('.clear-photo')).toHaveCount(0)
+  } else {
+    await get('button.photo-crop-frame').press('ArrowRight')
+    await hit(page.getByRole('button', { name: 'Применить', exact: true }))
+    await expect(get('.look-card .look-photo')).toHaveAttribute('src', /^data:image/)
+  }
+  await expect(nickname).toHaveValue(name)
+  await hit(
+    page.getByRole('button', { name: mobile ? 'Play with this name' : 'Войти по нику', exact: true }),
+  )
+  await expect(get('.guide')).toBeVisible()
+  await close(page)
+  assert.equal(read().name, name)
+  async function enter(source) {
+    await click(source)
+    await click('.open-studio')
+    await expect(studio.locator('.look-card')).toBeVisible()
+    await expect(studio.locator('.studio-balance')).toContainText(String(read().coins))
+  }
+  async function choose(style) {
+    for (const [slot, id] of Object.entries(style)) {
+      const tab = studio.locator('[data-slot="' + slot + '"]')
+      const option = studio.locator('[data-style="' + (id || 'default') + '"]')
+      await expect(tab).toHaveAccessibleName(/.+/)
+      await hit(tab)
+      await expect(option).toHaveAccessibleName(/.+/)
+      await hit(option)
+      await expect(tab).toHaveAttribute('aria-pressed', 'true')
+      await expect(option).toHaveAttribute('aria-pressed', 'true')
+      await expect(studio.locator('[data-style][aria-pressed=true]')).toHaveCount(1)
+      if (mobile) {
+        const dialog = studio.locator('.dialog')
+        assert(
+          (await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)) <= 2,
+          slot + ' overflows',
+        )
+      }
+    }
+  }
+  async function saveFree(style) {
+    await choose(style)
+    await click('.studio-save')
+    await expect(get('.studio-confirm')).toHaveCount(0)
+    await expect(get('.modal-profile')).toBeVisible()
+    assert.deepEqual(read().style, style)
+  }
+  return { page, get, name, click, studio, enter, choose, saveFree, read, id: me.id }
+}
+
+try {
+  app.server.listen(0, '127.0.0.1')
+  await once(app.server, 'listening')
+  url = 'http://127.0.0.1:' + app.server.address().port
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  timer = setTimeout(() => browser.close(), 90000)
+  const [a, b] = await Promise.all([register(false), register(true)])
+  assert.notEqual(a.id, b.id)
+  const original = a.read()
+  const other = b.read()
+  assert.match(original.avatar, /^\/api\/avatar\//)
+  assert.equal(other.avatar, '')
+  const photo = url + original.avatar
+  const fixture = await (await a.page.request.get(photo)).body()
+  assert(fixture.length > 0)
+  const publicTree = async () => (await b.page.request.get(url + '/api/tree/' + a.id)).json()
+  const profile = b.get('.modal-social .look-card')
+  const checkPublic = async (style) => {
+    const tree = await publicTree()
+    assert.deepEqual(tree.style, style)
+    for (const key of ['coins', 'unlocked']) assert(!(key in tree), 'Private field exposed: ' + key)
+    assert.equal(tree.avatar, style.portrait ? '' : original.avatar)
+    const result = await b.page.request.get(photo)
+    assert.equal(result.status(), style.portrait ? 404 : 200)
+    if (!style.portrait) assert.deepEqual(await result.body(), fixture)
+    assert.equal((await a.page.request.get(photo)).status(), 200)
+  }
+  await checkPublic(defaults)
+
+  // Keep the other player's profile open through purchase, removal and re-equipping.
+  await b.click('.shortcut.social')
+  await b.get('.soc-row').filter({ hasText: a.name }).tap()
+  await expect(profile).toContainText(a.name)
+  await a.enter('.avatar')
+  await a.choose(equipped)
+  await dressed(a.studio.locator('.look-card'), 'ru')
+  await expect(a.get('.studio-save')).toContainText(String(total))
+  await a.click('.studio-save')
+  await expect(a.get('.studio-confirm')).toBeVisible()
+  assert.deepEqual(a.read(), original)
+  await checkPublic(defaults)
+  await expect(profile).not.toContainText(title.en)
+  await visibleArt(profile.locator('.look-photo'), original.avatar)
+
+  await expect(a.get('.studio-review li')).toHaveCount(paid.length)
+  for (const item of paid) await expect(a.get('.studio-review')).toContainText(item.ru)
+  await expect(a.get('.review-balance')).toContainText('0')
+  await a.page.keyboard.press('Escape')
+  await expect(a.get('.studio-confirm')).toHaveCount(0)
+  await dressed(a.studio.locator('.look-card'), 'ru')
+  assert.deepEqual(a.read(), original)
+  await a.click('.studio-save')
+  await a.click('.studio-confirm')
+  await expect(a.get('.modal-profile')).toBeVisible()
+  function assertOwned(style) {
+    const current = a.read()
+    assert.equal(current.coins, 0)
+    assert.deepEqual([...current.unlocked].sort(), owned)
+    assert.deepEqual(current.style, style)
+    assert.equal(current.avatar, original.avatar)
+    assert.equal(current.name, a.name)
+    assert.deepEqual(current.items, original.items)
+  }
+  assertOwned(equipped)
+  await checkPublic(equipped)
+  await expect(profile).toContainText(title.en)
+  await dressed(profile, 'en')
+  await a.page.reload()
+  await a.get('.avatar').waitFor()
+  await a.get('.offline').waitFor({ state: 'hidden' })
+  await a.click('.avatar')
+  await dressed(a.get('.modal-profile .look-card'), 'ru')
+  await close(a.page)
+
+  // No coins remain. Owned items must still be removable and usable from the shop.
+  await a.enter('.market')
+  await a.saveFree(defaults)
+  assertOwned(defaults)
+  await checkPublic(defaults)
+  await expect(profile).not.toContainText(title.en)
+  await visibleArt(profile.locator('.look-photo'), original.avatar)
+  await close(a.page)
+  await a.enter('.avatar')
+  await a.saveFree(equipped)
+  assertOwned(equipped)
+  await checkPublic(equipped)
+  await expect(profile).toContainText(title.en)
+  await close(a.page)
+  await close(b.page)
+
+  await b.click('.chat-button')
+  await a.click('.chat-button')
+  const text = 'Зима пришла'
+  await a.get('.chat-form input').fill(text)
+  await a.get('.chat-form input').press('Enter')
+  const nick = b.get('.chat-msg').filter({ hasText: text }).locator('.look-name')
+  await expect(nick).toContainText(a.name)
+  await expect(nick).toHaveCSS('color', color(ink.day))
+  await visibleArt(nick.locator('.look-badge'), byId.get(equipped.badge).image)
+  await close(b.page)
+
+  // One coin short. A phone rotation must keep the selection without charging anything.
+  await b.enter('.market')
+  await b.page.getByRole('button', { name: 'Shuffle', exact: true }).tap()
+  await expect(b.get('.studio-footer')).toContainText('No charge')
+  await b.page.getByRole('button', { name: 'Reset', exact: true }).tap()
+  await expect(b.get('.studio-save')).toBeDisabled()
+  // Review on a narrow phone, back out without buying, then add the remaining items.
+  await b.choose({ portrait: equipped.portrait })
+  await b.click('.studio-save')
+  await expect(b.get('.studio-confirm')).toBeInViewport({ ratio: 0.98 })
+  await b.click('.studio-cancel')
+  await expect(b.get('.studio-save')).toBeEnabled()
+  assert.deepEqual(b.read(), other)
+  await b.choose(equipped)
+  await expect(b.get('.studio-earn')).toContainText(/Short by\s*1\b/)
+  await expect(b.get('.studio-save')).toBeDisabled()
+  await expect(b.get('.studio-earn')).toBeInViewport({ ratio: 0.98 })
+  await b.page.setViewportSize({ width: 568, height: 320 })
+  await expect(b.studio.locator('.look-card')).toContainText(title.en)
+  await expect(b.get('.studio-save')).toBeDisabled()
+  await expect(b.get('.studio-earn')).toBeInViewport({ ratio: 0.98 })
+  await expect(b.get('.studio-save')).toBeInViewport({ ratio: 0.98 })
+  await expect(b.get('.studio-back')).toBeInViewport({ ratio: 0.98 })
+  await expect(b.get('.studio-balance')).toBeInViewport({ ratio: 0.98 })
+  await b.click('[data-slot="title"]')
+  await expect(b.get('[data-style="' + equipped.title + '"]')).toHaveAttribute('aria-pressed', 'true')
+  await b.click('.studio-earn')
+  await expect(b.get('.wg-choice')).toHaveCount(4)
+  await b.page.setViewportSize({ width: 320, height: 568 })
+  await b.page.keyboard.press('Escape')
+  await dressed(b.studio.locator('.look-card'), 'en')
+  await expect(b.get('.studio-save')).toBeDisabled()
+  assert.deepEqual(b.read(), other)
+  await close(b.page)
+
+  // Free options must not be added to the purchased collection.
+  const free = cosmetics.find((item) => item.slot === 'portrait' && !item.price)
+  await b.enter('.avatar')
+  await b.saveFree({ ...defaults, portrait: free.id })
+  assert.equal(b.read().coins, total - 1)
+  assert.deepEqual(b.read().unlocked, [])
+  assertOwned(equipped)
+  assert.deepEqual(issues, [])
+  console.log(
+    'Personalization passed: RU/EN, six slots, ' +
+      total +
+      ' coins, live profile, chat, avatar privacy, mobile and free changes',
+  )
+} catch (error) {
+  console.error(issues)
+  await Promise.allSettled(
+    browser
+      ?.contexts()
+      .flatMap((c) => c.pages())
+      .map((p, i) => p.screenshot({ path: accountDir + 'failure-' + i + '.png', timeout: 3000 })) ?? [],
+  )
+  throw error
+} finally {
+  clearTimeout(timer)
+  await browser?.close()
+  await app.close()
+}

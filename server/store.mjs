@@ -1,3 +1,4 @@
+import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -90,12 +91,46 @@ function clean(value, min, max) {
   return s
 }
 
+const defaultStyle = Object.freeze(Object.fromEntries(slots.map((slot) => [slot, ''])))
+
+function customize(p, style, purchase = []) {
+  check(style && typeof style === 'object' && !Array.isArray(style))
+  check(Array.isArray(purchase) && purchase.length <= slots.length)
+  const confirmed = new Set(purchase)
+  check(confirmed.size === purchase.length)
+  const next = { ...p.style }
+  const purchased = []
+  let spent = 0
+  for (const [slot, id] of Object.entries(style)) {
+    check(slots.includes(slot) && typeof id === 'string')
+    next[slot] = id
+    if (!id) continue
+    const option = byId.get(id)
+    check(option?.slot === slot, 'ITEM')
+    if (option.price === 0) continue
+    const approved = confirmed.delete(id)
+    if (p.unlocked.includes(id)) continue
+    check(approved, 'ITEM')
+    check(Number.isSafeInteger(option.price) && option.price > 0)
+    purchased.push(id)
+    spent += option.price
+  }
+  // Reject confirmations for unequipped or free items. Replaying a paid selection is free.
+  check(!confirmed.size)
+  check(p.coins >= spent, 'COINS')
+  p.coins -= spent
+  p.unlocked.push(...purchased)
+  p.style = next
+  return { spent, purchased }
+}
+
 function publicData(p, online) {
   const { id, name, avatar, twitch, height, votes, contribution, color, secondary, species, seed } = p
   return {
     id,
     name,
-    avatar,
+    avatar: p.style.portrait ? '' : avatar,
+    style: { ...p.style },
     twitch,
     twitchName: p.twitchName,
     topper: p.topper,
@@ -138,6 +173,13 @@ export function createStore(
     CREATE INDEX IF NOT EXISTS request_expiry ON requests(expires);
     CREATE INDEX IF NOT EXISTS offer_expiry ON offers(expires);
   `)
+  db.prepare(
+    `
+    UPDATE players
+       SET data=json_insert(data, '$.style', json(?), '$.unlocked', json_array())
+     WHERE json_type(data,'$.style') IS NULL OR json_type(data,'$.unlocked') IS NULL
+  `,
+  ).run(JSON.stringify(defaultStyle))
   const statements = new Map()
   function sql(query) {
     if (!statements.has(query)) statements.set(query, db.prepare(query))
@@ -180,7 +222,7 @@ export function createStore(
   }
   function player(id) {
     const p = players.get(id)
-    return p && { ...p, online: online(id) }
+    return p && { ...p, style: { ...p.style }, online: online(id) }
   }
   function tree(id) {
     const p = load(id)
@@ -228,6 +270,8 @@ export function createStore(
       events.ids.add(id)
       const next = publicData(p, false)
       const prev = players.get(id)
+      // Profiles are decoded from SQLite on each action. Compare style values, not object identity.
+      if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
       if (!prev || Object.keys(next).some((key) => next[key] !== prev[key])) {
         players.set(id, next)
         events.public = true
@@ -258,6 +302,8 @@ export function createStore(
           id,
           name,
           avatar: '',
+          style: { ...defaultStyle },
+          unlocked: [],
           twitch: false,
           registered: false,
           height: 110,
@@ -286,7 +332,7 @@ export function createStore(
         if (!p.twitch && !p.registered) {
           if (!sql('SELECT id FROM players WHERE nickname=?').get(twitch.name.toLowerCase()))
             p.name = twitch.name
-          p.avatar = twitch.avatar || ''
+          if (!p.avatar) p.avatar = twitch.avatar || ''
         }
         p.twitch = p.registered = true
         p.twitchName = twitch.name
@@ -366,13 +412,18 @@ export function createStore(
       let result
       switch (a.type) {
         case 'profile': {
-          const name = clean(a.name, 2, 24)
-          check(
-            !sql('SELECT id FROM players WHERE nickname=? AND id<>?').get(name.toLowerCase(), id),
-            'NAME_TAKEN',
-          )
-          p.name = name
-          p.registered = true
+          check(a.name !== undefined || a.avatar !== undefined || a.style !== undefined)
+          if (a.name !== undefined) {
+            const name = clean(a.name, 2, 24)
+            check(
+              !sql('SELECT id FROM players WHERE nickname=? AND id<>?').get(name.toLowerCase(), id),
+              'NAME_TAKEN',
+            )
+            p.name = name
+            p.registered = true
+          }
+          if (a.style !== undefined) result = customize(p, a.style, a.purchase)
+          else check(a.purchase === undefined || (Array.isArray(a.purchase) && !a.purchase.length))
           if (a.avatar !== undefined) {
             if (a.avatar === '') {
               p.avatar = ''

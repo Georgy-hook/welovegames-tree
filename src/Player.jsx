@@ -2,82 +2,93 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, Upload, Send, LogOut } from 'lucide-react'
 import { art, fallback } from './session'
 
-async function photoURL(file) {
-  if (!file || file.size > 10 * 1024 * 1024 || !/^image\/(webp|jpeg|png)$/.test(file.type)) throw Error()
-  const bmp = await createImageBitmap(file, { resizeWidth: 256, resizeQuality: 'high' })
-  if (bmp.height > 4096) {
-    bmp.close()
-    throw Error()
-  }
-  const canvas = document.createElement('canvas'),
-    s = Math.min(bmp.width, bmp.height)
-  canvas.width = canvas.height = 192
-  canvas.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 192, 192)
-  bmp.close()
-  return canvas.toDataURL('image/webp', 0.88)
-}
-export function Profile({ ctx }) {
+import { IdentityCard, StyledName } from './profile/Identity'
+import PhotoCrop from './profile/PhotoCrop'
+
+export function Profile({ ctx, draft }) {
   const { me, t, open, notify, act, twitchEnabled } = ctx
-  const [name, edit] = useState(me.registered ? me.name : ''),
-    [avatar, pick] = useState(),
-    [busy, wait] = useState(false)
+  const [name, edit] = useState(draft?.name ?? (me.registered ? me.name : ''))
+  const [avatar, pick] = useState(draft?.avatar)
+  const [file, crop] = useState(null)
+  const [busy, wait] = useState(false)
   const input = useRef()
+  const changed = avatar !== undefined && avatar !== me.avatar
+  const photoOnly = changed && !me.registered && !name.trim()
+  const preview = {
+    ...me,
+    name: name.trim() || me.name,
+    avatar: avatar ?? me.avatar,
+    style: changed ? { ...me.style, portrait: '' } : me.style,
+  }
   async function save(e) {
     e.preventDefault()
-    if (busy || name.trim().length < 2) return
+    if (busy || (!photoOnly && name.trim().length < 2)) return
     wait(true)
     try {
-      await act({ type: 'profile', name, avatar })
-      if (!me.registered) open('guide')
+      await act({
+        type: 'profile',
+        ...(photoOnly ? {} : { name }),
+        ...(changed ? { avatar, style: { portrait: '' } } : {}),
+      })
+      if (!me.registered && !photoOnly) open('guide')
       else {
-        notify(t('Профиль сохранён', 'Profile saved'))
         open(null)
+        notify(t('Профиль сохранён', 'Profile saved'))
       }
     } catch {
     } finally {
       wait(false)
     }
   }
-  async function upload(e) {
-    if (!e.target.files[0]) return
-    wait(true)
-    try {
-      pick(await photoURL(e.target.files[0]))
-    } catch {
-      notify(t('Нужен PNG, JPG или WebP до 10 МБ', 'Choose a PNG, JPG or WebP under 10 MB'))
-    } finally {
-      wait(false)
-      e.target.value = ''
-    }
-  }
+  if (file)
+    return (
+      <PhotoCrop
+        {...{ t, file, notify }}
+        onCancel={() => crop(null)}
+        onApply={(data) => {
+          pick(data)
+          crop(null)
+        }}
+      />
+    )
   return (
-    <form className="stack" onSubmit={save}>
-      <div className="row user-photo">
-        <img alt="" src={(avatar ?? me.avatar) || art('avatar')} />
-        <div className="stack">
-          <button
-            type="button"
-            className="textbtn"
-            disabled={busy}
-            onClick={() => input.current.click()}
-          >
-            <Upload size={19} />
-            {t('Загрузить фото', 'Upload photo')}
-          </button>
-          {(avatar ?? me.avatar) && (
-            <button type="button" className="textbtn" disabled={busy} onClick={() => pick('')}>
-              {t('Убрать фото', 'Remove photo')}
-            </button>
-          )}
-        </div>
+    <form className="stack account-form" onSubmit={save}>
+      <IdentityCard player={preview} t={t} />
+      <div className="account-tools">
+        <button
+          type="button"
+          className="btn soft open-studio"
+          disabled={busy}
+          onClick={() => open('studio', { account: { name, avatar } })}
+        >
+          <img alt="" src={art('profile/f4')} className="ui-icon" />
+          {t('Примерочная', 'Dressing room')}
+        </button>
+        <button type="button" className="textbtn" disabled={busy} onClick={() => input.current.click()}>
+          <Upload size={17} />
+          {t('Загрузить фото', 'Upload photo')}
+        </button>
         <input
           hidden
           ref={input}
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          onChange={upload}
+          onChange={(e) => {
+            crop(e.target.files[0] || null)
+            e.target.value = ''
+          }}
         />
       </div>
+      {(changed || preview.avatar) && (
+        <button
+          className="textbtn clear-photo"
+          type="button"
+          onClick={() => pick(changed ? undefined : '')}
+          disabled={busy}
+        >
+          {changed ? t('Отменить смену фото', 'Undo photo change') : t('Убрать фото', 'Remove photo')}
+        </button>
+      )}
       {me.twitch && <small>Twitch · {me.twitchName}</small>}
       <label>
         {t('Ник в игре', 'Display name')}
@@ -86,15 +97,19 @@ export function Profile({ ctx }) {
           placeholder={me.name}
           autoComplete="nickname"
           enterKeyHint="done"
-          required
+          required={!photoOnly}
           minLength={2}
           maxLength={24}
           value={name}
           onChange={(e) => edit(e.target.value)}
         />
       </label>
-      <button className="btn" disabled={busy || name.trim().length < 2}>
-        {me.registered ? t('Сохранить', 'Save') : t('Войти по нику', 'Play with this name')}
+      <button className="btn" disabled={busy || (!photoOnly && name.trim().length < 2)}>
+        {photoOnly
+          ? t('Сохранить фото', 'Save photo')
+          : me.registered
+            ? t('Сохранить', 'Save')
+            : t('Войти по нику', 'Play with this name')}
       </button>
       {!me.twitch ? (
         <>
@@ -193,7 +208,8 @@ export function Guide({ ctx: { t, open, me } }) {
   )
 }
 
-export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatState } }) {
+export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatState, players } }) {
+  const authors = useMemo(() => new Map((players || []).map((p) => [p.id, p])), [players])
   const [picking, setPicker] = useState(false)
   const field = useRef(null)
   const picker = useRef(null)
@@ -330,7 +346,13 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
                 <button
                   onClick={() => (m.playerId === me.id ? open('profile') : open('social', m.playerId))}
                 >
-                  {m.name}
+                  <StyledName
+                    player={{
+                      name: m.name,
+                      style: (m.playerId === me.id ? me : authors.get(m.playerId))?.style,
+                    }}
+                    t={t}
+                  />
                 </button>{' '}
                 {richText(m.text)}
               </div>

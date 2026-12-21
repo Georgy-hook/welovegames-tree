@@ -1,0 +1,158 @@
+.look-portrait {
+  position: relative;
+  display: inline-grid;
+  vertical-align: middle;
+  place-items: center;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+.look-portrait > img.look-photo,
+.look-portrait > img.look-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #3765a0;
+}
+.look-portrait.is-framed > img.look-photo {
+  inset: 9%;
+  width: 82%;
+  height: 82%;
+}
+.look-portrait > img.look-ring {
+  inset: -10%;
+  width: 120%;
+  height: 120%;
+  background: none;
+  object-fit: contain;
+  border-radius: 0;
+}
+.game .avatar:has(.is-framed) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  overflow: visible;
+}
+.look-name {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  color: var(--look-dark, inherit);
+}
+.day .look-name {
+  color: var(--look-light, inherit);
+}
+.game .look-name > img.look-badge {
+  display: inline-block;
+  vertical-align: middle;
+  aspect-ratio: 1;
+  width: 1.26em;
+  height: 1.26em;
+  margin: -0.24em 0 -0.16em 0.18em;
+  object-fit: contain;
+}
+.look-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 128px;
+  padding: 15px 12px 15px 20px;
+  gap: 15px;
+  background: #173968;
+  border-radius: 20px;
+  border: 1px solid #bddcff70;
+  box-shadow: inset 0 0 0 2px #09204550;
+}
+.look-card > img.look-scene {
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 80% 35%;
+}
+.look-card[data-banner=''] .look-scene {
+  object-position: center 42%;
+}
+.look-card .look-face {
+  display: grid;
+  width: 90px;
+  height: 90px;
+  flex: none;
+  filter: drop-shadow(0 3px 4px #08153690);
+}
+.look-card .look-face > .look-portrait:not(.is-framed) {
+  border: 3px solid #fef5d6;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.look-card .look-sign {
+  display: grid;
+  justify-items: start;
+  width: fit-content;
+  max-width: 66%;
+  min-width: 0;
+  background: #071839da;
+  border: 1px solid #ffffff40;
+  padding: 8px 14px;
+  gap: 2px;
+  border-radius: 15px;
+  text-shadow: 0 2px 2px #091732;
+  color: #fff;
+  text-align: left;
+}
+.game .look-card .look-name {
+  font-size: clamp(17px, 3vw, 22px);
+  font-weight: 1000;
+  color: var(--look-dark, #fff);
+  line-height: 1.22;
+}
+.look-card .look-title {
+  color: #e4ecff;
+  font-size: 14px;
+  line-height: 1.24;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px), (max-height: 620px) {
+  .look-card {
+    padding: 12px;
+    gap: 12px;
+    min-height: 96px;
+  }
+  .look-card .look-face {
+    width: 68px;
+    height: 68px;
+  }
+  .look-card .look-sign {
+    padding: 6px 9px;
+    border-radius: 12px;
+  }
+  .look-card .look-title {
+    font-size: 13px;
+  }
+}
+@media (max-width: 370px) {
+  .look-card .look-face {
+    width: 54px;
+    height: 54px;
+  }
+  .look-card {
+    gap: 9px;
+    min-height: 84px;
+  }
+  .look-card .look-title {
+    font-size: 12px;
+  }
+}

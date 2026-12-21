@@ -186,6 +186,22 @@ export function Shop({ ctx, initial }) {
               </button>
             </div>
           ))}
+          <button
+            type="button"
+            className="open-studio shop-dressing"
+            onClick={() => open('studio', { shop: true })}
+          >
+            <span className="sample-faces" aria-hidden="true">
+              {['p1', 'p3', 'p9'].map((id) => (
+                <img key={id} src={art('profile/' + id)} alt="" />
+              ))}
+            </span>
+            <span>
+              <b>{t('Примерочная', 'Dressing room')}</b>
+              <small>{t('Аватары, рамки и стиль ника', 'Avatars, frames and name colors')}</small>
+            </span>
+            <Pic name="profile/f4" />
+          </button>
           <details>
             <summary>{t('Что в коробке?', 'What’s in the box?')}</summary>
             <p>

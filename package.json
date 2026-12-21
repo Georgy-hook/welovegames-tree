@@ -1,6 +1,6 @@
 {
   "name": "welovegames-tree",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
   "engines": {
@@ -15,7 +15,8 @@
     "smoke": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs",
     "format": "prettier --write src server scripts tests index.html vite.config.js",
     "test:responsive": "npm run build && node scripts/responsive.mjs",
-    "phone": "npm run build && node scripts/phone.mjs"
+    "phone": "npm run build && node scripts/phone.mjs",
+    "test:profile": "npm run build && node scripts/personalization.mjs"
   },
   "dependencies": {
     "@dgreenheck/ez-tree": "^1.1.0",

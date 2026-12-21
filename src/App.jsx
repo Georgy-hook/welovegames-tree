@@ -7,6 +7,8 @@ import { Shop, Inventory, Prize, Coins } from './Items'
 import Social from './social/Social'
 import GamePanel from './games/Games'
 import Scene from './Scene'
+import { Portrait } from './profile/Identity'
+import Studio from './profile/Studio'
 import { Hourly, LocalTime } from './Clock'
 import './winter.css'
 import { useVirtualPad } from './games/PadSwitch'
@@ -227,7 +229,8 @@ export default function App() {
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} initial={extra} />],
-    profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} />],
+    profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} draft={extra} />],
+    studio: [t('Примерочная', 'Dressing room'), <Studio ctx={ctx} initial={extra} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
     games: [
@@ -293,7 +296,7 @@ export default function App() {
             onClick={() => open('profile')}
             title={me.name}
           >
-            <img src={me.avatar || art('avatar')} alt="" />
+            <Portrait player={me} />
             {!me.registered && <span className="signin">{t('Войти', 'Sign in')}</span>}
           </button>
         </div>
@@ -383,7 +386,17 @@ export default function App() {
         </button>
       )}
       {kind && (
-        <Modal key={kind} kind={kind} t={t} close={() => open(null)} title={panels[kind][0]}>
+        <Modal
+          key={kind}
+          kind={kind}
+          t={t}
+          close={() => {
+            if (kind === 'games' && extra?.studio) open('studio', extra.studio)
+            else if (kind === 'studio' && extra?.account) open('profile', extra.account)
+            else open(null)
+          }}
+          title={panels[kind][0]}
+        >
           {panels[kind][1]}
         </Modal>
       )}

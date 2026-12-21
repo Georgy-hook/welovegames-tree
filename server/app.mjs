@@ -70,6 +70,8 @@ export function createGameServer({
     allowRequest: (req, done) => done(null, sameOrigin(req)),
   })
   const connected = new Map()
+  // Keep profile commits in arrival order across tabs, including asynchronous photo uploads.
+  const profileQueue = new Map()
   const store = createStore(dbPath, extras, (id) => connected.has(id))
   const allow = limiter()
   const dirty = new Set()
@@ -166,9 +168,11 @@ export function createGameServer({
     res.json(p)
   })
   app.get('/api/avatar/:id', (req, res) => {
-    const bytes = store.avatar(req.params.id)
+    const id = req.params.id
+    if (store.player(id)?.style.portrait && store.session(token(req)) !== id) return res.sendStatus(404)
+    const bytes = store.avatar(id)
     if (!bytes) return res.sendStatus(404)
-    res.set('Cache-Control', 'public,max-age=3600').type('image/webp').send(Buffer.from(bytes))
+    res.type('image/webp').send(Buffer.from(bytes))
   })
   app.get('/healthz', (req, res) => res.json({ ok: true }))
   app.use('/assets', express.static('dist/assets', { immutable: true, maxAge: '1y' }))
@@ -219,6 +223,7 @@ export function createGameServer({
     })
     s.on('act', async (a, callback) => {
       const ack = typeof callback === 'function' ? callback : () => {}
+      let turn
       try {
         check(a && typeof a.type === 'string')
         check(allow('actions:' + id, 30, 3), 'RATE')
@@ -226,6 +231,10 @@ export function createGameServer({
         let avatar
         if (a.type === 'profile') {
           check(allow('profile:' + id, 4, 10), 'RATE')
+          const previous = profileQueue.get(id)
+          turn = Promise.withResolvers()
+          profileQueue.set(id, turn.promise)
+          if (previous) await previous
           if (a.avatar !== undefined && a.avatar !== '') avatar = await convertAvatar(a.avatar)
         }
         check(s.connected && store.session(sid) === id, 'SESSION')
@@ -241,12 +250,17 @@ export function createGameServer({
         // State is delivered before the ack. Avoid sending the inventory twice.
         ack({
           ok: true,
-          me: a.type === 'profile' || a.includeMe === true ? me : undefined,
+          me: a.type === 'profile' || a.includeMe === true ? (me ?? store.me(id)) : undefined,
           result: events.result,
         })
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
+      } finally {
+        if (turn) {
+          if (profileQueue.get(id) === turn.promise) profileQueue.delete(id)
+          turn.resolve()
+        }
       }
     })
   })
