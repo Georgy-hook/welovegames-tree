@@ -87,7 +87,9 @@ try {
   await press('.shortcut.games')
   await press(find('.wg-choice').first())
   await find('.wg-memory').waitFor()
-  await frame(500)
+  await press('.wg-bar .wg-pad-switch', 850)
+  await find('.wg-pad').waitFor()
+  await frame(800)
   // Play to the end using only the cards already seen in the UI.
   const cards = find('.wg-memory button')
   const seen = []

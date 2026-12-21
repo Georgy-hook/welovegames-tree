@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { art } from './session'
 import { toppers } from './toppers'
 
@@ -16,7 +16,8 @@ export function Coins({ value }) {
 export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest } }) {
   const [picked, pick] = useState(me.topper || 'gold')
   const [busy, wait] = useState(false)
-  const entry = toppers.find((e) => e.key === picked)
+  const wardrobe = useRef(null)
+  const entry = toppers.find((e) => e.key === picked) || toppers[0]
   const has = me.toppers || ['gold']
   const owned = has.includes(picked)
   const equipped = picked === (me.topper || 'gold')
@@ -34,8 +35,8 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
     }
   }
   return (
-    <div className="stack wardrobe">
-      <div className="fitting">
+    <div className="stack wardrobe" ref={wardrobe}>
+      <div className="fitting" aria-live="polite" aria-atomic="true">
         <img key={picked} alt="" src={art('top-' + picked)} />
         <div>
           <h3>{entry[lang]}</h3>
@@ -57,7 +58,13 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
             disabled={busy}
             className="product-card"
             data-topper={e.key}
-            onClick={() => pick(e.key)}
+            onClick={(event) => {
+              pick(e.key)
+              if (event.detail > 0)
+                requestAnimationFrame(() => {
+                  wardrobe.current?.querySelector(':scope > .btn')?.scrollIntoView({ block: 'nearest' })
+                })
+            }}
             aria-pressed={e.key === picked}
           >
             <Pic name={'top-' + e.key} />

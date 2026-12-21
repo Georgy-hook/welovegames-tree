@@ -1,0 +1,634 @@
+/* A board follows the usable space, independent of the phone orientation. */
+.wg-playfield {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* One toolbar in play. The labelled close button from the dialog stays available. */
+.game .modal-games:has(.wg-session) .dialog {
+  --x: 18px;
+  --y: 12px;
+  padding: var(--y) var(--x) 18px;
+  position: relative;
+  scroll-padding-top: 6px;
+}
+.game .modal-games:has(.wg-session) .dialog > header {
+  display: contents;
+}
+.game .modal-games:has(.wg-session) #modalHeading {
+  display: none;
+}
+.game .modal-games:has(.wg-session) .dialog > header .close {
+  position: absolute;
+  right: var(--x);
+  top: var(--y);
+  z-index: 2;
+  padding: 3px;
+}
+.wg-games .wg-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 52px;
+  min-height: 44px;
+}
+.wg-bar .wg-back-button.btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.wg-games .wg-bar strong {
+  margin-right: auto;
+  line-height: 1.12;
+  text-align: left;
+}
+.wg-games .wg-clock {
+  white-space: nowrap;
+  gap: 4px;
+  line-height: 1;
+}
+.wg-games .wg-pad-switch.compact {
+  flex: none;
+}
+.game .modal-games:has(.wg-round) {
+  --above: 24px;
+  --below: 18px;
+}
+.game .modal-games:has(.wg-round) .dialog {
+  width: min(100%, 980px);
+  height: min(100%, 804px);
+  padding-bottom: var(--y);
+}
+.wg-games.wg-round {
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.wg-round .wg-stage {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  container: play / size;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'stats' 'board' 'response' 'controls' 'tip';
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+}
+.wg-round .wg-stage > * {
+  min-width: 0;
+}
+.wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+  grid-area: stats;
+  align-self: center;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-round .wg-playfield {
+  grid-area: board;
+}
+.wg-round .wg-playfield > :is(.wg-grid, .wg-snake) {
+  width: min(99cqw, 99cqh);
+  height: min(99cqw, 99cqh);
+  place-self: center;
+}
+.wg-round .wg-snow {
+  padding: min(4cqw, 4cqh);
+}
+.wg-round .wg-snow .wg-target {
+  position: relative;
+}
+.wg-round .wg-snow .wg-target::after {
+  content: attr(data-key);
+  position: absolute;
+  bottom: 1px;
+  right: 4px;
+  color: #422715;
+  font-size: 14px;
+}
+.wg-round .wg-snake {
+  border-radius: clamp(12px, 4cqw, 24px);
+}
+.wg-stage .wg-feedback {
+  grid-area: response;
+  min-height: 24px;
+  color: var(--gold);
+}
+.wg-round .wg-pad {
+  grid-area: controls;
+  --key-size: clamp(45px, 9cqh, 64px);
+  margin-top: 8px;
+}
+.wg-round .wg-stage > small,
+.wg-round .match-note {
+  grid-area: tip;
+  align-self: center;
+  justify-self: center;
+  padding: 10px 0 0;
+  font-size: 14px;
+  min-height: 0;
+}
+.wg-round .match-note {
+  min-height: 3.3em;
+}
+.wg-round .wg-stage > small {
+  max-width: 440px;
+}
+.wg-session:not(.wg-round) .wg-stage {
+  padding-block: 12px;
+}
+.wg-session .wg-center {
+  min-height: min(300px, 42dvh);
+}
+.wg-round .wg-track {
+  max-width: 100%;
+  gap: 12px;
+}
+.wg-round .wg-playfield .wg-grid button {
+  touch-action: manipulation;
+}
+.wg-games .wg-grid > button:is(:focus, [data-cursor]) {
+  outline: 3px solid #ffd06a;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px #133665;
+}
+.wg-games .wg-memory .wg-back:is(:focus, [data-cursor]) {
+  outline-offset: 0;
+}
+.wg-games .wg-grid.wg-match button {
+  border-radius: 20%;
+}
+.wg-games .wg-match .match-group {
+  border-color: var(--ink);
+}
+/* In landscape the status and the virtual controls move alongside the board. */
+@media (min-width: 732px), (min-width: 472px) and (max-height: 590px) {
+  .wg-round .wg-stage {
+    grid-template-columns: minmax(0, 1fr) clamp(159px, 28%, 258px);
+    grid-template-areas: 'board stats' 'board response' 'board controls' 'board tip';
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: clamp(10px, 2vw, 24px);
+  }
+  .wg-round .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+    align-self: end;
+    margin-bottom: 12px;
+  }
+  .wg-round .wg-stage :is(.match-stats, .wg-track) {
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 11px;
+    row-gap: 8px;
+    font-size: 16px;
+  }
+  .wg-round .match-request {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+    max-width: 165px;
+  }
+  .wg-round .wg-stage > small,
+  .wg-round .match-note {
+    align-self: start;
+    padding: 14px 0 0;
+  }
+  .wg-round .wg-pad {
+    --key-size: clamp(44px, min(9.3cqw, 14cqh), 68px);
+    margin-block: 6px;
+  }
+  .wg-round .wg-stage .wg-feedback {
+    margin-bottom: 8px;
+  }
+  .wg-round:not(.has-pad) .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+    margin-bottom: 2px;
+  }
+}
+@media (min-width: 732px) and (min-height: 700px) {
+  .wg-round .wg-stage {
+    font-size: 17px;
+  }
+  .wg-round .wg-stage > small,
+  .wg-round .match-note {
+    font-size: 16px;
+  }
+  .wg-round .wg-stage > :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+    margin-bottom: 18px;
+  }
+  .wg-round .wg-track {
+    flex-direction: column;
+  }
+  .wg-games .wg-bar {
+    gap: 16px;
+    padding-right: 60px;
+  }
+  .wg-bar .wg-back-button.btn {
+    font-size: 16px;
+  }
+  .wg-bar strong {
+    font-size: 22px;
+  }
+  .wg-bar .wg-clock {
+    font-size: 18px;
+  }
+  .wg-bar .wg-pad-switch.compact {
+    width: auto;
+    border-radius: 14px;
+    padding-inline: 12px;
+  }
+  .wg-bar .wg-pad-switch.compact span,
+  .wg-bar .wg-pad-switch.compact i {
+    display: flex;
+  }
+}
+@media (max-width: 731px) and (min-height: 591px) {
+  .game .modal-games:has(.wg-round) .dialog {
+    height: min(100%, calc(100vw + 425px), 950px);
+    max-width: 674px;
+  }
+  .wg-round .wg-stage > small,
+  .wg-round .match-note {
+    max-width: 420px;
+  }
+  .wg-round .wg-stage:not(:has(.wg-pad)) > small,
+  .wg-round:not(.has-pad) .match-note {
+    padding-bottom: 12px;
+  }
+  .modal-games:has(.wg-round:not(.has-pad)) .dialog {
+    max-height: calc(100vw + 230px);
+  }
+}
+@media (max-width: 600px), (max-height: 650px) {
+  .game .modal-games:has(.wg-session) .dialog {
+    --x: 10px;
+    --y: 7px;
+  }
+  .game .modal-games:has(.wg-round) {
+    --above: 17px;
+    --below: 13px;
+  }
+  .wg-games.wg-round {
+    gap: 6px;
+  }
+  .wg-games .wg-bar {
+    gap: 6px;
+    padding-right: 48px;
+  }
+  .wg-round .wg-stage > small,
+  .wg-round .match-note {
+    font-size: 13px;
+    padding-top: 6px;
+  }
+  .wg-games .wg-bar strong {
+    font-size: 17px;
+  }
+}
+@media (max-width: 540px) {
+  .wg-games .wg-bar .btn svg {
+    display: block;
+  }
+  .wg-games .wg-bar .btn span {
+    display: none;
+  }
+  .wg-games .wg-bar .btn {
+    padding: 0;
+  }
+  .wg-games .wg-clock {
+    font-size: 14px;
+  }
+  .wg-stage .wg-track {
+    font-size: 14px;
+  }
+  .wg-games .match-request img {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (max-width: 400px) {
+  .wg-games .wg-bar strong {
+    font-size: clamp(14px, 4vw, 16px);
+  }
+  .wg-games .wg-clock svg {
+    display: none;
+  }
+  .wg-games .wg-clock {
+    font-size: 13px;
+  }
+  .wg-games .wg-bar {
+    gap: 4px;
+  }
+  .wg-round .wg-stage .match-stats {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .wg-games .wg-bar strong {
+    font-size: 13px;
+  }
+  .wg-round .wg-stage .match-stats {
+    font-size: 11.5px;
+  }
+  .wg-round .match-request {
+    gap: 2px;
+    padding: 2px 3px;
+  }
+  .wg-round .wg-grid.wg-match {
+    gap: 3px;
+  }
+}
+@media (max-height: 650px) and (max-width: 731px) {
+  .wg-round.has-pad .wg-stage > small,
+  .wg-round.has-pad .match-note .wg-hint {
+    display: none;
+  }
+  .wg-round.has-pad .match-note {
+    min-height: 20px;
+    padding-top: 2px;
+  }
+  .wg-round .wg-pad {
+    margin-top: 5px;
+  }
+  .wg-round .wg-stage .wg-feedback {
+    font-size: 13px;
+  }
+}
+@media (max-height: 470px) {
+  .game .modal-games:has(.wg-round) {
+    --above: 10px;
+    --below: 9px;
+    --side-gap: 10px;
+  }
+  .wg-games.wg-round {
+    gap: 4px;
+  }
+  .wg-round .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+    font-size: 13px;
+    margin-bottom: 4px;
+    row-gap: 3px;
+  }
+  .wg-round .match-request {
+    padding: 2px 6px;
+    max-width: 130px;
+  }
+  .wg-round .match-request img {
+    width: 22px;
+    height: 22px;
+  }
+  .wg-round.has-pad .wg-stage > small,
+  .wg-round.has-pad .match-note .wg-hint {
+    display: none;
+  }
+  .wg-round.has-pad .match-note {
+    min-height: 18px;
+    padding-top: 0;
+  }
+  .wg-round .wg-pad {
+    --key-size: clamp(40px, 20cqh, 54px);
+    margin-block: 0;
+  }
+  .wg-round .wg-stage .wg-feedback {
+    margin-bottom: 2px;
+  }
+  .wg-session .wg-center {
+    gap: 6px;
+    min-height: 0;
+  }
+  .wg-session .wg-center > img {
+    width: 40px;
+    height: 40px;
+  }
+  .wg-session .wg-center strong,
+  .wg-session .wg-center b {
+    font-size: 18px;
+  }
+}
+
+/* On a short phone, keep the four games within thumb reach. */
+.wg-menu .wg-lobby .wg-choice {
+  min-width: 0;
+}
+.wg-menu .wg-lobby strong {
+  line-height: 1.16;
+}
+.wg-menu .wg-choice > span {
+  min-width: 0;
+}
+.wg-menu .wg-choice span span {
+  line-height: 1.23;
+}
+.wg-menu .wg-pad-switch {
+  justify-self: stretch;
+}
+.wg-menu .wg-choice .wg-gold {
+  white-space: nowrap;
+  line-height: 1;
+}
+@media (min-width: 541px) and (max-height: 730px) {
+  .wg-menu .wg-lobby {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .wg-menu .wg-choice {
+    grid-template: auto / clamp(54px, 9vw, 76px) minmax(0, 1fr);
+    gap: 10px;
+    text-align: left;
+    padding: 12px;
+  }
+  .wg-menu .wg-choice > span {
+    justify-items: start;
+    gap: 4px;
+  }
+  .wg-menu .wg-choice > img {
+    width: 100%;
+  }
+  .wg-menu .wg-choice > svg {
+    display: none;
+  }
+  .wg-menu .wg-choice .wg-gold {
+    position: static;
+    background: none;
+    padding: 0;
+  }
+}
+@media (max-width: 540px) and (max-height: 660px) {
+  .wg-games.wg-menu {
+    gap: 8px;
+  }
+  .game .wg-menu .wg-pad-switch {
+    font-size: 14px;
+    min-height: 44px;
+    padding: 4px 8px;
+    gap: 7px;
+  }
+  .wg-menu .wg-lobby {
+    gap: 8px;
+  }
+  .wg-menu .wg-lobby .wg-choice {
+    padding: 6px;
+    grid-template-columns: 54px minmax(0, 1fr);
+  }
+  .wg-menu .wg-lobby .wg-choice > svg {
+    display: none;
+  }
+  .wg-menu .wg-choice > span {
+    gap: 2px;
+  }
+  .wg-menu .wg-choice span span {
+    font-size: 12px;
+  }
+}
+@media (max-height: 490px) and (min-width: 454px) {
+  .game .modal-games:has(.wg-menu) .dialog {
+    padding-inline: 12px;
+    padding-bottom: 10px;
+    position: relative;
+    width: min(100%, 742px);
+  }
+  .wg-games.wg-menu {
+    gap: 8px;
+  }
+  .wg-menu .wg-lobby {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .wg-menu .wg-lobby .wg-choice {
+    grid-template: auto / clamp(42px, 8vw, 64px) minmax(0, 1fr);
+    padding: 6px;
+    gap: 7px;
+    text-align: left;
+  }
+  .wg-menu .wg-choice > span {
+    justify-items: start;
+    gap: 1px;
+  }
+  .wg-menu .wg-choice span span,
+  .wg-games.wg-menu > small {
+    font-size: 12px;
+  }
+  .wg-menu .wg-choice .wg-gold {
+    position: static;
+    padding: 0;
+    background: none;
+    font-size: 12px;
+  }
+  .wg-menu .wg-choice > img {
+    width: 100%;
+  }
+  .wg-menu .wg-choice > svg {
+    display: none;
+  }
+  .wg-menu .wg-choice strong {
+    font-size: 15px;
+  }
+  .game .wg-menu .wg-pad-switch {
+    width: 82px;
+    min-height: 44px;
+    position: absolute;
+    inset: 9px auto auto 9px;
+    z-index: 8;
+    padding: 3px 6px;
+    gap: 4px;
+  }
+  .game .wg-menu .wg-pad-switch img {
+    width: 24px;
+  }
+  .game .wg-menu .wg-pad-switch span {
+    display: none;
+  }
+  .game .modal-games:has(.wg-menu) .dialog > header h2 {
+    width: min(55%, 265px);
+  }
+}
+@media (max-height: 530px) and (max-width: 453px) {
+  .game .modal-games:has(.wg-menu) .dialog {
+    padding-inline: 10px;
+    padding-bottom: 12px;
+  }
+  .wg-menu .wg-lobby .wg-choice {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+  .wg-menu .wg-lobby .wg-choice strong {
+    padding-right: 56px;
+    justify-self: stretch;
+  }
+  .wg-menu .wg-lobby .wg-choice .wg-gold {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 11px;
+    gap: 2px;
+  }
+  .wg-menu .wg-lobby .wg-gold img {
+    width: 15px;
+    height: 15px;
+  }
+}
+@media (max-height: 340px) {
+  .game .modal-games:has(.wg-menu) .dialog > header {
+    min-height: 51px;
+    padding-bottom: 4px;
+  }
+  .game .modal-games:has(.wg-menu) .dialog > header h2 {
+    height: 44px;
+  }
+  .game .modal-games:has(.wg-menu) .dialog > header .close {
+    top: 3px;
+    right: 0;
+  }
+  .game .wg-menu .wg-pad-switch {
+    top: 4px;
+  }
+}
+/* A short portrait viewport needs the height for the six-row board. */
+@media (max-width: 471px) and (max-height: 560px) {
+  .wg-round .wg-pad {
+    --key-size: min(54px, 19cqw);
+    grid-template-areas: 'left up down right ok';
+    grid-template-rows: var(--key-size);
+    grid-template-columns: repeat(5, var(--key-size));
+    width: auto;
+    height: auto;
+    margin-top: 5px;
+  }
+  .wg-round[data-game='snake'] .wg-pad {
+    grid-template-areas: 'left up down right';
+    grid-template-columns: repeat(4, var(--key-size));
+  }
+  .wg-round .wg-key[data-slot='3'] {
+    grid-area: left;
+  }
+  .wg-round .wg-key[data-slot='0'] {
+    grid-area: up;
+  }
+  .wg-round .wg-key[data-slot='2'] {
+    grid-area: down;
+  }
+  .wg-round .wg-key[data-slot='1'] {
+    grid-area: right;
+  }
+  .wg-round .wg-key[data-slot='action'] {
+    grid-area: ok;
+  }
+}
+@media (min-width: 472px) and (max-height: 335px) {
+  .wg-round .match-note {
+    font-size: 12px;
+    padding-top: 3px;
+  }
+  .wg-round .wg-stage .wg-feedback {
+    font-size: 12px;
+  }
+  .wg-round .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
+    font-size: 12px;
+  }
+}
+@media (min-width: 472px) and (max-height: 305px) {
+  .wg-round .wg-pad {
+    --key-size: 38px;
+  }
+  .wg-round .match-note .wg-hint {
+    display: none;
+  }
+}

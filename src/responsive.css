@@ -1,0 +1,145 @@
+/* Insets stay independent so a notch on one edge doesn't consume both. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --available-height: 100dvh;
+}
+.game .shade {
+  --side-gap: 16px;
+  --above: 25px;
+  --below: 19px;
+  top: var(--visible-top, 0px);
+  bottom: auto;
+  height: var(--available-height);
+  padding: max(var(--above), var(--safe-top)) max(var(--side-gap), var(--safe-right))
+    max(var(--below), var(--safe-bottom)) max(var(--side-gap), var(--safe-left));
+}
+.game :is(.modal-menu, .modal-chat) {
+  --side-gap: var(--edge);
+}
+.game .shade .dialog {
+  scroll-padding-top: 78px;
+  min-width: 0;
+}
+.game .dialog > header .close {
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+}
+.game .dialog > header .close img {
+  pointer-events: none;
+}
+.modal-menu .stack {
+  gap: 10px;
+}
+.game .dialog .menulist > * {
+  min-width: 0;
+}
+.game .dialog .menulist > * > img {
+  flex: none;
+}
+.game .wg-pad-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  min-height: 46px;
+  text-align: left;
+  color: var(--ink);
+  font-weight: 900;
+  font-size: 15px;
+}
+.wg-pad-switch img {
+  width: 29px;
+  height: 30px;
+  flex-shrink: 0;
+}
+.wg-pad-switch i {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  align-items: center;
+  width: 40px;
+  height: 24px;
+  border-radius: 20px;
+  background: var(--panel);
+  border: 1px solid var(--muted);
+  padding: 3px;
+}
+.wg-pad-switch i::after {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  background: var(--muted);
+  transition: translate 0.16s ease-out;
+}
+.wg-pad-switch[aria-pressed='true'] i {
+  background: #148455;
+  border-color: #76edc2;
+}
+.wg-pad-switch[aria-pressed='true'] i::after {
+  background: white;
+  translate: 16px 0;
+}
+.wg-pad-switch.compact {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  justify-content: center;
+  position: relative;
+  padding: 5px;
+  border-radius: 13px;
+}
+.wg-pad-switch.compact span,
+.wg-pad-switch.compact i {
+  display: none;
+}
+.wg-pad-switch.compact[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.wg-pad-switch.compact[aria-pressed='false'] img {
+  filter: grayscale(1);
+}
+@media (max-width: 540px), (max-height: 650px) {
+  .game .shade {
+    --side-gap: 12px;
+    --above: 18px;
+    --below: 13px;
+  }
+  .game .shade .dialog {
+    scroll-padding-top: 64px;
+  }
+  .game .dialog > header .close {
+    top: 9px;
+    right: -10px;
+    padding: 5px;
+  }
+  .game .modal-menu .dialog .menulist > * {
+    padding-block: 5px;
+  }
+  .game .modal-menu .wg-pad-switch {
+    font-size: 14px;
+    padding-inline: 8px;
+    gap: 6px;
+  }
+}
+@media (max-height: 420px) {
+  .game .shade {
+    --side-gap: 10px;
+    --above: 10px;
+    --below: 9px;
+  }
+  .game .dialog {
+    border-image-width: 24px 21px 20px 21px;
+    border-image-outset: 10px 6px 7px;
+    border-radius: 11px;
+  }
+}

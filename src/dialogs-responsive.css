@@ -1,0 +1,419 @@
+/* Auxiliary dialogs share the shell and viewport insets with the game. */
+.shade:not(.modal-games) .dialog {
+  overflow-wrap: anywhere;
+  scroll-padding-bottom: 12px;
+}
+.shade:not(.modal-games) .dialog .stack {
+  min-width: 0;
+  max-width: 100%;
+}
+.shade:not(.modal-games) .dialog :is(.btn, .textbtn, .switch button, summary) {
+  min-height: 44px;
+}
+.shade:not(.modal-games) .dialog :is(.btn, .textbtn) {
+  line-height: 1.24;
+  white-space: normal;
+  max-width: 100%;
+}
+.shade:not(.modal-games) .dialog :is(.btn, .spread:not(header), .stock) {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.shade:not(.modal-games) .dialog :is(button, input, select, summary, a) {
+  scroll-margin-block: 4px;
+}
+.shade:not(.modal-games) .dialog :is(input, select) {
+  font-size: 16px;
+  min-height: 44px;
+}
+.shade:not(.modal-games) .dialog :is(button, select, a, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.shade:not(.modal-games) .dialog :is(.search-toys:focus-within, .field:focus) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.shade:not(.modal-games) .dialog .switch button {
+  min-width: 0;
+  justify-content: center;
+}
+.shade:not(.modal-games) .dialog :is(.stock, .shelves, .coins, .user-photo, .menulist) img {
+  flex: none;
+}
+.modal-menu .menulist > * {
+  min-width: 0;
+}
+.modal-menu .wg-pad-switch img {
+  max-width: 38px;
+  max-height: 38px;
+}
+.modal-about .reading h3 {
+  line-height: 1.28;
+}
+.modal-profile .stats {
+  gap: 8px;
+}
+.modal-profile .user-photo .stack {
+  gap: 0;
+}
+.modal-profile .user-photo .textbtn {
+  align-self: flex-start;
+}
+.modal-guide .guide {
+  object-fit: contain;
+  height: auto;
+  max-height: min(38dvh, 350px);
+}
+.modal-guide .guide-copy {
+  display: grid;
+  gap: 7px;
+}
+.modal-guide .guide-actions {
+  gap: 8px;
+}
+.modal-guide .guide-actions small {
+  white-space: nowrap;
+}
+.modal-guide .guide-actions .btn {
+  padding-inline: 12px;
+}
+:is(.modal-shop, .modal-bag) .dialog .switch.shelves button {
+  display: flex;
+  align-items: center;
+  padding-inline: 4px;
+  gap: 4px;
+}
+:is(.modal-shop, .modal-bag) .search-toys {
+  padding: 0 10px;
+  gap: 6px;
+}
+:is(.modal-shop, .modal-bag) .filters select {
+  max-width: 100%;
+  padding-inline: 6px;
+}
+:is(.modal-bag, .modal-shop) .product-card :is(b, small, .rarity) {
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+:is(.modal-bag, .modal-shop) .product-card {
+  justify-content: flex-start;
+  padding-inline: 6px;
+}
+.modal-bag .product-card:has(.copied) {
+  padding-bottom: 30px;
+}
+:is(.modal-bag, .modal-shop) .products {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
+}
+:is(.modal-shop, .modal-bag) .product-card .rarity {
+  font-size: 12px;
+}
+:is(.modal-bag, .modal-shop) .product-card :is(.coins, small) {
+  margin-top: auto;
+}
+:is(.modal-bag, .modal-shop) .fitting > div {
+  min-width: 0;
+}
+:is(.modal-bag, .modal-shop) .wardrobe .btn {
+  width: 100%;
+}
+:is(.modal-bag, .modal-prize) .reward {
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+}
+.modal-bag .sale-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 8px;
+}
+.modal-bag .sale-choice .btn {
+  padding-inline: 6px;
+  gap: 5px;
+}
+.modal-shop summary {
+  padding-block: 12px;
+}
+
+/* The log shrinks first when the software keyboard opens. */
+.modal-chat {
+  container: chat-frame / size;
+}
+.modal-chat .dialog {
+  display: flex;
+  flex-direction: column;
+}
+.modal-chat .dialog > header,
+.modal-chat .chat-body > :is(.switch, .chat-form, .textbtn) {
+  flex: none;
+}
+.modal-chat .chat-body {
+  gap: 8px;
+  min-height: 0;
+}
+.modal-chat .chat-log,
+.modal-chat .twitch-chat {
+  min-height: 60px;
+  overscroll-behavior: contain;
+}
+.modal-chat .chat-form {
+  gap: 6px;
+  align-items: center;
+}
+.modal-chat .chat-form button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+}
+.modal-chat .chat-form .field {
+  flex: 1 1 0;
+  width: auto;
+  padding-inline: 10px;
+}
+.modal-chat .chat-msg button {
+  max-width: 100%;
+  min-height: 30px;
+  text-align: left;
+}
+.modal-chat .blank {
+  height: auto;
+  min-height: 100%;
+}
+.modal-chat .emote-grid {
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  min-height: 52px;
+  max-height: 152px;
+  overscroll-behavior: contain;
+}
+.modal-chat .emote-grid button {
+  min-height: 44px;
+}
+.modal-chat .chat-body:has(.emote-grid) .chat-log {
+  display: none;
+}
+.modal-chat .chat-body .emote-grid {
+  max-height: min(44dvh, 500px);
+}
+.modal-chat .dialog:has(.chat-body) {
+  padding-bottom: 14px;
+}
+.modal-chat .chat-body .chat-form:focus-within {
+  scroll-margin-block: 6px;
+}
+.modal-chat .chat-log:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chat-body .chat-skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.chat-body .chat-skip:focus {
+  position: absolute;
+  z-index: 3;
+  background: var(--panel);
+  padding: 8px;
+}
+@container chat-frame (max-height:232px) {
+  .modal-chat .chat-body:has(.chat-form:focus-within) .switch {
+    display: none;
+  }
+  .modal-chat .chat-body:has(.chat-form:focus-within) .chat-log {
+    min-height: 0;
+    padding-block: 0;
+  }
+}
+@container chat-frame (max-height:175px) {
+  .modal-chat .chat-body:has(.chat-form:focus-within) .chat-log {
+    display: none;
+  }
+  .modal-chat .dialog:has(.chat-form:focus-within) {
+    padding-bottom: 6px;
+  }
+}
+
+@media (max-width: 560px) {
+  :is(.modal-bag, .modal-shop) .dialog .switch.shelves button {
+    flex-direction: column;
+    font-size: 13px;
+    padding: 5px 1px;
+    gap: 2px;
+  }
+  :is(.modal-bag, .modal-shop) .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  :is(.modal-bag, .modal-shop) .search-toys {
+    grid-column: 1/-1;
+  }
+  :is(.modal-bag, .modal-shop) .product-card b {
+    font-size: 13px;
+  }
+  :is(.modal-bag, .modal-shop) .product-card:has(.copied) {
+    padding-bottom: 23px;
+  }
+  :is(.modal-bag, .modal-shop) .product {
+    padding: 8px;
+    gap: 6px;
+  }
+  :is(.modal-bag, .modal-shop) .product .price {
+    min-width: 65px;
+    padding: 5px;
+  }
+  .modal-guide .guide-actions {
+    gap: 4px;
+  }
+  .modal-guide .guide-actions .btn {
+    padding-inline: 9px;
+  }
+  .modal-guide .guide-copy p {
+    font-size: 15px;
+  }
+  .modal-about .reading h3 {
+    font-size: 17px;
+  }
+  .modal-profile .user-photo {
+    gap: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .modal-menu .menulist > * {
+    padding-inline: 3px;
+    gap: 8px;
+  }
+  .modal-menu .menulist img {
+    width: 29px;
+    height: 29px;
+  }
+  .modal-menu .switch button {
+    padding-inline: 2px;
+    gap: 4px;
+  }
+  .modal-menu .dialog .switch img {
+    width: 20px;
+    height: 20px;
+  }
+  .modal-bag .stock {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .modal-bag .stock img,
+  .modal-bag .stock .coins img {
+    width: 21px;
+  }
+  .modal-bag .stock .coins {
+    margin-right: 1px;
+  }
+  .modal-bag .spread .textbtn img {
+    width: 24px;
+    height: 24px;
+  }
+  .modal-shop .product > img {
+    width: 37px;
+  }
+  .modal-shop .shelves button {
+    letter-spacing: -0.25px;
+  }
+  :is(.modal-bag, .modal-shop) .filters select {
+    padding-inline: 2px;
+  }
+  .modal-social .dialog .soc-tools {
+    gap: 5px;
+  }
+  .modal-social .dialog .soc-tools .field {
+    padding-inline: 30px 2px;
+  }
+  .modal-social .dialog .soc-tools .soc-search img {
+    left: 6px;
+  }
+  .modal-profile .user-photo > img {
+    width: 66px;
+    height: 66px;
+  }
+}
+@media (max-height: 650px) {
+  .shade:not(.modal-games) .dialog .stack {
+    gap: 9px;
+  }
+  .modal-chat .chat-log {
+    padding: 7px;
+  }
+  .modal-chat .blank img {
+    width: 48px;
+  }
+  .modal-chat .chat-body .switch {
+    padding: 1px;
+  }
+  .modal-chat .twitch-chat {
+    height: 47dvh;
+  }
+  .modal-chat .chat-msg {
+    padding: 4px 8px;
+  }
+  .modal-guide .guide-copy p {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  :is(.modal-bag, .modal-shop) .fitting {
+    padding: 6px 10px;
+  }
+  :is(.modal-bag, .modal-shop) .fitting > img {
+    width: 64px;
+    height: 64px;
+  }
+  :is(.modal-bag, .modal-prize) .reward img {
+    width: 76px;
+    height: 76px;
+  }
+}
+@media (max-height: 500px) and (min-width: 500px) {
+  .modal-guide .guide-pages {
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    align-items: center;
+  }
+  .modal-guide .guide-actions {
+    grid-column: 1/-1;
+  }
+  .modal-guide .guide-copy h3 {
+    font-size: 17px;
+  }
+  .modal-guide .guide-copy {
+    gap: 4px;
+  }
+  .modal-profile .dialog,
+  .modal-prize .dialog,
+  .modal-chat .dialog {
+    max-width: 540px;
+  }
+  .modal-profile .user-photo > img {
+    width: 54px;
+    height: 54px;
+  }
+  .modal-profile .user-photo .stack {
+    flex-flow: row wrap;
+  }
+  .modal-prize .prize-body {
+    display: grid;
+    grid-template-columns: 42% minmax(0, 1fr);
+    align-items: center;
+  }
+  .modal-prize .reward {
+    grid-row: 1/3;
+  }
+  .modal-chat .blank img {
+    display: none;
+  }
+  .modal-chat .chat-body .switch {
+    font-size: 14px;
+  }
+  .modal-chat .blank {
+    gap: 2px;
+  }
+}

@@ -6,5 +6,9 @@ import '@fontsource/nunito/latin-900.css'
 import '@fontsource/nunito/cyrillic-900.css'
 import './main.css'
 import App from './App'
+import './responsive.css'
+import './dialogs-responsive.css'
+import './games/layout.css'
+import './hud.css'
 
 createRoot(document.getElementById('root')).render(<App />)

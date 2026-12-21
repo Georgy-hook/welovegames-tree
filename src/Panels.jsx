@@ -1,14 +1,22 @@
 import React, { useEffect, useRef } from 'react'
 import { ArrowLeft, ChevronRight, ExternalLink, Code2 } from 'lucide-react'
 import { art } from './session'
+import { PadSwitch } from './games/PadSwitch'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
   useEffect(() => {
     const before = document.activeElement,
       el = box.current
+    const background = [...el.parentElement.parentElement.children].filter(
+      (n) => n !== el.parentElement && !n.inert && !n.classList.contains('toast'),
+    )
     el.focus({ preventScroll: true })
+    if (kind === 'games' && el.matches(':focus-visible'))
+      el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
+    for (const node of background) node.inert = true
     function key(e) {
+      if (e.isComposing || e.defaultPrevented) return
       if (e.key === 'Escape') {
         e.preventDefault()
         close()
@@ -18,9 +26,15 @@ export function Modal({ title, close, kind, t, children }) {
         ...el.querySelectorAll(
           'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),summary,iframe',
         ),
-      ].filter((n) => n.getClientRects().length)
+      ].filter(
+        (n) =>
+          n.tabIndex >= 0 && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden',
+      )
       if (!all.length) return
-      if (e.shiftKey && (document.activeElement === all[0] || document.activeElement === el)) {
+      if (!el.contains(document.activeElement)) {
+        e.preventDefault()
+        all[e.shiftKey ? all.length - 1 : 0].focus()
+      } else if (e.shiftKey && (document.activeElement === all[0] || document.activeElement === el)) {
         e.preventDefault()
         all.at(-1).focus()
       } else if (!e.shiftKey && document.activeElement === all.at(-1)) {
@@ -31,6 +45,7 @@ export function Modal({ title, close, kind, t, children }) {
     document.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('keydown', key)
+      for (const node of background) node.inert = false
       before?.focus?.({ preventScroll: true })
     }
   }, [])
@@ -38,7 +53,7 @@ export function Modal({ title, close, kind, t, children }) {
     <div
       className={'shade modal-' + kind}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (e.target === e.currentTarget && !box.current?.querySelector('.wg-round')) close()
       }}
     >
       <section
@@ -83,6 +98,7 @@ export function Menu({ ctx }) {
           English
         </button>
       </div>
+      <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
       <nav className="menulist">
         <button onClick={ctx.shareLink}>
           <img src={art('link')} alt="" />

@@ -1,0 +1,701 @@
+/* Reserve one rectangle for the scene, separate from the controls and chat. */
+.game:not(.loading) {
+  --side: clamp(10px, 2.4vw, 48px);
+  --left-edge: calc(var(--safe-left, 0px) + var(--side));
+  --right-edge: calc(var(--safe-right, 0px) + var(--side));
+  --head: calc(var(--safe-top, 0px) + clamp(8px, 2.8dvh, 38px));
+  --bottom: calc(var(--safe-bottom, 0px) + clamp(9px, 2.4dvh, 35px));
+  --dock: 0px;
+  --right-zone: calc(var(--right-edge) + var(--dock));
+  --middle: calc((100% + var(--left-edge) - var(--right-zone)) / 2);
+  --lane: 106px;
+  --sky: calc(var(--head) + 71px);
+  --action-h: 76px;
+  --floor: calc(var(--bottom) + var(--action-h) + 52px);
+}
+.game.with-chat {
+  --chat-w: clamp(316px, 27vw, 374px);
+  --dock: calc(var(--chat-w) + 30px);
+  --right-edge: calc(var(--safe-right, 0px) + max(24px, var(--side)));
+}
+.game > .chat-dock {
+  right: var(--right-edge);
+  width: var(--chat-w);
+  bottom: calc(var(--safe-bottom, 0px) + 23px);
+  max-height: calc(100% - var(--sky) - var(--safe-bottom, 0px) - 48px);
+  overscroll-behavior: contain;
+}
+.game > .chat-dock :is(.chat-log, .twitch-chat) {
+  height: clamp(96px, min(43dvh, calc(100dvh - var(--sky) - 290px)), 590px);
+}
+.game > .chat-dock .chat-form input {
+  min-width: 0;
+}
+.game > .top {
+  left: var(--left-edge);
+  right: var(--right-edge);
+  gap: 6px;
+  margin: 0;
+}
+.game .identity,
+.game .userbar {
+  min-width: 0;
+}
+.game .identity {
+  display: flex;
+  flex-shrink: 0;
+}
+.game .top .tree-tabs {
+  position: relative;
+  left: auto;
+  top: auto;
+  translate: none;
+  margin-inline: auto;
+  flex-shrink: 0;
+}
+.game .top .identity {
+  flex: 1;
+}
+.game .top .userbar {
+  flex: 1;
+  justify-content: flex-end;
+  min-width: max-content;
+}
+.game .purse {
+  font-variant-numeric: tabular-nums;
+}
+.game .purse .coins {
+  gap: 3px;
+}
+.game .purse .coins img {
+  flex-shrink: 0;
+}
+.game > .view {
+  inset: var(--sky) calc(var(--right-zone) + var(--lane)) var(--floor)
+    calc(var(--left-edge) + var(--lane));
+  margin: 0;
+  overflow: clip;
+}
+.game .view .plant {
+  --tree-h: calc(var(--size) * 100cqh);
+  height: var(--tree-h);
+  width: min(calc(var(--size) * 80cqh), 99cqw);
+  max-width: none;
+  bottom: calc(1.7cqh + var(--page) * (96.5cqh - var(--tree-h)));
+}
+.game .gifts {
+  bottom: 0;
+}
+.game .view .winter-star {
+  left: 50%;
+  translate: -50% 0;
+}
+.game .view .replace-star:focus-visible {
+  outline-offset: -2px;
+  border-radius: 20%;
+}
+.game .view .replace-star::after,
+.game .view button.hanging::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  min-width: 32px;
+  min-height: 32px;
+  width: 100%;
+  height: 100%;
+}
+.game .view button.hanging:focus-visible {
+  border-radius: 50%;
+  z-index: 2;
+}
+.game .view[data-placing] .place {
+  touch-action: none;
+  transform: none;
+}
+.game .view[data-placing] .plant {
+  transition: none;
+}
+.game .place:focus-visible + .preview {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.game > :is(.growth, .actions, .place-help) {
+  left: var(--middle);
+}
+.game > .actions {
+  bottom: var(--bottom);
+}
+.game .actions .gamebtn {
+  min-height: var(--action-h);
+}
+.game .growth {
+  bottom: calc(var(--bottom) + var(--action-h) + 5px);
+}
+.game .date {
+  left: var(--left-edge);
+  bottom: var(--bottom);
+}
+.game .chat-button {
+  right: var(--right-edge);
+  bottom: var(--bottom);
+}
+.game .rail,
+.game .shortcut.hourly,
+.game .camera {
+  scale: 1;
+  translate: none;
+}
+.game .rail {
+  left: var(--left-edge);
+  top: var(--sky);
+  bottom: var(--floor);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(7px, 2.6dvh, 32px);
+}
+.game .shortcut {
+  width: var(--lane);
+}
+.game .shortcut.hourly,
+.game .camera {
+  right: var(--right-zone);
+  width: var(--lane);
+  justify-items: center;
+  top: var(--sky);
+}
+.game .camera {
+  top: calc(var(--sky) + (100% - var(--sky) - var(--floor)) * 0.56);
+  translate: 0 -50%;
+}
+.game .offline,
+.game .toast {
+  top: var(--sky);
+  max-width: calc(100% - var(--left-edge) - var(--right-edge));
+  overflow-wrap: anywhere;
+}
+.game .place-help {
+  bottom: var(--bottom);
+  gap: 10px;
+}
+.game .place-help button {
+  height: 44px;
+  width: 44px;
+}
+@media (max-width: 1440px) {
+  .game.with-chat .date {
+    display: none;
+  }
+}
+@media (max-width: 1180px) {
+  .game .userbar,
+  .game .identity {
+    gap: 8px;
+  }
+  .game .purse {
+    gap: 6px;
+    font-size: 17px;
+  }
+  .game .btn.market {
+    padding-inline: 3px;
+  }
+  .game .btn.market span,
+  .game .date {
+    display: none;
+  }
+  .game .tree-tabs button {
+    padding-inline: 10px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 1040px), (max-height: 700px) {
+  .game:not(.loading) {
+    --side: clamp(8px, 1.8vw, 16px);
+    --lane: 90px;
+    --action-h: 61px;
+    --floor: calc(var(--bottom) + var(--action-h) + 45px);
+  }
+  .game .shortcut span {
+    font-size: 13px;
+    min-width: 68px;
+    padding: 4px 6px;
+  }
+  .game .rail .shortcut img,
+  .game .hourly img {
+    width: clamp(45px, 7.8dvh, 76px);
+  }
+  .game .actions .gamebtn {
+    font-size: 17px;
+    padding-inline: 12px 19px;
+  }
+  .game .actions .gamebtn img {
+    width: 47px;
+    height: 47px;
+  }
+  .game .growth {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+  .game .chat-button {
+    min-width: 0;
+    height: var(--action-h);
+    padding-inline: 10px 17px;
+  }
+  .game .chat-button img {
+    width: 40px;
+    height: 40px;
+    margin-left: 0;
+  }
+}
+@media (max-width: 860px), (max-height: 700px) {
+  .game:not(.loading) {
+    --sky: calc(var(--head) + 58px);
+    --lane: 80px;
+  }
+  .game .top {
+    height: 44px;
+  }
+  .game .brand img,
+  .game .square,
+  .game .avatar {
+    width: 42px;
+    height: 42px;
+  }
+  .game .brand {
+    display: grid;
+  }
+  .game .tree-tabs button {
+    min-height: 35px;
+    font-size: 14px;
+    padding: 1px 7px;
+    gap: 4px;
+  }
+  .game .tree-tabs img {
+    width: 25px;
+    height: 25px;
+  }
+  .game .userbar,
+  .game .identity {
+    gap: 6px;
+  }
+  .game .btn.market {
+    min-height: 39px;
+    padding: 0 2px;
+  }
+  .game .market img {
+    width: 37px;
+    height: 37px;
+  }
+  .game .purse {
+    font-size: 15px;
+    gap: 4px;
+    height: 38px;
+  }
+  .game .purse .coins img {
+    width: 35px;
+    margin-right: -3px;
+  }
+  .game .purse svg {
+    width: 17px;
+    height: 17px;
+  }
+  .game .chat-button span {
+    display: none;
+  }
+  .game .shortcut span {
+    font-size: 12px;
+    min-width: 58px;
+    padding: 3px 5px;
+  }
+  .game .camera {
+    gap: 7px;
+  }
+  .game .camera button {
+    width: 42px;
+    height: 42px;
+  }
+}
+@media (max-width: 740px), (max-height: 560px) {
+  .game:not(.loading) {
+    --head: calc(var(--safe-top, 0px) + 7px);
+    --bottom: calc(var(--safe-bottom, 0px) + 7px);
+    --sky: calc(var(--head) + 52px);
+    --lane: 74px;
+    --action-h: 51px;
+    --floor: calc(var(--bottom) + var(--action-h) + 39px);
+  }
+  .game .growth {
+    font-size: 13px;
+    min-height: 28px;
+    gap: 5px;
+    padding: 3px 9px;
+  }
+  .game .growth img {
+    width: 17px;
+    height: 17px;
+  }
+  .game .growth span {
+    max-width: 135px;
+  }
+  .game .actions {
+    gap: 6px;
+  }
+  .game .actions .gamebtn {
+    padding: 4px 13px 0 8px;
+    gap: 4px;
+    font-size: 15px;
+  }
+  .game .actions .gamebtn img {
+    width: 35px;
+    height: 35px;
+    margin: -4px 0 0 -3px;
+  }
+  .game .actions strong {
+    font-size: 12px;
+    padding: 3px 4px;
+    min-width: 22px;
+  }
+  .game .chat-button {
+    height: 50px;
+    min-width: 0;
+    gap: 3px;
+    padding-inline: 5px 12px;
+    font-size: 13px;
+  }
+  .game .chat-button img {
+    width: 31px;
+    height: 31px;
+  }
+  .game .chat-button i {
+    width: 7px;
+    height: 7px;
+    margin: 0;
+  }
+  .game .purse svg {
+    display: none;
+  }
+  .game .identity .brand {
+    display: none;
+  }
+  .game .tree-tabs {
+    padding: 3px;
+  }
+  .game .top .tree-tabs button {
+    font-size: 13px;
+    padding: 2px 6px;
+  }
+  .game .purse {
+    font-size: 13px;
+  }
+  .game .rail {
+    gap: 6px;
+  }
+  .game .hourly img,
+  .game .rail .shortcut img {
+    width: 43px;
+  }
+  .game .place-help {
+    font-size: 14px;
+    padding: 4px 6px 4px 14px;
+  }
+}
+@media (max-height: 455px) {
+  .game:not(.loading) {
+    --side: 7px;
+    --head: calc(var(--safe-top, 0px) + 4px);
+    --bottom: calc(var(--safe-bottom, 0px) + 4px);
+    --action-h: 46px;
+  }
+  .game .rail .shortcut img,
+  .game .hourly img {
+    width: clamp(29px, 9.5dvh, 40px);
+  }
+  .game .rail {
+    gap: clamp(3px, 1.4dvh, 6px);
+  }
+  .game .shortcut span {
+    font-size: 11px;
+    padding: 2px 4px;
+  }
+  .game .camera {
+    top: auto;
+    bottom: var(--floor);
+    translate: none;
+    gap: 5px;
+  }
+  .game .camera button {
+    width: 40px;
+    height: 40px;
+  }
+  .game .actions .gamebtn {
+    font-size: 14px;
+  }
+  .game .chat-button {
+    height: 44px;
+  }
+  .game .place-help {
+    padding-block: 2px;
+  }
+}
+/* A portrait toolbar keeps both edges of the lower branches available to touch. */
+@media (max-width: 540px) and (min-height: 456px) {
+  .game:not(.loading) {
+    --side: clamp(6px, 2vw, 11px);
+    --head: calc(var(--safe-top, 0px) + clamp(6px, 1.8dvh, 20px));
+    --bottom: calc(var(--safe-bottom, 0px) + clamp(7px, 2dvh, 22px));
+    --row-y: calc(var(--head) + 99px);
+    --icon: clamp(38px, 7dvh, 62px);
+    --sky: calc(var(--row-y) + var(--icon) + 29px);
+    --action-h: clamp(49px, 7.6dvh, 65px);
+    --floor: calc(var(--bottom) + var(--action-h) + 60px);
+    --lane: 0px;
+    --tool: calc((100% - var(--left-edge) - var(--right-edge)) / 4);
+  }
+  .game .top .tree-tabs {
+    position: absolute;
+    left: 0;
+    top: 50px;
+    width: calc(100% - clamp(82px, 24vw, 108px));
+  }
+  .game .top .tree-tabs button {
+    flex: 1;
+    padding-inline: 1px;
+    font-size: clamp(13px, 3.8vw, 16px);
+    min-height: 36px;
+  }
+  .game .identity .brand {
+    display: grid;
+  }
+  .game .chat-button {
+    top: calc(var(--head) + 48px);
+    bottom: auto;
+    width: calc(clamp(82px, 24vw, 108px) - 5px);
+    height: 49px;
+    padding: 0 6px 3px;
+    gap: 3px;
+  }
+  .game .chat-button img {
+    width: 27px;
+    height: 27px;
+  }
+  .game .rail {
+    top: var(--row-y);
+    bottom: auto;
+    flex-direction: row;
+    width: calc(var(--tool) * 3);
+    gap: 0;
+    align-items: start;
+  }
+  .game .rail .shortcut {
+    flex: 1;
+  }
+  .game .shortcut.hourly {
+    top: var(--row-y);
+    width: var(--tool);
+  }
+  .game .rail .shortcut img,
+  .game .hourly img {
+    width: var(--icon);
+  }
+  .game .shortcut span {
+    font-size: clamp(11px, 3vw, 13px);
+    padding: 3px 4px;
+    min-width: 60px;
+  }
+  .game .shortcut .badge {
+    right: 10%;
+  }
+  .game .camera {
+    top: auto;
+    bottom: calc(var(--bottom) + var(--action-h) + 6px);
+    left: var(--left-edge);
+    right: var(--right-edge);
+    width: auto;
+    display: flex;
+    justify-content: space-between;
+    translate: none;
+    pointer-events: none;
+  }
+  .game .camera button {
+    pointer-events: auto;
+  }
+  .game .camera button:last-child {
+    margin-left: auto;
+  }
+  .game .growth {
+    bottom: calc(var(--bottom) + var(--action-h) + 10px);
+    min-height: 34px;
+    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 94px);
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .game .growth span {
+    min-width: 0;
+  }
+  .game .growth i {
+    margin: 0 1px;
+  }
+  .game .view:not([data-detail]) .plant {
+    --tree-h: min(calc(var(--size) * 100cqh), 163cqw);
+    bottom: calc((100cqh - var(--tree-h)) / 2);
+  }
+  .game .actions .gamebtn {
+    font-size: clamp(13px, 3.72vw, 18px);
+    padding-inline: 7px 12px;
+  }
+  .game .actions .gamebtn img {
+    width: clamp(25px, 8.5vw, 43px);
+    height: auto;
+  }
+  .game .actions strong {
+    font-size: clamp(11px, 3.2vw, 15px);
+  }
+  .game .place-help {
+    gap: 8px;
+  }
+}
+@media (max-width: 375px) {
+  .game .identity .brand {
+    display: none;
+  }
+  .game .top .tree-tabs img {
+    width: 21px;
+    height: 21px;
+  }
+  .game .actions .gamebtn {
+    font-size: 12px;
+    padding-inline: 6px 9px;
+  }
+  .game .actions .gamebtn img {
+    width: 23px;
+  }
+  .game .growth {
+    font-size: 12px;
+  }
+}
+@media (max-width: 620px) and (max-height: 455px) {
+  .game .top .tree-tabs img {
+    display: none;
+  }
+  .game .top .tree-tabs button {
+    font-size: 12px;
+  }
+  .game .purse {
+    font-size: 12px;
+  }
+  .game .actions .gamebtn {
+    padding-inline: 5px 9px;
+    font-size: 13px;
+  }
+  .game .actions .gamebtn img {
+    width: 26px;
+  }
+}
+
+/* Scale the glow with the crown so individual lights stay visible on small screens. */
+.game .winter-fir {
+  container-type: inline-size;
+}
+.game .winter-bulb {
+  box-shadow:
+    0 0 min(0.45cqw, 2px) min(0.22cqw, 1px) #fff689,
+    0 0 min(1.35cqw, 6px) min(0.67cqw, 3px) #ff9900,
+    0 0 min(3.8cqw, 17px) min(1.56cqw, 7px) #ff810088;
+}
+.game .view .preview {
+  width: clamp(20px, 11%, 70px);
+}
+.game .chat-dock:focus-within {
+  bottom: max(
+    calc(var(--safe-bottom) + 23px),
+    calc(100dvh - var(--available-height) - var(--visible-top, 0px) + 15px)
+  );
+  max-height: calc(var(--available-height) - var(--sky) - 48px);
+}
+@media (max-height: 510px) {
+  .game > .chat-dock .blank img {
+    display: none;
+  }
+  .game > .chat-dock .blank {
+    gap: 2px;
+    min-height: fit-content;
+  }
+}
+@media (max-width: 680px) and (max-height: 455px) {
+  .game .top .tree-tabs img {
+    display: none;
+  }
+}
+@media (max-width: 575px) and (max-height: 455px) {
+  .game .top .tree-tabs button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .game .btn.market,
+  .game .avatar,
+  .game .square {
+    width: 38px;
+    height: 38px;
+  }
+  .game .top .userbar {
+    gap: 4px;
+  }
+}
+
+.game .view[data-placing] ~ .toast {
+  top: auto;
+  bottom: calc(var(--bottom) + 68px);
+  left: var(--middle);
+  min-width: 0;
+  max-width: min(460px, calc(100% - var(--left-edge) - var(--right-zone) - 94px));
+  padding: 5px 9px;
+  font-size: 14px;
+}
+@media (max-width: 740px), (max-height: 560px) {
+  .game .view[data-placing] ~ .toast {
+    bottom: calc(var(--bottom) + 57px);
+    font-size: 12px;
+    padding: 4px 7px;
+  }
+}
+@media (max-width: 452px) and (max-height: 455px) {
+  .game:not(.loading) {
+    --sky: calc(var(--head) + 94px);
+    --lane: 67px;
+  }
+  .game .top .tree-tabs {
+    position: absolute;
+    left: 0;
+    top: 44px;
+    width: calc(100% - 85px);
+  }
+  .game .top .tree-tabs button {
+    flex: 1;
+    font-size: 13px;
+  }
+  .game .top .tree-tabs img {
+    display: block;
+  }
+  .game .chat-button {
+    top: calc(var(--head) + 44px);
+    bottom: auto;
+  }
+  .game .rail .shortcut img,
+  .game .hourly img {
+    width: 29px;
+  }
+  .game .rail {
+    gap: 3px;
+  }
+  .game .shortcut span {
+    font-size: 10px;
+  }
+  .game .camera {
+    gap: 3px;
+  }
+  .game .camera button {
+    width: 37px;
+    height: 37px;
+  }
+}

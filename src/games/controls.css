@@ -1,0 +1,66 @@
+.wg-pad.wg-cross {
+  --pad-unit: var(--key-size, 48px);
+  display: grid;
+  grid-template: repeat(3, var(--pad-unit)) / repeat(3, var(--pad-unit));
+  gap: 0;
+  box-sizing: border-box;
+  width: calc(3 * var(--pad-unit));
+  height: calc(3 * var(--pad-unit));
+  margin: 0;
+  padding: 0;
+  justify-self: center;
+  align-self: center;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.wg-cross .wg-key {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  border: 2px solid transparent;
+  border-radius: 30%;
+  background: var(--tile, #294367) padding-box;
+  box-shadow:
+    inset 0 2px #ffffff18,
+    inset 0 -3px #142c4f38;
+  color: var(--ink, white);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.wg-cross .wg-key svg {
+  display: block;
+  width: 57%;
+  height: 57%;
+  pointer-events: none;
+}
+.wg-cross [data-slot='0'] {
+  grid-area: 1 / 2;
+}
+.wg-cross [data-slot='1'] {
+  grid-area: 2 / 3;
+}
+.wg-cross [data-slot='2'] {
+  grid-area: 3 / 2;
+}
+.wg-cross [data-slot='3'] {
+  grid-area: 2 / 1;
+}
+.wg-cross [data-slot='action'] {
+  grid-area: 2 / 2;
+  background-color: #ffce55;
+  color: #482d19;
+}
+.wg-cross .wg-key:focus-visible {
+  outline: 2px solid var(--accent, #80ebdd);
+  outline-offset: -2px;
+}
+.wg-cross .wg-key:active {
+  background-color: var(--accent, #80ebdd);
+  color: var(--panel, #192e4e);
+  box-shadow: inset 0 2px #142c4f38;
+}

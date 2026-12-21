@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, RotateCcw, Timer } from 'lucide-react'
 import Match from './Match'
+import { Board } from './Board'
+import { PadSwitch } from './PadSwitch'
 import Snake from './Snake'
 import './games.css'
 
@@ -61,7 +63,7 @@ function useTime(end) {
 }
 
 const emptyCatalog = []
-export default function Games({ socket, lang, catalog = emptyCatalog }) {
+export default function Games({ socket, lang, catalog = emptyCatalog, pad, togglePad }) {
   const t = (ru, en) => (lang === 'ru' ? ru : en)
   const titles = [
     t('Найди пару', 'Matching pairs'),
@@ -138,14 +140,70 @@ export default function Games({ socket, lang, catalog = emptyCatalog }) {
     if (active.current && socket.connected) socket.emit('game:move', g.id, i, g.turn)
   }
   const index = kinds.indexOf(g?.kind)
+  const playing = !!g && !g.result && !g.starting && !g.searching
+  const panel = useRef(null)
+  const lastKind = useRef(null)
+  useEffect(() => {
+    // Return keyboard focus to the previous game when leaving a round.
+    if (!g && lastKind.current)
+      panel.current.querySelector('[data-kind="' + lastKind.current + '"]')?.focus()
+    if (g?.kind) lastKind.current = g.kind
+    if (g?.result) panel.current.querySelector('.wg-center button')?.focus()
+  }, [g?.kind, g?.result])
+  useEffect(() => {
+    function key(e) {
+      if (
+        e.code !== 'KeyG' ||
+        e.repeat ||
+        e.isComposing ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.defaultPrevented
+      )
+        return
+      e.preventDefault()
+      togglePad()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [togglePad])
   return (
-    <section className="wg-games">
+    <section
+      ref={panel}
+      className={
+        'wg-games' +
+        (g ? ' wg-session' : ' wg-menu') +
+        (playing ? ' wg-round' : '') +
+        (pad ? ' has-pad' : '')
+      }
+      data-game={g?.kind}
+    >
       {!online && <p role="status">{t('Ждём подключения…', 'Reconnecting…')}</p>}
       {!g ? (
         <>
-          <div className="wg-lobby">
+          <PadSwitch {...{ pad, togglePad, t }} />
+          <div
+            className="wg-lobby"
+            onKeyDown={(e) => {
+              if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
+              const options = [...e.currentTarget.querySelectorAll('.wg-choice')]
+              const columns = options[0].offsetTop === options[1].offsetTop ? 2 : 1
+              const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key]
+              if (!step) return
+              e.preventDefault()
+              options[options.indexOf(e.target) + step]?.focus()
+            }}
+          >
             {kinds.map((kind, i) => (
-              <button key={kind} className="wg-choice" disabled={!online} onClick={() => play(kind)}>
+              <button
+                key={kind}
+                data-kind={kind}
+                className="wg-choice"
+                disabled={!online}
+                onClick={() => play(kind)}
+              >
                 <img src={`/art/game${i + 1}.webp`} alt="" />
                 <span>
                   <strong>{titles[i]}</strong>
@@ -168,27 +226,30 @@ export default function Games({ socket, lang, catalog = emptyCatalog }) {
       ) : (
         <>
           <div className="wg-bar">
-            <button className="btn soft" onClick={leave}>
-              <ArrowLeft size={17} /> {t('Игры', 'Games')}
+            <button className="btn soft wg-back-button" aria-label={t('Игры', 'Games')} onClick={leave}>
+              <ArrowLeft size={20} /> <span>{t('Игры', 'Games')}</span>
             </button>
             <strong>{titles[index]}</strong>
-            {g.end && !g.result && g.kind !== 'snow' ? <Clock g={g} /> : <span />}
+            {g.end && !g.result && g.kind !== 'snow' && <Clock g={g} />}
+            <PadSwitch {...{ pad, togglePad, t }} compact />
           </div>
-          {g.result ? (
-            <Result {...{ g, t, online, play }} />
-          ) : g.starting ? (
-            <p>{t('Готовим поле…', 'Setting up…')}</p>
-          ) : g.kind === 'memory' ? (
-            <Memory {...{ g, move, t }} faces={faces.current} />
-          ) : g.kind === 'snake' ? (
-            <SnakeRound {...{ g, move, t }} faces={faces.current} />
-          ) : g.kind === 'match' ? (
-            <Match {...{ g, move, t }} catalog={faces.current} />
-          ) : g.searching ? (
-            <Search {...{ g, t }} />
-          ) : (
-            <Duel {...{ g, move, t }} />
-          )}
+          <div className="wg-stage">
+            {g.result ? (
+              <Result {...{ g, t, online, play }} />
+            ) : g.starting ? (
+              <p>{t('Готовим поле…', 'Setting up…')}</p>
+            ) : g.kind === 'memory' ? (
+              <Memory {...{ g, move, t, pad }} faces={faces.current} />
+            ) : g.kind === 'snake' ? (
+              <SnakeRound {...{ g, move, t, pad }} faces={faces.current} />
+            ) : g.kind === 'match' ? (
+              <Match {...{ g, move, t, pad }} catalog={faces.current} />
+            ) : g.searching ? (
+              <Search {...{ g, t }} />
+            ) : (
+              <Duel {...{ g, move, t, pad }} />
+            )}
+          </div>
         </>
       )}
     </section>
@@ -268,13 +329,19 @@ function Result({ g, t, online, play }) {
   )
 }
 
-function Memory({ g, move, t, faces }) {
+function Memory({ g, move, t, faces, pad }) {
   return (
     <>
-      <p>
+      <p className="wg-stats">
         {t('Пары', 'Pairs')} {g.pairs}/8 · {t('Ходы', 'Moves')} {g.tries}
       </p>
-      <div className="wg-grid wg-memory">
+      <Board
+        columns={4}
+        t={t}
+        pad={pad}
+        className="wg-grid wg-memory"
+        aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
+      >
         {g.cards.map((v, i) => (
           <button
             key={i}
@@ -292,11 +359,11 @@ function Memory({ g, move, t, faces }) {
             <img key={v} alt="" draggable="false" src={v ? faces[v - 1].image : '/art/card.webp'} />
           </button>
         ))}
-      </div>
+      </Board>
       <small>
         {t(
-          'Открывайте по две карточки. Каждая пара стоит 2 монеты, весь набор — 30.',
-          'Turn over two cards at a time. Earn 2 coins per pair or 30 for all eight.',
+          'Нажмите на две карточки или выберите их стрелками и Enter.',
+          'Tap two cards or use the arrow keys and Enter.',
         )}
       </small>
     </>
@@ -318,11 +385,23 @@ function Search({ g, t }) {
   )
 }
 
-function Duel({ g, move, t }) {
+function Duel({ g, move, t, pad }) {
   useEffect(() => {
     function key(e) {
-      if (!e.repeat && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey)
+      if (
+        !e.repeat &&
+        !e.defaultPrevented &&
+        !e.isComposing &&
+        /^[1-9]$/.test(e.key) &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        g.target >= 0 &&
+        !g.missed
+      ) {
+        e.preventDefault()
         move(Number(e.key) - 1)
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -336,10 +415,20 @@ function Duel({ g, move, t }) {
         </b>
         <span>{g.rival || t('Бот', 'Bot')}</span>
       </div>
-      <div className="wg-grid wg-snow">
+      <Board
+        columns={3}
+        t={t}
+        pad={pad}
+        className="wg-grid wg-snow"
+        aria-label={t('Снежки, поле 3 на 3', 'Snowballs, 3 by 3 board')}
+      >
         {Array.from({ length: 9 }, (_, i) => (
           <button
             key={i}
+            data-key={i + 1}
+            aria-label={
+              (g.target === i && !g.missed ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (i + 1)
+            }
             className={g.target === i && !g.missed ? 'wg-target' : ''}
             onClick={() => g.target >= 0 && !g.missed && move(i)}
           >
@@ -352,8 +441,8 @@ function Duel({ g, move, t }) {
             )}
           </button>
         ))}
-      </div>
-      <p aria-live="polite">
+      </Board>
+      <p className="wg-feedback" aria-live="polite">
         {g.turn}/12 ·{' '}
         {g.missed
           ? t('Мимо!', 'Miss!')
@@ -366,10 +455,7 @@ function Duel({ g, move, t }) {
                 : t('Приготовьтесь…', 'Get ready…')}
       </p>
       <small>
-        {t(
-          'Нажмите на мишень или клавишу 1–9. За попадание 2 монеты, за победу ещё 8.',
-          'Tap the target or press 1–9. Earn 2 coins per hit and 8 more for a win.',
-        )}
+        {t('Нажмите на мишень или клавишу от 1 до 9.', 'Tap the target or press a number from 1 to 9.')}
       </small>
     </>
   )

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
 import { Art, Avatar, Genes, Lookup, Mini, Timer } from './Common'
 import { hybrid, matches } from './directory'
@@ -308,6 +308,7 @@ export default function Lab({
   )
   const [id, select] = useState(peer || groups[mode][0]?.player.id)
   const [picking, setPicking] = useState(false)
+  const recipient = useRef(null)
   const active = groups[mode].length
     ? mode
     : incoming.length
@@ -322,6 +323,7 @@ export default function Lab({
   )
   const { player, offer } = options[index] || {}
   function choose(id, tab = active) {
+    if (picking) recipient.current?.focus()
     select(id)
     setMode(tab)
     setPicking(false)
@@ -360,6 +362,7 @@ export default function Lab({
           </button>
         )}
         <button
+          ref={recipient}
           className="soc-person"
           disabled={busy}
           onClick={() => setPicking(!picking)}

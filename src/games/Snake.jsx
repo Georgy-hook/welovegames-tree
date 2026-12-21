@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
+import { directionOf, VirtualPad } from './Controls'
 
-const arrows = [ArrowUp, ArrowRight, ArrowDown, ArrowLeft]
-const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'KeyW', 'KeyD', 'KeyS', 'KeyA']
 const col = (cell) => cell % 12
 const row = (cell) => Math.floor(cell / 12)
 const delta = (a, b) => ((b - a + 18) % 12) - 6
@@ -60,27 +59,35 @@ function Joint({ g, i, cell, grew }) {
   )
 }
 
-export default function Snake({ g, move, t, faces, ready }) {
+export default function Snake({ g, move, t, faces, ready, pad }) {
   const swipe = useRef(null)
   const snack = faces[g.count]
   const bonus = g.value === 5
   useEffect(() => {
     function key(e) {
-      const dir = keys.indexOf(e.code)
-      if (dir < 0 || e.altKey || e.ctrlKey || e.metaKey) return
+      const dir = directionOf(e)
+      if (dir < 0) return
       e.preventDefault()
-      if (!e.repeat) move(dir % 4)
+      if (!e.repeat) move(dir)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [move])
   function turn(e) {
-    if (!swipe.current) return
-    const dx = e.clientX - swipe.current.x,
-      dy = e.clientY - swipe.current.y
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 14) return
-    move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0)
-    swipe.current = null
+    const start = swipe.current
+    if (!start || e.pointerId !== start.id) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    const major = Math.max(Math.abs(dx), Math.abs(dy))
+    const minor = Math.min(Math.abs(dx), Math.abs(dy))
+    if (major < 13 || (major < 27 && major < minor * 1.2)) return
+    // Keep tracking an L-shaped swipe without submitting the straight portions twice.
+    const dir = bearing(Math.abs(dx) > Math.abs(dy) ? dx : 0, dy)
+    if (dir !== start.last) move(dir)
+    swipe.current = { id: start.id, x: e.clientX, y: e.clientY, last: dir }
+  }
+  function release(e) {
+    if (swipe.current?.id === e.pointerId) swipe.current = null
   }
   return (
     <>
@@ -93,74 +100,58 @@ export default function Snake({ g, move, t, faces, ready }) {
           <img alt="" src="/art/coin.webp" /> +{g.earned}
         </span>
       </div>
-      <div
-        className="wg-snake"
-        onPointerDown={(e) => {
-          if (!e.isPrimary) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          swipe.current = { x: e.clientX, y: e.clientY }
-        }}
-        onPointerMove={turn}
-        onPointerCancel={() => (swipe.current = null)}
-        onPointerUp={() => (swipe.current = null)}
-      >
-        <div className="wg-rink" style={{ '--tick': g.interval + 'ms' }}>
-          <div key={g.tick % 2}>
-            {g.body.map((cell, i) => (
-              <Joint key={i} {...{ g, i, cell }} grew={g.grew} />
-            ))}
+      <div className="wg-playfield">
+        <div
+          className="wg-snake"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || swipe.current) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          }}
+          onPointerMove={turn}
+          onPointerCancel={release}
+          onLostPointerCapture={release}
+          onPointerUp={(e) => {
+            turn(e)
+            release(e)
+          }}
+        >
+          <div className="wg-rink" style={{ '--tick': g.interval + 'ms' }}>
+            <div key={g.tick % 2}>
+              {g.body.map((cell, i) => (
+                <Joint key={i} {...{ g, i, cell }} grew={g.grew} />
+              ))}
+            </div>
+            <span
+              key={'food' + g.count}
+              className={'wg-food' + (bonus ? ' bonus' : '')}
+              style={position(g.food)}
+            >
+              <img alt={snack.name} src={snack.image} draggable="false" />
+              {bonus && <Sparkles size={16} aria-hidden />}
+            </span>
+            {g.grew && (
+              <span className="wg-food wg-bite" style={position(g.lastFood)}>
+                <img alt="" src={faces[g.count - 1].image} draggable="false" />
+              </span>
+            )}
+            {g.count > 0 && (
+              <span className="wg-score-float" key={'earn' + g.count} style={position(g.lastFood)}>
+                +{g.count % 3 === 0 ? 5 : 3}
+              </span>
+            )}
           </div>
-          <span
-            key={'food' + g.count}
-            className={'wg-food' + (bonus ? ' bonus' : '')}
-            style={position(g.food)}
-          >
-            <img alt={snack.name} src={snack.image} draggable="false" />
-            {bonus && <Sparkles size={16} aria-hidden />}
-          </span>
-          {g.grew && (
-            <span className="wg-food wg-bite" style={position(g.lastFood)}>
-              <img alt="" src={faces[g.count - 1].image} draggable="false" />
-            </span>
-          )}
-          {g.count > 0 && (
-            <span className="wg-score-float" key={'earn' + g.count} style={position(g.lastFood)}>
-              +{g.count % 3 === 0 ? 5 : 3}
-            </span>
+          {ready > 0 && (
+            <strong className="wg-countdown">
+              {t('Старт через ', 'Starting in ')}
+              {ready}
+            </strong>
           )}
         </div>
-        {ready > 0 && (
-          <strong className="wg-countdown">
-            {t('Старт через ', 'Starting in ')}
-            {ready}
-          </strong>
-        )}
       </div>
-      <div className="wg-pad">
-        {[3, 0, 2, 1].map((i) => {
-          const Icon = arrows[i]
-          return (
-            <button
-              key={i}
-              className="btn soft"
-              aria-label={t(['Вверх', 'Вправо', 'Вниз', 'Влево'], ['Up', 'Right', 'Down', 'Left'])[i]}
-              onPointerDown={(e) => {
-                if (e.isPrimary && e.button === 0) move(i)
-              }}
-              onClick={(e) => {
-                if (e.detail === 0) move(i)
-              }}
-            >
-              <Icon />
-            </button>
-          )
-        })}
-      </div>
+      {pad && <VirtualPad t={t} onDirection={move} />}
       <small>
-        {t(
-          'Смахивайте по льду или жмите стрелки. Можно пройти сквозь край. За каждый третий смайлик дают 5 монет.',
-          'Swipe on the ice or use arrow keys. You can cross the edges. Every third snack earns 5 coins.',
-        )}
+        {t('Свайпы по льду, стрелки или WASD.', 'Swipe on the ice, use arrow keys or WASD.')}
       </small>
     </>
   )

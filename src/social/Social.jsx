@@ -24,8 +24,9 @@ const Board = memo(function Board({
   online,
   toggle,
   find,
+  limit,
+  setLimit,
 }) {
-  const [limit, setLimit] = useState(30)
   const ranked = useMemo(() => rank(players, board), [players, board])
   const mine = ranked.find((row) => row.player.id === self)
   const hits = useMemo(() => find(query), [find, query])
@@ -98,7 +99,14 @@ const Board = memo(function Board({
             </button>
           ))}
           {rows.length > limit && (
-            <button className="btn soft" onClick={() => setLimit((n) => n + 30)}>
+            <button
+              className="btn soft"
+              onClick={(event) => {
+                const list = event.currentTarget.parentElement
+                setLimit((n) => n + 30)
+                requestAnimationFrame(() => list.querySelectorAll('[data-player]')[limit]?.focus())
+              }}
+            >
               {t('Показать ещё', 'Show more')}
             </button>
           )}
@@ -125,6 +133,10 @@ const Board = memo(function Board({
 function GiftPicker({ me, t, busy, toy, send, now }) {
   const [selected, select] = useState(null)
   const item = me.items.find((i) => i.id === selected)
+  const action = useRef(null)
+  useEffect(() => {
+    if (selected) action.current?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
   if (!me.items.length)
     return <small>{t('За игрушками загляните в магазин.', 'Visit the shop to get ornaments.')}</small>
   return (
@@ -162,7 +174,7 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
           {toy(item).name} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
         </span>
       )}
-      <button className="btn" disabled={!item || busy} onClick={() => send(item)}>
+      <button ref={action} className="btn" disabled={!item || busy} onClick={() => send(item)}>
         {item ? t('Отправить подарок', 'Send gift') : t('Выберите игрушку', 'Choose an ornament')}
       </button>
     </>
@@ -171,6 +183,10 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
 
 function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
   const [panel, setPanel] = useState('')
+  const options = useRef(null)
+  useEffect(() => {
+    if (panel) options.current?.scrollIntoView({ block: 'nearest' })
+  }, [panel])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const next = Math.min(...[me.stealAt, me.giftsReset].filter((date) => date > now))
@@ -258,7 +274,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
             </button>
           </div>
           {panel === 'gift' && (
-            <div className="soc-box">
+            <div ref={options} className="soc-box">
               <GiftPicker
                 {...{ me, t, busy, toy, now }}
                 send={(i) => send({ type: 'give', id: i.id }, t('Подарок отправлен!', 'Gift sent!'))}
@@ -266,7 +282,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
             </div>
           )}
           {panel === 'steal' && (
-            <div className="soc-box">
+            <div ref={options} className="soc-box">
               <span>
                 {t(
                   'Забрать у соседа случайную игрушку? Следующая кража через три часа.',
@@ -315,6 +331,10 @@ export default function Social({
   const [inLab, setLab] = useState(initial === 'offers')
   const [query, search] = useState('')
   const [online, toggle] = useState(false)
+  const [limit, setLimit] = useState(30)
+  useEffect(() => {
+    setLimit(30)
+  }, [online, query, board])
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const container = useRef(null)
@@ -444,7 +464,10 @@ export default function Social({
           }}
         />
       ) : (
-        <Board {...{ players, t, board, query, search, inspect, online, toggle, find }} self={me.id} />
+        <Board
+          {...{ players, t, board, query, search, inspect, online, toggle, find, limit, setLimit }}
+          self={me.id}
+        />
       )}
     </section>
   )

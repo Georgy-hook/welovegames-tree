@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { art, fallback } from './session'
 import { collectionIndex, stacks } from './collection'
@@ -22,6 +22,7 @@ function Rarity({ entry, t }) {
 export function Toy({ entry, size = 56 }) {
   return (
     <img
+      loading="lazy"
       src={entry?.image || art('toy1')}
       draggable={false}
       width={size}
@@ -70,6 +71,8 @@ function Filters({ t, shelf, shop }) {
         <Pic name="find" />
         <input
           type="search"
+          enterKeyHint="search"
+          autoComplete="off"
           value={query}
           onChange={(e) => search(e.target.value)}
           maxLength={50}
@@ -97,7 +100,7 @@ function Filters({ t, shelf, shop }) {
         onChange={(e) => order(e.target.value)}
         aria-label={t('Сортировка', 'Sort by')}
       >
-        <option value="default">{t('Сперва WLG', 'WLG first')}</option>
+        <option value="default">{t('WLG вверху', 'WLG first')}</option>
         <option value="asc">{t('Дешевле', 'Cheapest')}</option>
         <option value="desc">{t('Дороже', 'Priciest')}</option>
       </select>
@@ -240,6 +243,29 @@ export function Inventory({ ctx, initial }) {
     [busy, wait] = useState(false)
   const item = me.items.find((i) => i.id === id),
     entry = lookup(item)
+  const detail = useRef(null)
+  const keep = useRef(null)
+  const grid = useRef(null)
+  const previous = useRef(null)
+  useLayoutEffect(() => {
+    if (item) {
+      previous.current = item.id
+      const next = confirm ? keep.current : detail.current
+      next?.focus({ preventScroll: true })
+      next?.scrollIntoView({ block: confirm ? 'nearest' : 'start' })
+    } else if (previous.current) {
+      const row = Array.from(grid.current?.querySelectorAll('[data-item]') || []).find(
+        (el) => el.dataset.item === previous.current,
+      )
+      const next =
+        row ||
+        grid.current?.querySelector('button') ||
+        grid.current?.closest('.dialog')?.querySelector('.shelves button')
+      next?.focus({ preventScroll: true })
+      next?.scrollIntoView({ block: 'nearest' })
+      previous.current = null
+    }
+  }, [item?.id, confirm])
   async function change(type) {
     if (busy) return
     wait(true)
@@ -258,7 +284,9 @@ export function Inventory({ ctx, initial }) {
   return item ? (
     <div className="stack">
       <button
+        ref={detail}
         className="textbtn"
+        disabled={busy}
         onClick={() => {
           select(null)
           ask(false)
@@ -279,8 +307,8 @@ export function Inventory({ ctx, initial }) {
               ? t('Снять с ёлки и продать?', 'Take this off your tree and sell it?')
               : t('Продать одну игрушку?', 'Sell one ornament?')}
           </p>
-          <div className="row">
-            <button className="btn soft grow" onClick={() => ask(false)}>
+          <div className="sale-choice">
+            <button ref={keep} disabled={busy} className="btn soft grow" onClick={() => ask(false)}>
               {t('Оставить', 'Keep')}
             </button>
             <button className="btn danger grow" disabled={busy} onClick={() => change('sell')}>
@@ -291,7 +319,7 @@ export function Inventory({ ctx, initial }) {
       ) : (
         <>
           {!shared && (
-            <button className="btn" onClick={() => choose(item)}>
+            <button className="btn" disabled={busy} onClick={() => choose(item)}>
               {item.x === null ? (
                 <>
                   <Pic name="my-tree" />
@@ -329,7 +357,7 @@ export function Inventory({ ctx, initial }) {
             )}
           </button>
           {shared && <small>{t('Оригинал останется у вас.', 'You keep the original.')}</small>}
-          <button className="textbtn center" onClick={() => ask(true)}>
+          <button className="textbtn center" disabled={busy} onClick={() => ask(true)}>
             {t('Продать за', 'Sell for')} <Coins value={Math.floor(entry.price / 2)} />
           </button>
         </>
@@ -368,12 +396,13 @@ export function Inventory({ ctx, initial }) {
           {(me.items.length > 6 || shelf.query || shelf.filter !== 'all') && (
             <Filters t={t} shelf={shelf} />
           )}
-          <div className="products">
+          <div className="products" ref={grid}>
             {slots.map(({ item: i, count }) => {
               const e = lookup(i)
               return (
                 <button
                   key={i.id}
+                  data-item={i.id}
                   className="product-card"
                   onClick={() => {
                     ask(false)
@@ -424,7 +453,7 @@ export function Prize({ ctx, item }) {
   const { t, lookup, choose, open, shared } = ctx,
     e = lookup(item)
   return (
-    <div className="stack">
+    <div className="stack prize-body">
       <div className="reward prize">
         <Toy entry={e} size={124} />
         <h3>{e.name}</h3>

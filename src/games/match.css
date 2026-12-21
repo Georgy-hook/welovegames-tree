@@ -51,6 +51,8 @@
   border-color: color-mix(in srgb, var(--tone) 52%, var(--tile));
 }
 .wg-match button span {
+  /* Falling sprites cross other cells. The button below the pointer owns the tap. */
+  pointer-events: none;
   width: 100%;
   height: 100%;
   display: grid;
@@ -70,8 +72,12 @@
   font-size: 14px;
   min-height: 4.1em;
 }
+.match-result {
+  /* Feedback should never push the board away from the player's finger. */
+  min-height: 1.35em;
+  color: var(--gold);
+}
 .match-note b {
-  margin-right: 6px;
   display: inline-block;
 }
 @media (max-width: 420px) {
@@ -108,4 +114,12 @@
 .wg-grid.wg-match img {
   width: 85%;
   height: 85%;
+}
+
+/* A touch selection stays visible even when the pad itself owns focus. */
+.wg-games .wg-grid > button:is(:focus, [data-cursor]) {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
 }

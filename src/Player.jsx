@@ -24,6 +24,7 @@ export function Profile({ ctx }) {
   const input = useRef()
   async function save(e) {
     e.preventDefault()
+    if (busy || name.trim().length < 2) return
     wait(true)
     try {
       await act({ type: 'profile', name, avatar })
@@ -54,12 +55,17 @@ export function Profile({ ctx }) {
       <div className="row user-photo">
         <img alt="" src={(avatar ?? me.avatar) || art('avatar')} />
         <div className="stack">
-          <button type="button" className="textbtn" onClick={() => input.current.click()}>
+          <button
+            type="button"
+            className="textbtn"
+            disabled={busy}
+            onClick={() => input.current.click()}
+          >
             <Upload size={19} />
             {t('Загрузить фото', 'Upload photo')}
           </button>
           {(avatar ?? me.avatar) && (
-            <button type="button" className="textbtn" onClick={() => pick('')}>
+            <button type="button" className="textbtn" disabled={busy} onClick={() => pick('')}>
               {t('Убрать фото', 'Remove photo')}
             </button>
           )}
@@ -78,6 +84,8 @@ export function Profile({ ctx }) {
         <input
           className="field"
           placeholder={me.name}
+          autoComplete="nickname"
+          enterKeyHint="done"
           required
           minLength={2}
           maxLength={24}
@@ -150,8 +158,8 @@ export function Guide({ ctx: { t, open, me } }) {
     [
       t('Заработайте монеты', 'Earn coins'),
       t(
-        'Сыграйте в пары, снежки, змейку или «Смайлопад». На выигрыш можно купить подкормку, смайлики и даже новую верхушку.',
-        'Play Pairs, Snowballs, Snake or Emote Rush. Spend your coins on plant food, emotes or a new tree topper.',
+        'Сыграйте в любую мини-игру. Нажмите на джойстик, чтобы показать или скрыть кнопки. На выигрыш купите подкормку или смайлик.',
+        'Pick any mini-game. Tap the joystick to show or hide the controls. Spend your winnings on plant food or an emote.',
       ),
     ],
     [
@@ -166,11 +174,13 @@ export function Guide({ ctx: { t, open, me } }) {
     localStorage.setItem('guide-' + me.id, '1')
   }, [])
   return (
-    <div className="stack">
+    <div className="stack guide-pages">
       <img className="guide" src={'/guide/' + t('', 'en-') + (page + 1) + '.gif'} alt={tips[page][0]} />
-      <h3>{tips[page][0]}</h3>
-      <p>{tips[page][1]}</p>
-      <div className="spread">
+      <div className="guide-copy" aria-live="polite" aria-atomic="true">
+        <h3>{tips[page][0]}</h3>
+        <p>{tips[page][1]}</p>
+      </div>
+      <div className="spread guide-actions">
         <button className="textbtn" onClick={() => (page ? go(page - 1) : open(null))}>
           {page ? t('Назад', 'Back') : t('Пропустить', 'Skip')}
         </button>
@@ -183,9 +193,10 @@ export function Guide({ ctx: { t, open, me } }) {
   )
 }
 
-export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
+export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatState } }) {
   const [picking, setPicker] = useState(false)
   const field = useRef(null)
+  const picker = useRef(null)
   const emotes = useMemo(() => {
     const map = new Map()
     for (const entry of catalog) {
@@ -212,15 +223,25 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
       )
     })
   }
-  const [twitch, tab] = useState(location.search.includes('stream=1')),
-    [draft, input] = useState(''),
-    [pending, wait] = useState(false)
+  const { twitch, tab, draft, input, pending, wait } = chatState
   const log = useRef()
   const follow = useRef(true)
   useEffect(() => {
+    if (picking && !twitch) picker.current?.querySelector('button:not(:disabled)')?.focus()
+  }, [picking, twitch])
+  useEffect(() => {
     const el = log.current
-    if (el && follow.current) el.scrollTop = el.scrollHeight
-  }, [chat, twitch])
+    if (el && follow.current && !picking) el.scrollTop = el.scrollHeight
+  }, [chat, twitch, picking])
+  useEffect(() => {
+    const el = log.current
+    if (!el || !window.ResizeObserver) return
+    const resize = new ResizeObserver(() => {
+      if (el.clientHeight && follow.current) el.scrollTop = el.scrollHeight
+    })
+    resize.observe(el)
+    return () => resize.disconnect()
+  }, [twitch])
   async function send(e) {
     e.preventDefault()
     if (!draft.trim() || pending) return
@@ -228,14 +249,24 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
     try {
       follow.current = true
       await act({ type: 'chat', text: draft })
-      input('')
+      // Keep any text entered while waiting for the server.
+      input((current) => (current === draft ? '' : current))
     } catch {
     } finally {
       wait(false)
     }
   }
   return (
-    <div className="stack">
+    <div
+      className="stack chat-body"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && picking && !twitch && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          setPicker(false)
+          field.current?.focus()
+        }
+      }}
+    >
       <div className="switch">
         <button
           aria-pressed={!twitch}
@@ -273,13 +304,18 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
         </>
       ) : (
         <>
+          <button type="button" className="chat-skip textbtn" onClick={() => field.current?.focus()}>
+            {t('К полю сообщения', 'Jump to message field')}
+          </button>
           <section
             ref={log}
             className="chat-log"
             role="log"
+            aria-label={t('Сообщения игроков', 'Player messages')}
+            tabIndex={0}
             onScroll={(e) => {
               const el = e.currentTarget
-              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+              if (el.clientHeight) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
             }}
           >
             {!chat.length && (
@@ -301,13 +337,19 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
             ))}
           </section>
           {picking && (
-            <div className="emote-grid">
+            <div
+              ref={picker}
+              className="emote-grid"
+              role="group"
+              aria-label={t('Выберите смайлик', 'Choose an emote')}
+            >
               {[...emotes].map(([code, entry]) => (
                 <button
                   type="button"
                   key={code}
                   title={code}
                   aria-label={code}
+                  disabled={draft.trimEnd().length + code.length + (draft.trimEnd() ? 2 : 1) > 200}
                   onClick={() => append(code)}
                 >
                   <img alt="" src={entry.image} onError={fallback} />
@@ -322,13 +364,18 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
                 type="button"
                 aria-expanded={picking}
                 aria-label={t('Смайлики', 'Emotes')}
-                onClick={() => setPicker(!picking)}
+                onClick={() => {
+                  setPicker(!picking)
+                  if (picking) field.current?.focus()
+                }}
               >
                 <img alt="" src={art('face')} />
               </button>
             )}
             <input
               ref={field}
+              enterKeyHint="send"
+              autoComplete="off"
               className="field"
               aria-label={t('Сообщение', 'Message')}
               placeholder={t('Сообщение…', 'Message…')}
@@ -339,6 +386,9 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
             <button
               className="btn"
               disabled={pending || !draft.trim()}
+              onPointerDown={(e) => {
+                if (document.activeElement === field.current) e.preventDefault()
+              }}
               aria-label={t('Отправить', 'Send')}
             >
               <Send size={20} />

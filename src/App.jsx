@@ -9,6 +9,8 @@ import GamePanel from './games/Games'
 import Scene from './Scene'
 import { Hourly, LocalTime } from './Clock'
 import './winter.css'
+import { useVirtualPad } from './games/PadSwitch'
+import { watchViewport } from './viewport'
 const Games = React.memo(GamePanel)
 
 function usePreference(key, initial) {
@@ -22,6 +24,8 @@ function usePreference(key, initial) {
   ]
 }
 export default function App() {
+  useEffect(watchViewport, [])
+  const { pad, togglePad } = useVirtualPad()
   const [lang, language] = usePreference('lang', 'ru'),
     [lighting, change] = usePreference('theme', 'night')
   const t = (ru, en) => (lang === 'ru' ? ru : en)
@@ -39,6 +43,13 @@ export default function App() {
   const [socialTitle, setSocialTitle] = useState('')
   const stream = new URLSearchParams(location.search).get('stream') === '1'
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
+  // Dock and popup share one in-memory draft, even while a send is pending.
+  const [draft, input] = useState('')
+  const [chatBusy, setChatBusy] = useState(false)
+  const [twitch, tab] = useState(stream)
+  useEffect(() => {
+    input('')
+  }, [data?.me?.id])
   const [modal, show] = useState({}),
     [shared, group] = useState(stream),
     [guest, view] = useState(null)
@@ -60,12 +71,19 @@ export default function App() {
     show({ kind, extra })
   }
   useEffect(() => {
-    const resize = () => {
-      if (innerWidth <= 1040) pin(false)
+    const wide = window.matchMedia('(min-width: 1041px)')
+    function resize() {
+      if (wide.matches && kind === 'chat') {
+        show({})
+        pin(true)
+      } else if (!wide.matches && pinned) {
+        pin(false)
+        if (!kind && !selected) show({ kind: 'chat' })
+      }
     }
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
+    wide.addEventListener('change', resize)
+    return () => wide.removeEventListener('change', resize)
+  }, [pinned, kind, selected])
   function choose(i) {
     show({})
     view(null)
@@ -185,6 +203,9 @@ export default function App() {
   }
   const ctx = {
     ...data,
+    chatState: { draft, input, twitch, tab, pending: chatBusy, wait: setChatBusy },
+    pad,
+    togglePad,
     shareLink,
     t,
     lang,
@@ -209,7 +230,10 @@ export default function App() {
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
-    games: [t('Мини-игры', 'Mini-games'), <Games socket={socket} lang={lang} catalog={catalog} />],
+    games: [
+      t('Мини-игры', 'Mini-games'),
+      <Games socket={socket} lang={lang} catalog={catalog} pad={pad} togglePad={togglePad} />,
+    ],
     social: [
       socialTitle ||
         (extra === 'offers' ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors')),
