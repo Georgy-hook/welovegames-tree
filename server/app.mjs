@@ -42,11 +42,14 @@ async function convertAvatar(data) {
 // Token buckets are keyed by user, so opening extra tabs cannot raise action limits.
 function limiter() {
   const entries = new Map()
-  function allow(key, burst, seconds) {
+  function allow(key, burst, seconds, response) {
     const time = Date.now()
     const old = entries.get(key)
     const left = old ? Math.min(burst, old.left + (((time - old.time) / 1000) * burst) / seconds) : burst
-    if (left < 1) return false
+    if (left < 1) {
+      response?.set('Retry-After', String(Math.ceil(((1 - left) * seconds) / burst)))
+      return false
+    }
     entries.set(key, { left: left - 1, time })
     return true
   }
@@ -172,8 +175,9 @@ export function createGameServer({
   app.post('/api/session', (req, res) => {
     let id = store.session(token(req))
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip)
-    if (!local && !allow('session:' + req.ip, 120, 60)) return res.status(429).json({ error: 'RATE' })
-    if (!id && !local && !allow('register:' + req.ip, 20, 600))
+    if (!local && !allow('session:' + req.ip, 120, 60, res))
+      return res.status(429).json({ error: 'RATE' })
+    if (!id && !local && !allow('register:' + req.ip, 20, 600, res))
       return res.status(429).json({ error: 'RATE' })
     if (!id) id = login(req, res)
     // The browser receives fresh roster and history snapshots on socket connect.

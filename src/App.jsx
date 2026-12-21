@@ -20,7 +20,7 @@ import TreeInfo from './tree/TreeInfo'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
-import { Hourly, LocalTime } from './Clock'
+import { Hourly, LocalTime, RetryButton } from './Clock'
 import './winter.css'
 import MusicButton from './music/MusicButton'
 import { useVirtualPad } from './games/PadSwitch'
@@ -69,7 +69,7 @@ export default function App() {
       say('')
     }
   }
-  const { data, socket, status, act } = useSession(t, notify)
+  const { data, socket, status, act, retryAt, retry } = useSession(t, notify)
   const systemReduced = useReducedMotion()
   const [motion, setMotion] = usePreference('motion', ['on', 'off'])
   const [paradeMode, setParadeMode] = usePreference('paradeMode', ['normal', 'often', 'rare', 'off'])
@@ -250,36 +250,28 @@ export default function App() {
     }
   }, [selected, activeItem])
   usePanelHistory(!!kind || !!activeItem || !!topperChoice, !kind && !!activeItem, () => select(null))
-  const loadingFailed = status === 'failed' || status === 'rate'
-  if (!data)
+  if (!data) {
+    const message = {
+      loading: t('Зажигаем гирлянды…', 'Turning on the lights…'),
+      waiting: t(
+        'Нет сети. Подключимся, когда она появится.',
+        'You’re offline. We’ll reconnect when you’re back online.',
+      ),
+      retrying: t('Сервер не ответил. Пробуем ещё раз…', 'No reply from the server. Retrying…'),
+      rate: t('Слишком много входов из вашей сети.', 'Too many connections from your network.'),
+      failed: t('Не удалось войти. Проверьте подключение.', 'Could not connect. Check your connection.'),
+    }[status]
     return (
       <main className={'game loading ' + lighting}>
         <div className="loading-panel">
           <img alt="" src={hud('fir-icon')} />
           <h1>{t('Ёлки чата', 'Chat Trees')}</h1>
-          {loadingFailed ? (
-            <>
-              <p role="alert">
-                {status === 'rate'
-                  ? t(
-                      'Слишком много входов. Подождите пару минут.',
-                      'Too many attempts. Wait a few minutes.',
-                    )
-                  : t(
-                      'Сервер не ответил. Проверьте подключение.',
-                      'No reply from the server. Check your connection.',
-                    )}
-              </p>
-              <button className="btn" onClick={() => location.reload()}>
-                {t('Повторить подключение', 'Reconnect')}
-              </button>
-            </>
-          ) : (
-            <p role="status">{t('Зажигаем гирлянды…', 'Turning on the lights…')}</p>
-          )}
+          <p role={status === 'failed' || status === 'rate' ? 'alert' : 'status'}>{message}</p>
+          {status !== 'loading' && <RetryButton due={retryAt} retry={retry} t={t} />}
         </div>
       </main>
     )
+  }
   function visit(id) {
     if (id === me.id) return showTree(false)
     return fetchGuest(id)

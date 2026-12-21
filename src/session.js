@@ -37,6 +37,8 @@ function actionId() {
 export function useSession(t, notify) {
   const [data, set] = useState(null),
     [status, connect] = useState('loading')
+  const [retryAt, setRetryAt] = useState(0)
+  const retry = useRef(null)
   const socket = useRef(null)
   const onNotice = useRef(null)
   onNotice.current = (kind) => {
@@ -53,8 +55,9 @@ export function useSession(t, notify) {
     let active = true
     const startRequest = window.wlgSession
     delete window.wlgSession
-    const controller = startRequest?.controller ?? new AbortController()
-    const deadline = startRequest?.timeout ?? setTimeout(() => controller.abort(), 12000)
+    let controller, retryTimer
+    let attempts = 0
+    let blockedUntil = 0
     let baseline = Date.now() - performance.now()
     const correctClock = () => {
       const wall = Date.now() - performance.now()
@@ -88,18 +91,44 @@ export function useSession(t, notify) {
         }
         return next
       })
-    async function start() {
+    function resume() {
+      start()
+    }
+    function recover() {
+      if (!active) return
+      if (navigator.onLine === false) {
+        connect('waiting')
+        window.addEventListener('online', resume, { once: true })
+      } else if (attempts < 2) {
+        connect('retrying')
+        const delay = attempts === 0 ? 1500 : 4000
+        attempts++
+        retryTimer = setTimeout(resume, delay + Math.random() * 1000)
+      } else connect('failed')
+    }
+    async function start(preload) {
+      if (!active || controller || socket.current || Date.now() < blockedUntil) return
+      clearTimeout(retryTimer)
+      window.removeEventListener('online', resume)
+      connect('loading')
+      controller = preload?.controller ?? new AbortController()
+      const deadline = preload?.timeout ?? setTimeout(() => controller.abort(), 12000)
       try {
-        const early = await startRequest?.response
-        if (startRequest && !early) throw Error()
+        const early = await preload?.response
+        if (preload && !early) throw Error()
         const res =
           early?.response ??
           (await fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal }))
+        if (!active) return
         if (res.status === 429) {
-          if (active) connect('rate')
+          const seconds = Number(res.headers.get('Retry-After'))
+          blockedUntil = Number.isSafeInteger(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : 0
+          setRetryAt(blockedUntil)
+          connect('rate')
           return
         }
-        if (!res.ok) throw Error()
+        if (res.status === 408 || res.status >= 500) return recover()
+        if (!res.ok) return connect('failed')
         const initial = await res.json()
         if (!active) return
         baseline = Date.now() - performance.now()
@@ -146,19 +175,28 @@ export function useSession(t, notify) {
         )
         s.on('chat', (message) => set((old) => ({ ...old, chat: [...old.chat.slice(-49), message] })))
       } catch {
-        if (active) connect('failed')
+        recover()
       } finally {
         clearTimeout(deadline)
+        controller = null
       }
     }
-    start()
+    retry.current = () => {
+      attempts = 0
+      start()
+    }
+    start(startRequest)
     return () => {
       active = false
+      retry.current = null
+      clearTimeout(retryTimer)
+      window.removeEventListener('online', resume)
       clearInterval(skewCheck)
       window.removeEventListener('focus', correctClock)
-      controller.abort()
+      controller?.abort()
       socket.current?.removeAllListeners()
       socket.current?.disconnect()
+      socket.current = null
     }
   }, [])
   async function act(payload) {
@@ -188,7 +226,7 @@ export function useSession(t, notify) {
       throw e
     }
   }
-  return { data, status, socket: socket.current, act }
+  return { data, status, socket: socket.current, act, retryAt, retry: () => retry.current?.() }
 }
 export const hud = (name) => '/hud/' + name + '.webp'
 export const art = (name) => '/art/' + name + '.webp'

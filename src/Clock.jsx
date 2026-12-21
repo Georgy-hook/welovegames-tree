@@ -28,6 +28,17 @@ function useClock(due) {
   }, [due])
   return now
 }
+export function RetryButton({ due, retry, t }) {
+  const now = useClock(due)
+  return (
+    <button className="btn" onClick={retry} disabled={now < due}>
+      {now < due
+        ? t('Повторить через ', 'Retry in ') + clock(due - now)
+        : t('Повторить подключение', 'Reconnect')}
+    </button>
+  )
+}
+
 export function Hourly({ due, gift, waiting, notify, t }) {
   const now = useClock(due)
   const ready = now >= due
