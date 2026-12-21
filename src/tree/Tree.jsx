@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Star } from 'lucide-react'
+import { preload } from 'react-dom'
 import pine from '../../node_modules/@dgreenheck/ez-tree/src/lib/assets/leaves/pine_color.png'
 import { growth } from './growth'
 import './tree.css'
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
 
-const Silhouette = React.memo(function Silhouette({ model, day }) {
+export const Silhouette = React.memo(function Silhouette({ model, day }) {
   const boughs = [...model.branches].sort((a, b) => Math.cos(a.yaw) - Math.cos(b.yaw))
   return (
     <>
@@ -43,8 +43,10 @@ const Silhouette = React.memo(function Silhouette({ model, day }) {
   )
 })
 
-export default function Tree({ tree: { seed, height, color, secondary, species }, day }) {
+function Tree({ tree: { seed, height, color, secondary, species }, day }) {
+  preload(pine, { as: 'image', fetchPriority: 'high' })
   const canvas = useRef(null)
+  const [delayed, setDelayed] = useState(false)
   const [view, setView] = useState()
   const [ready, setReady] = useState(false)
   const model = useMemo(
@@ -60,8 +62,10 @@ export default function Tree({ tree: { seed, height, color, secondary, species }
       setView(null)
       return
     }
+    const fallbackTimer = setTimeout(() => setDelayed(true), 180)
     const lost = () => {
       if (!disposed) {
+        clearTimeout(fallbackTimer)
         setView(null)
         node.removeEventListener('webglcontextlost', lost)
         active?.dispose()
@@ -72,13 +76,17 @@ export default function Tree({ tree: { seed, height, color, secondary, species }
     import('./view')
       .then(({ createView }) => {
         if (!disposed) {
-          active = createView(node, context, lost, () => setReady(true))
+          active = createView(node, context, lost, () => {
+            clearTimeout(fallbackTimer)
+            setReady(true)
+          })
           setView(active)
         }
       })
       .catch(lost)
     node.addEventListener('webglcontextlost', lost)
     return () => {
+      clearTimeout(fallbackTimer)
       disposed = true
       node.removeEventListener('webglcontextlost', lost)
       active?.dispose()
@@ -91,11 +99,17 @@ export default function Tree({ tree: { seed, height, color, secondary, species }
   return (
     <div className="winter-fir" aria-hidden="true">
       <canvas ref={canvas} hidden={view === null} />
-      {(!view || !ready) && <Silhouette model={model} day={day} />}
+      {(view === null || (!ready && delayed)) && <Silhouette model={model} day={day} />}
       {model.bulbs.map(({ x, y, size }, i) => (
         <i className="winter-bulb" key={i} style={{ left: x + '%', top: y + '%', width: size + '%' }} />
       ))}
-      <Star className="winter-star" fill="#ffdc40" stroke="#fff4b1" strokeWidth={1.3} />
     </div>
   )
 }
+
+const appearance = ['seed', 'height', 'color', 'secondary', 'species']
+export default React.memo(
+  Tree,
+  (previous, next) =>
+    previous.day === next.day && appearance.every((key) => previous.tree[key] === next.tree[key]),
+)

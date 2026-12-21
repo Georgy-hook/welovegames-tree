@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, Heart, Ruler, X, Check, Users, Scan, ZoomIn } from 'lucide-react'
+import { ArrowUp, ArrowDown, X, Check, Scan, ZoomIn } from 'lucide-react'
 import Tree from './tree/Tree'
 import { anchor, reach } from './tree/attachments'
 import { art, meter } from './session'
@@ -7,7 +7,7 @@ import { Toy } from './Items'
 
 const limit = (n, min, max) => Math.max(min, Math.min(max, n))
 
-export default function Scene({ ctx }) {
+function Scene({ ctx }) {
   const { me, world, open, day, act, lookup, shared, guest, selected, choose, t, notify } = ctx
   const tree = guest || (shared ? { ...world, color: 'green', seed: 30814134, species: 'fir' } : me)
   const { height } = tree
@@ -111,6 +111,18 @@ export default function Scene({ ctx }) {
         >
           <div className="ground" />
           <Tree tree={tree} day={day} />
+          {own && !selected ? (
+            <button
+              className="winter-star replace-star"
+              onClick={() => open('bag', 'tops')}
+              title={t('Сменить верхушку', 'Change topper')}
+              aria-label={t('Сменить верхушку', 'Change topper')}
+            >
+              <img alt="" src={art('top-' + (tree.topper || 'gold'))} />
+            </button>
+          ) : (
+            <img alt="" className="winter-star" src={art('top-' + (tree.topper || 'gold'))} />
+          )}
           <div className="gifts">
             <img src={art('gift')} alt="" />
             <img src={art('gift')} alt="" />
@@ -120,7 +132,7 @@ export default function Scene({ ctx }) {
             const { x, y } = anchor(i, height),
               e = lookup(i)
             const attrs = {
-              className: 'hanging',
+              className: 'hanging' + (e.key.startsWith('twitch_') ? ' emote-bauble' : ''),
               style: {
                 left: x * 100 + '%',
                 top: y * 100 + '%',
@@ -149,7 +161,9 @@ export default function Scene({ ctx }) {
                 onClick={(e) => place(e.detail ? point(e) : cursor)}
               />
               <div
-                className="hanging preview"
+                className={
+                  'hanging preview' + (selected.key.startsWith('twitch_') ? ' emote-bauble' : '')
+                }
                 style={{ left: cursor.x * 100 + '%', top: cursor.y * 100 + '%' }}
               >
                 <Toy entry={lookup(selected)} />
@@ -182,17 +196,17 @@ export default function Scene({ ctx }) {
         <div className="growth glass">
           <span>{guest ? guest.name : shared ? 'WELOVEGAMES' : stage}</span>
           <i />
-          <Ruler size={17} />
+          <img src={art('ruler')} alt="" />
           {meter(height, t)}
           <i />
           {shared ? (
             <>
-              <Users size={17} />
+              <img src={art('friend')} alt="" />
               {world.contribution}
             </>
           ) : (
             <>
-              <Heart size={17} fill="#ff7891" color="#ff9eae" />
+              <img src={art('love')} alt="" />
               {tree.votes}
             </>
           )}
@@ -211,3 +225,17 @@ export default function Scene({ ctx }) {
     </>
   )
 }
+
+// Socket.IO also carries chat and leaderboard updates. They don't move any ornaments.
+export default React.memo(
+  Scene,
+  ({ ctx: a }, { ctx: b }) =>
+    a.me === b.me &&
+    a.shared === b.shared &&
+    (!a.shared || a.world === b.world) &&
+    a.guest === b.guest &&
+    a.selected === b.selected &&
+    a.day === b.day &&
+    a.catalog === b.catalog &&
+    a.lang === b.lang,
+)

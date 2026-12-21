@@ -1,102 +1,55 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Check,
-  ChevronRight,
-  Coins,
-  Gift,
-  Hand,
-  Heart,
-  Inbox,
-  Ruler,
-  Search,
-  Sprout,
-  Syringe,
-  TreePine,
-  Users,
-} from 'lucide-react'
+import { useMemo, useRef, useState, useEffect, useCallback, memo } from 'react'
+import { ArrowLeft, ChevronRight, Check } from 'lucide-react'
+import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
+import { directory, rank, matches } from './directory'
+import Lab from './Lab'
+import { stacks, priority } from '../collection'
+import { fallback } from '../session'
 import './social.css'
 
 const tabs = [
-  ['height', Ruler, 'Высота', 'Height'],
-  ['votes', Heart, 'Голоса', 'Votes'],
-  ['contribution', Sprout, 'Вклад', 'Points'],
-  ['offers', Inbox, 'Обмен', 'Offers'],
+  ['height', 'ruler', 'Высота', 'Height'],
+  ['votes', 'love', 'Голоса', 'Votes'],
+  ['contribution', 'sprout', 'Вклад', 'Points'],
 ]
 
-function Avatar({ player, t }) {
-  const fallback = '/art/avatar.webp'
-  return (
-    <span className="soc-avatar">
-      <img
-        alt=""
-        loading="lazy"
-        src={player.avatar || fallback}
-        onError={(e) => {
-          if (e.currentTarget.getAttribute('src') !== fallback) e.currentTarget.src = fallback
-        }}
-      />
-      {player.online && <i role="img" aria-label={t('В сети', 'Online')} />}
-    </span>
-  )
-}
-
-function Genes({ tree, t }) {
-  const species = { fir: t('Пихта', 'Fir'), spruce: t('Ель', 'Spruce'), pine: t('Сосна', 'Pine') }
-  const colors = {
-    green: t('зелёная', 'green'),
-    orange: t('оранжевая', 'orange'),
-    violet: t('фиолетовая', 'violet'),
-    blue: t('голубая', 'blue'),
+const Board = memo(function Board({
+  players,
+  self,
+  t,
+  board,
+  query,
+  search,
+  inspect,
+  online,
+  toggle,
+  find,
+}) {
+  const [limit, setLimit] = useState(30)
+  const ranked = useMemo(() => rank(players, board), [players, board])
+  const mine = ranked.find((row) => row.player.id === self)
+  const hits = useMemo(() => find(query), [find, query])
+  const rows = useMemo(() => matches(ranked, hits, online), [ranked, hits, online])
+  const art = tabs.find(([key]) => key === board)[1]
+  function score(player) {
+    return (
+      <span className="soc-score">
+        <Art name={art} size={23} />
+        {board === 'contribution' && '+'}
+        {player[board]}
+        {board === 'height' && t(' см', ' cm')}
+      </span>
+    )
   }
   return (
-    <span>
-      {species[tree.species]} · {colors[tree.color]}
-      {tree.secondary && <> + {colors[tree.secondary]}</>}
-    </span>
-  )
-}
-
-function Timer({ until }) {
-  const [now, setNow] = useState(Date.now)
-  const left = Math.max(0, Math.ceil((until - now) / 1000))
-  useEffect(() => {
-    if (!left) return
-    const id = setTimeout(() => setNow(Date.now()), 1000)
-    return () => clearTimeout(id)
-  }, [left, now])
-  const parts = [Math.floor(left / 60) % 60, left % 60]
-  if (left >= 3600) parts.unshift(Math.floor(left / 3600))
-  return parts.map((n) => String(n).padStart(2, '0')).join(':')
-}
-
-function Board({ players, me, t, board, query, search, inspect, limit, showMore }) {
-  const needle = query.trim().toLowerCase()
-  let rank = 0
-  const rows = [...players]
-    .sort((a, b) => b[board] - a[board] || a.id.localeCompare(b.id))
-    .map((player, index, list) => {
-      if (!index || list[index - 1][board] !== player[board]) rank = index + 1
-      return { player, rank }
-    })
-    .filter(({ player }) => player.name.toLowerCase().includes(needle))
-  const Icon = tabs.find(([key]) => key === board)[1]
-  const label = t('Найти по нику', 'Find a player')
-
-  return (
     <>
-      <label className="soc-search">
-        <Search size={18} />
-        <input
-          className="field"
-          type="search"
-          aria-label={label}
-          placeholder={label}
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-      </label>
+      <div className="soc-tools">
+        <Lookup {...{ query, search, t }} />
+        <button aria-pressed={online} onClick={() => toggle(!online)}>
+          <Art name="friend" size={27} />
+          {t('В сети', 'Online')}
+        </button>
+      </div>
       {board === 'contribution' && (
         <small>
           {t(
@@ -105,53 +58,69 @@ function Board({ players, me, t, board, query, search, inspect, limit, showMore 
           )}
         </small>
       )}
-      <div className="soc-list">
-        {rows.slice(0, limit).map(({ player, rank }) => (
-          <button
-            key={player.id}
-            data-player={player.id}
-            className="soc-row"
-            onClick={() => inspect(player.id)}
-          >
-            <span className="soc-rank" data-rank={rank}>
-              {rank}
-            </span>
-            <Avatar player={player} t={t} />
-            <span className="soc-name">{player.name}</span>
-            {player.id === me.id && <small>{t('вы', 'you')}</small>}
-            <span className="soc-score">
-              <Icon size={16} />
-              {board === 'contribution' && '+'}
-              {player[board]}
-              {board === 'height' && t(' см', ' cm')}
-            </span>
-            <ChevronRight className="soc-chevron" size={16} />
-          </button>
-        ))}
-        {rows.length > limit && (
-          <button className="btn soft" onClick={showMore}>
-            {t('Показать ещё', 'Show more')}
-          </button>
-        )}
-      </div>
-      {!rows.length ? (
-        <div className="soc-empty" role="status">
-          {t('Ник не найден. Попробуйте часть имени.', 'No match. Try part of the name.')}
+      {mine && (
+        <button className="soc-own" onClick={() => inspect(self)}>
+          <Art name="cup" size={46} />
+          <b>
+            {t('Ваше место', 'Your rank')} · {mine.place}
+          </b>
+          {score(mine.player)}
+        </button>
+      )}
+      {rows.length ? (
+        <div key={board + query + online} className="soc-list">
+          {rows.slice(0, limit).map(({ player, place }) => (
+            <button
+              key={player.id}
+              data-player={player.id}
+              className="soc-row"
+              data-place={place}
+              onClick={() => inspect(player.id)}
+            >
+              <span className="soc-rank">
+                {place <= 3 ? <img alt={'№ ' + place} src={'/art/medal' + place + '.webp'} /> : place}
+              </span>
+              <Avatar player={player} t={t} />
+              <span className="soc-grow">
+                <b>{player.name}</b>
+                <small>
+                  {player.id === self ? (
+                    t('Это вы', 'You')
+                  ) : player.twitchName ? (
+                    '@' + player.twitchName
+                  ) : (
+                    <Genes tree={player} t={t} />
+                  )}
+                </small>
+              </span>
+              {score(player)}
+              <ChevronRight className="soc-chevron" size={16} />
+            </button>
+          ))}
+          {rows.length > limit && (
+            <button className="btn soft" onClick={() => setLimit((n) => n + 30)}>
+              {t('Показать ещё', 'Show more')}
+            </button>
+          )}
         </div>
       ) : (
-        players.length === 1 && (
-          <div className="soc-empty">
-            <Users />
-            {t(
-              'Пока здесь только вы. Позовите друзей в игру!',
-              'Just you so far. Invite friends to play!',
-            )}
-          </div>
-        )
+        <div className="soc-empty">
+          <Art name="find" size={55} />
+          {t('Ник не найден', 'No match')}
+          <button
+            className="soc-link"
+            onClick={() => {
+              search('')
+              toggle(false)
+            }}
+          >
+            {t('Показать всех', 'Show everyone')}
+          </button>
+        </div>
       )}
     </>
   )
-}
+})
 
 function GiftPicker({ me, t, busy, toy, send, now }) {
   const [selected, select] = useState(null)
@@ -164,22 +133,29 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
         {t('Подарков осталось', 'Gifts left')} · {me.giftsReset <= now ? 3 : me.giftsLeft}
       </small>
       <div className="soc-toys">
-        {me.items.map((i) => {
-          const name = toy(i).name + (i.x != null ? t(' (на ёлке)', ' (on tree)') : '')
-          return (
-            <button
-              key={i.id}
-              title={name}
-              aria-label={name}
-              aria-pressed={i === item}
-              disabled={busy}
-              onClick={() => select(i.id)}
-            >
-              <img alt="" src={toy(i).image} loading="lazy" />
-              {i.x != null && <TreePine size={14} />}
-            </button>
+        {stacks(me.items)
+          .sort(
+            (a, b) =>
+              priority(toy(a.item)) - priority(toy(b.item)) ||
+              Number(a.item.x != null) - Number(b.item.x != null),
           )
-        })}
+          .map(({ item: i, count }) => {
+            const name = toy(i).name + (i.x != null ? t(' (на ёлке)', ' (on tree)') : '')
+            return (
+              <button
+                key={i.id}
+                title={name}
+                aria-label={name}
+                aria-pressed={i === item}
+                disabled={busy}
+                onClick={() => select(i.id)}
+              >
+                <img alt="" src={toy(i).image} loading="lazy" onError={fallback} />
+                {i.x != null && <img className="gift-placed" alt="" src="/art/my-tree.webp" />}
+                {count > 1 && <b className="copies">×{count}</b>}
+              </button>
+            )
+          })}
       </div>
       {item && (
         <span>
@@ -193,160 +169,7 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
   )
 }
 
-function OfferForm({ me, t, busy, send }) {
-  const [price, setPrice] = useState('0')
-  if (!me.syringes)
-    return (
-      <small>
-        {t(
-          'Для обмена нужен шприц. Его можно купить в магазине.',
-          'Get a syringe at the shop to offer your genes.',
-        )}
-      </small>
-    )
-  return (
-    <form
-      className="soc-box"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (price && !busy) send(Number(price))
-      }}
-    >
-      <div className="soc-inline">
-        <Genes tree={{ ...me, secondary: null }} t={t} />
-        <span className="soc-score">
-          <Syringe size={16} />
-          −1
-        </span>
-      </div>
-      <small>
-        {t(
-          'Предложение действует час. Если сосед не согласится, шприц вернётся.',
-          'Offers last an hour. You get your syringe back if they decline.',
-        )}
-      </small>
-      <label className="soc-inline">
-        {t('Цена в монетах', 'Price in coins')}
-        <input
-          className="field"
-          aria-label={t('Цена в монетах от 0 до 9999', 'Price in coins from 0 to 9999')}
-          inputMode="numeric"
-          pattern="[0-9]{1,4}"
-          required
-          value={price}
-          onFocus={(e) => e.target.select()}
-          onChange={(e) => {
-            if (/^[0-9]{0,4}$/.test(e.target.value)) setPrice(e.target.value)
-          }}
-        />
-      </label>
-      <button disabled={busy || !price} className="btn">
-        {price && !Number(price)
-          ? t('Предложить бесплатно', 'Offer for free')
-          : t('Предложить гены', 'Offer genes')}
-      </button>
-    </form>
-  )
-}
-
-function Offers({ me, players, t, inspect, run, busy, offers }) {
-  if (!offers.length)
-    return (
-      <div className="soc-empty">
-        <Inbox size={32} />
-        <b>{t('Предложений пока нет', 'No offers yet')}</b>
-        <small>
-          {t(
-            'Выберите соседа в рейтинге и предложите ему гены своей ёлки.',
-            'Pick a player in the rankings to offer your tree’s genes.',
-          )}
-        </small>
-      </div>
-    )
-  return (
-    <div className="soc-list">
-      {[...offers]
-        .sort((a, b) => Number(a.from === me.id) - Number(b.from === me.id))
-        .map((o) => {
-          const incoming = o.to === me.id
-          const other = players.find((p) => p.id === (incoming ? o.from : o.to))
-          const short = o.price - me.coins
-          return (
-            <div key={o.id} className="soc-box">
-              <div className="soc-inline">
-                <small>{incoming ? t('От', 'From') : t('Кому', 'To')}</small>
-                {other && (
-                  <button className="soc-link" onClick={() => inspect(other.id)}>
-                    <span className="soc-name">{other.name}</span>
-                    <ArrowUpRight size={16} />
-                  </button>
-                )}
-                {o.expires && (
-                  <small>
-                    <Timer until={o.expires} />
-                  </small>
-                )}
-              </div>
-              <div className="soc-inline">
-                <Genes tree={o} t={t} />
-                <span className="soc-score">
-                  <Coins size={16} />
-                  {o.price}
-                </span>
-              </div>
-              {incoming && (
-                <small>
-                  {t('После обмена', 'Your tree after the trade')} ·{' '}
-                  <Genes
-                    t={t}
-                    tree={{
-                      species: o.species,
-                      color: me.color,
-                      secondary: o.color !== me.color ? o.color : null,
-                    }}
-                  />
-                </small>
-              )}
-              {incoming && short > 0 && (
-                <small>
-                  {t('Не хватает монет', 'Coins needed')} · {short}
-                </small>
-              )}
-              <div className="soc-actions">
-                {incoming && (
-                  <button
-                    className="btn"
-                    disabled={busy || short > 0}
-                    onClick={() =>
-                      run({ type: 'accept', id: o.id }, t('Гены получены!', 'Genes received!'))
-                    }
-                  >
-                    {o.price ? t('Купить за ', 'Buy for ') + o.price : t('Принять', 'Accept')}
-                  </button>
-                )}
-                <button
-                  className="btn soft"
-                  disabled={busy}
-                  onClick={() =>
-                    run(
-                      { type: 'decline', id: o.id },
-                      incoming
-                        ? t('Вы отказались', 'Offer declined')
-                        : t('Предложение отменено', 'Offer withdrawn'),
-                    )
-                  }
-                >
-                  {incoming ? t('Отказаться', 'Decline') : t('Отозвать предложение', 'Withdraw offer')}
-                </button>
-              </div>
-            </div>
-          )
-        })}
-    </div>
-  )
-}
-
-function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
+function Profile({ me, player, t, busy, run, visit, toy, inbox, lab }) {
   const [panel, setPanel] = useState('')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -360,7 +183,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
   if (!player) return <div className="soc-empty">{t('Игрок не найден', 'Player not found')}</div>
   const target = player.id
   const voted = me.voted.includes(target)
-  const pending = me.offers.filter((o) => o.from === target || o.to === target)
+  const pending = me.offers.filter((o) => o.from === target)
   const toggle = (key) => setPanel(panel === key ? '' : key)
   const send = async (data, message) => {
     if (await run({ ...data, target }, message)) setPanel('')
@@ -371,7 +194,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
     <>
       <div className="soc-profile">
         <Avatar player={player} t={t} />
-        <div>
+        <div className="soc-bio">
           <strong>{player.name}</strong>
           {player.twitchName && <small>Twitch · {player.twitchName}</small>}
           <small>
@@ -379,13 +202,14 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
             <Genes tree={player} t={t} />
           </small>
         </div>
+        <Mini {...player} />
       </div>
       <div className="soc-stats">
-        {tabs.slice(0, 3).map(([key, Icon, ru, en]) => (
+        {tabs.slice(0, 3).map(([key, art, ru, en]) => (
           <div key={key}>
             <small>{t(ru, en)}</small>
             <span className="soc-score">
-              <Icon size={16} />
+              <Art name={art} />
               {key === 'contribution' && '+'}
               {player[key]}
               {key === 'height' && t(' см', ' cm')}
@@ -394,7 +218,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
         ))}
       </div>
       <button className="btn" onClick={() => visit(target)}>
-        <TreePine size={19} />
+        <Art name="fir-icon" />
         {t('Посмотреть ёлку', 'View tree')}
       </button>
       {target !== me.id && (
@@ -405,7 +229,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
               disabled={busy || voted}
               onClick={() => send({ type: 'vote' }, t('Голос учтён!', 'Vote counted!'))}
             >
-              <Heart size={17} fill={voted ? 'currentColor' : 'none'} />
+              <Art name="love" />
               {voted ? t('Голос отдан', 'Voted') : t('Голосовать', 'Vote')}
             </button>
             <button
@@ -414,7 +238,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
               aria-expanded={panel === 'gift'}
               onClick={() => toggle('gift')}
             >
-              <Gift size={17} />
+              <Art name="gift" />
               {t('Подарить', 'Give gift')}
               {giftWait && <Timer until={me.giftsReset} />}
             </button>
@@ -424,17 +248,12 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
               aria-expanded={panel === 'steal'}
               onClick={() => toggle('steal')}
             >
-              <Hand size={17} />
+              <Art name="steal" />
               {t('Украсть', 'Steal')}
               {stealWait && <Timer until={me.stealAt} />}
             </button>
-            <button
-              className="btn soft"
-              disabled={busy}
-              aria-expanded={panel === 'genes'}
-              onClick={() => (pending.some((o) => o.to === target) ? inbox() : toggle('genes'))}
-            >
-              <Syringe size={17} />
+            <button className="btn soft" disabled={busy} onClick={lab}>
+              <Art name="lab" />
               {t('Гены', 'Genes')}
             </button>
           </div>
@@ -465,15 +284,9 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
               </button>
             </div>
           )}
-          {panel === 'genes' && !pending.some((o) => o.to === target) && (
-            <OfferForm
-              {...{ me, t, busy }}
-              send={(price) => send({ type: 'offer', price }, t('Предложение отправлено', 'Offer sent'))}
-            />
-          )}
           {pending.length > 0 && (
             <button className="soc-link" onClick={inbox}>
-              <Inbox size={17} />
+              <Art name="mail" />
               {t('Открыть предложения', 'View offers')} · {pending.length}
             </button>
           )}
@@ -483,20 +296,39 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox }) {
   )
 }
 
-export default function Social({ me, players, catalog, act, lang, visit, initial = 'height' }) {
+export default function Social({
+  me,
+  players,
+  catalog,
+  act,
+  lang,
+  visit,
+  initial = 'height',
+  shop,
+  earn,
+  onTitle,
+}) {
   const startsOnBoard = tabs.some(([key]) => key === initial)
   const [board, setBoard] = useState(startsOnBoard ? initial : 'height')
-  const [selected, setSelected] = useState(startsOnBoard ? null : initial)
-  const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(30)
+  const [selected, setSelected] = useState(startsOnBoard || initial === 'offers' ? null : initial)
+  const [readOffer, setReadOffer] = useState(false)
+  const [inLab, setLab] = useState(initial === 'offers')
+  const [query, search] = useState('')
+  const [online, toggle] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const container = useRef(null)
   const previous = useRef(null)
-  const t = (ru, en) => (lang === 'ru' ? ru : en)
+  const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
+  const find = useMemo(() => directory(players), [players])
+  const catalogMap = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
+  const inspect = useCallback((id) => {
+    setSelected(id)
+    setNotice('')
+  }, [])
   function toy(i) {
-    const entry = catalog.find((entry) => entry.key === i?.key)
-    if (!entry) return { name: t('Игрушка', 'Ornament'), image: '/art/toy1.webp' }
+    const entry = catalogMap.get(i?.key)
+    if (!entry) return { key: i.key, name: t('Игрушка', 'Ornament'), image: '/art/toy1.webp' }
     if (lang === 'en' && /^toy[1-8]$/.test(entry.key)) {
       const names = [
         'Red bauble',
@@ -515,8 +347,12 @@ export default function Social({ me, players, catalog, act, lang, visit, initial
   const incoming = me.offers.filter((o) => o.to === me.id).length
 
   useEffect(() => {
+    onTitle?.(inLab ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors'))
+  }, [inLab, t, onTitle])
+
+  useEffect(() => {
     const node = container.current
-    if (selected) node.querySelector('.soc-link')?.focus()
+    if (selected || inLab) node.querySelector('.soc-link')?.focus()
     else if (previous.current) {
       const row = Array.from(node.querySelectorAll('[data-player]')).find(
         (el) => el.dataset.player === previous.current,
@@ -525,13 +361,17 @@ export default function Social({ me, players, catalog, act, lang, visit, initial
       focus?.focus()
     }
     previous.current = selected
-  }, [selected])
+  }, [selected, inLab])
 
-  function navigate(tab, player = null) {
+  function lab() {
+    setReadOffer(false)
     setNotice('')
-    if (tab !== board) setLimit(30)
-    setBoard(tab)
-    setSelected(player)
+    setLab(true)
+  }
+  function back(retain = false) {
+    if (!retain) setNotice('')
+    if (inLab) setLab(false)
+    else setSelected(null)
   }
 
   async function run(action, success) {
@@ -550,24 +390,27 @@ export default function Social({ me, players, catalog, act, lang, visit, initial
     }
   }
 
-  const inspect = (id) => navigate(board, id)
-  const common = { me, players, t, inspect, run, busy }
+  const common = { me, t, run, busy, visit }
   return (
     <section ref={container} className="social">
-      {selected ? (
-        <button className="soc-link" disabled={busy} onClick={() => navigate(board)}>
+      {selected || inLab ? (
+        <button className="soc-link" disabled={busy} onClick={() => back()}>
           <ArrowLeft size={17} />
-          {board === 'offers' ? t('К обменам', 'Back to offers') : t('К рейтингу', 'Rankings')}
+          {inLab && selected ? t('К соседу', 'Back to player') : t('К рейтингу', 'Rankings')}
         </button>
       ) : (
         <div className="soc-tabs">
-          {tabs.map(([key, Icon, ru, en]) => (
-            <button key={key} aria-pressed={key === board} onClick={() => navigate(key)}>
-              <Icon size={18} />
+          {tabs.map(([key, art, ru, en]) => (
+            <button key={key} aria-pressed={board === key} onClick={() => setBoard(key)}>
+              <Art name={art} size={32} />
               {t(ru, en)}
-              {key === 'offers' && incoming > 0 && <b>{incoming}</b>}
             </button>
           ))}
+          <button onClick={lab}>
+            <Art name="lab" size={32} />
+            <span>{t('Обмен', 'Offers')}</span>
+            {incoming > 0 && <b>{incoming}</b>}
+          </button>
         </div>
       )}
       <div role="status">
@@ -578,29 +421,30 @@ export default function Social({ me, players, catalog, act, lang, visit, initial
           </>
         )}
       </div>
-      {selected ? (
+      {inLab ? (
+        <Lab
+          {...common}
+          players={players}
+          shop={shop}
+          earn={earn}
+          find={find}
+          peer={selected}
+          back={back}
+          readOffer={readOffer}
+        />
+      ) : selected ? (
         <Profile
           {...common}
-          key={selected}
           player={players.find((p) => p.id === selected)}
           toy={toy}
-          visit={visit}
-          inbox={() => navigate('offers')}
-        />
-      ) : board === 'offers' ? (
-        <Offers {...common} offers={me.offers} />
-      ) : (
-        <Board
-          {...common}
-          board={board}
-          query={query}
-          limit={limit}
-          search={(value) => {
-            setQuery(value)
-            setLimit(30)
+          lab={lab}
+          inbox={() => {
+            lab()
+            setReadOffer(true)
           }}
-          showMore={() => setLimit((n) => n + 30)}
         />
+      ) : (
+        <Board {...{ players, t, board, query, search, inspect, online, toggle, find }} self={me.id} />
       )}
     </section>
   )

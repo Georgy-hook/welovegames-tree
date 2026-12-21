@@ -1,0 +1,111 @@
+.match-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  width: min(100%, 366px);
+  justify-self: center;
+}
+.match-stats b,
+.match-note b {
+  color: var(--gold);
+  font-weight: 1000;
+}
+.match-request {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--tile);
+  border: 1px solid var(--accent);
+  padding: 3px 8px;
+  color: var(--accent);
+}
+.match-request img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.wg-grid.wg-match {
+  grid-template: repeat(6, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  width: min(100%, max(265px, 46dvh), 366px);
+  overflow: clip;
+  overflow-clip-margin: 5px;
+}
+.wg-match button[data-face='0'] {
+  --tone: #e85c9f;
+}
+.wg-match button[data-face='1'] {
+  --tone: #55c0ff;
+}
+.wg-match button[data-face='2'] {
+  --tone: #67e9aa;
+}
+.wg-match button[data-face='3'] {
+  --tone: #ffb13c;
+}
+.wg-grid.wg-match button {
+  background: color-mix(in srgb, var(--tone) 24%, var(--tile));
+  border-color: color-mix(in srgb, var(--tone) 52%, var(--tile));
+}
+.wg-match button span {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+}
+.wg-grid.wg-match .match-group {
+  background: color-mix(in srgb, var(--tone) 60%, var(--tile));
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.wg-match .match-miss {
+  box-shadow: inset 0 0 0 2px #f2655b;
+}
+.match-note {
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 4.1em;
+}
+.match-note b {
+  margin-right: 6px;
+  display: inline-block;
+}
+@media (max-width: 420px) {
+  .match-stats,
+  .match-note {
+    font-size: 13px;
+  }
+  .match-request {
+    padding: 2px 5px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .match-drop {
+    animation: match-drop 210ms ease-out;
+  }
+  .match-note b {
+    animation: match-gain 320ms ease-out;
+  }
+  @keyframes match-drop {
+    from {
+      transform: translateY(var(--drop));
+      opacity: 0.3;
+    }
+    80% {
+      transform: translateY(4%);
+    }
+  }
+  @keyframes match-gain {
+    from {
+      transform: scale(1.5);
+    }
+  }
+}
+.wg-grid.wg-match img {
+  width: 85%;
+  height: 85%;
+}

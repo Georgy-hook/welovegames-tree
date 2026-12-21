@@ -1,19 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import {
-  X,
-  ArrowLeft,
-  ChevronRight,
-  Sun,
-  Moon,
-  BookOpen,
-  ShieldCheck,
-  Users,
-  Trophy,
-  ExternalLink,
-  UserRound,
-  Code2,
-  Link2,
-} from 'lucide-react'
+import { ArrowLeft, ChevronRight, ExternalLink, Code2 } from 'lucide-react'
+import { art } from './session'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
@@ -28,7 +15,9 @@ export function Modal({ title, close, kind, t, children }) {
       }
       if (e.key !== 'Tab') return
       const all = [
-        ...el.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),summary,iframe'),
+        ...el.querySelectorAll(
+          'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),summary,iframe',
+        ),
       ].filter((n) => n.getClientRects().length)
       if (!all.length) return
       if (e.shiftKey && (document.activeElement === all[0] || document.activeElement === el)) {
@@ -63,7 +52,7 @@ export function Modal({ title, close, kind, t, children }) {
         <header className="spread">
           <h2 id="modalHeading">{title}</h2>
           <button className="close" onClick={close} aria-label={t('Закрыть', 'Close')}>
-            <X />
+            <img alt="" src={art('close')} />
           </button>
         </header>
         {children}
@@ -78,11 +67,11 @@ export function Menu({ ctx }) {
     <div className="stack">
       <div className="switch">
         <button aria-pressed={!day} onClick={() => theme(false)}>
-          <Moon size={18} />
+          <img src={art('moon')} alt="" />
           {t('Ночь', 'Night')}
         </button>
         <button aria-pressed={day} onClick={() => theme(true)}>
-          <Sun size={18} />
+          <img src={art('sun')} alt="" />
           {t('День', 'Day')}
         </button>
       </div>
@@ -96,19 +85,19 @@ export function Menu({ ctx }) {
       </div>
       <nav className="menulist">
         <button onClick={ctx.shareLink}>
-          <Link2 />
+          <img src={art('link')} alt="" />
           {ctx.shared ? t('Ссылка для эфира', 'Stream link') : t('Ссылка на ёлку', 'Tree link')}
           <ChevronRight />
         </button>
         {[
-          [UserRound, t('Профиль', 'Profile'), 'profile'],
-          [Trophy, t('Лидеры', 'Rankings'), 'social'],
-          [Users, t('Обмен генами', 'Gene offers'), 'social', 'offers'],
-          [BookOpen, t('Как играть', 'How to play'), 'guide'],
-          [ShieldCheck, t('Правила и приватность', 'Rules and privacy'), 'about'],
+          ['profile', t('Профиль', 'Profile'), 'profile'],
+          ['cup', t('Лидеры', 'Rankings'), 'social'],
+          ['lab', t('Обмен генами', 'Gene offers'), 'social', 'offers'],
+          ['book', t('Как играть', 'How to play'), 'guide'],
+          ['shield', t('Правила и приватность', 'Rules and privacy'), 'about'],
         ].map(([Icon, label, k, tab]) => (
           <button key={label} onClick={() => open(k, tab)}>
-            <Icon />
+            <img src={art(Icon)} alt="" />
             {label}
             <ChevronRight />
           </button>
@@ -141,7 +130,10 @@ export function About({ ctx: { t, open } }) {
         <ArrowLeft size={17} />
         {t('Меню', 'Menu')}
       </button>
-      <h3>{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</h3>
+      <h3 className="row">
+        <img alt="" src="/welovegames.png" width="36" height="36" />
+        {t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES
+      </h3>
       <p>
         {t(
           'Игра для конкурса ИИ-работ WELOVEGAMES. Мы использовали ИИ для кода, иллюстраций и текстов. Все монеты и предметы игровые. Их нельзя обменять на деньги.',

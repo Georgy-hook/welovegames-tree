@@ -1,15 +1,10 @@
-import React, { useState } from 'react'
-import { Check, TreePine, ArrowLeft, ShoppingBag, Heart, Move, MinusCircle, Plus } from 'lucide-react'
+import React, { useState, useMemo } from 'react'
+import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { art, fallback } from './session'
+import { collectionIndex, stacks } from './collection'
+import { Wardrobe, Pic, Coins } from './Wardrobe'
+export { Coins }
 
-export function Coins({ value }) {
-  return (
-    <span className="coins">
-      <img src={art('coin')} alt="" />
-      {value}
-    </span>
-  )
-}
 const tiers = {
   common: ['Обычная', 'Common'],
   rare: ['Редкая', 'Rare'],
@@ -36,10 +31,94 @@ export function Toy({ entry, size = 56 }) {
     />
   )
 }
-export function Shop({ ctx }) {
-  const { me, t, act, notify, catalog, open, reveal } = ctx
-  const [tab, set] = useState(0),
+function ShelfTabs({ t, tab, set, shop }) {
+  return (
+    <div className="switch shelves">
+      {[
+        ...(shop ? [['supplies', 'chest', t('Товары', 'Supplies')]] : []),
+        ['toys', 'face', t('Игрушки', 'Ornaments')],
+        ['tops', 'bag-star', t('Верхушки', 'Toppers')],
+      ].map(([k, pic, label]) => (
+        <button key={k} aria-pressed={tab === k} onClick={() => set(k)}>
+          <Pic name={pic} />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function useShelf(ctx) {
+  const [filter, show] = useState('all')
+  const [query, search] = useState('')
+  const [sort, order] = useState('default')
+  const index = useMemo(() => collectionIndex(ctx.catalog), [ctx.catalog])
+  const owned = useMemo(() => new Set(ctx.me.items.map((i) => i.key)), [ctx.me.items])
+  const results = useMemo(() => index(query, filter, owned, sort), [index, query, filter, owned, sort])
+  const reset = () => {
+    show('all')
+    search('')
+    order('default')
+  }
+  return { query, search, filter, show, sort, order, results, owned, reset }
+}
+function Filters({ t, shelf, shop }) {
+  const { filter, show, query, search, sort, order } = shelf
+  return (
+    <div className="filters">
+      <label className="row search-toys">
+        <Pic name="find" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          maxLength={50}
+          placeholder={t('Имя игрушки', 'Find an ornament')}
+          aria-label={t('Поиск игрушек', 'Search ornaments')}
+        />
+      </label>
+      <select value={filter} onChange={(e) => show(e.target.value)} aria-label={t('Фильтр', 'Filter')}>
+        <option value="all">{t('Все', 'All')}</option>
+        <option value="channel">WLG</option>
+        <option value="gif">GIF</option>
+        {shop ? (
+          <option value="fresh">{t('Ещё нет', 'Missing')}</option>
+        ) : (
+          <>
+            <option value="free">{t('Свободны', 'In bag')}</option>
+            <option value="placed">{t('На ёлке', 'On tree')}</option>
+            <option value="copies">{t('Повторы', 'Duplicates')}</option>
+          </>
+        )}
+        <option value="local">{t('Классика', 'Classic')}</option>
+      </select>
+      <select
+        value={sort}
+        onChange={(e) => order(e.target.value)}
+        aria-label={t('Сортировка', 'Sort by')}
+      >
+        <option value="default">{t('Сперва WLG', 'WLG first')}</option>
+        <option value="asc">{t('Дешевле', 'Cheapest')}</option>
+        <option value="desc">{t('Дороже', 'Priciest')}</option>
+      </select>
+    </div>
+  )
+}
+function Empty({ t, reset }) {
+  return (
+    <div className="stack">
+      <small>{t('Таких игрушек нет.', 'No ornaments match.')}</small>
+      <button className="textbtn" onClick={reset}>
+        {t('Сбросить фильтры', 'Clear filters')}
+      </button>
+    </div>
+  )
+}
+export function Shop({ ctx, initial }) {
+  const { me, t, act, notify, open, reveal } = ctx
+  const [tab, set] = useState(initial || 'supplies'),
     [busy, wait] = useState(false)
+  const shelf = useShelf(ctx)
   const supplies = [
     {
       key: 'food',
@@ -60,9 +139,7 @@ export function Shop({ ctx }) {
       price: 75,
     },
   ]
-  const visible = catalog.filter(
-    (i) => !i.hidden && (tab === 2 ? i.animated : tab === 3 ? i.name.startsWith('wlg') : true),
-  )
+  const visible = shelf.results.filter((e) => !e.hidden)
   async function buy(entry) {
     if (busy) return
     wait(true)
@@ -80,17 +157,14 @@ export function Shop({ ctx }) {
       <div className="spread">
         <Coins value={me.coins} />
         <button className="textbtn" onClick={() => open('games')}>
-          {t('Заработать монеты', 'Earn coins')} <Plus size={16} />
+          <Pic name="play" />
+          {t('Заработать монеты', 'Earn coins')}
         </button>
       </div>
-      <div className="switch four">
-        {[t('Товары', 'Supplies'), t('Игрушки', 'Ornaments'), 'GIF', 'WLG'].map((l, i) => (
-          <button key={i} onClick={() => set(i)} aria-pressed={tab === i}>
-            {l}
-          </button>
-        ))}
-      </div>
-      {!tab ? (
+      <ShelfTabs {...{ tab, set, t }} shop />
+      {tab === 'tops' ? (
+        <Wardrobe ctx={ctx} />
+      ) : tab === 'supplies' ? (
         <>
           {supplies.map((entry) => (
             <div key={entry.key} className="row product">
@@ -113,31 +187,55 @@ export function Shop({ ctx }) {
             <summary>{t('Что в коробке?', 'What’s in the box?')}</summary>
             <p>
               {t(
-                'Обычная игрушка выпадает в 60% случаев, редкая в 28%, эпическая в 10%, легендарная в 2%. У часового подарка те же шансы.',
-                'Odds are 60% common, 28% rare, 10% epic and 2% legendary. Hourly gifts have the same odds.',
+                'Шансы в коробке и часовом подарке одинаковые. Обычная игрушка — 60%, редкая — 28%, эпическая — 10%, легендарная — 2%. Если есть смайлики этой редкости, шанс получить один из них — 95%.',
+                'Odds are 60% common, 28% rare, 10% epic and 2% legendary. Hourly gifts have the same odds. If emotes exist at that tier, there’s a 95% chance of getting one.',
               )}
             </p>
           </details>
         </>
       ) : (
-        <div className="products">
-          {visible.map((e) => (
-            <button key={e.key} className="product-card" disabled={busy} onClick={() => buy(e)}>
-              <Toy entry={e} />
-              <b>{e.name}</b>
-              <Rarity entry={e} t={t} />
-              <Coins value={e.price} />
-            </button>
-          ))}
-          {!visible.length && <p>{t('Смайлики Twitch отключены.', 'Twitch emotes are disabled.')}</p>}
-        </div>
+        <>
+          <Filters t={t} shelf={shelf} shop />
+          <div className="products">
+            {visible.map((e) => (
+              <button key={e.key} className="product-card" disabled={busy} onClick={() => buy(e)}>
+                {shelf.owned.has(e.key) && (
+                  <Check className="placed" size={17} aria-label={t('Уже есть', 'Owned')} />
+                )}
+                <Toy entry={e} />
+                <b>{e.name}</b>
+                <Rarity entry={e} t={t} />
+                <Coins value={e.price} />
+              </button>
+            ))}
+          </div>
+          {!visible.length && <Empty t={t} reset={shelf.reset} />}
+        </>
       )}
     </div>
   )
 }
 export function Inventory({ ctx, initial }) {
   const { t, me, open, act, notify, choose, lookup, shared } = ctx
-  const [id, select] = useState(initial || null),
+  const [tab, set] = useState(initial === 'tops' ? 'tops' : 'toys')
+  const shelf = useShelf(ctx)
+  const grouped = useMemo(() => stacks(me.items), [me.items])
+  const slots = useMemo(() => {
+    const positions = new Map(shelf.results.map((e, i) => [e.key, i]))
+    return grouped
+      .filter(
+        ({ item: i, count }) =>
+          positions.has(i.key) &&
+          (shelf.filter !== 'placed' || i.x !== null) &&
+          (shelf.filter !== 'free' || i.x === null) &&
+          (shelf.filter !== 'copies' || count > 1),
+      )
+      .sort(
+        ({ item: a }, { item: b }) =>
+          positions.get(a.key) - positions.get(b.key) || Number(a.x !== null) - Number(b.x !== null),
+      )
+  }, [grouped, shelf.results, shelf.filter])
+  const [id, select] = useState(initial === 'tops' ? null : initial || null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
   const item = me.items.find((i) => i.id === id),
@@ -176,7 +274,11 @@ export function Inventory({ ctx, initial }) {
       </div>
       {confirm ? (
         <>
-          <p>{t('Продать эту игрушку?', 'Sell this ornament?')}</p>
+          <p>
+            {item.x !== null
+              ? t('Снять с ёлки и продать?', 'Take this off your tree and sell it?')
+              : t('Продать одну игрушку?', 'Sell one ornament?')}
+          </p>
           <div className="row">
             <button className="btn soft grow" onClick={() => ask(false)}>
               {t('Оставить', 'Keep')}
@@ -192,7 +294,7 @@ export function Inventory({ ctx, initial }) {
             <button className="btn" onClick={() => choose(item)}>
               {item.x === null ? (
                 <>
-                  <TreePine size={19} />
+                  <Pic name="my-tree" />
                   {t('Повесить на ёлку', 'Hang on tree')}
                 </>
               ) : (
@@ -221,7 +323,7 @@ export function Inventory({ ctx, initial }) {
               </>
             ) : (
               <>
-                <Heart size={18} />
+                <Pic name="forest" />
                 {t('Копия для общей ёлки', 'Copy to shared tree')}
               </>
             )}
@@ -237,41 +339,83 @@ export function Inventory({ ctx, initial }) {
     <div className="stack">
       <div className="spread">
         <span className="row stock">
-          <img alt="" src={art('food')} />
+          <Coins value={me.coins} />
+          <img alt={t('Подкормка', 'Food')} src={art('food')} />
           {me.food}
-          <img alt="" src={art('syringe')} />
+          <img alt={t('Шприцы', 'Syringes')} src={art('syringe')} />
           {me.syringes}
         </span>
         <button className="textbtn" onClick={() => open('shop')}>
-          <ShoppingBag size={18} />
+          <Pic name="shop" />
           {t('Магазин', 'Shop')}
         </button>
       </div>
-      <small>
-        {shared
-          ? t(
-              'Выберите игрушку, чтобы добавить её копию на общую ёлку.',
-              'Pick an ornament to copy to the shared tree.',
-            )
-          : t('Выберите игрушку, затем коснитесь ветки.', 'Pick an ornament, then tap a branch.')}
-      </small>
-      <div className="products">
-        {me.items.map((i) => {
-          const e = lookup(i)
-          return (
-            <button key={i.id} className="product-card" onClick={() => select(i.id)}>
-              {i.x !== null && <TreePine className="placed" size={18} />}
-              <Toy entry={e} />
-              <b>{e.name}</b>
-              <Rarity entry={e} t={t} />
+      <ShelfTabs {...{ tab, set, t }} />
+      {tab === 'tops' ? (
+        <Wardrobe ctx={ctx} />
+      ) : (
+        <>
+          {me.items.length > 0 && (
+            <small>
+              {shared
+                ? t(
+                    'Выберите игрушку, чтобы добавить копию на общую ёлку.',
+                    'Pick an ornament to copy to the shared tree.',
+                  )
+                : t('Выберите игрушку, затем коснитесь ветки.', 'Pick an ornament, then tap a branch.')}
+            </small>
+          )}
+          {(me.items.length > 6 || shelf.query || shelf.filter !== 'all') && (
+            <Filters t={t} shelf={shelf} />
+          )}
+          <div className="products">
+            {slots.map(({ item: i, count }) => {
+              const e = lookup(i)
+              return (
+                <button
+                  key={i.id}
+                  className="product-card"
+                  onClick={() => {
+                    ask(false)
+                    select(i.id)
+                  }}
+                >
+                  {count > 1 && <span className="copies">×{count}</span>}
+                  {i.x !== null && (
+                    <img alt={t('На ёлке', 'On tree')} className="placed" src={art('my-tree')} />
+                  )}
+                  {i.shared && (
+                    <img alt={t('Есть копия', 'Shared')} className="copied" src={art('forest')} />
+                  )}
+                  <Toy entry={e} />
+                  <b>{e.name}</b>
+                  <Rarity entry={e} t={t} />
+                </button>
+              )
+            })}
+          </div>
+          {!slots.length &&
+            (me.items.length ? (
+              <Empty t={t} reset={shelf.reset} />
+            ) : (
+              <p>
+                {t(
+                  'Пока пусто. Загляните за часовым подарком!',
+                  'Nothing here yet. Check your hourly gift!',
+                )}
+              </p>
+            ))}
+          <div className="spread">
+            <small>
+              {t('В коллекции', 'Collected')} · {shelf.owned.size} /{' '}
+              {ctx.catalog.filter((e) => !e.hidden || shelf.owned.has(e.key)).length}
+            </small>
+            <button className="textbtn" onClick={() => open('games')}>
+              <Pic name="play" />
+              {t('Заработать', 'Earn coins')}
             </button>
-          )
-        })}
-      </div>
-      {!me.items.length && (
-        <p>
-          {t('Пока пусто. Загляните за часовым подарком!', 'Nothing here yet. Check your hourly gift!')}
-        </p>
+          </div>
+        </>
       )}
     </div>
   )

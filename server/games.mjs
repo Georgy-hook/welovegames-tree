@@ -1,3 +1,5 @@
+import { match } from './match.mjs'
+import { snake } from './snake.mjs'
 import { randomInt, randomUUID } from 'node:crypto'
 
 const LIMIT = 150
@@ -26,6 +28,7 @@ export function attachGames(io, { player, reward }) {
   }
 
   function finish(g, result, score) {
+    if (games.get(g.pid) !== g) return
     remove(g)
     const now = Date.now()
     const history = (payments.get(g.pid) ?? []).filter((p) => p.time > now - WINDOW)
@@ -64,7 +67,7 @@ export function attachGames(io, { player, reward }) {
     socket.on('disconnect', leave)
     socket.on('game:leave', leave)
     socket.on('game:start', (kind) => {
-      if (!['memory', 'snow', 'snake'].includes(kind)) return
+      if (!['memory', 'snow', 'snake', 'match'].includes(kind)) return
       if (games.has(pid)) {
         socket.emit('game', { kind, result: 'busy', coins: 0 })
         return
@@ -72,7 +75,8 @@ export function attachGames(io, { player, reward }) {
       const g = { id: randomUUID(), pid, socket, kind, state: {}, deadline: 0 }
       games.set(pid, g)
       if (kind === 'memory') memory(g)
-      if (kind === 'snake') snake(g)
+      if (kind === 'match') match(g, { send, finish })
+      if (kind === 'snake') snake(g, { send, finish })
       if (kind === 'snow') {
         if (waiting) {
           const other = waiting
@@ -141,37 +145,6 @@ export function attachGames(io, { player, reward }) {
       }
       send(g, { blocked })
     }
-  }
-
-  function snake(g) {
-    const s = (g.state = { body: [77, 76, 75], food: 57, dir: 1, count: 0 })
-    const queue = []
-    g.deadline = Date.now() + 92_000
-    g.move = (dir) => {
-      const prev = queue.at(-1) ?? s.dir
-      if (dir >= 0 && dir < 4 && queue.length < 2 && dir % 2 !== prev % 2) queue.push(dir)
-    }
-    function step() {
-      if (Date.now() >= g.deadline) return finish(g, 'timeout', 3 * s.count)
-      s.dir = queue.shift() ?? s.dir
-      const head = s.body[0]
-      const x = ((head % 12) + [0, 1, 0, -1][s.dir] + 12) % 12
-      const y = (Math.floor(head / 12) + [-1, 0, 1, 0][s.dir] + 12) % 12
-      const next = y * 12 + x
-      if (s.body.slice(0, -1).includes(next)) return finish(g, 'crash', 3 * s.count)
-      s.body.unshift(next)
-      if (s.food !== next) s.body.pop()
-      else {
-        s.food = -1
-        if (++s.count === 10) return finish(g, 'win', 30)
-        do s.food = randomInt(144)
-        while (s.body.includes(s.food))
-      }
-      send(g)
-      g.timer = setTimeout(step, 295 - 13 * s.count)
-    }
-    send(g)
-    g.timer = setTimeout(step, 2000)
   }
 
   function duel(a, b) {

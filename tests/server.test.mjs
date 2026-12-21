@@ -5,6 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
+import { DatabaseSync } from 'node:sqlite'
+import { findRoom } from '../server/placement.mjs'
 import { createStore } from '../server/store.mjs'
 import { createGameServer } from '../server/app.mjs'
 
@@ -138,7 +140,7 @@ test('gene sale requires consent, payment and an unused offer, with refunds on c
   assert.equal(s.me(b).secondary, sale.color === s.me(b).color ? null : sale.color)
 })
 
-test('guest persistence and Twitch identity survive restart without saved OAuth credentials', (t) => {
+function databaseFile(t) {
   const work = fileURLToPath(new URL('../work/', import.meta.url))
   mkdirSync(work, { recursive: true })
   const dir = mkdtempSync(join(work, 'tree-server-'))
@@ -147,6 +149,11 @@ test('guest persistence and Twitch identity survive restart without saved OAuth 
     for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(path + suffix, { force: true })
     rmdirSync(dir)
   })
+  return path
+}
+
+test('guest persistence and Twitch identity survive restart without saved OAuth credentials', (t) => {
+  const path = databaseFile(t)
   let s = createStore(path)
   const a = s.login().result
   const b = s.login().result
@@ -201,9 +208,33 @@ test(
     const a = await connect()
     const b = await connect()
     const c = await connect({ Cookie: b.Cookie })
+    const update = once(a.socket, 'state')
+    const feed = await a.act({ type: 'feed' })
+    assert.ok(feed.ok)
+    assert.equal(feed.me, undefined)
+    assert.equal((await update)[0].me.height, 120)
+    assert.equal((await a.act({ type: 'feed', includeMe: true })).me.height, 130)
     const next = once(b.socket, 'chat')
     await a.act({ type: 'chat', text: 'Зима' })
     assert.equal((await next)[0].text, 'Зима')
+    const compact = await (await post('session?compact=1', { Cookie: b.Cookie })).json()
+    const full = await (await post('session', { Cookie: b.Cookie })).json()
+    assert.deepEqual(compact.players, [full.players.find((p) => p.id === b.me.id)])
+    assert.equal(full.players.length, 2)
+    assert.equal(full.chat.length, 1)
+    assert.deepEqual(compact.chat, [])
+    assert.deepEqual(compact.me, full.me)
+    assert.deepEqual(compact.world, full.world)
+    const tab = io(url, {
+      extraHeaders: { Cookie: b.Cookie },
+      forceNew: true,
+      transports: ['websocket'],
+    })
+    clients.push(tab)
+    const [players, state] = await Promise.all([once(tab, 'players'), once(tab, 'state')])
+    assert.deepEqual(players[0], full.players)
+    assert.deepEqual(state[0].chat, full.chat)
+    tab.close()
     const invalid = await a.act({ type: 'profile', name: 'Ёлка', avatar: 'data:image/png;base64,ABCD' })
     assert.equal(invalid.error, 'AVATAR')
     const avatar =
@@ -225,3 +256,117 @@ test(
     assert.notEqual((await (await post('session', { Cookie: b.Cookie })).json()).me.id, b.me.id)
   },
 )
+test('topper collection migrates without disturbing progress, validates and survives a restart', (t) => {
+  const path = databaseFile(t)
+  let s = createStore(path)
+  const { id, token } = s.login().result
+  assert.deepEqual(s.me(id).toppers, ['gold'])
+  assert.equal(s.player(id).topper, 'gold')
+  s.act(id, { type: 'feed' })
+  const before = s.me(id)
+  s.close()
+  const legacy = new DatabaseSync(path)
+  legacy.exec("UPDATE players SET data=json_remove(data,'$.topper','$.toppers')")
+  legacy.close()
+
+  s = createStore(path)
+  assert.equal(s.session(token), id)
+  assert.deepEqual(s.me(id), before)
+  assert.throws(() => s.act(id, { type: 'buyTopper', key: 'ice', price: 0 }), /COINS/)
+  assert.throws(() => s.act(id, { type: 'equipTopper', key: 'ice' }), /ITEM/)
+  assert.throws(() => s.act(id, { type: 'buyTopper', key: '__proto__' }), /ITEM/)
+  assert.throws(() => s.act(id, { type: 'buy', key: 'ice' }), /ITEM/)
+  s.reward(id, 1070)
+  const purchase = { type: 'buyTopper', key: 'crown', price: 0, requestId: 'same' }
+  const events = s.act(id, purchase)
+  assert.deepEqual([...events.publicIds], [id])
+  s.act(id, purchase)
+  assert.throws(() => s.act(id, { type: 'buyTopper', key: 'crown' }), /ITEM/)
+  assert.equal(s.me(id).coins, 20)
+  assert.deepEqual(s.me(id).items, before.items)
+  assert.equal(s.tree(id).topper, 'crown')
+  assert.ok(!('toppers' in s.tree(id)))
+  assert.deepEqual(s.me(id).toppers, ['gold', 'crown'])
+  s.act(id, { type: 'equipTopper', key: 'gold' })
+  assert.equal(s.player(id).topper, 'gold')
+  s.close()
+  s = createStore(path)
+  assert.equal(s.me(id).topper, 'gold')
+  s.act(id, { type: 'equipTopper', key: 'crown' })
+  assert.equal(s.me(id).coins, 20)
+  assert.equal(s.player(id).topper, 'crown')
+  s.close()
+})
+
+test('gift sources prioritize Twitch by tier, keep starter designs unique, respect disabled mode', (t) => {
+  const original = process.env.TWITCH_EMOTES
+  t.after(() => {
+    if (original === undefined) delete process.env.TWITCH_EMOTES
+    else process.env.TWITCH_EMOTES = original
+  })
+  process.env.TWITCH_EMOTES = '1'
+  const extras = [
+    { key: 'twitch_1', name: 'wlgCup', rarity: 'common', price: 36 },
+    { key: 'twitch_2', name: 'Kappa', rarity: 'rare', price: 70 },
+    {
+      key: 'twitch_anim_2',
+      name: 'Kappa',
+      rarity: 'epic',
+      price: 120,
+      animated: true,
+      staticImage: 'test',
+    },
+    { key: 'twitch_3', name: 'Snow', rarity: 'legendary', price: 180 },
+  ]
+  const path = databaseFile(t)
+  const rolls = [59, 94, 60, 0, 87, 0, 88, 0, 97, 0, 98, 0, 99, 95]
+  const s = createStore(path, extras, undefined, undefined, () => rolls.shift())
+  const id = s.login().result.id
+  const starter = s.me(id).items
+  assert.equal(starter[0].key, 'twitch_1')
+  assert.deepEqual(
+    new Set(starter.map((i) => extras.find((c) => c.key === i.key).name)),
+    new Set(['wlgCup', 'Kappa', 'Snow']),
+  )
+  assert.equal(s.act(id, { type: 'hourly' }).result.key, 'twitch_1')
+  s.reward(id, 300)
+  for (const key of ['twitch_2', 'twitch_2', 'twitch_anim_2', 'twitch_anim_2', 'twitch_3', 'toy8']) {
+    assert.equal(s.act(id, { type: 'buy', key: 'box' }).result.key, key)
+  }
+  assert.equal(rolls.length, 0)
+  s.close()
+  process.env.TWITCH_EMOTES = '0'
+  const local = createStore(path)
+  const guest = local.login().result.id
+  const keys = local.me(guest).items.map((i) => i.key)
+  assert.equal(new Set(keys).size, 3)
+  assert.ok(keys.every((key) => key.startsWith('toy')))
+  assert.ok(local.act(guest, { type: 'hourly' }).result.key.startsWith('toy'))
+  assert.ok(local.act(guest, { type: 'buy', key: 'box' }).result.key.startsWith('toy'))
+  assert.throws(() => local.act(guest, { type: 'buy', key: 'twitch_1' }), /ITEM/)
+  assert.ok(
+    local.catalog
+      .filter((c) => c.key.startsWith('twitch_'))
+      .every((c) => c.hidden && !c.animated && !c.staticImage),
+  )
+  local.close()
+})
+
+test('only changed public cards are broadcast, chat replay is idempotent', (t) => {
+  const { s, a, b } = setup(t)
+  assert.equal(s.act(a, { type: 'hourly' }).publicIds.size, 0)
+  assert.deepEqual([...s.act(a, { type: 'vote', target: b }).publicIds], [b])
+  const message = { type: 'chat', text: 'Зима', requestId: 'send_once' }
+  s.act(a, message)
+  assert.equal(s.act(a, message).message, undefined)
+  assert.equal(s.chat().length, 1)
+  for (let i = 0; i < 55; i++) s.act(a, { type: 'chat', text: String(i) })
+  assert.equal(s.chat().length, 50)
+  assert.equal(s.chat()[0].text, '5')
+})
+
+test('a retiring shared ornament frees up its branch', () => {
+  const position = { x: 0.5, y: 0.3 }
+  const items = [position, ...Array.from({ length: 149 }, () => ({ x: 0.5, y: 0.8 }))]
+  assert.deepEqual(findRoom(position, { height: 120, items }), position)
+})

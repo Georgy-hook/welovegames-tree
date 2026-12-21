@@ -1,3 +1,4 @@
+import { snake } from '../server/snake.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
@@ -85,35 +86,80 @@ test('Snake rejects reversal, wraps at edges and times out', (t) => {
   assert.deepEqual(payments, [])
 })
 
-test('Snake awards collected ornaments on collision', (t) => {
+test('Snake follows queued turns, eats a snack and pays on collision', (t) => {
   const { join, tick, payments } = setup(t)
   const s = join('a', 'snake')
   tick(2000)
   for (let i = 0; i < 3; i++) tick(295)
   s.move(0)
+  s.move(2) // cannot reverse a queued turn
   tick(295)
   tick(295)
   assert.equal(s.state.count, 1)
-  // Grow to length five by navigating to a second ornament.
-  const x = s.state.food % 12
-  const y = Math.floor(s.state.food / 12)
-  if (x !== 9) {
-    s.move(1)
-    for (let i = 0; i < (x + 3) % 12; i++) tick(295)
-  }
-  if (y !== 4) {
-    s.move(0)
-    for (let i = 0; i < (16 - y) % 12; i++) tick(295)
-  }
-  assert.equal(s.state.count, 2)
-  const dir = s.state.dir
-  for (let i = 0; i < 4; i++) tick(295)
-  for (let i = 1; i <= 3; i++) {
-    s.move((dir + i) % 4)
-    tick(295)
-  }
+  assert.equal(s.state.lastFood, 57)
+  assert.equal(s.state.body.length, 6)
+  assert.ok(!s.state.body.includes(s.state.food))
+  s.move(1)
+  s.move(2)
+  s.move(1) // queue is full
+  tick(255)
+  assert.equal(s.state.dir, 0)
+  tick(40)
+  assert.equal(s.state.dir, 1)
+  tick(295)
+  assert.equal(s.state.dir, 2)
+  s.move(3)
+  tick(295)
   assert.equal(s.state.result, 'crash')
-  assert.deepEqual(payments, [['a', 3 * s.state.count]])
+  assert.deepEqual(payments, [['a', 3]])
+})
+
+test('Snake accelerates at 3 and 7 snacks, with five coins for every third', (t) => {
+  const { tick } = setup(t)
+  const g = {}
+  let result
+  snake(g, {
+    send: () => {},
+    finish: (_, outcome, coins) => {
+      result = { outcome, coins }
+    },
+  })
+  for (let i = 0; i < 10; i++) {
+    const s = g.state
+    assert.equal(s.interval, i < 3 ? 295 : i < 7 ? 255 : 215)
+    assert.equal(s.value, i % 3 === 2 ? 5 : 3)
+    // Set up a clear lane for this step. The server alone can change food.
+    const head = s.body[0]
+    s.food = Math.floor(head / 12) * 12 + ((head + 1) % 12)
+    if (i === 7) {
+      g.move(2)
+      s.food = head + 12
+    } else if (i > 7) s.food = head + 12
+    tick(i ? s.interval : 2000)
+    assert.equal(s.count, i + 1)
+    assert.equal(s.body.length, 6 + i)
+  }
+  assert.deepEqual(result, { outcome: 'win', coins: 36 })
+})
+
+test('Emote rush rejects stale moves and shares the same session lock', (t) => {
+  const { join, tick, payments } = setup(t)
+  const s = join('a', 'match')
+  assert.equal(join('a', 'snow').state.result, 'busy')
+  const pick = s.state.choices.find((group) => s.state.board[group[0]] === s.state.bonus)
+  s.move(pick[0], 1)
+  assert.equal(s.state.turn, 0)
+  s.move(pick[0], 0)
+  assert.equal(s.state.turn, 1)
+  assert.equal(s.state.score, pick.length * 2)
+  if (!s.state.result) {
+    tick(300)
+    s.move(s.state.choices[0][0], 0)
+    assert.equal(s.state.turn, 1)
+    tick(60_000)
+    assert.equal(s.state.result, 'timeout')
+    assert.deepEqual(payments, [['a', Math.floor(s.state.score / 3)]])
+  }
 })
 
 test('Snowball duel accepts one attempt per player per target and pays the winner', (t) => {

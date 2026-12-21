@@ -1,3 +1,4 @@
+import { toppers } from '../src/toppers.js'
 import { findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, createHash } from 'node:crypto'
@@ -11,6 +12,55 @@ const pick = (arr) => arr[randomInt(arr.length)]
 const different = (arr, prev) => pick(arr.filter((v) => v !== prev))
 const hash = (token) => createHash('sha256').update(token).digest('hex')
 const uuid = randomUUID
+const topperPrices = new Map(toppers.map(({ key, price }) => [key, price]))
+const rarityIndex = new Map(['common', 'rare', 'epic', 'legendary'].map((key, i) => [key, i]))
+const weights = [60, 28, 10, 2]
+
+// Pick rarity before the ornament so catalog growth never inflates GIF odds.
+function drawPool(entries) {
+  const pools = weights.map(() => [])
+  for (const entry of entries) pools[rarityIndex.get(entry.rarity)].push(entry)
+  return pools
+}
+
+function drawAvailable(entries) {
+  const pools = drawPool(entries)
+  const total = pools.reduce((sum, pool, i) => sum + (pool.length ? weights[i] : 0), 0)
+  let n = randomInt(total)
+  for (const [i, pool] of pools.entries()) {
+    if (!pool.length) continue
+    n -= weights[i]
+    if (n < 0) return pick(pool)
+  }
+}
+
+function createRewards(catalog, percent) {
+  const emotes = [...catalog.values()].filter((c) => !c.hidden && c.key.startsWith('twitch_'))
+  const channel = emotes.filter((c) => /^wlg/i.test(c.name))
+  const twitch = drawPool(emotes)
+  const local = drawPool(basic)
+  function roll() {
+    const n = percent()
+    const tier = n < 60 ? 0 : n < 88 ? 1 : n < 98 ? 2 : 3
+    return pick(twitch[tier].length && percent() < 95 ? twitch[tier] : local[tier]).key
+  }
+  const item = (key = roll()) => ({ id: uuid(), key, x: null, y: null, shared: false })
+  function starter() {
+    const items = []
+    let available = emotes
+    let fallback = basic
+    while (items.length < 3) {
+      // Static and animated versions of the same emote count as one design.
+      const source = !items.length && channel.length ? channel : available.length ? available : fallback
+      const chosen = drawAvailable(source)
+      items.push(item(chosen.key))
+      if (available.length) available = available.filter((c) => c.name !== chosen.name)
+      else fallback = fallback.filter((c) => c.key !== chosen.key)
+    }
+    return items
+  }
+  return { item, starter }
+}
 const basic = [
   'Алый шар',
   'Синий шар',
@@ -48,6 +98,7 @@ function publicData(p, online) {
     avatar,
     twitch,
     twitchName: p.twitchName,
+    topper: p.topper,
     height,
     votes,
     contribution,
@@ -59,7 +110,13 @@ function publicData(p, online) {
   }
 }
 
-export function createStore(path, extras = [], online = () => false, now = Date.now) {
+export function createStore(
+  path,
+  extras = [],
+  online = () => false,
+  now = Date.now,
+  percent = () => randomInt(100),
+) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;')
@@ -72,6 +129,15 @@ export function createStore(path, extras = [], online = () => false, now = Date.
       'CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, data TEXT);' +
       'CREATE TABLE IF NOT EXISTS requests(player TEXT, id TEXT, expires INTEGER, result TEXT, PRIMARY KEY(player,id));',
   )
+  // Backfill the collection in place, preserving inventory, active sessions and progress.
+  db.exec(`
+    UPDATE players
+       SET data=json_set(data,'$.topper','gold','$.toppers',json_array('gold'))
+     WHERE json_type(data,'$.toppers') IS NULL;
+    CREATE INDEX IF NOT EXISTS session_player ON sessions(player);
+    CREATE INDEX IF NOT EXISTS request_expiry ON requests(expires);
+    CREATE INDEX IF NOT EXISTS offer_expiry ON offers(expires);
+  `)
   const statements = new Map()
   function sql(query) {
     if (!statements.has(query)) statements.set(query, db.prepare(query))
@@ -99,14 +165,7 @@ export function createStore(path, extras = [], online = () => false, now = Date.
         c.hidden = true
       }
   }
-  const pools = ['common', 'rare', 'epic', 'legendary'].map((r) =>
-    [...catalog.values()].filter((c) => !c.hidden && c.rarity === r),
-  )
-  function roll() {
-    const n = randomInt(100)
-    return pick(pools[n < 60 ? 0 : n < 88 ? 1 : n < 98 ? 2 : 3]).key
-  }
-  const item = (key = roll()) => ({ id: uuid(), key, x: null, y: null, shared: false })
+  const { item, starter } = createRewards(catalog, percent)
   function unplace(i) {
     i.x = i.y = null
     delete i.placedHeight
@@ -130,17 +189,20 @@ export function createStore(path, extras = [], online = () => false, now = Date.
   function offers(id) {
     return sql('SELECT data FROM offers WHERE seller=? OR buyer=?').all(id, id).map(read)
   }
-  function me(id) {
-    const p = load(id)
+  function me(id, events) {
+    // Reuse post-commit values for immediate delivery instead of reparsing every inventory.
+    const p = events?.changed.get(id) ?? load(id)
     if (!p) return
+    const view = { ...p, online: online(id), offers: offers(id) }
     if (p.giftsReset <= now()) {
-      p.giftsLeft = 3
-      p.giftsReset = 0
+      view.giftsLeft = 3
+      view.giftsReset = 0
     }
-    return { ...p, online: online(id), offers: offers(id) }
+    return view
   }
   const world = () => get('world', { height: 110, contribution: 0, items: [] })
-  const chat = () => get('chat', [])
+  let history = get('chat', [])
+  const chat = () => history.map((message) => ({ ...message }))
   // A single synchronous transaction owns every affected inventory and balance.
   function transact(fn) {
     const changed = new Map()
@@ -152,7 +214,7 @@ export function createStore(path, extras = [], online = () => false, now = Date.
       )
       changed.set(p.id, p)
     }
-    const events = { ids: new Set(), public: false, world: false }
+    const events = { ids: new Set(), public: false, publicIds: new Set(), changed, world: false }
     db.exec('BEGIN IMMEDIATE')
     try {
       events.result = fn(save, events)
@@ -161,11 +223,16 @@ export function createStore(path, extras = [], online = () => false, now = Date.
       db.exec('ROLLBACK')
       throw e
     }
+    if (events.history) history = events.history
     for (const [id, p] of changed) {
       events.ids.add(id)
       const next = publicData(p, false)
-      if (JSON.stringify(next) !== JSON.stringify(players.get(id))) events.public = true
-      players.set(id, next)
+      const prev = players.get(id)
+      if (!prev || Object.keys(next).some((key) => next[key] !== prev[key])) {
+        players.set(id, next)
+        events.public = true
+        events.publicIds.add(id)
+      }
     }
     return events
   }
@@ -203,7 +270,9 @@ export function createStore(path, extras = [], online = () => false, now = Date.
           coins: 150,
           food: 3,
           syringes: 0,
-          items: [item(), item(), item()],
+          topper: 'gold',
+          toppers: ['gold'],
+          items: starter(),
           giftAt: 0,
           stealAt: 0,
           giftsLeft: 3,
@@ -263,7 +332,7 @@ export function createStore(path, extras = [], online = () => false, now = Date.
         )
         if (cached) return JSON.parse(cached.result)
       }
-      const p = load(id)
+      const p = a.type === 'chat' ? players.get(id) : load(id)
       check(p, 'SESSION')
       const target = () => {
         check(a.target !== id && players.has(a.target), 'TARGET')
@@ -324,7 +393,8 @@ export function createStore(path, extras = [], online = () => false, now = Date.
             text: clean(a.text, 1, 200),
             at: time,
           }
-          set('chat', [...chat(), message].slice(-50))
+          events.history = [...history.slice(-49), message]
+          set('chat', events.history)
           events.message = message
           break
         }
@@ -341,6 +411,16 @@ export function createStore(path, extras = [], online = () => false, now = Date.
           check(p.giftAt <= time, 'COOLDOWN')
           p.giftAt = time + HOUR
           result = add(p, item())
+          break
+        case 'buyTopper':
+          check(topperPrices.has(a.key) && !p.toppers.includes(a.key), 'ITEM')
+          pay(topperPrices.get(a.key))
+          p.toppers.push(a.key)
+          p.topper = a.key
+          break
+        case 'equipTopper':
+          check(topperPrices.has(a.key) && p.toppers.includes(a.key), 'ITEM')
+          p.topper = a.key
           break
         case 'buy':
           if (a.key === 'food') {
@@ -416,7 +496,8 @@ export function createStore(path, extras = [], online = () => false, now = Date.
           check(Number.isInteger(a.price) && a.price >= 0 && a.price <= 9999)
           check(p.syringes > 0, 'SYRINGE')
           check(!sql('SELECT id FROM offers WHERE seller=? AND buyer=?').get(id, t.id), 'OFFER')
-          check(offers(id).length < 30 && offers(t.id).length < 30, 'LIMIT')
+          const count = sql('SELECT count(*) AS n FROM offers WHERE seller=? OR buyer=?')
+          check(count.get(id, id).n < 30 && count.get(t.id, t.id).n < 30, 'LIMIT')
           p.syringes--
           const o = {
             id: uuid(),
@@ -445,7 +526,7 @@ export function createStore(path, extras = [], online = () => false, now = Date.
             p.species = o.species
           } else seller.syringes++
           sql('DELETE FROM offers WHERE id=?').run(o.id)
-          save(seller)
+          if (seller !== p) save(seller)
           events.ids.add(o.to)
           break
         }

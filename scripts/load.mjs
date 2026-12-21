@@ -19,7 +19,12 @@ const stats = (values) => {
 // Separate event loops for the game and the driver. Never start the production entry point.
 if (process.send && process.argv[2] === '--child') {
   const { createGameServer } = await import('../server/app.mjs')
-  const game = createGameServer({ dbPath: process.argv[3], twitch: () => false })
+  const { twitchCatalog } = await import('../server/twitch.mjs')
+  const game = createGameServer({
+    dbPath: process.argv[3],
+    twitch: () => false,
+    extras: await twitchCatalog(),
+  })
   game.server.listen(0, '127.0.0.1')
   await once(game.server, 'listening')
   process.once('disconnect', async () => {
@@ -40,7 +45,13 @@ async function run() {
   let child, exited
   try {
     child = fork(fileURLToPath(import.meta.url), ['--child', dbPath], {
-      env: { ...process.env, TWITCH_EMOTES: '0', TRUST_PROXY: '0' },
+      env: {
+        ...process.env,
+        TWITCH_EMOTES: '1',
+        TWITCH_CLIENT_ID: '',
+        TWITCH_CLIENT_SECRET: '',
+        TRUST_PROXY: '0',
+      },
     })
     exited = once(child, 'exit')
     const [port] = await Promise.race([
@@ -108,7 +119,7 @@ async function benchmark(url, clients) {
     stopping = false
   async function connect(i) {
     const start = now()
-    const response = await fetch(url + '/api/session', {
+    const response = await fetch(url + '/api/session?compact=1', {
       method: 'POST',
       body: '{}',
       headers: { 'Content-Type': 'application/json', Origin: url },

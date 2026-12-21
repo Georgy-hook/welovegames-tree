@@ -1,24 +1,55 @@
 import React, { useEffect, useRef, useState } from 'react'
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ChevronRight,
-  Coins,
-  Crosshair,
-  HeartCrack,
-  Hourglass,
-  RotateCcw,
-  Snowflake,
-  Timer,
-  Trophy,
-} from 'lucide-react'
+import { ArrowLeft, ChevronRight, RotateCcw, Timer } from 'lucide-react'
+import Match from './Match'
+import Snake from './Snake'
 import './games.css'
 
-const kinds = ['memory', 'snow', 'snake']
-const arrows = [ArrowUp, ArrowRight, ArrowDown, ArrowLeft]
-const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'KeyW', 'KeyD', 'KeyS', 'KeyA']
+const kinds = ['memory', 'snow', 'snake', 'match']
+
+// Freeze the faces at round start, so an emote loading late can never change a pair.
+function preload(catalog) {
+  const sources = [
+    ...new Set(
+      catalog
+        .filter((item) => item.key.startsWith('twitch_') && !item.animated && item.image)
+        .map((item) => item.image),
+    ),
+  ].slice(0, 14)
+  const loaded = new Set()
+  const done = Promise.all(
+    sources.map(
+      (src) =>
+        new Promise((resolve) => {
+          const img = new Image()
+          img.onload = () => {
+            loaded.add(src)
+            resolve()
+          }
+          img.onerror = () => resolve()
+          img.src = src
+        }),
+    ),
+  )
+  const entries = new Map(catalog.map((item) => [item.image, item]))
+  return async (kind) => {
+    if (loaded.size < 10) await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 950))])
+    const emotes = sources.filter((src) => loaded.has(src)).map((src) => entries.get(src))
+    // Keep distinct faces within one turn. Replays get a fresh selection.
+    if (kind !== 'match') {
+      for (let i = emotes.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        const previous = emotes[i]
+        emotes[i] = emotes[j]
+        emotes[j] = previous
+      }
+    }
+    const local = Array.from({ length: 10 }, (_, i) => {
+      const key = 'toy' + ((i % 8) + 1)
+      return catalog.find((item) => item.key === key) || { name: key, image: '/art/' + key + '.webp' }
+    })
+    return [...emotes, ...local].slice(0, 10)
+  }
+}
 
 function useTime(end) {
   const [now, setNow] = useState(Date.now)
@@ -29,26 +60,41 @@ function useTime(end) {
   return Math.max(0, Math.ceil((end - Math.max(now, Date.now())) / 1000))
 }
 
-export default function Games({ socket, lang }) {
+const emptyCatalog = []
+export default function Games({ socket, lang, catalog = emptyCatalog }) {
   const t = (ru, en) => (lang === 'ru' ? ru : en)
-  const titles = [t('Найди пару', 'Matching pairs'), t('Снежки', 'Snowball duel'), t('Змейка', 'Snake')]
+  const titles = [
+    t('Найди пару', 'Matching pairs'),
+    t('Снежки', 'Snowball duel'),
+    t('Змейка', 'Snake'),
+    t('Смайлопад', 'Emote rush'),
+  ]
   const rules = [
-    t('Найдите 8 пар игрушек за минуту.', 'Match 8 pairs of ornaments in one minute.'),
-    t(
-      'Попадите в мишень раньше соперника. У каждого 12 бросков.',
-      'Hit the target before your rival does. You each get 12 throws.',
-    ),
-    t(
-      'Соберите 10 игрушек за 90 секунд. Берегите хвост!',
-      'Collect 10 ornaments in 90 seconds. Mind your tail!',
-    ),
+    t('Откройте 8 пар за минуту.', 'Match 8 pairs in one minute.'),
+    t('Опередите соперника в 12 бросках.', 'Race to hit 12 targets first.'),
+    t('Поймайте 10 смайликов на льду.', 'Catch 10 emotes on the ice.'),
+    t('Соберите 72 очка за 12 ходов.', 'Score 72 points in 12 moves.'),
   ]
   const [g, update] = useState(null)
   const [online, connect] = useState(!!socket?.connected)
   const active = useRef(null)
+  const prepare = useRef()
+  const faces = useRef([])
+  const serial = useRef(0)
   useEffect(() => {
-    for (let i = 1; i <= 8; i++) new Image().src = `/art/toy${i}.webp`
-  }, [])
+    prepare.current = preload(catalog)
+    for (const asset of [
+      'ice',
+      'snake-head',
+      'snake-segment',
+      'snake-tail',
+      'card',
+      'target',
+      'snowball',
+      ...Array.from({ length: 8 }, (_, i) => 'toy' + (i + 1)),
+    ])
+      new Image().src = '/art/' + asset + '.webp'
+  }, [catalog])
   useEffect(() => {
     function receive(state) {
       if (state.kind !== active.current) return
@@ -78,10 +124,14 @@ export default function Games({ socket, lang }) {
     active.current = null
     update(null)
   }
-  function play(kind) {
+  async function play(kind) {
     if (!socket?.connected || active.current) return
     active.current = kind
     update({ kind, starting: true })
+    const ticket = ++serial.current
+    const loaded = kind === 'snow' ? [] : await prepare.current(kind)
+    if (active.current !== kind || ticket !== serial.current || !socket.connected) return
+    faces.current = loaded
     socket.emit('game:start', kind)
   }
   function move(i) {
@@ -93,19 +143,21 @@ export default function Games({ socket, lang }) {
       {!online && <p role="status">{t('Ждём подключения…', 'Reconnecting…')}</p>}
       {!g ? (
         <>
-          {kinds.map((kind, i) => (
-            <button key={kind} className="wg-choice" disabled={!online} onClick={() => play(kind)}>
-              <img src={`/art/game${i + 1}.webp`} alt="" />
-              <span>
-                <strong>{titles[i]}</strong>
-                <span>{rules[i]}</span>
-                <b className="wg-gold">
-                  <Coins size={16} /> {t('до', 'up to')} {i === 1 ? 32 : 30}
-                </b>
-              </span>
-              <ChevronRight size={20} />
-            </button>
-          ))}
+          <div className="wg-lobby">
+            {kinds.map((kind, i) => (
+              <button key={kind} className="wg-choice" disabled={!online} onClick={() => play(kind)}>
+                <img src={`/art/game${i + 1}.webp`} alt="" />
+                <span>
+                  <strong>{titles[i]}</strong>
+                  <span>{rules[i]}</span>
+                  <b className="wg-gold">
+                    <img alt="" src="/art/coin.webp" /> {t('до', 'up to')} {[30, 32, 36, 30][i]}
+                  </b>
+                </span>
+                <ChevronRight size={20} />
+              </button>
+            ))}
+          </div>
           <small>
             {t(
               'За любые 5 минут можно заработать до 150 монет во всех играх вместе.',
@@ -127,9 +179,11 @@ export default function Games({ socket, lang }) {
           ) : g.starting ? (
             <p>{t('Готовим поле…', 'Setting up…')}</p>
           ) : g.kind === 'memory' ? (
-            <Memory {...{ g, move, t }} />
+            <Memory {...{ g, move, t }} faces={faces.current} />
           ) : g.kind === 'snake' ? (
-            <Snake {...{ g, move, t }} />
+            <SnakeRound {...{ g, move, t }} faces={faces.current} />
+          ) : g.kind === 'match' ? (
+            <Match {...{ g, move, t }} catalog={faces.current} />
           ) : g.searching ? (
             <Search {...{ g, t }} />
           ) : (
@@ -139,6 +193,11 @@ export default function Games({ socket, lang }) {
       )}
     </section>
   )
+}
+
+function SnakeRound(props) {
+  const ready = useTime(props.g.end) - 90
+  return <Snake {...props} ready={ready} />
 }
 
 function Clock({ g }) {
@@ -156,15 +215,18 @@ function Result({ g, t, online, play }) {
     offline: t('Связь прервалась', 'Connection lost'),
     failed: t('Не удалось начислить монеты', 'Couldn’t add coins'),
     win: t('Победа!', 'You won!'),
-    loss: t('Соперник оказался быстрее', 'Your rival was quicker'),
+    loss:
+      g.kind === 'match'
+        ? t('Ходы кончились', 'Out of moves')
+        : t('Соперник оказался быстрее', 'Your rival was quicker'),
     crash: t('Хвост попался на зуб!', 'Ouch! You bit your tail!'),
     draw: t('Ничья!', 'A tie!'),
     timeout: t('Время вышло!', 'Time’s up!'),
   }[g.result]
-  const Icon = g.result === 'win' ? Trophy : g.result === 'crash' ? HeartCrack : Snowflake
+  const icon = g.result === 'win' ? 'cup' : g.result === 'crash' ? 'snake-head' : 'snow'
   return (
     <div className="wg-center" role="status">
-      <Icon size={48} className="wg-gold" />
+      <img alt="" width="68" height="68" src={'/art/' + icon + '.webp'} />
       <strong>{title}</strong>
       {g.cards && (
         <span>
@@ -173,7 +235,12 @@ function Result({ g, t, online, play }) {
       )}
       {g.body && (
         <span>
-          {t('Игрушки', 'Ornaments')} {g.count}/10
+          {t('Собрано', 'Collected')} {g.count}/10 · {t('Уровень', 'Level')} {g.level}
+        </span>
+      )}
+      {g.score != null && (
+        <span>
+          {t('Очки', 'Score')} {g.score}/{g.goal} · {t('Ходы', 'Moves')} {g.turn}/{g.moves}
         </span>
       )}
       {g.mine != null && (
@@ -183,7 +250,7 @@ function Result({ g, t, online, play }) {
       )}
       {!!g.coins && (
         <b className="wg-gold">
-          <Coins /> +{g.coins}
+          <img alt="" src="/art/coin.webp" /> +{g.coins}
         </b>
       )}
       {g.capped && (
@@ -201,7 +268,7 @@ function Result({ g, t, online, play }) {
   )
 }
 
-function Memory({ g, move, t }) {
+function Memory({ g, move, t, faces }) {
   return (
     <>
       <p>
@@ -211,12 +278,18 @@ function Memory({ g, move, t }) {
         {g.cards.map((v, i) => (
           <button
             key={i}
-            className={v ? 'wg-face' : ''}
+            className={
+              v
+                ? g.cards.indexOf(v) !== g.cards.lastIndexOf(v)
+                  ? 'wg-face wg-paired'
+                  : 'wg-face'
+                : 'wg-back'
+            }
             aria-disabled={!!v || !!g.blocked}
-            aria-label={v ? t('Игрушка ', 'Ornament ') + v : t('Карточка ', 'Card ') + (i + 1)}
+            aria-label={v ? faces[v - 1].name : t('Карточка ', 'Card ') + (i + 1)}
             onClick={() => !v && !g.blocked && move(i)}
           >
-            {v ? <img alt="" src={`/art/toy${v}.webp`} /> : <Snowflake />}
+            <img key={v} alt="" draggable="false" src={v ? faces[v - 1].image : '/art/card.webp'} />
           </button>
         ))}
       </div>
@@ -234,7 +307,7 @@ function Search({ g, t }) {
   const left = useTime(g.end)
   return (
     <div className="wg-center" role="status">
-      <Hourglass size={38} />
+      <img alt="" width="56" height="56" src="/art/find.webp" />
       <strong>{t('Ищем соперника…', 'Finding a rival…')}</strong>
       <span>
         {t('Если никто не придёт, через ', 'A bot will join in ')}
@@ -271,9 +344,9 @@ function Duel({ g, move, t }) {
             onClick={() => g.target >= 0 && !g.missed && move(i)}
           >
             {i === g.hitCell ? (
-              <img src="/art/game2.webp" alt="" />
+              <img className={g.hit ? 'wg-hit' : 'wg-rival'} src="/art/snowball.webp" alt="" />
             ) : i === g.target && !g.missed ? (
-              <Crosshair aria-label={t('Мишень', 'Target')} />
+              <img src="/art/target.webp" alt={t('Мишень', 'Target')} />
             ) : (
               i + 1
             )}
@@ -296,92 +369,6 @@ function Duel({ g, move, t }) {
         {t(
           'Нажмите на мишень или клавишу 1–9. За попадание 2 монеты, за победу ещё 8.',
           'Tap the target or press 1–9. Earn 2 coins per hit and 8 more for a win.',
-        )}
-      </small>
-    </>
-  )
-}
-
-function Snake({ g, move, t }) {
-  const swipe = useRef(null)
-  const Head = arrows[g.dir]
-  const ready = useTime(g.end) - 90
-  useEffect(() => {
-    function key(e) {
-      const dir = keys.indexOf(e.code)
-      if (dir < 0 || e.altKey || e.ctrlKey || e.metaKey) return
-      e.preventDefault()
-      if (!e.repeat) move(dir % 4)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [move])
-  function turn(e) {
-    if (!swipe.current) return
-    const dx = e.clientX - swipe.current.x,
-      dy = e.clientY - swipe.current.y
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return
-    move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0)
-    swipe.current = null
-  }
-  return (
-    <>
-      <p>
-        {ready > 0 ? (
-          t('Старт через ', 'Starting in ') + ready
-        ) : (
-          <>
-            {t('Игрушки', 'Ornaments')} {g.count}/10 · <Coins size={16} /> +{3 * g.count}
-          </>
-        )}
-      </p>
-      <div
-        className="wg-grid wg-snake"
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          swipe.current = { x: e.clientX, y: e.clientY }
-        }}
-        onPointerMove={turn}
-        onPointerCancel={() => (swipe.current = null)}
-        onPointerUp={() => (swipe.current = null)}
-      >
-        {Array.from({ length: 144 }, (_, i) => {
-          const part = g.body.indexOf(i)
-          return (
-            <span
-              key={i}
-              className={part === 0 ? 'wg-head' : part > 0 ? 'wg-tail' : i === g.food ? 'wg-food' : ''}
-            >
-              {part === 0 ? (
-                <Head />
-              ) : (
-                i === g.food && (
-                  <img alt="" draggable="false" src={`/art/toy${1 + (g.count % 8)}.webp`} />
-                )
-              )}
-            </span>
-          )
-        })}
-      </div>
-      <div className="wg-pad">
-        {[3, 0, 2, 1].map((i) => {
-          const Icon = arrows[i]
-          return (
-            <button
-              key={i}
-              className="btn soft"
-              aria-label={t(['Вверх', 'Вправо', 'Вниз', 'Влево'], ['Up', 'Right', 'Down', 'Left'])[i]}
-              onClick={() => move(i)}
-            >
-              <Icon />
-            </button>
-          )
-        })}
-      </div>
-      <small>
-        {t(
-          'Смахивайте по полю или жмите стрелки. Через край можно пройти насквозь. За игрушку 3 монеты.',
-          'Swipe or use arrow keys to turn. Cross an edge to come out the other side. Earn 3 coins per ornament.',
         )}
       </small>
     </>

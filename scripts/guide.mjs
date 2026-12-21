@@ -4,8 +4,9 @@ import sharp from 'sharp'
 import { mkdir } from 'node:fs/promises'
 import { createGameServer } from '../server/app.mjs'
 
+import { twitchCatalog } from '../server/twitch.mjs'
 const english = process.argv.includes('--en')
-const game = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
+const game = createGameServer({ dbPath: ':memory:', extras: await twitchCatalog(), twitch: () => false })
 await new Promise((resolve) => game.server.listen(0, '127.0.0.1', resolve))
 const browser = await chromium.launch()
 try {

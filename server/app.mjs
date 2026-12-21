@@ -75,13 +75,18 @@ export function createGameServer({
   const dirty = new Set()
   let worldDirty = false
   const world = () => ({ ...store.world(), online: connected.size })
-  function publish(events) {
-    if (events.public) for (const id of events.ids) dirty.add(id)
+  function publish(events, ackId) {
+    let self
+    for (const id of events.publicIds) dirty.add(id)
     worldDirty ||= events.world
     if (events.message) io.emit('chat', events.message)
     for (const id of events.ids) {
-      if (connected.has(id)) io.to(id).emit('state', { me: store.me(id) })
+      if (!connected.has(id)) continue
+      const me = store.me(id, events)
+      io.to(id).emit('state', { me })
+      if (id === ackId) self = me
     }
+    return self
   }
   const flush = setInterval(() => {
     if (dirty.size) io.emit('updates', Array.from(dirty, store.player))
@@ -138,11 +143,13 @@ export function createGameServer({
     if (!id && !local && !allow('register:' + req.ip, 20, 600))
       return res.status(429).json({ error: 'RATE' })
     if (!id) id = login(req, res)
+    // The browser receives fresh roster and history snapshots on socket connect.
+    const compact = req.query.compact === '1'
     res.json({
       me: store.me(id),
       world: world(),
-      players: store.players(),
-      chat: store.chat(),
+      players: compact ? [store.player(id)] : store.players(),
+      chat: compact ? [] : store.chat(),
       twitchEnabled,
       catalog: store.catalog,
     })
@@ -191,16 +198,20 @@ export function createGameServer({
     const sid = token(s.request)
     s.join([id, 'session:' + sid])
     connected.set(id, (connected.get(id) ?? 0) + 1)
-    dirty.add(id)
-    worldDirty = true
+    if (connected.get(id) === 1) {
+      dirty.add(id)
+      worldDirty = true
+    } else s.emit('world', world())
     s.emit('players', store.players())
     s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
     s.on('disconnect', () => {
       const count = connected.get(id) - 1
       if (count) connected.set(id, count)
-      else connected.delete(id)
-      dirty.add(id)
-      worldDirty = true
+      else {
+        connected.delete(id)
+        dirty.add(id)
+        worldDirty = true
+      }
     })
     s.use((packet, next) => {
       if (!allow('events:' + id, 100, 2.5)) return s.disconnect(true)
@@ -219,7 +230,7 @@ export function createGameServer({
         }
         check(s.connected && store.session(sid) === id, 'SESSION')
         const events = store.act(id, a, avatar)
-        publish(events)
+        const me = publish(events, id)
         if (events.ids.has(a.target) && ['give', 'steal', 'offer', 'vote'].includes(a.type)) {
           io.to(a.target).emit('notice', a.type)
         }
@@ -227,7 +238,12 @@ export function createGameServer({
           for (const participant of events.ids)
             if (participant !== id) io.to(participant).emit('notice', 'sold')
         }
-        ack({ ok: true, me: events.ids.has(id) ? store.me(id) : undefined, result: events.result })
+        // State is delivered before the ack. Avoid sending the inventory twice.
+        ack({
+          ok: true,
+          me: a.type === 'profile' || a.includeMe === true ? me : undefined,
+          result: events.result,
+        })
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })

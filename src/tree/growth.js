@@ -1,5 +1,6 @@
+const maxTiers = 28
 export function tiers(height) {
-  return Math.min(28, 8 + Math.floor(5 * Math.log2(Math.max(110, height || 110) / 110)))
+  return Math.min(maxTiers, 8 + Math.floor(5 * Math.log2(Math.max(110, height || 110) / 110)))
 }
 
 const speciesProfiles = {
@@ -7,6 +8,9 @@ const speciesProfiles = {
   spruce: { count: 16, slope: 0.44, spread: 0.92, needles: 0.85, fan: 26 },
   pine: { count: 12, slope: 0.18, spread: 1.01, needles: 1.14, fan: 46 },
 }
+
+export const branchCapacity =
+  maxTiers * (Math.max(...Object.values(speciesProfiles).map((p) => p.count)) + 1) + 1
 
 // Independent stream per whorl. Adding new whorls never consumes older buds' entropy.
 function stream(seed) {
@@ -54,5 +58,5 @@ export function growth({ seed = 1, species, height, color, secondary }) {
     }
   }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
-  return { branches, bulbs, profile }
+  return { branches, bulbs, profile, height }
 }

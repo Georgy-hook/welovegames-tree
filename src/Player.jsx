@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, Upload, Send, LogOut } from 'lucide-react'
-import { art } from './session'
+import { art, fallback } from './session'
 
 async function photoURL(file) {
   if (!file || file.size > 10 * 1024 * 1024 || !/^image\/(webp|jpeg|png)$/.test(file.type)) throw Error()
@@ -143,15 +143,15 @@ export function Guide({ ctx: { t, open, me } }) {
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        'Нажмите «Нарядить», выберите игрушку и укажите место на ёлке. Раз в час у вас появляется бесплатная игрушка.',
-        'Tap Decorate, pick an ornament and tap a branch. Get a free ornament every hour.',
+        'Нажмите «Нарядить», выберите игрушку и укажите место на ёлке. Раз в час забирайте подарок. Нажмите на звезду, чтобы сменить верхушку.',
+        'Tap Decorate, pick an ornament and tap a branch. Claim an hourly gift. Tap the star to change your topper.',
       ),
     ],
     [
       t('Заработайте монеты', 'Earn coins'),
       t(
-        'За пары, снежки и змейку дают монеты. Купите подкормку в магазине или откройте коробку с сюрпризом.',
-        'Play a round of pairs, snowballs or snake. Spend your coins on plant food or a mystery box.',
+        'Сыграйте в пары, снежки, змейку или «Смайлопад». На выигрыш можно купить подкормку, смайлики и даже новую верхушку.',
+        'Play Pairs, Snowballs, Snake or Emote Rush. Spend your coins on plant food, emotes or a new tree topper.',
       ),
     ],
     [
@@ -183,20 +183,50 @@ export function Guide({ ctx: { t, open, me } }) {
   )
 }
 
-export function Chat({ ctx: { t, chat, me, act, open, day, world } }) {
+export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog } }) {
+  const [picking, setPicker] = useState(false)
+  const field = useRef(null)
+  const emotes = useMemo(() => {
+    const map = new Map()
+    for (const entry of catalog) {
+      if (entry.hidden || !entry.key.startsWith('twitch_')) continue
+      const code = entry.name.replace(/ ✦$/, '')
+      if (entry.animated || !map.has(code)) map.set(code, entry)
+    }
+    return map
+  }, [catalog])
+  function append(code) {
+    const value = (draft.trimEnd() + ' ' + code + ' ').trimStart()
+    if (value.length > 200) return
+    input(value)
+    setPicker(false)
+    field.current?.focus()
+  }
+  function richText(text) {
+    return text.split(/(\s+)/).map((token, i) => {
+      const emote = emotes.get(token)
+      return emote ? (
+        <img key={i} src={emote.image} alt={token} title={token} onError={fallback} />
+      ) : (
+        token
+      )
+    })
+  }
   const [twitch, tab] = useState(location.search.includes('stream=1')),
     [draft, input] = useState(''),
     [pending, wait] = useState(false)
   const log = useRef()
+  const follow = useRef(true)
   useEffect(() => {
     const el = log.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el && follow.current) el.scrollTop = el.scrollHeight
   }, [chat, twitch])
   async function send(e) {
     e.preventDefault()
     if (!draft.trim() || pending) return
     wait(true)
     try {
+      follow.current = true
       await act({ type: 'chat', text: draft })
       input('')
     } catch {
@@ -207,7 +237,13 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world } }) {
   return (
     <div className="stack">
       <div className="switch">
-        <button aria-pressed={!twitch} onClick={() => tab(false)}>
+        <button
+          aria-pressed={!twitch}
+          onClick={() => {
+            follow.current = true
+            tab(false)
+          }}
+        >
           {t('Игра', 'Game')} · {world.online}
         </button>
         <button aria-pressed={twitch} onClick={() => tab(true)}>
@@ -237,7 +273,15 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world } }) {
         </>
       ) : (
         <>
-          <section ref={log} className="chat-log" role="log">
+          <section
+            ref={log}
+            className="chat-log"
+            role="log"
+            onScroll={(e) => {
+              const el = e.currentTarget
+              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+            }}
+          >
             {!chat.length && (
               <div className="blank">
                 <img src={art('snowman')} alt="" width="90" />
@@ -246,18 +290,45 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world } }) {
               </div>
             )}
             {chat.map((m) => (
-              <div key={m.id} className="chat-msg">
+              <div key={m.id} className={'chat-msg' + (m.playerId === me.id ? ' mine' : '')}>
                 <button
                   onClick={() => (m.playerId === me.id ? open('profile') : open('social', m.playerId))}
                 >
                   {m.name}
                 </button>{' '}
-                {m.text}
+                {richText(m.text)}
               </div>
             ))}
           </section>
+          {picking && (
+            <div className="emote-grid">
+              {[...emotes].map(([code, entry]) => (
+                <button
+                  type="button"
+                  key={code}
+                  title={code}
+                  aria-label={code}
+                  onClick={() => append(code)}
+                >
+                  <img alt="" src={entry.image} onError={fallback} />
+                </button>
+              ))}
+            </div>
+          )}
           <form className="row chat-form" onSubmit={send}>
+            {emotes.size > 0 && (
+              <button
+                className="chat-emotes"
+                type="button"
+                aria-expanded={picking}
+                aria-label={t('Смайлики', 'Emotes')}
+                onClick={() => setPicker(!picking)}
+              >
+                <img alt="" src={art('face')} />
+              </button>
+            )}
             <input
+              ref={field}
               className="field"
               aria-label={t('Сообщение', 'Message')}
               placeholder={t('Сообщение…', 'Message…')}

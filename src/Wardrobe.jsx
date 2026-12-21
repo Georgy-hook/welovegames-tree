@@ -1,0 +1,101 @@
+import React, { useState } from 'react'
+import { art } from './session'
+import { toppers } from './toppers'
+
+export function Pic({ name }) {
+  return <img alt="" className="ui-icon" src={art(name)} />
+}
+export function Coins({ value }) {
+  return (
+    <span className="coins">
+      <img src={art('coin')} alt="" />
+      {value}
+    </span>
+  )
+}
+export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest } }) {
+  const [picked, pick] = useState(me.topper || 'gold')
+  const [busy, wait] = useState(false)
+  const entry = toppers.find((e) => e.key === picked)
+  const has = me.toppers || ['gold']
+  const owned = has.includes(picked)
+  const equipped = picked === (me.topper || 'gold')
+  const cost = entry.price - me.coins
+  async function wear() {
+    if (busy || equipped) return
+    wait(true)
+    try {
+      await act({ type: owned ? 'equipTopper' : 'buyTopper', key: picked })
+      notify(t('Новая верхушка на вашей ёлке!', 'Your tree has a new topper!'))
+      open(null)
+    } catch {
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <div className="stack wardrobe">
+      <div className="fitting">
+        <img key={picked} alt="" src={art('top-' + picked)} />
+        <div>
+          <h3>{entry[lang]}</h3>
+          <div>
+            {equipped ? (
+              t('На вашей ёлке', 'On your tree')
+            ) : owned ? (
+              t('В коллекции', 'In your collection')
+            ) : (
+              <Coins value={entry.price} />
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="products">
+        {toppers.map((e) => (
+          <button
+            key={e.key}
+            disabled={busy}
+            className="product-card"
+            data-topper={e.key}
+            onClick={() => pick(e.key)}
+            aria-pressed={e.key === picked}
+          >
+            <Pic name={'top-' + e.key} />
+            <b>{e[lang]}</b>
+            {has.includes(e.key) ? (
+              <small>{e.key === me.topper ? t('На ёлке', 'Equipped') : t('В коллекции', 'Owned')}</small>
+            ) : (
+              <Coins value={e.price} />
+            )}
+          </button>
+        ))}
+      </div>
+      {!owned && cost > 0 ? (
+        <button className="btn" onClick={() => open('games')}>
+          <Pic name="play" />
+          {t('Не хватает', 'Earn')} <Coins value={cost} /> {t('· Играть', 'more in games')}
+        </button>
+      ) : (
+        <button className="btn" disabled={busy || equipped} onClick={wear}>
+          {equipped ? (
+            t('Уже на ёлке', 'Already on your tree')
+          ) : owned ? (
+            t('Надеть', 'Equip')
+          ) : (
+            <>
+              {t('Купить и надеть за', 'Buy and equip for')} <Coins value={entry.price} />
+            </>
+          )}
+        </button>
+      )}
+      <small>
+        {shared || guest
+          ? t('Верхушки меняются только на вашей ёлке.', 'Toppers apply only to your own tree.')
+          : t(
+              'Меняйте верхушки сколько угодно. Все купленные останутся у вас.',
+              'Switch as often as you like. You keep every topper you buy.',
+            )}
+      </small>
+    </div>
+  )
+}

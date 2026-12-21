@@ -9,6 +9,17 @@
 | cup, games, bag, shop, fir-icon, chat, toys, box, snowman | Второй лист 3×3 |
 | ../guide/1–4.gif, ../guide/en-1–4.gif | Записи действий в игре на двух языках |
 
+## Оформление версии 0.2
+
+Логотип взят из [профиля канала](BRAND.md). Смайлики загружаются [с Twitch](TWITCH.md). Все новые фоновые изображения, рамки и значки ниже созданы отдельно в Image Gen. Листы нарезаны по прозрачным промежуткам, пустые поля обрезаны по альфа-каналу. Заголовки и надписи на кнопках остаются текстом. Рамка panel растягивается по девяти областям с сохранением углов. Змейка составлена из головы, отдельных звеньев и хвоста. Её перемещение рассчитывается в [игровом цикле](GAMES.md).
+
+- **soc2** — `medal1`, `medal2`, `medal3`, `love`, `lab`, `trade`, `ruler`, `sprout`, `mail`, `steal`, `find`, `friend`, `leaf`, `bolt`, `profile`, `link`.
+- **stars2** — `top-gold`, `top-ice`, `top-ruby`, `top-moon`, `top-aurora`, `top-crown`.
+- **nav2** — `my-tree`, `forest`, `book`, `shield`, `moon`, `sun`, `home`, `play`, `bag-star`, `face`, `close`, `menu`, `bell`, `gear`, `snow`, `heart-toy`.
+- **frames2** — `cloud`, `bubble`, `green`, `blue`, `wood`, `ribbon`.
+- **snake2** — `snake-head`, `snake-segment`, `snake-tail`, `card`, `target`, `snowball`, `game4`, `joystick`, `chest`.
+- **Фоны** — `ice` и `lab-scene`. Для оправы смайликов служит `hanger`, для окон — `panel`.
+
 ## Запросы к Image Gen
 
 ### night
@@ -28,3 +39,57 @@ Use case: stylized-concept. A meticulously arranged 4-column by 4-row grid sprit
 Use case: style-transfer. This is a second set of game icons. Match the reference's hand-painted 3D polished shading, chunky navy keylines, gorgeous light, vivid colors. Make a NEW 3 by 3 grid of NINE different icons on a truly TRANSPARENT empty alpha background. Square canvas divided into 9 equal invisible square cells, one object EXACTLY centered in each cell with generous empty space padding; every object COMPLETELY separated, no overlap, no dividers, no text or labels. Each cell has ONLY ONE large isolated icon, no button background or ground. Upper row from left to right: (1) a shiny golden trophy with a star on front and red ribbons on handles (2) a blue violet video game controller with green and red buttons at a slight tilt wearing a tiny santa hat (3) a green and tan adventurer's rucksack with brown straps. Middle row: (1) a cute little snow-capped market stall with a striped red and white awning (2) a charming little decorated green christmas tree with a bright golden star (3) cheerful blue chat bubble with three white dots in front of a smaller purple bubble. Bottom row: (1) a pair of shiny red and gold baubles together with a sprig of holly, single icon (2) a deep purple mystery present box with yellow ribbon and big white question mark (3) a happy snowman head with blue winter hat and scarf and orange carrot nose. Keep centered within 3x3 even invisible grid.
 
 Для day использовалась night как исходник. Для ui первый лист служил образцом стиля. Другие наброски цельных деревьев остались за пределами сборки.
+
+## Запросы для второй версии
+
+### soc2
+
+Produce an actual production sprite atlas for a premium cozy winter multiplayer game. Square transparent RGBA PNG. Each cell has exactly one whole isolated icon, centered precisely within its own equal-size square cell, scaled to 70% of the cell with clear empty transparent margins. All rows and columns evenly distributed right up to canvas edges; NO drawn grid, NO tile backgrounds, NO cast shadows outside, NO labels, NO letters, NO numbers. Hand painted stylized dimensional cartoon fantasy game props with warm directional lighting, small shiny specular accents, gold details, rich deep navy rim outlines, rich local colors, simple bold chunky silhouettes legible at 32px. Consistent isometric toy style. Exactly 4 columns by 4 rows, sixteen separate icons. From left to right:
+ROW ONE: gold medal with star on red ribbon; silver medal on blue ribbon; bronze medal on green ribbon; big ruby red heart.
+ROW TWO: magical purple bubbling potion flask with golden pine sprig inside; two curved chasing exchange arrows one blue one green; golden measuring ruler; a bright green new seedling.
+ROW THREE: creamy postal envelope with red wax seal; mischievous raccoon mask with black eye holes; magnifying glass blue lens in gold frame; two friendly round little snowmen side by side.
+ROW FOUR: one emerald leaf; yellow lightning bolt; blue ID badge with cute fox portrait; two chunky linked golden chain links.
+
+### nav2
+
+Produce an actual production sprite atlas for a premium cozy winter multiplayer game. Square transparent RGBA PNG. Each cell has exactly one whole isolated icon, centered precisely within its own equal-size square cell, scaled to 70% of the cell with clear empty transparent margins. All rows and columns evenly distributed right up to canvas edges; NO drawn grid, NO tile backgrounds, NO cast shadows outside, NO labels, NO letters, NO numbers. Hand painted stylized dimensional cartoon fantasy game props with warm directional lighting, small shiny specular accents, gold details, rich deep navy rim outlines, rich local colors, simple bold chunky silhouettes legible at 32px. Consistent isometric toy style. Exactly 4 columns by 4 rows, sixteen separate icons. Center each in its own cell! From left to right:
+ROW ONE: one evergreen Christmas tree with a golden star and red bobbles; cluster of three snowy blue pine trees; open red storybook with gold star; blue heraldic shield with brass rim.
+ROW TWO: indigo crescent moon in front of two stars; a golden sun; a little snowy wooden chalet; game controller with golden coins.
+ROW THREE: luxurious purple jewel box with star sticking out; grinning purple chat bubble sticker mascot; round cherry red enamel button with bold white X cross; blue round button with gold edge and three white hamburger menu lines.
+ROW FOUR: glowing bell with ribbon; gold and blue mechanical cog; blue and white snowflake; glowing red dragonfruit-colored heart-shaped bauble with gold cap.
+
+### snake2
+
+Produce an actual production sprite atlas for a premium cozy winter multiplayer game. Square transparent RGBA PNG. Each cell has exactly one whole isolated icon, centered precisely within its own equal-size square cell, scaled to 70% of the cell with clear empty transparent margins. All rows and columns evenly distributed right up to canvas edges; NO drawn grid, NO tile backgrounds, NO cast shadows outside, NO labels, NO letters, NO numbers. Hand painted stylized dimensional cartoon fantasy game props with warm directional lighting, small shiny specular accents, gold details, rich deep navy rim outlines, rich local colors, simple bold chunky silhouettes legible at 32px. Consistent isometric toy style. Exactly THREE columns and THREE rows of equal height. 9 separate images. First row is TOP-DOWN body parts of a festive round emerald/turquoise green baby snake, directly overhead for a 2D game. No tile behind the art.
+ROW ONE, LEFT to RIGHT: 1. a cute green snake HEAD ONLY, seen directly from above, nose pointing towards TOP of image, tiny red tongue poking UP, dark sparkling eyes on the left and right, rounded cheeks, red scarf along BOTTOM edge. 2. one ROUND FAT GLOSSY GREEN BALL segment of the same snake body with three lighter mint green scale spots, NO eyes and NO SCARF, no face. 3. a separate curved short green snake tail, wide rounded bulb at top and tip pointing DOWNWARDS.
+ROW TWO: one vertical rounded rectangular ornate playing card back in deep indigo gold filigree with big white snowflake in the center; one red and white circular archery target seen directly from front; one white fluffy round snowball with blue shadows.
+ROW THREE: one combo of three colorful luminous gem crystals with smiling faces clustered together; a red retro joystick with golden base; a golden sparkly treasure chest with blue velvet trim.
+
+### stars2
+
+Produce an actual production sprite atlas for a premium cozy winter multiplayer game. Landscape 3:2 transparent RGBA PNG. Each cell has exactly one whole isolated icon, centered precisely within its own equal-size square cell, scaled to 70% of the cell with clear empty transparent margins. All rows and columns evenly distributed right up to canvas edges; NO drawn grid, NO tile backgrounds, NO cast shadows outside, NO labels, NO letters, NO numbers. Hand painted stylized dimensional cartoon fantasy game props with warm directional lighting, small shiny specular accents, gold details, rich deep navy rim outlines, rich local colors, simple bold chunky silhouettes legible at 32px. Consistent isometric toy style. SIX opulent collectible ornaments for the TOP of an evergreen tree. Perfectly frontal and upright with very short golden cone socket at the very bottom, no other base, no hook or string above. Exactly THREE columns and TWO rows of equal height. Large, clear and luminous.
+TOP ROW left to right: traditional faceted pure golden shining five point star; luminous icy blue snowflake with large diamond center; deep ruby red cut five pointed star in exquisite gold setting.
+BOTTOM ROW left to right: brilliant golden crescent moon cradling a small star; bright iridescent aurora eight point crystal star shifting from mint via turquoise to luminous purple; a beautiful golden royal winter crown studded with sapphire gems and white fur trim.
+
+### frames2
+
+Landscape 1.65:1 transparent RGBA PNG game UI sprite atlas. Exactly SIX wide blank game HUD frames in precise TWO columns THREE equally high rows, isolated, axis aligned. Each component is centered in its cell and fills about 90% of cell width and 80% of cell height. Each is a wide horizontal silhouette (3:1 aspect), with generous clear transparent gutters between ALL. No grid lines. Premium stylized winter holiday fantasy casual game UI, hand-painted wood and enamel and soft golden highlight rims, dimensional dark blue contour. Frontal, straight on. ABSOLUTELY NO TEXT, SYMBOLS, LETTERS OR ICONS. Each sign has EMPTY uniform solid-colored face covering 85% of the shape, perfect for adding large labels later.
+TOP ROW left: fluffy scalloped white cartoon cloud with a pale light blue shadow underside, empty white middle; right: a chubby navy blue speech bubble with small tail sticking down on the right, thin honey gold rim and little cap of white snow.
+MIDDLE ROW left: tactile emerald green enamel long game button with bright gold beveled rim, a dusting of snow ONLY on corners; right: matching vivid royal blue enamel long game button with gold rim and snow on corners.
+BOTTOM ROW left: wide rich dark chestnut wooden tavern sign outlined in gold with sculpted ends, festive holly sprigs on the ends and a layer of white snow on top; right: a deep wine red velvet banner with gold trimmed folded ribbon ends and little pine sprigs on the corners. All six are blank.
+
+### ice
+
+Square 1:1 edge to edge game background for a casual premium winter holiday arcade game. Perfectly TOP DOWN flat aerial view of the smooth deep blue frozen surface of a forest pond at midnight, the whole image is the unoccupied empty flat playing field. A touch of turquoise northern lights and starlight reflected in dark sapphire ice, faint skate scratches and subtle underlying hairline frost marks drowned in blue, still calm. At the extreme four corners only in the outer 5% trim hints of snow banks, snowy fir branch tips with tiny warm fairy lights. Keep 94% area dark even medium dark blue value for game sprites to read. Rich masterfully hand painted 2D storybook video game environment, gentle atmospheric lighting. No camera tilt, no horizon, no buildings, no people, no props, no UI, no lettering or symbols, no grid lines and no characters.
+
+### lab-scene
+
+A richly hand painted 2D storybook environment background for a cozy premium Christmas game. Wide 2:1 landscape. View from inside a magical alpine botanist's wood and glass greenhouse at blue hour, snowy mountain pines outside through arched frosted windows. A solid warm worn oak workbench spans the entire bottom fifth. At the FAR LEFT edge, a small ornate glass vial glowing teal with a tiny fir sprig, antique books. FAR RIGHT edge an amber potion bottle with a curl of pink sparkles, tiny golden candles. A few warm string lights on the top edge. Important: leave central 70% totally unoccupied, a quiet deep midnight blue backdrop with soft bokeh, used to place little tree game sprites later. Strong composition, beautiful warm/cool contrast, animated movie background, soft brushwork, crisp detailed rich color. No people, no text, no labels, no interface, no close trees in center.
+
+### hanger
+
+ONE single standalone empty round golden Christmas bauble picture FRAME. A premium casual game UI avatar border, front view straight on, true transparent PNG cutout including a completely transparent circular hole in the middle where the portrait will go later. Perfectly circular, made of a very THIN polished metallic gold rim, only 5 percent of the diameter in thickness, with deep navy hairline on the outer edge, little specular glints upper left. At the top of the circle is a small ribbed brass ornament cap and a tiny round ring for hanging. Minimal, clean, simple, iconic at 40px. NO backdrop, absolutely nothing filling the transparent center, NO people, NO picture, NO text, NO ribbons, NO foliage, no props, no ground shadow, NO glass ball inside it. Fill the square image with the entire empty frame, fit it all in canvas.
+
+### panel
+
+A single isolated beautiful winter game EMPTY OUTER BORDER for a popup. Portrait shape, 4:5 ratio, straight front view, transparent background PNG. Completely transparent empty inner hole. A precision hand painted narrow carved midnight blue wood outer molding bordered on either side by thin bright gold trim, large rounded ornate corners in the shape of carved golden scrollwork with small blue gems inset. Upper left and right corners have tiny evergreen needle clusters and a couple red berries and little snow banks, resting on the corners. Short carved ornamental bracket-like feet at the two bottom corners. A charming stylized 3D casual festive game UI element with tactile painted lighting, crisp outlines. The middle 80% of each edge must be thin straight and unadorned at uniform thickness to support nine-slice scaling in game. Border must be thin (just 3% width) at the middle. Corner ornaments stay within the outside 8% margin area. Empty transparent center is HUGE. Nothing inside the frame. No title above, no signage, no buttons, no words, no letters, no cast shadow, no background. Entire complete frame must fit on canvas with a little transparent margin outside.

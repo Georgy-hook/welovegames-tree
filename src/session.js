@@ -43,11 +43,11 @@ export function useSession(t, notify) {
     const patch = (changes) => set((old) => ({ ...old, ...changes }))
     async function start() {
       try {
-        const res = await fetch('/api/session', { method: 'POST' })
+        const res = await fetch('/api/session?compact=1', { method: 'POST' })
         if (!res.ok) throw Error()
         const initial = await res.json()
         if (!active) return
-        set(initial)
+        set({ ...initial, clockOffset: initial.serverTime ? initial.serverTime - Date.now() : 0 })
         const s = (socket.current = io({ transports: ['websocket', 'polling'], tryAllTransports: true }))
         s.on('connect', () => connect('online'))
         s.on('connect_error', (e) => connect(e.message === 'SESSION' ? 'expired' : 'offline'))
@@ -98,7 +98,8 @@ export function useSession(t, notify) {
 }
 export const art = (name) => '/art/' + name + '.webp'
 export const fallback = (e) => {
-  if (!e.target.src.endsWith('/toy1.webp')) e.target.src = art('toy1')
+  if (e.target.src.includes('/animated/')) e.target.src = e.target.src.replace('/animated/', '/static/')
+  else if (!e.target.src.endsWith('/toy1.webp')) e.target.src = art('toy1')
 }
 export function catalogForLang(catalog, lang) {
   const en = [

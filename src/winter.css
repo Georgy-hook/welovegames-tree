@@ -1,0 +1,715 @@
+/* Hand-painted HUD. The frame artwork contains no type. */
+.brand,
+.square.glass,
+.glass.date,
+.glass.chat-button,
+.actions .gamebtn,
+.dialog .close {
+  border: none;
+  box-shadow: none;
+  background: none;
+  border-radius: 0;
+  transform: none;
+}
+.brand,
+.square.glass {
+  display: grid;
+  place-items: center;
+}
+.brand img {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  box-shadow: 0 3px 8px #0816337a;
+}
+.square img,
+.close img,
+.winter-star img {
+  width: 100%;
+  height: 100%;
+}
+button.replace-star {
+  pointer-events: auto;
+  z-index: 1;
+  cursor: pointer;
+  min-height: 28px;
+  min-width: 28px;
+  transition: scale 0.18s;
+}
+button.replace-star:hover {
+  scale: 1.13;
+  filter: drop-shadow(0 0 15px #fff2aa);
+}
+.game .tree-tabs img {
+  width: 32px;
+  height: 32px;
+}
+.tree-tabs {
+  border-color: #b6cdf3b5;
+  padding: 4px;
+}
+.tree-tabs button {
+  padding: 4px 18px 4px 11px;
+}
+.game .growth img {
+  width: 20px;
+  height: 20px;
+}
+.game .date,
+.game .chat-button,
+.actions .gamebtn,
+.square img,
+.dialog .close img {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 3px 2px #0f235666);
+}
+.game .date {
+  background-image: url(/art/cloud.webp);
+  height: 76px;
+  min-width: 209px;
+  bottom: calc(var(--bottom) - 13px);
+  padding: 4px 27px 0 32px;
+  gap: 6px;
+  color: #213662;
+  text-shadow: none;
+}
+.date i {
+  background: #a2b3cc;
+  height: 15px;
+}
+.date span {
+  font-size: 17px;
+}
+.date img {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  left: -4px;
+  top: -2px;
+  rotate: -20deg;
+}
+.game .chat-button {
+  background-image: url(/art/bubble.webp);
+  height: 78px;
+  min-width: 168px;
+  bottom: calc(var(--bottom) - 16px);
+  padding: 1px 21px 5px 14px;
+  gap: 7px;
+}
+.game .chat-button img {
+  width: 49px;
+  height: 49px;
+  margin-left: -12px;
+}
+.game .chat-button .badge {
+  top: 9px;
+  right: 9px;
+}
+.actions .gamebtn {
+  background-image: url(/art/green.webp);
+  min-height: 76px;
+  padding: 8px 26px 0 16px;
+  text-shadow: 0 2px 3px #001635ca;
+  gap: 8px;
+}
+.actions .gamebtn.azure {
+  background-image: url(/art/blue.webp);
+  padding-right: 34px;
+}
+.actions .gamebtn img {
+  margin: -10px 0 0 -7px;
+}
+.actions {
+  bottom: calc(var(--bottom) - 9px);
+  gap: 10px;
+}
+.game .growth {
+  padding: 7px 16px;
+}
+.game .dialog {
+  border: 2px solid #dbb779;
+  border-radius: 36px 36px 26px 26px;
+  box-shadow:
+    0 0 0 3px #122249,
+    0 6px 0 3px #081430ae,
+    0 18px 70px #06143575,
+    inset 0 3px 0 #ffffff17;
+}
+.game .dialog > header {
+  padding: 5px 0 9px;
+  min-height: 74px;
+  justify-content: center;
+  position: sticky;
+  z-index: 6;
+}
+.dialog > header h2 {
+  color: #fff7d9;
+  text-shadow:
+    0 2px 2px #240906,
+    0 0 7px #2b0d0a;
+  text-align: center;
+  display: grid;
+  place-items: center;
+  line-height: 1.06;
+  font-size: 23px;
+  width: min(78%, 320px);
+  height: 60px;
+  background: url(/art/wood.webp) center/100% 100% no-repeat;
+  padding: 8px 10% 1px;
+}
+.dialog > header .close {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  right: -6px;
+}
+.modal-social .dialog,
+.modal-bag .dialog,
+.modal-shop .dialog {
+  width: min(100%, 590px);
+}
+:is(.modal-prize, .modal-games, .modal-social) .dialog > header h2 {
+  background-image: url(/art/ribbon.webp);
+  padding-top: 0;
+}
+.modal-menu .dialog {
+  border-radius: 26px 50px 28px 46px;
+  max-width: 389px;
+}
+.menulist img {
+  width: 35px;
+  height: 35px;
+  filter: drop-shadow(0 2px 1px #0b134448);
+}
+.menulist > * {
+  padding: 6px 9px;
+  min-height: 44px;
+}
+.menulist button:hover,
+.menulist a:hover {
+  background: var(--tile);
+  border-radius: 12px;
+}
+.menulist span {
+  border: none;
+}
+.dialog .switch img {
+  width: 25px;
+  height: 25px;
+}
+.chat-dock > header h2,
+.modal-chat h2 {
+  background-image: url(/art/bubble.webp);
+  width: 64%;
+  height: 56px;
+  padding: 0 12px 3px;
+}
+.game .chat-dock {
+  border-radius: 33px 33px 12px 33px;
+}
+.chat-msg {
+  background: var(--panel);
+  border-radius: 15px 15px 15px 2px;
+  padding: 6px 11px;
+  max-width: 96%;
+  width: fit-content;
+  margin-bottom: 8px;
+}
+.chat-msg.mine {
+  border-radius: 15px 15px 2px 15px;
+  margin-left: auto;
+}
+.chat-msg img {
+  vertical-align: middle;
+  width: 30px;
+  height: 30px;
+}
+.dialog .textbtn img,
+.dialog .btn img.ui-icon,
+.chat-emotes > img {
+  width: 30px;
+  height: 30px;
+}
+.dialog .textbtn .coins img {
+  width: 22px;
+  height: 22px;
+}
+.emote-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 4px;
+  max-height: 132px;
+  overflow: auto;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.emote-grid button {
+  border-radius: 10px;
+  padding: 4px;
+  background: var(--tile);
+}
+.emote-grid img {
+  width: 100%;
+  height: 34px;
+}
+.shelves button {
+  gap: 5px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, auto);
+  gap: 8px;
+}
+.filters select,
+.search-toys {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--tile);
+  padding: 8px;
+  min-width: 0;
+}
+.search-toys input {
+  background: none;
+  border: none;
+  color: inherit;
+  outline: none;
+  width: 100%;
+  min-width: 0;
+}
+.search-toys:focus-within {
+  border-color: var(--accent);
+}
+.search-toys img {
+  width: 22px;
+  height: 22px;
+}
+.search-toys input::placeholder {
+  color: var(--muted);
+}
+.stock .coins img {
+  width: 26px;
+}
+.stock .coins {
+  margin-right: 6px;
+}
+.wardrobe .product-card[aria-pressed='true'] {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.fitting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 12px 18px;
+  border: 1px solid #e8c38c;
+  border-radius: 20px;
+  background: #1a3064 url(/art/ice.webp) center/100% 100% no-repeat;
+  color: #fff;
+}
+.fitting > img {
+  width: 86px;
+  height: 86px;
+  filter: drop-shadow(0 0 12px #fbc14caa);
+  animation: appear 0.24s ease-out;
+}
+.fitting h3 {
+  margin-bottom: 6px;
+}
+.wardrobe .product-card .ui-icon {
+  width: 62px;
+  height: 62px;
+}
+.wardrobe .product-card small {
+  font-size: 12px;
+}
+.product-card:has(.rarity.epic) {
+  border-color: #c988e9;
+}
+.product-card:has(.rarity.legendary) {
+  border-color: #f5bf55;
+}
+.product-card:has(.rarity.rare) {
+  border-color: #6fb5ff;
+}
+.product-card img.placed,
+.product-card img.copied {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  top: 6px;
+  right: 5px;
+}
+.product-card img.copied {
+  top: auto;
+  bottom: 5px;
+}
+.copies {
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 11px;
+}
+.modal-bag .textbtn {
+  align-self: center;
+}
+@media (max-width: 500px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .search-toys {
+    grid-column: span 2;
+  }
+  .shelves button {
+    flex-direction: column;
+    font-size: 13px;
+    gap: 3px;
+    padding: 4px 1px;
+  }
+  .stock,
+  .stock .coins {
+    gap: 3px;
+    font-size: 14px;
+  }
+  .stock img {
+    width: 28px;
+  }
+  .dialog .textbtn {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .stock .coins img {
+    width: 22px;
+  }
+  .game .modal-bag .product-card img.placed,
+  .game .modal-bag .product-card img.copied {
+    width: 16px;
+    height: 16px;
+  }
+  .wardrobe .product-card .ui-icon {
+    width: 46px;
+    height: 46px;
+  }
+  .fitting {
+    gap: 12px;
+  }
+  .fitting > img {
+    width: 60px;
+    height: 60px;
+  }
+  .wardrobe .products {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .wardrobe .product-card {
+    padding: 10px 2px;
+  }
+  .wardrobe .product-card small {
+    font-size: 11px;
+  }
+}
+.chat-form .btn {
+  padding: 8px 12px;
+}
+@media (min-width: 1041px) and (max-width: 1160px) {
+  .game .date {
+    min-width: 177px;
+    padding: 4px 17px 0 23px;
+  }
+  .date img {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 1040px) {
+  .actions .gamebtn {
+    padding: 6px 18px 0 12px;
+    min-height: 64px;
+    font-size: 17px;
+  }
+  .actions .gamebtn.azure {
+    padding-right: 26px;
+  }
+  .actions {
+    bottom: calc(var(--bottom) - 3px);
+  }
+  .game .date {
+    min-width: 176px;
+    height: 66px;
+    padding: 2px 18px 0;
+  }
+  .date img {
+    width: 34px;
+    height: 34px;
+    left: -7px;
+  }
+  .game .chat-button {
+    min-width: 130px;
+    height: 67px;
+    padding-inline: 12px 18px;
+  }
+  .tree-tabs button {
+    padding: 2px 12px;
+  }
+}
+@media (max-width: 780px) {
+  .brand img {
+    width: 39px;
+    height: 39px;
+    border-radius: 11px;
+  }
+  .game .tree-tabs img {
+    width: 27px;
+    height: 27px;
+  }
+  .game .chat-button {
+    min-width: 0;
+    height: 50px;
+    bottom: calc(var(--bottom) + 108px);
+    padding: 0 13px 3px 14px;
+    gap: 4px;
+  }
+  .game .chat-button img {
+    width: 35px;
+    height: 35px;
+  }
+  .game .chat-button .badge {
+    right: 1px;
+    top: 3px;
+  }
+  .actions .gamebtn {
+    min-height: 57px;
+    font-size: clamp(14px, 3.8vw, 18px);
+    padding: 5px 13px 0 10px;
+    gap: 5px;
+  }
+  .actions .gamebtn.azure {
+    padding-right: 18px;
+  }
+  .game .growth {
+    padding: 5px 10px;
+    bottom: calc(var(--bottom) + 63px);
+  }
+  .game .growth img {
+    width: 17px;
+    height: 17px;
+  }
+  .game .tree-tabs button {
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 650px), (max-width: 540px) {
+  .game .dialog > header {
+    min-height: 60px;
+    padding: 4px 0 6px;
+  }
+  .dialog > header h2 {
+    height: 50px;
+    font-size: clamp(16px, 5vw, 20px);
+    padding-inline: 9%;
+  }
+  .dialog > header .close {
+    width: 34px;
+    height: 34px;
+    right: -5px;
+  }
+  .game .dialog {
+    border-radius: 26px;
+  }
+}
+@media (max-height: 650px) {
+  .actions .gamebtn {
+    min-height: 48px;
+    font-size: 15px;
+    padding: 4px 14px 0 10px;
+  }
+  .game .growth {
+    padding: 3px 9px;
+    bottom: 66px;
+  }
+  .game .tree-tabs img {
+    width: 24px;
+    height: 24px;
+  }
+  .game .chat-button {
+    bottom: 4px;
+    min-width: 0;
+    height: 50px;
+    gap: 4px;
+  }
+  .game .chat-button img {
+    width: 33px;
+    height: 33px;
+  }
+  .brand img {
+    width: 35px;
+    height: 35px;
+    border-radius: 10px;
+  }
+  .game .tree-tabs button {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+@media (max-height: 650px) and (max-width: 580px) {
+  .game .chat-button {
+    bottom: 102px;
+  }
+}
+@media (max-width: 400px) {
+  .actions {
+    gap: 4px;
+  }
+  .actions .gamebtn {
+    padding-inline: 9px 11px;
+    font-size: 14px;
+  }
+  .actions .gamebtn.azure {
+    padding-right: 14px;
+  }
+  .actions .gamebtn img {
+    margin-left: -5px;
+    width: 33px;
+    height: 33px;
+  }
+}
+@media (max-width: 360px) {
+  .actions .gamebtn {
+    gap: 3px;
+    font-size: 13px;
+    min-height: 49px;
+  }
+  .actions .gamebtn img {
+    width: 28px;
+    height: 28px;
+    margin-left: -4px;
+  }
+}
+
+/* Keep the carved corners intact on tall menus and short screens. */
+.game .dialog {
+  border-radius: 27px;
+  border-image: url(/art/panel.webp) 290 255 245 255 / 58px 51px 49px 51px / 26px 16px 19px stretch;
+  box-shadow: 0 12px 45px #061435a8;
+}
+.shade {
+  padding-block: max(25px, env(safe-area-inset-top)) max(19px, env(safe-area-inset-bottom));
+}
+.game .dialog > header {
+  background-clip: padding-box;
+}
+.dialog > header .close {
+  top: 22px;
+  right: -5px;
+}
+.dialog > header h2 {
+  padding-inline: 7%;
+}
+.game .dialog > header h2 {
+  max-width: calc(100% - 74px);
+}
+.modal-prize h2 {
+  font-size: 20px;
+}
+.soc-toys img.gift-placed {
+  width: 18px;
+  height: 20px;
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+}
+.soc-toys .copies {
+  font-size: 11px;
+  top: 2px;
+  left: 2px;
+}
+.hanging.emote-bauble img {
+  width: 98%;
+  height: 98%;
+  background: #10254c82;
+  border-radius: 50%;
+}
+.hanging.emote-bauble:after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  width: 121%;
+  height: 121%;
+  left: -10%;
+  bottom: -1.5%;
+  background: url(/art/hanger.webp) center/contain no-repeat;
+}
+@media (min-width: 781px) and (max-width: 876px) {
+  .game .tree-tabs {
+    left: 43%;
+  }
+  .game .tree-tabs button {
+    font-size: 14px;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .game .purse {
+    font-size: 17px;
+    gap: 5px;
+  }
+}
+@media (max-width: 780px) and (max-height: 650px) {
+  .identity {
+    display: flex;
+  }
+  .identity .brand {
+    display: none;
+  }
+}
+@media (max-width: 490px) and (max-height: 650px) {
+  .identity .brand {
+    display: grid;
+  }
+  .game .chat-button {
+    bottom: 100px;
+  }
+}
+@media (min-width: 491px) and (max-width: 599px) and (max-height: 650px) {
+  .game .chat-button {
+    bottom: 4px;
+  }
+  .game .userbar {
+    gap: 5px;
+  }
+  .game .tree-tabs {
+    left: 42px;
+  }
+}
+@media (max-width: 540px), (max-height: 650px) {
+  .game .dialog {
+    border-radius: 18px;
+    border-image-width: 40.6px 35.7px 34.3px 35.7px;
+    border-image-outset: 18px 11px 13px;
+  }
+  .shade {
+    padding: 18px 12px 13px;
+  }
+  .dialog > header .close {
+    top: 15px;
+    right: -6px;
+  }
+  .game .dialog > header h2 {
+    max-width: calc(100% - 54px);
+    padding-inline: 8%;
+    font-size: clamp(15px, 4.7vw, 19px);
+  }
+  .game .modal-prize h2 {
+    font-size: clamp(14px, 4vw, 18px);
+  }
+  .game .tree-tabs button {
+    gap: 3px;
+  }
+}

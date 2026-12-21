@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Menu as Bars, ArrowLeft, Heart, Clock3, TreePine, Trees, Plus, WifiOff, X } from 'lucide-react'
-import { art, clock, useSession, catalogForLang } from './session'
+import { Plus, WifiOff } from 'lucide-react'
+import { art, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide } from './Player'
 import { Shop, Inventory, Prize, Coins } from './Items'
 import Social from './social/Social'
-import Games from './games/Games'
+import GamePanel from './games/Games'
 import Scene from './Scene'
+import { Hourly, LocalTime } from './Clock'
+import './winter.css'
+const Games = React.memo(GamePanel)
 
 function usePreference(key, initial) {
   const [v, set] = useState(() => localStorage.getItem(key) ?? initial)
@@ -32,20 +35,23 @@ export default function App() {
   }
   const { data, socket, status, act } = useSession(t, notify)
   const catalog = useMemo(() => catalogForLang(data?.catalog || [], lang), [data?.catalog, lang])
-  const stream = location.search.includes('stream=1')
+  const byKey = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
+  const [socialTitle, setSocialTitle] = useState('')
+  const stream = new URLSearchParams(location.search).get('stream') === '1'
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
   const [modal, show] = useState({}),
     [shared, group] = useState(stream),
     [guest, view] = useState(null)
-  const [selected, select] = useState(null),
-    [now, tick] = useState(Date.now)
+  const [selected, select] = useState(null)
   const [waiting, wait] = useState(false)
   const [read, seen] = useState()
   const kind = modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
   function open(kind, extra) {
+    if (kind && kind !== 'prize') say('')
     select(null)
+    if (kind === 'social') setSocialTitle('')
     if (kind === 'chat' && window.innerWidth > 1040) {
       pin(true)
       show({})
@@ -77,13 +83,11 @@ export default function App() {
     document.title = t('Ёлки чата', 'Chat Trees') + ' · WELOVEGAMES'
   }, [lang])
   useEffect(() => {
-    const id = setInterval(() => tick(Date.now()), 1000)
     const key = (e) => {
       if (e.key === 'Escape') select(null)
     }
     window.addEventListener('keydown', key)
     return () => {
-      clearInterval(id)
       clearTimeout(timer.current)
       window.removeEventListener('keydown', key)
     }
@@ -134,7 +138,7 @@ export default function App() {
         )}
       </main>
     )
-  const lookup = (i) => catalog.find((e) => e.key === i?.key) || catalog[0]
+  const lookup = (i) => byKey.get(i?.key) || catalog[0]
   async function visit(id) {
     if (id === me.id) return showTree(false)
     try {
@@ -159,10 +163,7 @@ export default function App() {
       wait(false)
     }
   }
-  const giftIn = me.giftAt - now - (data.clockOffset || 0)
-  const ready = giftIn <= 0
   async function gift() {
-    if (!ready) return notify(t('Следующий подарок через ', 'Next gift in ') + clock(giftIn))
     wait(true)
     try {
       open('prize', await act({ type: 'hourly' }))
@@ -204,17 +205,24 @@ export default function App() {
   const panels = {
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
-    shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} />],
+    shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} initial={extra} />],
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
-    games: [
-      t('Мини-игры', 'Mini-games'),
-      <Games socket={socket} me={me} lang={lang} catalog={catalog} close={() => open(null)} />,
-    ],
+    games: [t('Мини-игры', 'Mini-games'), <Games socket={socket} lang={lang} catalog={catalog} />],
     social: [
-      t('Соседи', 'Neighbors'),
-      <Social {...ctx} initial={extra || 'height'} visit={visit} close={() => open(null)} />,
+      socialTitle ||
+        (extra === 'offers' ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors')),
+      <Social
+        key={extra}
+        {...ctx}
+        shop={() => open('shop')}
+        earn={() => open('games')}
+        onTitle={setSocialTitle}
+        initial={extra || 'height'}
+        visit={visit}
+        close={() => open(null)}
+      />,
     ],
     bag: [t('Рюкзак', 'Bag'), <Inventory ctx={ctx} initial={extra} />],
     prize: [t('Новая игрушка!', 'New ornament!'), <Prize ctx={ctx} item={extra} />],
@@ -226,19 +234,19 @@ export default function App() {
       <header className="top">
         <div className="identity row">
           <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
-            <Bars size={27} strokeWidth={3} />
+            <img alt="" src={art('menu')} />
           </button>
           <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
-            WE<span>LOVE</span>GAMES
+            <img alt="WELOVEGAMES" src="/welovegames.png" />
           </a>
         </div>
         <nav className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
-            <TreePine size={19} />
+            <img alt="" src={art('my-tree')} />
             {t('Моя ёлка', 'My tree')}
           </button>
           <button aria-pressed={shared} onClick={() => showTree(true)}>
-            <Trees size={20} />
+            <img alt="" src={art('forest')} />
             {t('Общая', 'Shared')}
           </button>
         </nav>
@@ -283,22 +291,14 @@ export default function App() {
           </button>
         ))}
       </nav>
-      <button
-        className={'shortcut hourly ' + (ready ? 'ready' : '')}
-        onClick={gift}
-        disabled={waiting}
-        aria-label={t('Часовой подарок', 'Hourly gift')}
-      >
-        <img alt="" src={art('gift')} />
-        <span>{ready ? t('Забрать', 'Claim') : clock(giftIn)}</span>
-        {ready && <b className="badge">!</b>}
-      </button>
-      <div className="date glass">
-        <Clock3 size={16} />
-        {new Date(now).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hour12: false })}
-        <i />
-        {new Date(now).toLocaleDateString(lang, { day: 'numeric', month: 'short' })}
-      </div>
+      <Hourly
+        due={me.giftAt - (data.clockOffset || 0)}
+        gift={gift}
+        waiting={waiting}
+        notify={notify}
+        t={t}
+      />
+      <LocalTime lang={lang} day={day} />
       {pinned ? (
         <aside className="dialog chat-dock" aria-label={t('Чат', 'Chat')}>
           <header className="spread">
@@ -308,7 +308,7 @@ export default function App() {
               onClick={() => pin(false)}
               aria-label={t('Закрыть чат', 'Close chat')}
             >
-              <X />
+              <img alt="" src={art('close')} />
             </button>
           </header>
           <Chat ctx={ctx} />
@@ -327,11 +327,11 @@ export default function App() {
           {guest ? (
             <>
               <button className="gamebtn emerald" onClick={() => showTree(false)}>
-                <ArrowLeft />
+                <img alt="" src={art('home')} />
                 {t('К себе', 'Home')}
               </button>
               <button className="gamebtn azure" onClick={() => open('social', guest.id)}>
-                <Heart />
+                <img alt="" src={art('profile')} />
                 {t('К игроку', 'Player')}
               </button>
             </>
@@ -343,7 +343,7 @@ export default function App() {
                 <strong>{me.food}</strong>
               </button>
               <button className="gamebtn azure" onClick={() => open('bag')}>
-                <img alt="" src={art('toys')} />
+                <img alt="" src={art('heart-toy')} />
                 {t('Нарядить', 'Decorate')}
               </button>
             </>
