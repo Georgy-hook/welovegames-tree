@@ -1,0 +1,51 @@
+/* Windows contrast themes replace fills and remove shadows. Keep state,
+   keyboard focus and the game cursor distinguishable without changing layout. */
+@media (forced-colors: active) {
+  .game button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+  .game :is(button, a, summary):focus-visible {
+    outline: 3px dashed Highlight;
+    outline-offset: -3px;
+  }
+  .game .menulist button svg {
+    color: ButtonText;
+  }
+  .game .wg-pad-switch i::after {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  /* Preserve the color samples only. Keep labels in the player's palette. */
+  .game .lab-colors [data-color],
+  .game .choice-title[style]::before {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .game .choice-title[style]::before {
+    content: '';
+    display: inline-block;
+    width: 0.72em;
+    height: 0.72em;
+    margin-right: 0.25em;
+    border-radius: 50%;
+    background: var(--look-dark);
+  }
+  .game.day .choice-title[style]::before {
+    background: var(--look-light);
+  }
+
+  .game .wg-grid button:is(.match-group, .wg-paired, .wg-target) {
+    border: 3px double ButtonText;
+  }
+  .game .wg-grid button.match-miss {
+    border: 2px dashed ButtonText;
+  }
+  .game .wg-games .wg-grid > button:is(:focus, [data-cursor]) {
+    outline: 3px solid Highlight;
+    outline-offset: 0;
+  }
+}

@@ -232,3 +232,166 @@ test('Socket.IO pairs two real clients and shares the same target', { timeout: 7
   assert.equal(states[0].rival, clients[1].id)
   assert.equal(states[1].target, states[0].target)
 })
+
+test('Memory accepts two taps in one transport batch without exposing a third or replaying a stale pair', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'memory')
+  a.move(0)
+  a.move(1)
+  a.move(2)
+  assert.equal(a.state.cards.filter(Boolean).length, 1)
+  tick(90)
+  assert.equal(a.state.tries, 1)
+  assert.equal(a.state.cards.filter(Boolean).length, 2)
+  tick(660)
+  a.move(2, 0)
+  assert.equal(a.state.cards[2], 0)
+  a.move(2, 1)
+  assert.ok(a.state.cards[2])
+})
+
+test('Closing memory during a queued reveal cannot interfere with replay or later payouts', (t) => {
+  const { join, tick, payments } = setup(t)
+  const a = join('a', 'memory')
+  a.move(0)
+  a.move(1)
+  a.emit('game:leave')
+  a.emit('game:start', 'memory', 91)
+  const current = a.state.id
+  a.emit('game:leave', 90)
+  tick(180)
+  assert.equal(a.state.id, current)
+  assert.equal(a.state.request, 91)
+  a.move(2)
+  assert.ok(a.state.cards[2])
+  a.emit('game:leave', 91)
+  tick(65_000)
+  assert.deepEqual(payments, [])
+  assert.equal(a.state.result, undefined)
+})
+
+test('A replacement bot must not get a second throw after the departing player missed', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'snow')
+  const b = join('b', 'snow')
+  tick(1900)
+  const target = a.state.target
+  b.move((target + 1) % 9)
+  b.emit('disconnect', 'transport close')
+  assert.equal(a.state.rival, null)
+  tick(1060)
+  assert.equal(a.state.theirs, 0)
+  a.move(target)
+  assert.equal(a.state.mine, 1)
+})
+
+test('A missed shot stays spent and visible to the surviving player', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'snow')
+  const b = join('b', 'snow')
+  tick(1900)
+  tick(110)
+  a.move((a.state.target + 1) % 9)
+  b.emit('disconnect', 'transport close')
+  assert.equal(a.state.missed, true)
+  a.move(a.state.target)
+  assert.equal(a.state.mine, 0)
+  tick(1100)
+  assert.equal(a.state.missed, false)
+  assert.equal(a.state.theirs, 1)
+})
+
+test('A late throw cannot beat a delayed round timer', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'snow')
+  const b = join('b', 'snow')
+  tick(1900)
+  t.mock.timers.setTime(Date.now() + 1700)
+  a.move(a.state.target)
+  assert.equal(a.state.mine, 0)
+  assert.equal(b.state.theirs, 0)
+  assert.equal(a.state.target, -1)
+})
+
+test('A late arrival cannot take the place of a bot after matchmaking has expired', (t) => {
+  const { join } = setup(t)
+  const a = join('a', 'snow')
+  t.mock.timers.setTime(Date.now() + 8010)
+  const b = join('b', 'snow')
+  assert.equal(a.state.rival, null)
+  assert.equal(b.state.searching, true)
+})
+
+test('Disconnect frees a queued game, a new tab cannot cancel somebody else’s session', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'snow')
+  const duplicate = join('a', 'snake')
+  assert.equal(duplicate.state.result, 'busy')
+  duplicate.emit('game:leave')
+  duplicate.emit('game:start', 'match', 15)
+  assert.equal(duplicate.state.result, 'busy')
+  assert.equal(duplicate.state.request, 15)
+  a.emit('disconnect', 'transport close')
+  duplicate.emit('game:start', 'snow', 16)
+  assert.equal(duplicate.state.searching, true)
+  tick(8000)
+  assert.equal(duplicate.state.rival, null)
+  assert.equal(duplicate.state.request, 16)
+})
+
+test('Repeated start for one request returns the current round without rematching', (t) => {
+  const { join, tick } = setup(t)
+  const a = join('a', 'memory')
+  a.emit('game:leave')
+  a.emit('game:start', 'snow', 45)
+  const id = a.state.id
+  const b = join('b', 'snow')
+  tick(1900)
+  a.move((a.state.target + 1) % 9)
+  a.emit('game:start', 'snow', 45)
+  assert.equal(a.state.id, id)
+  assert.equal(a.state.rival, 'b')
+  assert.equal(a.state.result, undefined)
+  assert.equal(a.state.missed, true)
+  b.emit('disconnect')
+})
+
+test('Snake can move into the departing tip and wraps vertically in both directions', (t) => {
+  const { tick } = setup(t)
+  const g = {}
+  const results = []
+  snake(g, { send: () => {}, finish: (_, r) => results.push(r) })
+  g.state.body = [1, 2, 14, 13]
+  g.state.dir = 3
+  g.move(2)
+  tick(2000)
+  assert.deepEqual(g.state.body, [13, 1, 2, 14])
+  g.state.body = [1, 13, 25, 37]
+  g.state.dir = 0
+  tick(295)
+  assert.equal(g.state.body[0], 133)
+  g.state.body = [133, 121, 109, 97]
+  g.state.dir = 2
+  tick(295)
+  assert.equal(g.state.body[0], 1)
+  assert.deepEqual(results, [])
+})
+
+test('In a tie both snow players receive hit coins without a win bonus', (t) => {
+  const { join, tick, payments } = setup(t)
+  const a = join('a', 'snow')
+  const b = join('b', 'snow')
+  tick(1900)
+  for (let turn = 0; turn < 12; turn++) {
+    tick(160)
+    const shooter = turn % 2 === 0 ? a : b
+    shooter.move(shooter.state.target)
+    tick(1100)
+  }
+  assert.equal(a.state.result, 'draw')
+  assert.equal(b.state.result, 'draw')
+  assert.deepEqual(payments, [
+    ['a', 12],
+    ['b', 12],
+  ])
+})

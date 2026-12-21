@@ -141,7 +141,7 @@ test('gene sale requires consent, payment and an unused offer, with refunds on c
 })
 
 function databaseFile(t) {
-  const work = fileURLToPath(new URL('../work/', import.meta.url))
+  const work = fileURLToPath(new URL('../work/qa-server/', import.meta.url))
   mkdirSync(work, { recursive: true })
   const dir = mkdtempSync(join(work, 'tree-server-'))
   const path = join(dir, 'db.sqlite')
@@ -220,6 +220,8 @@ test(
     const compact = await (await post('session?compact=1', { Cookie: b.Cookie })).json()
     const full = await (await post('session', { Cookie: b.Cookie })).json()
     assert.deepEqual(compact.players, [full.players.find((p) => p.id === b.me.id)])
+    assert.ok(Number.isSafeInteger(compact.serverTime))
+    assert.ok(full.serverTime >= compact.serverTime)
     assert.equal(full.players.length, 2)
     assert.equal(full.chat.length, 1)
     assert.deepEqual(compact.chat, [])
@@ -369,4 +371,133 @@ test('a retiring shared ornament frees up its branch', () => {
   const position = { x: 0.5, y: 0.3 }
   const items = [position, ...Array.from({ length: 149 }, () => ({ x: 0.5, y: 0.8 }))]
   assert.deepEqual(findRoom(position, { height: 120, items }), position)
+})
+test('requests with a reused ID must describe the same action and cannot move funds twice', (t) => {
+  const { s, a, b, c, advance } = setup(t)
+  const buy = { type: 'buy', key: 'food', requestId: 'same-buy' }
+  s.act(a, buy)
+  assert.equal(
+    s.act(a, { requestId: 'same-buy', includeMe: true, key: 'food', type: 'buy' }).result,
+    undefined,
+  )
+  assert.throws(() => s.act(a, { ...buy, key: 'box' }), /INVALID/)
+  assert.throws(() => s.act(a, { type: 'hourly', requestId: buy.requestId }), /INVALID/)
+  assert.equal(s.me(a).coins, 125)
+  const gift = { type: 'give', requestId: 'gift', target: b, id: s.me(a).items[0].id }
+  s.act(a, gift)
+  assert.equal(s.act(a, gift).ids.size, 0)
+  assert.throws(() => s.act(a, { ...gift, target: c }), /INVALID/)
+  assert.equal(s.me(a).giftsLeft, 2)
+  advance(60000)
+  s.act(a, buy)
+  assert.equal(s.me(a).coins, 100)
+})
+
+test('expired offers refund once at the deadline, before cleanup, and do not block renewal', (t) => {
+  const { s, a, b, c, advance } = setup(t)
+  for (const target of [b, c]) {
+    s.act(a, { type: 'buy', key: 'syringe' })
+    s.act(a, { type: 'offer', target, price: 7 })
+  }
+  const id = s.me(b).offers[0].id
+  advance(hour - 1)
+  assert.equal(s.me(a).syringes, 0)
+  assert.equal(s.settle(), undefined)
+  advance(1)
+  assert.equal(s.me(a).syringes, 2)
+  assert.equal(s.me(b).offers.length, 0)
+  let expired
+  s.act(a, { type: 'offer', target: b, price: 5 }, undefined, (e) => (expired = e))
+  assert.deepEqual(expired.ids, new Set([a, b, c]))
+  assert.throws(() => s.act(b, { type: 'accept', id }), /OFFER/)
+  assert.equal(s.me(a).syringes, 1)
+  assert.equal(s.me(b).offers.length, 1)
+  assert.equal(s.cleanup().ids.size, 0)
+  assert.equal(s.me(a).syringes, 1)
+})
+
+test('gift availability refreshes an idle player and restarts the full window', (t) => {
+  const { s, a, b, advance } = setup(t)
+  for (const { id } of s.me(a).items) s.act(a, { type: 'give', id, target: b })
+  assert.equal(s.me(a).giftsLeft, 0)
+  advance(3 * hour)
+  const update = s.settle()
+  assert.deepEqual([...update.ids], [a])
+  assert.equal(s.me(a, update).giftsLeft, 3)
+  assert.equal(s.me(a, update).giftsReset, 0)
+  assert.equal(s.settle(), undefined)
+  const { id } = s.act(a, { type: 'hourly' }).result
+  s.act(a, { type: 'give', id, target: b })
+  assert.equal(s.me(a).giftsLeft, 2)
+})
+
+test('public revisions track visible changes, including theft or sale, and persist across restart', (t) => {
+  const path = databaseFile(t)
+  let s = createStore(path)
+  const a = s.login().result.id,
+    b = s.login().result.id
+  let revision = s.player(a).treeRevision
+  assert.ok(Number.isInteger(revision))
+  function changed(actor, action) {
+    const events = s.act(actor, action)
+    assert.ok(events.publicIds.has(a), action.type)
+    assert.ok(s.player(a).treeRevision > revision)
+    revision = s.player(a).treeRevision
+    assert.equal(s.tree(a).treeRevision, revision)
+    assert.equal(s.me(a).treeRevision, revision)
+  }
+  s.act(a, { type: 'buy', key: 'food' })
+  assert.equal(s.player(a).treeRevision, revision)
+  const items = s.me(a).items
+  changed(a, { type: 'profile', name: 'Пингвин' })
+  changed(a, { type: 'feed' })
+  changed(b, { type: 'vote', target: a })
+  for (const { id } of items) changed(a, { type: 'place', id, x: 0.45, y: 0.5 })
+  changed(a, { type: 'remove', id: items[0].id })
+  changed(a, { type: 'place', id: items[0].id, x: 0.55, y: 0.5 })
+  changed(a, { type: 'sell', id: items[0].id })
+  changed(a, { type: 'give', id: items[1].id, target: b })
+  changed(b, { type: 'steal', target: a })
+  assert.equal(s.tree(a).items.length, 0)
+  s.close()
+  s = createStore(path)
+  assert.equal(s.tree(a).treeRevision, revision)
+  s.close()
+})
+
+test('joined emoji are accepted but invisible-only text and bidi overrides are rejected', (t) => {
+  const { s, a } = setup(t)
+  const text = 'Зима 👩🏽‍🚀 👨‍👩‍👧‍👦'
+  assert.equal(s.act(a, { type: 'chat', text }).message.text, text)
+  for (const value of ['\u2800\u2800', '\u3164\u3164', '\u202eabc', '\u0300\u0300', 'a\u200db']) {
+    assert.throws(() => s.act(a, { type: 'chat', text: value }), /INVALID/)
+    assert.throws(() => s.act(a, { type: 'profile', name: value }), /INVALID/)
+  }
+})
+test('a shared ornament is copied from the current branch after a growth spurt', (t) => {
+  const { s, a } = setup(t)
+  const { id } = s.me(a).items[0]
+  s.act(a, { type: 'place', id, x: 0.55, y: 0.25 })
+  for (let i = 0; i < 3; i++) s.act(a, { type: 'feed' })
+  s.act(a, { type: 'share', id })
+  const copy = s.world().items[0]
+  assert.equal(copy.placedHeight, 140)
+  assert.ok(copy.y > 0.25)
+  assert.ok(copy.x > 0.55)
+  assert.equal(s.tree(a).items[0].y, 0.25)
+})
+test('invalid reward or balance overflow cannot corrupt an account or partially settle a sale', (t) => {
+  const { s, a, b } = setup(t)
+  for (const amount of [-1, 0, 1.1, NaN, Number.MAX_SAFE_INTEGER]) {
+    assert.throws(() => s.reward(a, amount), /INVALID/)
+    assert.equal(s.me(a).coins, 150)
+  }
+  s.act(a, { type: 'buy', key: 'syringe' })
+  s.act(a, { type: 'offer', target: b, price: 10 })
+  s.reward(a, Number.MAX_SAFE_INTEGER - 75)
+  const { id } = s.me(b).offers[0]
+  assert.throws(() => s.act(b, { type: 'accept', id }), /INVALID/)
+  assert.equal(s.me(a).coins, Number.MAX_SAFE_INTEGER)
+  assert.equal(s.me(b).coins, 150)
+  assert.equal(s.me(b).offers.length, 1)
 })

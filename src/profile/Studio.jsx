@@ -26,7 +26,7 @@ const emptyLabel = {
 }
 const priceFor = (item, me) => (item?.price && !me.unlocked?.includes(item.id) ? item.price : 0)
 
-function Choice({ item, slot, player, me, t, active, choose }) {
+function Choice({ item, slot, player, me, t, active, choose, busy }) {
   const id = item?.id || ''
   const price = priceFor(item, me)
   const name = item
@@ -44,9 +44,10 @@ function Choice({ item, slot, player, me, t, active, choose }) {
   return (
     <button
       type="button"
+      disabled={busy}
       className="studio-choice"
       data-style={id || 'default'}
-      aria-label={name + ' · ' + status}
+      aria-description={price ? status : undefined}
       aria-pressed={active}
       onClick={() => choose(id)}
     >
@@ -93,9 +94,17 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     input = useRef(),
     rack = useRef(),
     panel = useRef()
+  const upload = useRef()
+  const previous = useRef({})
+  const savedScroll = useRef(initial.scroll ?? 0)
   const changedPhoto = avatar !== undefined && avatar !== me.avatar
-  const style = { ...me.style, ...(changedPhoto ? { portrait: '' } : {}), ...edits }
-  const look = { ...me, style, avatar: avatar ?? me.avatar }
+  const style = { ...me.style, ...(changedPhoto && avatar ? { portrait: '' } : {}), ...edits }
+  const look = {
+    ...me,
+    name: initial.account?.name?.normalize('NFKC').trim().replace(/\s+/gu, ' ') || me.name,
+    style,
+    avatar: avatar ?? me.avatar,
+  }
   const delta = Object.fromEntries(
     slots.filter((k) => style[k] !== me.style?.[k]).map((k) => [k, style[k] || '']),
   )
@@ -105,24 +114,68 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     .filter((item) => priceFor(item, me))
   const total = order.reduce((n, item) => n + item.price, 0)
   const missing = total - me.coins
-  const confirm = checking && total > 0 && missing <= 0
+  // Checkout is valid only for the items the player actually reviewed.
+  const signature = order.map((item) => item.id).join(',')
+  const confirm = checking === signature && total > 0 && missing <= 0
+  // Review and Buy occupy the same position. Require a separate gesture, including
+  // touch browsers that report both taps with click.detail === 1.
+  const [canBuy, allowBuy] = useState(false)
   useEffect(() => {
-    if (!total || missing > 0) checkout(false)
-  }, [total, missing])
+    if (!confirm) {
+      allowBuy(false)
+      return
+    }
+    const timer = setTimeout(() => allowBuy(true), 350)
+    return () => clearTimeout(timer)
+  }, [confirm])
   useEffect(() => {
-    if (rack.current) rack.current.scrollTop = 0
+    if (checking && !confirm && !busy) {
+      checkout(false)
+      notify(
+        t('Состав покупки изменился. Проверьте выбор.', 'The order changed. Review your selection.'),
+      )
+    }
+  }, [checking, confirm, busy, notify, t])
+  useEffect(() => {
+    const old = previous.current
+    previous.current = { slot, confirm, file }
+    if (!panel.current) return
+    const dialog = panel.current.closest('.dialog')
+    dialog.scrollTop = 0
+    if (confirm) panel.current.querySelector('.studio-cancel')?.focus({ preventScroll: true })
+    else {
+      if (old.slot && old.slot !== slot) savedScroll.current = 0
+      rack.current.scrollTop = savedScroll.current
+      if (old.confirm)
+        (
+          panel.current.querySelector('.studio-save:enabled,.studio-earn') ??
+          panel.current.querySelector('.studio-tabs [aria-pressed=true]')
+        )?.focus({ preventScroll: true })
+      if (old.file) upload.current?.focus()
+    }
+    function cancelReview(e) {
+      if (confirm || lock.current) {
+        e.preventDefault()
+        if (!lock.current) checkout(false)
+      }
+    }
+
+    dialog.addEventListener('cancel', cancelReview)
+    return () => {
+      dialog.removeEventListener('cancel', cancelReview)
+    }
   }, [slot, confirm, file])
-  useEffect(() => {
-    if (confirm) panel.current?.querySelector('.studio-cancel')?.focus({ preventScroll: true })
-    if (panel.current) panel.current.closest('.dialog').scrollTop = 0
-  }, [confirm, file])
   function choose(id) {
-    set({ ...edits, [slot]: id })
+    const next = { ...edits, [slot]: id }
+    if (id === me.style[slot] && !(slot === 'portrait' && changedPhoto)) delete next[slot]
+    set(next)
   }
   function selectTab(e) {
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
     const buttons = [...e.currentTarget.querySelectorAll('button')]
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    const columns = buttons.filter((button) => button.offsetTop === buttons[0].offsetTop).length
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: columns, ArrowUp: -columns }[e.key]
+    if (Math.abs(step) === buttons.length) return
     const destination =
       e.key === 'Home'
         ? 0
@@ -163,7 +216,8 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
   async function save() {
     if (lock.current || !changed || missing > 0) return
     if (total && !confirm) {
-      checkout(true)
+      savedScroll.current = rack.current.scrollTop
+      checkout(signature)
       return
     }
     lock.current = true
@@ -195,24 +249,26 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
         onCancel={() => crop(null)}
         onApply={(source) => {
           photo(source)
-          choose('')
+          set({ ...edits, portrait: '' })
           crop(null)
         }}
       />
     )
   return (
-    <div
-      ref={panel}
-      className={'studio' + (confirm ? ' is-review' : '')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && (confirm || busy)) {
-          e.preventDefault()
-          if (!busy) checkout(false)
-        }
-      }}
-    >
+    <div ref={panel} aria-busy={busy} className={'studio' + (confirm ? ' is-review' : '')}>
       <div className="studio-head">
-        <button className="studio-back" disabled={busy} onClick={back} aria-label={t('Назад', 'Back')}>
+        <button
+          className="studio-back"
+          disabled={busy}
+          onClick={back}
+          aria-label={
+            confirm
+              ? t('Изменить', 'Edit')
+              : initial.shop
+                ? t('Магазин', 'Shop')
+                : t('Профиль', 'Profile')
+          }
+        >
           <ArrowLeft size={18} />
           <span>
             {confirm
@@ -281,7 +337,12 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
           })}
         </nav>
       )}
-      <div className="studio-scroll" ref={rack} key={confirm ? 'order' : slot}>
+      <div
+        className="studio-scroll"
+        tabIndex={confirm ? 0 : undefined}
+        ref={rack}
+        key={confirm ? 'order' : slot}
+      >
         {confirm ? (
           <div className="studio-review">
             <h3>{t('Проверить покупку', 'Review purchase')}</h3>
@@ -300,6 +361,13 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                 </li>
               ))}
             </ul>
+            {changedPhoto && (
+              <small>
+                {avatar
+                  ? t('Загруженное фото будет сохранено.', 'Your uploaded photo will be saved.')
+                  : t('Загруженное фото будет удалено.', 'Your uploaded photo will be removed.')}
+              </small>
+            )}
             <div className="review-balance">
               {t('Останется', 'Balance after purchase')} <Coins value={me.coins - total} />
             </div>
@@ -316,7 +384,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
           <>
             {slot === 'portrait' && (
               <div className="studio-upload">
-                <button type="button" onClick={() => input.current.click()} disabled={busy}>
+                <button ref={upload} type="button" onClick={() => input.current.click()} disabled={busy}>
                   <Upload size={17} />
                   {t('Загрузить фото', 'Upload photo')}
                 </button>
@@ -326,9 +394,11 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                     disabled={busy}
                     onClick={() => {
                       photo('')
-                      choose('')
+                      // Removing the stored photo must not remove the equipped portrait.
+                      if (avatar && !style.portrait) set({ ...edits, portrait: me.style.portrait })
                     }}
                   >
+                    {style.portrait && <img className="saved-photo" src={look.avatar} alt="" />}{' '}
                     {t('Убрать фото', 'Remove photo')}
                   </button>
                 )}
@@ -338,6 +408,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => {
+                    savedScroll.current = rack.current.scrollTop
                     crop(e.target.files[0] || null)
                     e.target.value = ''
                   }}
@@ -354,7 +425,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                   key={item?.id || 'default'}
                   player={look}
                   active={(style[slot] || '') === (item?.id || '')}
-                  {...{ item, slot, me, t, choose }}
+                  {...{ item, slot, me, t, choose, busy }}
                 />
               ))}
             </div>
@@ -388,8 +459,12 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
         ) : missing > 0 ? (
           <button
             className="studio-earn"
-            aria-label={t('Заработать монеты в мини-играх', 'Earn coins in mini-games')}
-            onClick={() => open('games', { studio: { ...initial, slot, edits, avatar } })}
+            aria-description={t('Заработать монеты в мини-играх', 'Earn coins in mini-games')}
+            onClick={() =>
+              open('games', {
+                studio: { ...initial, slot, edits, avatar, scroll: rack.current.scrollTop },
+              })
+            }
           >
             <span>
               {t('Не хватает ', 'Short by ')}
@@ -408,8 +483,10 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
         )}
         <button
           className={'btn ' + (confirm ? 'studio-confirm' : 'studio-save')}
-          disabled={busy || !changed || missing > 0}
-          onClick={save}
+          disabled={busy || !changed || missing > 0 || (confirm && !canBuy)}
+          onClick={(event) => {
+            if (!confirm || event.detail <= 1) save()
+          }}
         >
           {busy
             ? t('Сохраняем…', 'Saving…')

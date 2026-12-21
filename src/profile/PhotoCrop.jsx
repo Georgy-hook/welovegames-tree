@@ -47,7 +47,17 @@ function gesture(points) {
 }
 
 export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
+  const root = useRef()
   const hint = useId()
+  useEffect(() => {
+    const dialog = root.current.closest('.dialog')
+    const cancel = (e) => {
+      e.preventDefault()
+      callbacks.current.onCancel()
+    }
+    dialog.addEventListener('cancel', cancel)
+    return () => dialog.removeEventListener('cancel', cancel)
+  }, [])
   const preview = useRef(null)
   const canvas = useRef(null)
   const source = useRef(null)
@@ -159,6 +169,13 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
     return () => node.removeEventListener('wheel', wheel)
   }, [ready, frame.zoom])
 
+  // Captured touch coordinates become invalid when the frame rotates/resizes.
+  useEffect(() => {
+    if (!ready) return
+    const resize = () => pointers.current.clear()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [ready])
   function down(e) {
     if (e.button !== 0 || pointers.current.size >= 2) return
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -180,7 +197,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
     pointers.current.delete(e.pointerId)
   }
   function key(e) {
-    if (e.ctrlKey || e.altKey || e.metaKey) return
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return
     const step = e.shiftKey ? 0.1 : 0.025
     const offset = {
       ArrowLeft: [-step, 0],
@@ -219,6 +236,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
   }
   return (
     <div
+      ref={root}
       className="photo-crop"
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

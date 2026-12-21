@@ -14,7 +14,8 @@ export function Coins({ value }) {
   )
 }
 export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest } }) {
-  const [picked, pick] = useState(me.topper || 'gold')
+  const [selection, pick] = useState(null)
+  const picked = selection || me.topper || 'gold'
   const [busy, wait] = useState(false)
   const wardrobe = useRef(null)
   const entry = toppers.find((e) => e.key === picked) || toppers[0]
@@ -27,6 +28,7 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
     wait(true)
     try {
       await act({ type: owned ? 'equipTopper' : 'buyTopper', key: picked })
+      if (!wardrobe.current) return
       notify(t('Новая верхушка на вашей ёлке!', 'Your tree has a new topper!'))
       open(null)
     } catch {
@@ -51,7 +53,7 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
           </div>
         </div>
       </div>
-      <div className="products">
+      <div className="products" role="group" aria-label={t('Верхушки', 'Toppers')}>
         {toppers.map((e) => (
           <button
             key={e.key}
@@ -60,10 +62,19 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
             data-topper={e.key}
             onClick={(event) => {
               pick(e.key)
-              if (event.detail > 0)
-                requestAnimationFrame(() => {
-                  wardrobe.current?.querySelector(':scope > .btn')?.scrollIntoView({ block: 'nearest' })
-                })
+              const card = event.currentTarget
+              requestAnimationFrame(() => {
+                const action = wardrobe.current?.querySelector(':scope > .btn')
+                if (!card.isConnected || !action || card.getAttribute('aria-pressed') !== 'true') return
+                const dialog = card.closest('.dialog')
+                const available = dialog.clientHeight - dialog.querySelector('header').offsetHeight - 24
+                // Keep keyboard focus in view even on a short landscape screen.
+                if (
+                  action.getBoundingClientRect().bottom - card.getBoundingClientRect().top <=
+                  available
+                )
+                  action.scrollIntoView({ block: 'nearest' })
+              })
             }}
             aria-pressed={e.key === picked}
           >
@@ -83,7 +94,18 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
           {t('Не хватает', 'Earn')} <Coins value={cost} /> {t('· Играть', 'more in games')}
         </button>
       ) : (
-        <button className="btn" disabled={busy || equipped} onClick={wear}>
+        <button
+          className="btn"
+          disabled={busy || equipped}
+          onClick={wear}
+          aria-label={
+            equipped
+              ? undefined
+              : owned
+                ? t('Надеть ', 'Equip ') + entry[lang]
+                : t('Купить и надеть ', 'Buy and equip ') + entry[lang] + ' · ' + entry.price
+          }
+        >
           {equipped ? (
             t('Уже на ёлке', 'Already on your tree')
           ) : owned ? (

@@ -90,17 +90,27 @@ export function createGameServer({
     }
     return self
   }
-  const flush = setInterval(() => {
+  // A transient SQLite write failure must not terminate all games from a timer callback.
+  function maintenance(callback, interval) {
+    return setInterval(() => {
+      try {
+        callback()
+      } catch (error) {
+        console.error('Maintenance failed', error.message)
+      }
+    }, interval)
+  }
+  const flush = maintenance(() => {
+    const due = store.settle()
+    if (due) publish(due)
     if (dirty.size) io.emit('updates', Array.from(dirty, store.player))
     dirty.clear()
     if (worldDirty) io.emit('world', world())
     worldDirty = false
   }, 500)
-  const sweep = setInterval(() => {
+  const sweep = maintenance(() => {
     allow.prune()
-    const events = store.cleanup()
-    for (const id of events.result) events.ids.add(id)
-    publish(events)
+    publish(store.cleanup())
     for (const s of io.sockets.sockets.values()) {
       if (!store.session(token(s.request))) s.disconnect(true)
     }
@@ -130,8 +140,11 @@ export function createGameServer({
     })
     return events.result.id
   }
+  const lifetime = new AbortController()
   const twitchEnabled = twitch(app, {
     login,
+    signal: lifetime.signal,
+    sessionId: (req) => store.session(token(req)) ?? null,
     hasTwitchSession: store.hasTwitchSession,
     logoutTwitch(twitchId) {
       const id = store.logoutTwitch(twitchId)
@@ -149,6 +162,7 @@ export function createGameServer({
     const compact = req.query.compact === '1'
     res.json({
       me: store.me(id),
+      serverTime: Date.now(),
       world: world(),
       players: compact ? [store.player(id)] : store.players(),
       chat: compact ? [] : store.chat(),
@@ -238,7 +252,7 @@ export function createGameServer({
           if (a.avatar !== undefined && a.avatar !== '') avatar = await convertAvatar(a.avatar)
         }
         check(s.connected && store.session(sid) === id, 'SESSION')
-        const events = store.act(id, a, avatar)
+        const events = store.act(id, a, avatar, publish)
         const me = publish(events, id)
         if (events.ids.has(a.target) && ['give', 'steal', 'offer', 'vote'].includes(a.type)) {
           io.to(a.target).emit('notice', a.type)
@@ -269,6 +283,7 @@ export function createGameServer({
     server,
     store,
     async close() {
+      lifetime.abort()
       clearInterval(flush)
       clearInterval(sweep)
       await io.close()

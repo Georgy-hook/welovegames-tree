@@ -1,59 +1,93 @@
-import React, { useEffect, useRef } from 'react'
-import { ArrowLeft, ChevronRight, ExternalLink, Code2 } from 'lucide-react'
+import React, { useEffect, useRef, useLayoutEffect, useState } from 'react'
+import { ArrowLeft, ChevronRight, ExternalLink, Code2, Copy, Check } from 'lucide-react'
 import { art } from './session'
 import { PadSwitch } from './games/PadSwitch'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
-  useEffect(() => {
-    const before = document.activeElement,
-      el = box.current
-    const background = [...el.parentElement.parentElement.children].filter(
-      (n) => n !== el.parentElement && !n.inert && !n.classList.contains('toast'),
-    )
-    el.focus({ preventScroll: true })
-    if (kind === 'games' && el.matches(':focus-visible'))
-      el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
-    for (const node of background) node.inert = true
-    function key(e) {
-      if (e.isComposing || e.defaultPrevented) return
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-      }
-      if (e.key !== 'Tab') return
-      const all = [
-        ...el.querySelectorAll(
-          'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),summary,iframe',
-        ),
-      ].filter(
-        (n) =>
-          n.tabIndex >= 0 && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden',
-      )
-      if (!all.length) return
-      if (!el.contains(document.activeElement)) {
-        e.preventDefault()
-        all[e.shiftKey ? all.length - 1 : 0].focus()
-      } else if (e.shiftKey && (document.activeElement === all[0] || document.activeElement === el)) {
-        e.preventDefault()
-        all.at(-1).focus()
-      } else if (!e.shiftKey && document.activeElement === all.at(-1)) {
-        e.preventDefault()
-        all[0].focus()
+  const latest = useRef(close)
+  latest.current = close
+  const down = useRef(false)
+  function dismiss() {
+    const el = box.current
+    if (!el || el.querySelector(':is(.studio,.account-form)[aria-busy=true]')) return
+    if (el.dispatchEvent(new Event('cancel', { cancelable: true }))) latest.current()
+  }
+  useLayoutEffect(() => {
+    const el = box.current
+    const shade = el.parentElement
+    const host = shade.parentElement
+    const before = document.activeElement
+    const hidden = new Set()
+    function isolate() {
+      for (const node of host.children) {
+        if (node === shade || node.inert || node.matches('.toast,.offline')) continue
+        node.inert = true
+        hidden.add(node)
       }
     }
+    if (!el.contains(before)) {
+      el.focus({ preventScroll: true })
+      if (kind === 'games' && el.matches(':focus-visible'))
+        el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
+    }
+    isolate()
+    const observer = new MutationObserver(isolate)
+    observer.observe(host, { childList: true })
+    function key(e) {
+      if (e.defaultPrevented || e.isComposing) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (!e.repeat) dismiss()
+        return
+      }
+      if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return
+      const available = [
+        ...el.querySelectorAll('button,a[href],input,select,textarea,summary,iframe,[tabindex]'),
+        ...host.querySelectorAll(':scope > button.offline'),
+      ].filter(
+        (n) =>
+          n.tabIndex >= 0 &&
+          !n.matches(':disabled') &&
+          !n.closest('[inert]') &&
+          n.getClientRects().length &&
+          getComputedStyle(n).visibility !== 'hidden',
+      )
+      e.preventDefault()
+      if (!available.length) return el.focus()
+      const i = available.indexOf(document.activeElement)
+      const next =
+        i < 0
+          ? e.shiftKey
+            ? available.length - 1
+            : 0
+          : (i + (e.shiftKey ? -1 : 1) + available.length) % available.length
+      available[next].focus()
+    }
     document.addEventListener('keydown', key)
+    document.addEventListener('wlg:back', dismiss)
     return () => {
       document.removeEventListener('keydown', key)
-      for (const node of background) node.inert = false
-      before?.focus?.({ preventScroll: true })
+      document.removeEventListener('wlg:back', dismiss)
+      observer.disconnect()
+      for (const node of hidden) node.inert = false
+      if (!el.contains(before) && before?.isConnected) before.focus?.({ preventScroll: true })
     }
   }, [])
   return (
     <div
       className={'shade modal-' + kind}
+      onPointerDown={(e) => {
+        down.current = e.currentTarget === e.target
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !box.current?.querySelector('.wg-round')) close()
+        if (
+          e.target === e.currentTarget &&
+          down.current &&
+          !box.current?.querySelector('.wg-round,.photo-crop')
+        )
+          dismiss()
+        down.current = false
       }}
     >
       <section
@@ -66,7 +100,7 @@ export function Modal({ title, close, kind, t, children }) {
       >
         <header className="spread">
           <h2 id="modalHeading">{title}</h2>
-          <button className="close" onClick={close} aria-label={t('Закрыть', 'Close')}>
+          <button type="button" className="close" onClick={dismiss} aria-label={t('Закрыть', 'Close')}>
             <img alt="" src={art('close')} />
           </button>
         </header>
@@ -75,36 +109,118 @@ export function Modal({ title, close, kind, t, children }) {
     </div>
   )
 }
+
+function LocalStamp({ lang }) {
+  const [stamp, set] = useState(Date.now)
+  useEffect(() => {
+    const refresh = () => set(Date.now())
+    const handle = setTimeout(refresh, 60010 - (stamp % 60000))
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearTimeout(handle)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [stamp])
+  return (
+    <time dateTime={new Date(stamp).toISOString()}>
+      {new Date(stamp).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })}
+    </time>
+  )
+}
+function Share({ ctx: { t, shared, guest, shareUrl } }) {
+  const [state, change] = useState('')
+  const field = useRef()
+  const label = shared
+    ? t('Ссылка для эфира', 'Stream link')
+    : guest
+      ? t('Ссылка на эту ёлку', 'Share this tree')
+      : t('Ссылка на ёлку', 'Tree link')
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  useEffect(() => {
+    if (state === 'manual') {
+      field.current?.focus()
+      field.current?.select()
+    }
+    if (state !== 'copied') return
+    const id = setTimeout(() => change(''), 3600)
+    return () => clearTimeout(id)
+  }, [state])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      change('copied')
+    } catch {
+      change('manual')
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={copy} className="share-tree">
+        <img src={art('link')} alt="" />
+        {label}
+        {state === 'copied' ? <Check size={18} /> : <Copy size={17} />}
+      </button>
+      {state && (
+        <div className="share-feedback" role="status">
+          {state === 'manual' ? (
+            <>
+              <label>
+                {t('Скопируйте адрес', 'Copy this address')}
+                <input
+                  ref={field}
+                  readOnly
+                  type="text"
+                  className="field"
+                  onFocus={(e) => e.target.select()}
+                  onClick={(e) => e.target.select()}
+                  value={shareUrl}
+                />
+              </label>
+            </>
+          ) : (
+            <span>{t('Ссылка скопирована', 'Link copied')}</span>
+          )}
+          {loopback && (
+            <small>
+              {t(
+                'Этот адрес открывается только на этом компьютере.',
+                'This address works only on this computer.',
+              )}
+            </small>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
 export function Menu({ ctx }) {
   const { t, open, day, theme, lang, language, world } = ctx
   const github = import.meta.env.VITE_GITHUB_URL
   return (
-    <div className="stack">
-      <div className="switch">
-        <button aria-pressed={!day} onClick={() => theme(false)}>
-          <img src={art('moon')} alt="" />
-          {t('Ночь', 'Night')}
-        </button>
-        <button aria-pressed={day} onClick={() => theme(true)}>
-          <img src={art('sun')} alt="" />
-          {t('День', 'Day')}
-        </button>
+    <div className="stack menu-layout">
+      <div className="menu-preferences">
+        <div className="switch" role="group" aria-label={t('Тема', 'Theme')}>
+          <button aria-pressed={!day} onClick={() => theme(false)}>
+            <img src={art('moon')} alt="" />
+            {t('Ночь', 'Night')}
+          </button>
+          <button aria-pressed={day} onClick={() => theme(true)}>
+            <img src={art('sun')} alt="" />
+            {t('День', 'Day')}
+          </button>
+        </div>
+        <div className="switch" role="group" aria-label={t('Язык', 'Language')}>
+          <button lang="ru" aria-pressed={lang === 'ru'} onClick={() => language('ru')}>
+            Русский
+          </button>
+          <button lang="en" aria-pressed={lang === 'en'} onClick={() => language('en')}>
+            English
+          </button>
+        </div>
+        <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
       </div>
-      <div className="switch">
-        <button aria-pressed={lang === 'ru'} onClick={() => language('ru')}>
-          Русский
-        </button>
-        <button aria-pressed={lang === 'en'} onClick={() => language('en')}>
-          English
-        </button>
-      </div>
-      <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
-      <nav className="menulist">
-        <button onClick={ctx.shareLink}>
-          <img src={art('link')} alt="" />
-          {ctx.shared ? t('Ссылка для эфира', 'Stream link') : t('Ссылка на ёлку', 'Tree link')}
-          <ChevronRight />
-        </button>
+      <nav className="menulist" aria-label={t('Разделы игры', 'Game menu')}>
+        <Share ctx={ctx} />
         {[
           ['profile', t('Профиль', 'Profile'), 'profile'],
           ['cup', t('Лидеры', 'Rankings'), 'social'],
@@ -112,30 +228,28 @@ export function Menu({ ctx }) {
           ['book', t('Как играть', 'How to play'), 'guide'],
           ['shield', t('Правила и приватность', 'Rules and privacy'), 'about'],
         ].map(([Icon, label, k, tab]) => (
-          <button key={label} onClick={() => open(k, tab)}>
+          <button key={k + (tab || '')} onClick={() => open(k, tab)}>
             <img src={art(Icon)} alt="" />
             {label}
             <ChevronRight />
           </button>
         ))}
+      </nav>
+      <div className="menu-meta">
         {github ? (
           <a href={github} target="_blank" rel="noreferrer">
             <Code2 />
             GitHub
             <ExternalLink />
           </a>
-        ) : (
-          <span>
-            <Code2 />
-            {t('GitHub · код пока не опубликован', 'GitHub · source not published yet')}
-          </span>
-        )}
-      </nav>
-      <small>
-        {t('Онлайн', 'Online')} · {world.online} ·{' '}
-        {new Date().toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })}
-      </small>
-      <small>{t('Игра для конкурса ИИ-работ WELOVEGAMES', 'Made for the WELOVEGAMES AI contest')}</small>
+        ) : null}
+        <small>
+          {t('Онлайн', 'Online')} · {world.online} · <LocalStamp lang={lang} />
+        </small>
+        <small>
+          {t('Игра для конкурса ИИ-работ WELOVEGAMES', 'Made for the WELOVEGAMES AI contest')}
+        </small>
+      </div>
     </div>
   )
 }
@@ -148,7 +262,7 @@ export function About({ ctx: { t, open } }) {
       </button>
       <h3 className="row">
         <img alt="" src="/welovegames.png" width="36" height="36" />
-        {t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES
+        <span>{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</span>
       </h3>
       <p>
         {t(

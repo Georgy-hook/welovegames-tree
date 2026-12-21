@@ -18,11 +18,22 @@ const errors = {
   EMPTY: ['У игрока нет игрушек', 'This player has no ornaments'],
   OFFER: ['Проверьте активные предложения', 'Check pending offers'],
   LIMIT: ['Достигнут лимит. Освободите место.', 'Limit reached. Make some space.'],
+  OFFLINE: [
+    'Связь прервалась. Дождитесь подключения.',
+    'You’re offline. Wait for the game to reconnect.',
+  ],
   SERVER: [
     'Сервер не ответил. Проверьте соединение.',
     'No reply from the server. Check your connection.',
   ],
 }
+// randomUUID is unavailable on a phone visiting a plain HTTP LAN preview.
+function actionId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 export function useSession(t, notify) {
   const [data, set] = useState(null),
     [status, connect] = useState('loading')
@@ -40,25 +51,53 @@ export function useSession(t, notify) {
   }
   useEffect(() => {
     let active = true
+    const controller = new AbortController()
+    const deadline = setTimeout(() => controller.abort(), 12000)
+    let baseline = Date.now() - performance.now()
+    const correctClock = () => {
+      const wall = Date.now() - performance.now()
+      const delta = wall - baseline
+      if (Math.abs(delta) < 1000) return
+      baseline = wall
+      set((old) => (old ? { ...old, clockOffset: old.clockOffset - delta } : old))
+    }
+    const skewCheck = setInterval(correctClock, 5000)
+    window.addEventListener('focus', correctClock)
     const patch = (changes) => set((old) => ({ ...old, ...changes }))
     async function start() {
       try {
-        const res = await fetch('/api/session?compact=1', { method: 'POST' })
+        const res = await fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal })
+        if (res.status === 429) {
+          if (active) connect('rate')
+          return
+        }
         if (!res.ok) throw Error()
         const initial = await res.json()
         if (!active) return
+        baseline = Date.now() - performance.now()
         set({ ...initial, clockOffset: initial.serverTime ? initial.serverTime - Date.now() : 0 })
         const s = (socket.current = io({ transports: ['websocket', 'polling'], tryAllTransports: true }))
         s.on('connect', () => connect('online'))
-        s.on('connect_error', (e) => connect(e.message === 'SESSION' ? 'expired' : 'offline'))
+        s.on('connect_error', (e) =>
+          connect(
+            e.message === 'SESSION'
+              ? 'expired'
+              : e.message === 'LIMIT'
+                ? 'limit'
+                : s.active
+                  ? 'offline'
+                  : 'failed',
+          ),
+        )
         s.on('disconnect', (reason) =>
           connect(reason === 'io server disconnect' ? 'expired' : 'offline'),
         )
-        s.on('state', (changes) =>
+        s.on('state', (changes) => {
+          if (changes.serverTime) baseline = Date.now() - performance.now()
           patch(
             changes.serverTime ? { ...changes, clockOffset: changes.serverTime - Date.now() } : changes,
-          ),
-        )
+          )
+        })
         s.on('notice', (kind) => onNotice.current(kind))
         s.on('world', (world) => patch({ world }))
         s.on('players', (players) => patch({ players }))
@@ -72,24 +111,43 @@ export function useSession(t, notify) {
         s.on('chat', (message) => set((old) => ({ ...old, chat: [...old.chat.slice(-49), message] })))
       } catch {
         if (active) connect('failed')
+      } finally {
+        clearTimeout(deadline)
       }
     }
     start()
     return () => {
       active = false
+      clearInterval(skewCheck)
+      window.removeEventListener('focus', correctClock)
+      controller.abort()
+      socket.current?.removeAllListeners()
       socket.current?.disconnect()
     }
   }, [])
   async function act(payload) {
     try {
-      if (!socket.current?.connected) throw Error('SERVER')
-      const res = await socket.current
-        .timeout(9000)
-        .emitWithAck('act', { ...payload, requestId: crypto.randomUUID?.() })
+      const connection = socket.current
+      if (!connection?.connected) throw Error('OFFLINE')
+      const message = { ...payload, requestId: actionId() }
+      const session = connection.id
+      // Only retry a lost acknowledgement on the same connection. The server
+      // recognises this exact request for 60 seconds, even after the first commit.
+      const sent = performance.now()
+      let res
+      try {
+        res = await connection.timeout(5200).emitWithAck('act', message)
+      } catch (error) {
+        if (!connection.connected || connection.id !== session || performance.now() - sent > 15000)
+          throw error
+        res = await connection.timeout(4200).emitWithAck('act', message)
+      }
       if (!res.ok) throw Error(res.error)
-      if (res.me) set((prev) => ({ ...prev, me: res.me }))
+      // "state" precedes the acknowledgement. Reapplying an old profile snapshot
+      // here could discard a more recent change received from another tab.
       return res.result
     } catch (e) {
+      if (e.message === 'SESSION') connect('expired')
       notify(t(...(errors[e.message] || errors.SERVER)))
       throw e
     }
@@ -101,7 +159,11 @@ export const fallback = (e) => {
   if (e.target.src.includes('/animated/')) e.target.src = e.target.src.replace('/animated/', '/static/')
   else if (!e.target.src.endsWith('/toy1.webp')) e.target.src = art('toy1')
 }
-export function catalogForLang(catalog, lang) {
+export function catalogForLang(
+  catalog,
+  lang,
+  reduced = matchMedia('(prefers-reduced-motion: reduce)').matches,
+) {
   const en = [
     'Red bauble',
     'Blue bauble',
@@ -112,7 +174,6 @@ export function catalogForLang(catalog, lang) {
     'Penguin',
     'Crescent',
   ]
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   return catalog.map((item) => ({
     ...item,
     image: (reduced && item.staticImage) || item.image,

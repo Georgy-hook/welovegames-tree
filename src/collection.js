@@ -15,6 +15,27 @@ export function stacks(items) {
   return [...slots.values()]
 }
 
+// Count designs across stacks, including placed and previously shared instances.
+export function inventorySlots(items, results, filter) {
+  const positions = new Map(results.map((e, i) => [e.key, i]))
+  const counts = new Map()
+  for (const { key } of items) counts.set(key, (counts.get(key) || 0) + 1)
+  return stacks(items)
+    .filter(
+      ({ item }) =>
+        positions.has(item.key) &&
+        (filter !== 'placed' || item.x !== null) &&
+        (filter !== 'free' || item.x === null) &&
+        (filter !== 'copies' || counts.get(item.key) > 1),
+    )
+    .sort(
+      ({ item: a }, { item: b }) =>
+        positions.get(a.key) - positions.get(b.key) ||
+        Number(a.x !== null) - Number(b.x !== null) ||
+        Number(a.shared) - Number(b.shared),
+    )
+}
+
 export function collectionIndex(catalog) {
   const order = [...catalog].sort((a, b) => priority(a) - priority(b) || a.price - b.price)
   const find = directory(order.map((e) => ({ id: e.key, name: e.name })))
@@ -28,9 +49,9 @@ export function collectionIndex(catalog) {
         (filter !== 'fresh' || !owned.has(e.key)) &&
         (filter !== 'local' || !isEmote(e)),
     )
+    if (scores) rows.sort((a, b) => scores.get(a.key) - scores.get(b.key))
     if (sort === 'asc' || sort === 'desc')
       rows.sort((a, b) => (a.price - b.price) * (sort === 'asc' ? 1 : -1))
-    if (scores) rows.sort((a, b) => scores.get(a.key) - scores.get(b.key))
     return rows
   }
 }

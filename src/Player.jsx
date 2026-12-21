@@ -1,218 +1,209 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, Upload, Send, LogOut } from 'lucide-react'
-import { art, fallback } from './session'
-
-import { IdentityCard, StyledName } from './profile/Identity'
-import PhotoCrop from './profile/PhotoCrop'
-
-export function Profile({ ctx, draft }) {
-  const { me, t, open, notify, act, twitchEnabled } = ctx
-  const [name, edit] = useState(draft?.name ?? (me.registered ? me.name : ''))
-  const [avatar, pick] = useState(draft?.avatar)
-  const [file, crop] = useState(null)
-  const [busy, wait] = useState(false)
-  const input = useRef()
-  const changed = avatar !== undefined && avatar !== me.avatar
-  const photoOnly = changed && !me.registered && !name.trim()
-  const preview = {
-    ...me,
-    name: name.trim() || me.name,
-    avatar: avatar ?? me.avatar,
-    style: changed ? { ...me.style, portrait: '' } : me.style,
-  }
-  async function save(e) {
-    e.preventDefault()
-    if (busy || (!photoOnly && name.trim().length < 2)) return
-    wait(true)
-    try {
-      await act({
-        type: 'profile',
-        ...(photoOnly ? {} : { name }),
-        ...(changed ? { avatar, style: { portrait: '' } } : {}),
-      })
-      if (!me.registered && !photoOnly) open('guide')
-      else {
-        open(null)
-        notify(t('Профиль сохранён', 'Profile saved'))
-      }
-    } catch {
-    } finally {
-      wait(false)
-    }
-  }
-  if (file)
-    return (
-      <PhotoCrop
-        {...{ t, file, notify }}
-        onCancel={() => crop(null)}
-        onApply={(data) => {
-          pick(data)
-          crop(null)
-        }}
-      />
-    )
-  return (
-    <form className="stack account-form" onSubmit={save}>
-      <IdentityCard player={preview} t={t} />
-      <div className="account-tools">
-        <button
-          type="button"
-          className="btn soft open-studio"
-          disabled={busy}
-          onClick={() => open('studio', { account: { name, avatar } })}
-        >
-          <img alt="" src={art('profile/f4')} className="ui-icon" />
-          {t('Примерочная', 'Dressing room')}
-        </button>
-        <button type="button" className="textbtn" disabled={busy} onClick={() => input.current.click()}>
-          <Upload size={17} />
-          {t('Загрузить фото', 'Upload photo')}
-        </button>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            crop(e.target.files[0] || null)
-            e.target.value = ''
-          }}
-        />
-      </div>
-      {(changed || preview.avatar) && (
-        <button
-          className="textbtn clear-photo"
-          type="button"
-          onClick={() => pick(changed ? undefined : '')}
-          disabled={busy}
-        >
-          {changed ? t('Отменить смену фото', 'Undo photo change') : t('Убрать фото', 'Remove photo')}
-        </button>
-      )}
-      {me.twitch && <small>Twitch · {me.twitchName}</small>}
-      <label>
-        {t('Ник в игре', 'Display name')}
-        <input
-          className="field"
-          placeholder={me.name}
-          autoComplete="nickname"
-          enterKeyHint="done"
-          required={!photoOnly}
-          minLength={2}
-          maxLength={24}
-          value={name}
-          onChange={(e) => edit(e.target.value)}
-        />
-      </label>
-      <button className="btn" disabled={busy || (!photoOnly && name.trim().length < 2)}>
-        {photoOnly
-          ? t('Сохранить фото', 'Save photo')
-          : me.registered
-            ? t('Сохранить', 'Save')
-            : t('Войти по нику', 'Play with this name')}
-      </button>
-      {!me.twitch ? (
-        <>
-          <small>
-            {t(
-              'Без Twitch прогресс доступен только в этом браузере.',
-              'Without Twitch your progress stays in this browser.',
-            )}
-          </small>
-          {twitchEnabled ? (
-            <a className="btn twitch" href="/auth/twitch">
-              {t('Войти через Twitch', 'Sign in with Twitch')}
-            </a>
-          ) : (
-            <small>
-              {t('Вход через Twitch пока не настроен.', 'Twitch sign-in hasn’t been set up yet.')}
-            </small>
-          )}
-        </>
-      ) : (
-        <button
-          className="textbtn"
-          type="button"
-          onClick={async () => {
-            if ((await fetch('/api/logout', { method: 'POST' })).ok) location.reload()
-          }}
-        >
-          <LogOut size={18} />
-          {t('Выйти', 'Sign out')}
-        </button>
-      )}
-      <div className="spread stats">
-        <span>
-          {t('Голоса', 'Votes')} · {me.votes}
-        </span>
-        <span>
-          {t('Вклад', 'Points')} · {me.contribution}
-        </span>
-      </div>
-    </form>
-  )
-}
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ExternalLink, Play, RefreshCw, Send, Square } from 'lucide-react'
+import { art } from './session'
+import { prefs } from './prefs'
+import { StyledName } from './profile/Identity'
+import './chat-guide.css'
+export { Profile } from './profile/Account'
 
 export function Guide({ ctx: { t, open, me } }) {
   const [page, go] = useState(0)
+  const [playing, play] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [failed, fail] = useState(false)
   const tips = [
     [
       t('Подкормите ёлку', 'Feed your tree'),
       t(
-        'На старте у вас три подкормки и три игрушки. Каждая подкормка добавит 10 см вашей ёлке и общей. Иногда меняется цвет хвои!',
-        'You start with three bags of plant food and three ornaments. Each bag adds 10 cm to both trees. The needles might even change color!',
+        'На старте у вас три подкормки и три игрушки. Нажмите «Подкормить», и обе ёлки вырастут на 10 см. Иногда хвоя меняет цвет!',
+        'You start with three bags of food and three ornaments. Tap Feed to grow both trees by 10 cm. The needles may change color!',
       ),
+      'food',
     ],
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        'Нажмите «Нарядить», выберите игрушку и укажите место на ёлке. Раз в час забирайте подарок. Нажмите на звезду, чтобы сменить верхушку.',
-        'Tap Decorate, pick an ornament and tap a branch. Claim an hourly gift. Tap the star to change your topper.',
+        'Нажмите «Нарядить», выберите игрушку и коснитесь ветки. Коснитесь верхушки, чтобы сменить её. Раз в час забирайте подарок.',
+        'Tap Decorate, pick an ornament and tap a branch. Tap the topper to change it. Claim a free gift every hour.',
       ),
+      'bag',
     ],
     [
       t('Заработайте монеты', 'Earn coins'),
       t(
-        'Сыграйте в любую мини-игру. Нажмите на джойстик, чтобы показать или скрыть кнопки. На выигрыш купите подкормку или смайлик.',
-        'Pick any mini-game. Tap the joystick to show or hide the controls. Spend your winnings on plant food or an emote.',
+        'Сыграйте в мини-игру. Джойстик включает экранные кнопки управления. За монеты купите подкормку, игрушку или наряд для профиля.',
+        'Play a mini-game. The joystick toggles on-screen controls. Spend coins on food, ornaments or a new look for your profile.',
       ),
+      'games',
     ],
     [
       t('Загляните к соседям', 'Meet the neighbors'),
       t(
-        'Найдите друга в рейтинге, подарите игрушку или предложите обмен генами. На общую ёлку можно повесить копию любой своей игрушки.',
-        'Find friends in Rankings to send a gift or offer a gene trade. You can also add a copy of each ornament to the shared tree.',
+        'Найдите друга в разделе «Лидеры», подарите игрушку или предложите обмен генами. На общую ёлку можно повесить копию каждой игрушки.',
+        'Find a friend in Rankings to send a gift or offer a gene trade. You can also add a copy of each ornament to the shared tree.',
       ),
+      'friend',
     ],
   ]
+  const last = tips.length - 1
   useEffect(() => {
-    localStorage.setItem('guide-' + me.id, '1')
-  }, [])
+    prefs.setItem('guide-' + me.id, '1')
+  }, [me.id])
+  useEffect(() => {
+    function turn(e) {
+      if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      e.preventDefault()
+      go((n) => Math.max(0, Math.min(last, n + (e.key === 'ArrowRight' ? 1 : -1))))
+    }
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const stop = () => {
+      if (motion.matches) play(false)
+    }
+    motion.addEventListener('change', stop)
+    document.addEventListener('keydown', turn)
+    return () => {
+      motion.removeEventListener('change', stop)
+      document.removeEventListener('keydown', turn)
+    }
+  }, [last])
+  const [title, body, icon] = tips[page]
+  const gif = '/guide/' + t('', 'en-') + (page + 1) + '.gif'
+  const broken = failed === gif
+  const label = broken
+    ? t('Загрузить ещё раз', 'Try again')
+    : playing
+      ? t('Скрыть анимацию', 'Hide animation')
+      : t('Показать анимацию', 'Show animation')
   return (
     <div className="stack guide-pages">
-      <img className="guide" src={'/guide/' + t('', 'en-') + (page + 1) + '.gif'} alt={tips[page][0]} />
+      <div className="guide-media">
+        {playing && !broken ? (
+          <img key={gif} className="guide" src={gif} alt="" onError={() => fail(gif)} />
+        ) : (
+          <img className="guide still" src={art(icon)} alt="" />
+        )}
+        <button
+          type="button"
+          className="guide-motion"
+          title={label}
+          aria-label={label}
+          onClick={() => {
+            fail(false)
+            play(!playing || broken)
+          }}
+        >
+          {broken ? (
+            <RefreshCw size={17} />
+          ) : playing ? (
+            <Square size={14} fill="currentColor" />
+          ) : (
+            <Play size={16} fill="currentColor" />
+          )}
+        </button>
+      </div>
       <div className="guide-copy" aria-live="polite" aria-atomic="true">
-        <h3>{tips[page][0]}</h3>
-        <p>{tips[page][1]}</p>
+        <h3>{title}</h3>
+        <p>{body}</p>
       </div>
       <div className="spread guide-actions">
         <button className="textbtn" onClick={() => (page ? go(page - 1) : open(null))}>
           {page ? t('Назад', 'Back') : t('Пропустить', 'Skip')}
         </button>
-        <small>{page + 1} / 4</small>
-        <button className="btn" onClick={() => (page === 3 ? open(null) : go(page + 1))}>
-          {page === 3 ? t('К ёлке', 'Play') : t('Дальше', 'Next')}
+        <small>
+          {page + 1} / {tips.length}
+        </small>
+        <button className="btn" onClick={() => (page === last ? open(null) : go(page + 1))}>
+          {page === last ? t('К ёлке', 'Play') : t('Дальше', 'Next')}
         </button>
       </div>
     </div>
   )
 }
 
-export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatState, players } }) {
+// Use the server's normalized Unicode length, including for pasted text.
+function lengthOf(value) {
+  return [...value.normalize('NFKC').trim().replace(/\s+/gu, ' ')].length
+}
+
+function insertEmote(draft, start, end, code) {
+  const left = draft.slice(0, start)
+  const right = draft.slice(end)
+  const prefix = left && !/\s$/.test(left) ? left + ' ' : left
+  const result = prefix + code + (/^\s/.test(right) ? '' : ' ')
+  return { text: result + right, cursor: result.length }
+}
+
+function Emote({ entry, code, inPicker }) {
+  const [failed, fail] = useState(null)
+  const src = failed === entry.image ? entry.staticImage : entry.image
+  if (!src || failed === src || (failed && failed === entry.staticImage))
+    return <span className="emote-code">{code}</span>
+  return <img alt={inPicker ? '' : code} title={code} src={src} onError={() => fail(src)} />
+}
+
+function TwitchChat({ t, day }) {
+  const [attempt, retry] = useState(0)
+  const [online, connect] = useState(navigator.onLine)
+  useEffect(() => {
+    const update = () => connect(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  const src =
+    'https://www.twitch.tv/embed/welovegames/chat?parent=' +
+    encodeURIComponent(location.hostname) +
+    (day ? '' : '&darkpopout')
+  return (
+    <>
+      {online ? (
+        <iframe key={attempt} title="Twitch WELOVEGAMES" className="twitch-chat" src={src} />
+      ) : (
+        <div className="twitch-chat twitch-offline" role="status">
+          {t(
+            'Нет сети. Чат Twitch откроется после подключения.',
+            'Offline. Twitch chat will reopen when you reconnect.',
+          )}
+        </div>
+      )}
+      <div className="spread twitch-tools">
+        <a
+          className="textbtn"
+          href="https://www.twitch.tv/popout/welovegames/chat"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('Открыть на Twitch', 'Open on Twitch')} <ExternalLink size={16} />
+        </a>
+        <button
+          className="textbtn"
+          disabled={!online}
+          aria-label={t('Перезагрузить чат Twitch', 'Reload Twitch chat')}
+          title={t('Перезагрузить чат Twitch', 'Reload Twitch chat')}
+          onClick={() => retry((n) => n + 1)}
+        >
+          <RefreshCw size={18} />
+        </button>
+      </div>
+    </>
+  )
+}
+
+export function Chat({
+  ctx: { t, chat, me, act, open, day, world, catalog, chatState, players, status },
+}) {
+  const { twitch, tab, draft, input, pending, wait, seen, unread, occluded } = chatState
   const authors = useMemo(() => new Map((players || []).map((p) => [p.id, p])), [players])
   const [picking, setPicker] = useState(false)
+  const [following, follow] = useState(true)
   const field = useRef(null)
   const picker = useRef(null)
+  const log = useRef(null)
+  const cursor = useRef(null)
+  const [visible, show] = useState(!document.hidden)
   const emotes = useMemo(() => {
     const map = new Map()
     for (const entry of catalog) {
@@ -222,52 +213,78 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
     }
     return map
   }, [catalog])
-  function append(code) {
-    const value = (draft.trimEnd() + ' ' + code + ' ').trimStart()
-    if (value.length > 200) return
-    input(value)
-    setPicker(false)
-    field.current?.focus()
-  }
-  function richText(text) {
-    return text.split(/(\s+)/).map((token, i) => {
-      const emote = emotes.get(token)
-      return emote ? (
-        <img key={i} src={emote.image} alt={token} title={token} onError={fallback} />
-      ) : (
-        token
-      )
-    })
-  }
-  const { twitch, tab, draft, input, pending, wait } = chatState
-  const log = useRef()
-  const follow = useRef(true)
+  const count = lengthOf(draft)
+  const offline = status && status !== 'online'
+  const active = !twitch && !picking && visible && !occluded
+  const last = chat.at(-1)?.id
+
   useEffect(() => {
-    if (picking && !twitch) picker.current?.querySelector('button:not(:disabled)')?.focus()
-  }, [picking, twitch])
-  useEffect(() => {
+    const update = () => show(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  useLayoutEffect(() => {
+    if (!active || !following || !log.current) return
     const el = log.current
-    if (el && follow.current && !picking) el.scrollTop = el.scrollHeight
-  }, [chat, twitch, picking])
-  useEffect(() => {
-    const el = log.current
-    if (!el || !window.ResizeObserver) return
+    const jump = () => {
+      if (!el.clientHeight) return
+      el.scrollTop = el.scrollHeight
+      if (last) seen?.(last)
+    }
+    jump()
+    let initialHeight = el.clientHeight
+    let initialContent = el.scrollHeight
     const resize = new ResizeObserver(() => {
-      if (el.clientHeight && follow.current) el.scrollTop = el.scrollHeight
+      if (initialHeight === el.clientHeight && initialContent === el.scrollHeight) return
+      initialHeight = el.clientHeight
+      initialContent = el.scrollHeight
+      jump()
     })
     resize.observe(el)
+    resize.observe(el.firstElementChild)
     return () => resize.disconnect()
-  }, [twitch])
+  }, [active, following, last, seen])
+  useLayoutEffect(() => {
+    if (picking) {
+      const button = picker.current?.querySelector('button:not(:disabled)')
+      if (button) button.focus()
+      else picker.current?.focus()
+    } else if (cursor.current !== null && field.current) {
+      field.current.focus()
+      field.current.setSelectionRange(cursor.current, cursor.current)
+      cursor.current = null
+    }
+  }, [picking])
+  const choices = picking
+    ? [...emotes].map(([code, entry]) => {
+        const el = field.current
+        const result = insertEmote(
+          draft,
+          el?.selectionStart ?? draft.length,
+          el?.selectionEnd ?? draft.length,
+          code,
+        )
+        return { code, entry, result, disabled: lengthOf(result.text) > 200 }
+      })
+    : []
+  function richText(text) {
+    return text.split(/(\s+)/).map((token, i) => {
+      const entry = emotes.get(token)
+      return entry ? <Emote key={i} entry={entry} code={token} /> : token
+    })
+  }
   async function send(e) {
     e.preventDefault()
-    if (!draft.trim() || pending) return
+    if (!count || count > 200 || pending || offline) return
     wait(true)
+    setPicker(false)
+    follow(true)
     try {
-      follow.current = true
       await act({ type: 'chat', text: draft })
-      // Keep any text entered while waiting for the server.
+      // Preserve newer edits if an acknowledgement is late.
       input((current) => (current === draft ? '' : current))
     } catch {
+      // The session reports the error. Leave the draft available for retry.
     } finally {
       wait(false)
     }
@@ -275,9 +292,10 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
   return (
     <div
       className="stack chat-body"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && picking && !twitch && !event.nativeEvent.isComposing) {
-          event.preventDefault()
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && picking && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          e.stopPropagation()
           setPicker(false)
           field.current?.focus()
         }
@@ -287,98 +305,158 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
         <button
           aria-pressed={!twitch}
           onClick={() => {
-            follow.current = true
             tab(false)
+            follow(true)
+            setPicker(false)
           }}
         >
           {t('Игра', 'Game')} · {world.online}
+          {unread && !active && (
+            <span className="chat-dot" role="img" aria-label={t('Новые сообщения', 'New messages')} />
+          )}
         </button>
-        <button aria-pressed={twitch} onClick={() => tab(true)}>
+        <button
+          aria-pressed={twitch}
+          onClick={() => {
+            setPicker(false)
+            tab(true)
+          }}
+        >
           Twitch
         </button>
       </div>
       {twitch ? (
-        <>
-          <iframe
-            title="Twitch WELOVEGAMES"
-            className="twitch-chat"
-            src={
-              'https://www.twitch.tv/embed/welovegames/chat?parent=' +
-              encodeURIComponent(location.hostname) +
-              (day ? '' : '&darkpopout')
-            }
-          />
-          <a
-            className="textbtn"
-            href="https://www.twitch.tv/popout/welovegames/chat"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t('Открыть на Twitch', 'Open on Twitch')}
-            <ExternalLink size={16} />
-          </a>
-        </>
+        <TwitchChat t={t} day={day} />
       ) : (
         <>
-          <button type="button" className="chat-skip textbtn" onClick={() => field.current?.focus()}>
-            {t('К полю сообщения', 'Jump to message field')}
-          </button>
-          <section
-            ref={log}
-            className="chat-log"
-            role="log"
-            aria-label={t('Сообщения игроков', 'Player messages')}
-            tabIndex={0}
-            onScroll={(e) => {
-              const el = e.currentTarget
-              if (el.clientHeight) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+          <button
+            type="button"
+            className="chat-skip textbtn"
+            onClick={() => {
+              setPicker(false)
+              field.current?.focus()
             }}
           >
-            {!chat.length && (
-              <div className="blank">
-                <img src={art('snowman')} alt="" width="90" />
-                <h3>{t('Кто тут?', 'Anyone here?')}</h3>
-                <small>{t('Поздоровайтесь с соседями!', 'Say hi to the neighbors!')}</small>
+            {t('К полю сообщения', 'Jump to message field')}
+          </button>
+          <div className="chat-history">
+            <section
+              ref={log}
+              className="chat-log"
+              role="log"
+              aria-label={t('Сообщения игроков', 'Player messages')}
+              tabIndex={0}
+              inert={picking}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                if (el.clientHeight && active)
+                  follow(el.scrollHeight - el.scrollTop - el.clientHeight < 16)
+              }}
+            >
+              <div className="messages">
+                {!chat.length && (
+                  <div className="blank">
+                    <img src={art('snowman')} alt="" width="90" />
+                    <h3>{t('Кто тут?', 'Anyone here?')}</h3>
+                    <small>{t('Поздоровайтесь с соседями!', 'Say hi to the neighbors!')}</small>
+                  </div>
+                )}
+                {chat.map((m) => (
+                  <div
+                    key={m.id}
+                    className={
+                      'chat-msg' +
+                      (m.playerId === me.id ? ' mine' : '') +
+                      (m.text.length > 100 ? ' long' : '')
+                    }
+                  >
+                    <button
+                      onClick={() =>
+                        m.playerId === me.id ? open('profile') : open('social', m.playerId)
+                      }
+                    >
+                      <StyledName
+                        player={{
+                          name: m.name,
+                          style: (m.playerId === me.id ? me : authors.get(m.playerId))?.style,
+                        }}
+                        t={t}
+                      />
+                    </button>{' '}
+                    <bdi>{richText(m.text)}</bdi>
+                  </div>
+                ))}
+              </div>
+            </section>
+            {!picking && !following && (
+              <button
+                className="chat-latest"
+                onClick={() => {
+                  follow(true)
+                  log.current?.focus({ preventScroll: true })
+                }}
+              >
+                <ArrowDown size={16} />{' '}
+                {unread ? t('Новые сообщения', 'New messages') : t('Вниз', 'Latest')}
+              </button>
+            )}
+            {picking && (
+              <div
+                ref={picker}
+                className="emote-grid"
+                role="group"
+                tabIndex={-1}
+                aria-label={t('Выберите смайлик', 'Choose an emote')}
+                onKeyDown={(e) => {
+                  if (
+                    !['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
+                  )
+                    return
+                  const buttons = Array.from(e.currentTarget.querySelectorAll('button'))
+                  const at = buttons.indexOf(e.target)
+                  if (at < 0) return
+                  const columns = getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length
+                  const shift = {
+                    ArrowLeft: -1,
+                    ArrowRight: 1,
+                    ArrowUp: -columns,
+                    ArrowDown: columns,
+                    Home: 1,
+                    End: -1,
+                  }[e.key]
+                  let index = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : at + shift
+                  while (buttons[index]?.disabled) index += shift
+                  e.preventDefault()
+                  buttons[index]?.focus()
+                }}
+              >
+                {choices.every((c) => c.disabled) && (
+                  <small role="status">
+                    {t(
+                      'Сократите сообщение, чтобы добавить смайлик.',
+                      'Shorten your message to add an emote.',
+                    )}
+                  </small>
+                )}
+                {choices.map(({ code, entry, result, disabled }) => (
+                  <button
+                    type="button"
+                    key={code}
+                    title={code}
+                    aria-label={code}
+                    disabled={disabled}
+                    onClick={() => {
+                      cursor.current = result.cursor
+                      input(result.text)
+                      setPicker(false)
+                    }}
+                  >
+                    <Emote entry={entry} code={code} inPicker />
+                  </button>
+                ))}
               </div>
             )}
-            {chat.map((m) => (
-              <div key={m.id} className={'chat-msg' + (m.playerId === me.id ? ' mine' : '')}>
-                <button
-                  onClick={() => (m.playerId === me.id ? open('profile') : open('social', m.playerId))}
-                >
-                  <StyledName
-                    player={{
-                      name: m.name,
-                      style: (m.playerId === me.id ? me : authors.get(m.playerId))?.style,
-                    }}
-                    t={t}
-                  />
-                </button>{' '}
-                {richText(m.text)}
-              </div>
-            ))}
-          </section>
-          {picking && (
-            <div
-              ref={picker}
-              className="emote-grid"
-              role="group"
-              aria-label={t('Выберите смайлик', 'Choose an emote')}
-            >
-              {[...emotes].map(([code, entry]) => (
-                <button
-                  type="button"
-                  key={code}
-                  title={code}
-                  aria-label={code}
-                  disabled={draft.trimEnd().length + code.length + (draft.trimEnd() ? 2 : 1) > 200}
-                  onClick={() => append(code)}
-                >
-                  <img alt="" src={entry.image} onError={fallback} />
-                </button>
-              ))}
-            </div>
-          )}
+          </div>
           <form className="row chat-form" onSubmit={send}>
             {emotes.size > 0 && (
               <button
@@ -400,14 +478,22 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
               autoComplete="off"
               className="field"
               aria-label={t('Сообщение', 'Message')}
-              placeholder={t('Сообщение…', 'Message…')}
+              aria-invalid={count > 200}
+              placeholder={offline ? t('Нет связи', 'Offline') : t('Сообщение…', 'Message…')}
               value={draft}
-              maxLength={200}
-              onChange={(e) => input(e.target.value)}
+              maxLength={1024}
+              onChange={(e) => {
+                input(e.target.value)
+                setPicker(false)
+              }}
+              onFocus={() => setPicker(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault()
+              }}
             />
             <button
               className="btn"
-              disabled={pending || !draft.trim()}
+              disabled={pending || !count || count > 200 || offline}
               onPointerDown={(e) => {
                 if (document.activeElement === field.current) e.preventDefault()
               }}
@@ -416,6 +502,12 @@ export function Chat({ ctx: { t, chat, me, act, open, day, world, catalog, chatS
               <Send size={20} />
             </button>
           </form>
+          {(offline || count >= 180) && (
+            <small className="chat-limit" role="status">
+              {offline ? t('Нет связи с игрой', 'Game disconnected') : null}
+              {count >= 180 && <span>{count} / 200</span>}
+            </small>
+          )}
         </>
       )}
     </div>

@@ -7,6 +7,7 @@ const toys = [1, 4, 3, 7]
 export default function Match({ g, move, t, catalog = [], pad }) {
   const [failed, setFailed] = useState([])
   const [hover, setHover] = useState(null)
+  const [focus, setFocus] = useState(null)
   const [miss, setMiss] = useState(null)
   const faces = winter.map((name, i) => {
     const emote = catalog.find((item) => item.name === name && !item.animated)
@@ -18,7 +19,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       }
     )
   })
-  const highlighted = g.choices.find((group) => group.includes(hover))
+  const highlighted = g.choices.find((group) => group.includes(hover ?? focus))
   const invalid = miss?.turn === g.turn
   function face(i) {
     return (
@@ -51,12 +52,13 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       </div>
       <Board
         columns={6}
+        phase={g.turn}
         pad={pad}
         t={t}
         className="wg-grid wg-match"
         aria-label={t('Смайлики, поле 6 на 6', 'Emotes, 6 by 6 board')}
         onMouseLeave={() => setHover(null)}
-        onBlur={() => setHover(null)}
+        onBlur={() => setFocus(null)}
       >
         {g.board.map((v, i) => {
           const group = g.choices.find((cells) => cells.includes(i))
@@ -79,7 +81,8 @@ export default function Match({ g, move, t, catalog = [], pad }) {
               }
               onFocus={() => {
                 if (miss?.cell !== i) setMiss(null)
-                setHover(i)
+                setFocus(i)
+                setHover(null)
               }}
               onMouseEnter={() => setHover(i)}
               onClick={() => {
@@ -90,7 +93,11 @@ export default function Match({ g, move, t, catalog = [], pad }) {
             >
               <span
                 key={distance ? g.turn : 'still'}
-                style={distance ? { '--drop': -distance * 100 + '%' } : undefined}
+                style={
+                  distance
+                    ? { '--drop': `calc(${-distance} * (100% + var(--match-space) + 2px))` }
+                    : undefined
+                }
                 className={distance ? 'match-drop' : ''}
               >
                 {face(v)}
@@ -111,8 +118,8 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         </div>
         <span className="wg-hint">
           {t(
-            'Выберите группу из трёх и больше одинаковых смайликов. По диагонали соединять нельзя.',
-            'Tap a group of 3 or more matching emotes. They must touch along the sides.',
+            'Нажмите на группу из трёх и более одинаковых картинок. Они должны касаться сторонами.',
+            'Tap a group of 3 or more matching icons. They must touch along the sides.',
           )}
         </span>
       </div>

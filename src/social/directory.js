@@ -21,6 +21,7 @@ export function rank(players, key) {
 export function directory(players) {
   const records = players.map((p) => ({
     id: p.id,
+    exact: p.name.trim().toLowerCase(),
     name: normalize(p.name),
     twitch: normalize(p.twitchName || ''),
   }))
@@ -31,14 +32,18 @@ export function directory(players) {
     ignoreLocation: true,
     shouldSort: false,
   })
-  return (query) => {
-    const raw = query.trim().replace(/^@/, '').toLowerCase()
+  return (query, eligible) => {
+    const handle = query.trim().startsWith('@')
+    const raw = query.trim().replace(/^@/, '').trim().toLowerCase()
     const term = normalize(raw)
     if (!term) return null
     const swapped = normalize([...raw].map((c) => keyboard.get(c) || c).join(''))
     const hits = new Map()
-    for (const { id, name, twitch } of records) {
+    for (const { id, name, twitch, exact } of records) {
+      if (eligible && !eligible.has(id)) continue
       const match = Math.min(
+        handle && twitch === raw ? -2 : Infinity,
+        exact === raw ? -1 : Infinity,
         score(name, term),
         score(twitch, term),
         swapped.length > 1 ? 3 + Math.min(score(name, swapped), score(twitch, swapped)) : Infinity,
@@ -48,7 +53,7 @@ export function directory(players) {
     // Don't crowd a short exact prefix ("кол") with loose hits ("кот").
     if (term.length >= 4 || (term.length === 3 && !hits.size)) {
       for (const { item, score } of fuse.search(term)) {
-        if (!hits.has(item.id)) hits.set(item.id, 6 + score)
+        if ((!eligible || eligible.has(item.id)) && !hits.has(item.id)) hits.set(item.id, 6 + score)
       }
     }
     return hits

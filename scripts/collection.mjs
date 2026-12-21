@@ -87,7 +87,7 @@ try {
   await click('.chat-emotes')
   await click('.emote-grid button')
   await hit('Отправить')
-  await expect(get('.chat-msg img')).toHaveCount(1)
+  await expect(get('.chat-msg bdi > :is(img,.emote-code)')).toHaveCount(1)
   await shot('dock', '.chat-dock')
   await click('.chat-dock .close')
   await click('.market')
@@ -99,6 +99,9 @@ try {
   await get('input[type=search]').fill('wlgParty')
   await expect(get('.product-card').first()).toContainText('wlgParty')
   await shot('filter')
+  await close()
+  await expect(get('input[type=search]')).toHaveValue('')
+  await expect(get('input[type=search]')).toBeFocused()
   await close()
   await click('.actions .azure')
   await expect(get('.copies').first()).toBeVisible()
@@ -146,6 +149,24 @@ try {
   await close()
   await click('.square')
   await hit('Обмен генами')
+  for (const phase of ['before', 'after']) {
+    const tree = get('[data-preview="' + phase + '"]')
+    await expect(tree).toBeInViewport({ ratio: 0.99 })
+    await expect
+      .poll(() =>
+        tree.evaluate((n) => {
+          const { width, height } = n.getBoundingClientRect()
+          const branches = [...n.querySelectorAll('img')]
+          return (
+            width > 45 &&
+            height > 60 &&
+            branches.length > 0 &&
+            branches.every((img) => img.complete && img.naturalWidth > 0)
+          )
+        }),
+      )
+      .toBe(true)
+  }
   await shot('lab-mobile')
   await expect(get('.lab-compose .btn')).toBeInViewport({ ratio: 0.93 })
   await close()

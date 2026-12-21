@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectionIndex, stacks } from '../src/collection.js'
+import { collectionIndex, inventorySlots, stacks } from '../src/collection.js'
 const catalog = [
   { key: 'toy1', name: 'Колокольчик', price: 40 },
   { key: 'twitch_1', name: 'Kappa', price: 70 },
@@ -37,4 +37,31 @@ test('stacks preserve all instance ids and never combine shared, placed or anima
   assert.equal(slots.find((s) => s.count > 1).count, 493)
   assert.equal(stacks(items.filter((i) => i.id !== '5')).find((s) => s.count > 1).item.id, '6')
   assert.equal(items.length, 500)
+})
+test('explicit price sort wins over name relevance without changing default search order', () => {
+  const find = collectionIndex(catalog)
+  const prices = (sort) => find('wlgParty', 'all', new Set(), sort).map((e) => e.price)
+  assert.deepEqual(prices('desc'), [180, 70])
+  assert.deepEqual(prices('asc'), [70, 180])
+  assert.deepEqual(prices('default'), [70, 180])
+})
+
+test('duplicate filter counts the same design across placements and sharing states', () => {
+  const items = [
+    { id: 'placed', key: 'toy1', shared: false, x: 0.4 },
+    { id: 'free', key: 'toy1', shared: false, x: null },
+    { id: 'shared', key: 'toy2', shared: true, x: null },
+    { id: 'spare', key: 'toy2', shared: false, x: null },
+    { id: 'gif', key: 'twitch_anim_3', shared: false, x: null },
+    { id: 'still', key: 'twitch_3', shared: false, x: null },
+  ]
+  const ids = (filter, list = items) => inventorySlots(list, catalog, filter).map((s) => s.item.id)
+  assert.deepEqual(ids('copies'), ['free', 'placed', 'spare', 'shared'])
+  assert.deepEqual(ids('placed'), ['placed'])
+  assert.deepEqual(ids('free'), ['free', 'gif', 'still', 'spare', 'shared'])
+  assert.deepEqual(ids('copies', items.slice(1)), ['spare', 'shared'])
+  assert.deepEqual(
+    inventorySlots(items, [catalog[0]], 'copies').map((s) => s.item.id),
+    ['free', 'placed'],
+  )
 })

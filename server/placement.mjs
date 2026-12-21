@@ -3,7 +3,7 @@ import { anchor, reach } from '../src/tree/attachments.js'
 
 // Preserve the original placement if there is space. Otherwise choose a
 // less crowded branch on the shared tree. The server persists the result.
-export function findRoom(item, world) {
+export function findRoom(item, world, ownerHeight) {
   // The oldest decoration leaves when this one arrives. Its branch is available.
   const occupied = world.items.slice(-149).map((i) => anchor(i, world.height))
   function clearance({ x, y }, threshold) {
@@ -18,7 +18,14 @@ export function findRoom(item, world) {
     }
     return nearest
   }
-  if (item.x !== null && clearance(item, 0.008) > 0.008) return { x: item.x, y: item.y }
+  if (item.x !== null) {
+    // Placement coordinates use the height when the item was hung. Copy its current branch.
+    const point =
+      ownerHeight && ownerHeight !== item.placedHeight
+        ? anchor(item, ownerHeight)
+        : { x: item.x, y: item.y }
+    if (clearance(point, 0.008) > 0.008) return point
+  }
   let best,
     score = -1
   for (let i = 0; i < 32; i++) {

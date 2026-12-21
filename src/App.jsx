@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { Plus, WifiOff } from 'lucide-react'
 import { art, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
@@ -13,23 +14,21 @@ import { Hourly, LocalTime } from './Clock'
 import './winter.css'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
+import { prefs } from './prefs'
+import {
+  useGuestTree,
+  usePreference,
+  useIncoming,
+  usePanelHistory,
+  useReducedMotion,
+} from './navigation'
 const Games = React.memo(GamePanel)
 
-function usePreference(key, initial) {
-  const [v, set] = useState(() => localStorage.getItem(key) ?? initial)
-  return [
-    v,
-    (x) => {
-      localStorage.setItem(key, x)
-      set(x)
-    },
-  ]
-}
 export default function App() {
   useEffect(watchViewport, [])
   const { pad, togglePad } = useVirtualPad()
-  const [lang, language] = usePreference('lang', 'ru'),
-    [lighting, change] = usePreference('theme', 'night')
+  const [lang, language] = usePreference('lang', ['ru', 'en']),
+    [lighting, change] = usePreference('theme', ['night', 'day'])
   const t = (ru, en) => (lang === 'ru' ? ru : en)
   const day = lighting === 'day'
   const [toast, say] = useState(''),
@@ -40,10 +39,14 @@ export default function App() {
     timer.current = setTimeout(() => say(''), 2900)
   }
   const { data, socket, status, act } = useSession(t, notify)
-  const catalog = useMemo(() => catalogForLang(data?.catalog || [], lang), [data?.catalog, lang])
+  const reduced = useReducedMotion()
+  const catalog = useMemo(
+    () => catalogForLang(data?.catalog || [], lang, reduced),
+    [data?.catalog, lang, reduced],
+  )
   const byKey = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
   const [socialTitle, setSocialTitle] = useState('')
-  const stream = new URLSearchParams(location.search).get('stream') === '1'
+  const [stream] = useState(() => new URLSearchParams(location.search).get('stream') === '1')
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
   // Dock and popup share one in-memory draft, even while a send is pending.
   const [draft, input] = useState('')
@@ -53,15 +56,57 @@ export default function App() {
     input('')
   }, [data?.me?.id])
   const [modal, show] = useState({}),
-    [shared, group] = useState(stream),
-    [guest, view] = useState(null)
+    [shared, group] = useState(stream)
+  const generation = useRef(0)
+  const currentModal = useRef(modal)
+  useLayoutEffect(() => {
+    currentModal.current = modal
+  }, [modal])
+  const {
+    guest,
+    visit: fetchGuest,
+    visiting,
+    home,
+    cancel,
+  } = useGuestTree(
+    data,
+    status,
+    () => {
+      group(false)
+      open(null)
+    },
+    () => notify(t('Ёлка недоступна. Попробуйте ещё раз.', 'Tree unavailable. Try again.')),
+  )
+  const pending = useIncoming(data?.me, data?.clockOffset)
+  // A shared tree stays reloadable until the player explicitly switches trees.
+  const followLink = useRef(false)
+  useEffect(() => {
+    function updateUrl() {
+      const url = new URL(location.href)
+      if (!url.searchParams.has('tree')) return
+      if (guest) {
+        followLink.current = true
+        url.searchParams.set('tree', guest.id)
+      } else if (followLink.current) url.searchParams.delete('tree')
+      if (url.href !== location.href) history.replaceState(history.state, '', url)
+    }
+    updateUrl()
+    window.addEventListener('popstate', updateUrl)
+    return () => window.removeEventListener('popstate', updateUrl)
+  }, [guest?.id])
   const [selected, select] = useState(null)
   const [waiting, wait] = useState(false)
+  const pendingTask = useRef(false)
   const [read, seen] = useState()
   const kind = modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
+  function changingScreen() {
+    generation.current++
+    cancel()
+  }
   function open(kind, extra) {
+    changingScreen()
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
@@ -76,26 +121,32 @@ export default function App() {
     const wide = window.matchMedia('(min-width: 1041px)')
     function resize() {
       if (wide.matches && kind === 'chat') {
+        changingScreen()
         show({})
         pin(true)
       } else if (!wide.matches && pinned) {
         pin(false)
-        if (!kind && !selected) show({ kind: 'chat' })
+        if (!kind && !selected) {
+          changingScreen()
+          show({ kind: 'chat' })
+        }
       }
     }
     wide.addEventListener('change', resize)
     return () => wide.removeEventListener('change', resize)
   }, [pinned, kind, selected])
   function choose(i) {
+    changingScreen()
     show({})
-    view(null)
+    home()
     group(false)
     select(i)
   }
   function showTree(publicTree) {
+    changingScreen()
     select(null)
     show({})
-    view(null)
+    home()
     group(publicTree)
   }
   useEffect(() => {
@@ -104,7 +155,10 @@ export default function App() {
   }, [lang])
   useEffect(() => {
     const key = (e) => {
-      if (e.key === 'Escape') select(null)
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+        cancel()
+        select(null)
+      }
     }
     window.addEventListener('keydown', key)
     return () => {
@@ -114,116 +168,145 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (!me) return
-    const invite = new URLSearchParams(location.search).get('tree')
-    if (invite && /^[a-f0-9-]{36}$/.test(invite)) visit(invite)
-    if (!stream && !invite && me.registered && !localStorage.getItem('guide-' + me.id)) open('guide')
-    if (location.search.includes('twitch=')) {
+    const url = new URL(location.href)
+    const invite = url.searchParams.get('tree')?.toLowerCase()
+    const validLink = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(invite)
+    if (validLink && invite !== me.id) visit(invite)
+    else {
+      if (invite === me.id) {
+        url.searchParams.delete('tree')
+        showTree(false)
+      }
+      if (!stream && me.registered && !prefs.getItem('guide-' + me.id)) open('guide')
+    }
+    if (url.searchParams.has('tree') && !validLink) {
+      notify(t('Ссылка на ёлку повреждена', 'Invalid tree link'))
+      url.searchParams.delete('tree')
+    }
+    const oauth = url.searchParams.get('twitch')
+    if (oauth) {
       notify(
-        location.search.includes('cancelled')
+        oauth === 'cancelled'
           ? t('Вход отменён', 'Sign-in cancelled')
           : t('Не удалось войти через Twitch', 'Twitch sign-in failed'),
       )
-      history.replaceState(null, '', location.pathname)
+      url.searchParams.delete('twitch')
     }
+    if (location.href !== url.href) history.replaceState(history.state, '', url)
   }, [me?.id])
+  const activeItem = selected && me?.items.find((i) => i.id === selected.id)
   useEffect(() => {
-    if (kind === 'chat' || pinned) seen(chat?.at(-1)?.id)
-  }, [kind, chat, pinned])
-  useEffect(() => {
-    if (!guest) return
-    let stale = false
-    const handle = setInterval(async () => {
-      if (document.hidden) return
-      try {
-        const r = await fetch('/api/tree/' + guest.id)
-        const tree = await r.json()
-        if (!stale && r.ok) view(tree)
-      } catch {}
-    }, 3000)
-    return () => {
-      stale = true
-      clearInterval(handle)
+    if (selected && !activeItem) {
+      select(null)
+      notify(t('Этой игрушки больше нет в рюкзаке', 'This ornament is no longer in your bag'))
     }
-  }, [guest?.id])
+  }, [selected, activeItem])
+  usePanelHistory(!!kind || !!activeItem, !kind && !!activeItem, () => select(null))
+  const loadingFailed = status === 'failed' || status === 'rate'
   if (!data)
     return (
-      <main className="game loading">
-        <img alt="" src={art('fir-icon')} />
-        {status === 'failed' ? (
-          <button className="btn" onClick={() => location.reload()}>
-            {t('Повторить подключение', 'Reconnect')}
-          </button>
-        ) : (
-          t('Зажигаем гирлянды…', 'Turning on the lights…')
-        )}
+      <main className={'game loading ' + lighting}>
+        <div className="loading-panel">
+          <img alt="" src={art('fir-icon')} />
+          <h1>{t('Ёлки чата', 'Chat Trees')}</h1>
+          {loadingFailed ? (
+            <>
+              <p role="alert">
+                {status === 'rate'
+                  ? t(
+                      'Слишком много входов. Подождите пару минут.',
+                      'Too many attempts. Wait a few minutes.',
+                    )
+                  : t(
+                      'Сервер не ответил. Проверьте подключение.',
+                      'No reply from the server. Check your connection.',
+                    )}
+              </p>
+              <button className="btn" onClick={() => location.reload()}>
+                {t('Повторить подключение', 'Reconnect')}
+              </button>
+            </>
+          ) : (
+            <p role="status">{t('Зажигаем гирлянды…', 'Turning on the lights…')}</p>
+          )}
+        </div>
       </main>
     )
   const lookup = (i) => byKey.get(i?.key) || catalog[0]
-  async function visit(id) {
+  function visit(id) {
     if (id === me.id) return showTree(false)
-    try {
-      const r = await fetch('/api/tree/' + id)
-      if (!r.ok) throw Error()
-      view(await r.json())
-      group(false)
-      open(null)
-    } catch {
-      notify(t('Ёлка недоступна', 'Tree unavailable'))
-    }
+    return fetchGuest(id)
   }
-  async function feed() {
-    if (!me.food) return open('shop')
-    if (waiting) return
+  async function runTask(type) {
+    if (pendingTask.current) return
+    pendingTask.current = true
     wait(true)
+    const screen = generation.current
     try {
-      await act({ type: 'feed' })
-      notify(t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'))
+      const item = await act({ type })
+      if (type === 'hourly') {
+        if (screen === generation.current) open('prize', item)
+        else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
+      } else notify(t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'))
     } catch {
     } finally {
+      pendingTask.current = false
       wait(false)
     }
   }
-  async function gift() {
-    wait(true)
-    try {
-      open('prize', await act({ type: 'hourly' }))
-    } catch {
-    } finally {
-      wait(false)
-    }
+  const feed = () => (me.food ? runTask('feed') : open('shop'))
+  function gift() {
+    if (me.items.length < BAG_CAPACITY) return runTask('hourly')
+    open('bag')
+    notify(
+      t(
+        'Рюкзак полон. Продайте или подарите игрушку, чтобы забрать подарок.',
+        'Bag full. Sell or give away an ornament to claim your gift.',
+      ),
+    )
   }
-  const pending = me.offers.filter((o) => o.to === me.id).length
   const unread = chat.length > 0 && chat.at(-1)?.id !== read
-  async function shareLink() {
-    const link = location.origin + '/?' + (shared ? 'stream=1' : 'tree=' + (guest?.id || me.id))
-    try {
-      await navigator.clipboard.writeText(link)
-      notify(t('Ссылка скопирована', 'Link copied'))
-    } catch {
-      window.prompt(t('Скопируйте ссылку', 'Copy this link'), link)
+  const shareUrl =
+    location.origin + location.pathname + '?' + (shared ? 'stream=1' : 'tree=' + (guest?.id || me.id))
+  // An acknowledgement from a previous dialog can arrive after it was dismissed.
+  const inContext =
+    (fn) =>
+    (...args) => {
+      if (currentModal.current === modal) return fn(...args)
     }
-  }
   const ctx = {
     ...data,
-    chatState: { draft, input, twitch, tab, pending: chatBusy, wait: setChatBusy },
+    status,
+    visiting,
+    chatState: {
+      draft,
+      input,
+      twitch,
+      tab,
+      pending: chatBusy,
+      wait: setChatBusy,
+      unread,
+      seen,
+      occluded: !!kind && kind !== 'chat',
+    },
     pad,
     togglePad,
-    shareLink,
+    shareUrl,
     t,
     lang,
     language,
     day,
     theme: (v) => change(v ? 'day' : 'night'),
     act,
-    open,
+    open: inContext(open),
     notify,
-    choose,
+    choose: inContext(choose),
     selected,
     guest,
     shared,
     catalog,
     lookup,
-    reveal: (item) => open('prize', item),
+    reveal: inContext((item) => open('prize', item)),
   }
   const panels = {
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
@@ -235,7 +318,14 @@ export default function App() {
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
     games: [
       t('Мини-игры', 'Mini-games'),
-      <Games socket={socket} lang={lang} catalog={catalog} pad={pad} togglePad={togglePad} />,
+      <Games
+        status={status}
+        socket={socket}
+        lang={lang}
+        catalog={catalog}
+        pad={pad}
+        togglePad={togglePad}
+      />,
     ],
     social: [
       socialTitle ||
@@ -247,17 +337,25 @@ export default function App() {
         earn={() => open('games')}
         onTitle={setSocialTitle}
         initial={extra || 'height'}
-        visit={visit}
+        visit={inContext(visit)}
         close={() => open(null)}
       />,
     ],
     bag: [t('Рюкзак', 'Bag'), <Inventory ctx={ctx} initial={extra} />],
     prize: [t('Новая игрушка!', 'New ornament!'), <Prize ctx={ctx} item={extra} />],
   }
-  const valid = selected && me.items.some((i) => i.id === selected.id)
+  const valid = !!activeItem
+  const reconnect = {
+    loading: t('Подключение…', 'Connecting…'),
+    expired: t('Сеанс завершён. Обновить страницу', 'Session ended. Reload'),
+    limit: t('Открыто 8 вкладок. Закройте одну и повторите', '8 tabs open. Close one and retry'),
+    offline: t('Связь прервалась. Подключаемся…', 'Connection lost. Reconnecting…'),
+    failed: t('Не удалось подключиться. Повторить', 'Connection failed. Retry'),
+  }[status]
   return (
     <main className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}>
-      <Scene ctx={{ ...ctx, selected: valid ? selected : null }} />
+      <h1 className="sr-only">{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</h1>
+      <Scene ctx={{ ...ctx, open, choose, selected: activeItem || null }} />
       <header className="top">
         <div className="identity row">
           <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
@@ -267,7 +365,7 @@ export default function App() {
             <img alt="WELOVEGAMES" src="/welovegames.png" />
           </a>
         </div>
-        <nav className="tree-tabs glass">
+        <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
             <img alt="" src={art('my-tree')} />
             {t('Моя ёлка', 'My tree')}
@@ -280,6 +378,9 @@ export default function App() {
         <div className="userbar row">
           <button
             className="glass purse"
+            aria-label={
+              t('Монеты', 'Coins') + ' ' + me.coins + '. ' + t('Заработать монеты', 'Earn coins')
+            }
             onClick={() => open('games')}
             title={t('Заработать монеты', 'Earn coins')}
           >
@@ -292,7 +393,9 @@ export default function App() {
           </button>
           <button
             className="glass avatar"
-            aria-label={t('Профиль', 'Profile')}
+            aria-label={
+              me.registered ? t('Профиль', 'Profile') : t('Войти · Профиль', 'Sign in · Profile')
+            }
             onClick={() => open('profile')}
             title={me.name}
           >
@@ -301,7 +404,7 @@ export default function App() {
           </button>
         </div>
       </header>
-      <nav className="rail">
+      <nav aria-label={t('Действия', 'Actions')} className="rail">
         {[
           [t('Мини-игры', 'Mini-games'), 'games', 'games'],
           [t('Лидеры', 'Rankings'), 'cup', 'social'],
@@ -341,7 +444,16 @@ export default function App() {
           <Chat ctx={ctx} />
         </aside>
       ) : (
-        <button className="chat-button glass" aria-label={t('Чат', 'Chat')} onClick={() => open('chat')}>
+        <button
+          className="chat-button glass"
+          aria-label={t('Чат', 'Chat') + ' ' + world.online}
+          aria-description={
+            unread
+              ? t('Есть непрочитанные сообщения', 'Unread messages')
+              : t('Игроки онлайн', 'Players online')
+          }
+          onClick={() => open('chat')}
+        >
           <img src={art('chat')} alt="" />
           <span>{t('Чат', 'Chat')}</span>
           <i />
@@ -377,14 +489,20 @@ export default function App() {
           )}
         </div>
       )}
-      {status !== 'online' && (
-        <button className="offline glass" onClick={() => location.reload()}>
-          <WifiOff size={17} />
-          {status === 'expired'
-            ? t('Обновить страницу', 'Reload page')
-            : t('Подключение…', 'Connecting…')}
-        </button>
-      )}
+      {reconnect &&
+        (status === 'loading' || status === 'offline' ? (
+          <div className="offline glass" role="status">
+            {reconnect}
+          </div>
+        ) : (
+          <button
+            className="offline glass"
+            onClick={() => (status === 'expired' ? location.reload() : socket?.connect())}
+          >
+            <WifiOff size={17} />
+            {reconnect}
+          </button>
+        ))}
       {kind && (
         <Modal
           key={kind}
@@ -393,6 +511,7 @@ export default function App() {
           close={() => {
             if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)
+            else if (kind === 'studio' && extra?.shop) open('shop')
             else open(null)
           }}
           title={panels[kind][0]}
@@ -400,9 +519,9 @@ export default function App() {
           {panels[kind][1]}
         </Modal>
       )}
-      {toast && (
+      {(toast || visiting) && !reconnect && (
         <div className="toast glass" role="status">
-          {toast}
+          {toast || t('Открываем ёлку…', 'Opening tree…')}
         </div>
       )}
     </main>

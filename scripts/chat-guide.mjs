@@ -1,0 +1,165 @@
+// node scripts/chat-guide.mjs [directory containing dist/]
+import { chromium, expect } from '@playwright/test'
+import { once } from 'node:events'
+import { io } from 'socket.io-client'
+import { createGameServer } from '../server/app.mjs'
+import { twitchCatalog } from '../server/twitch.mjs'
+
+if (process.argv[2]) process.chdir(process.argv[2])
+delete process.env.TWITCH_CLIENT_ID
+process.env.TWITCH_EMOTES = '1'
+const app = createGameServer({ dbPath: ':memory:', twitch: () => false, extras: await twitchCatalog() })
+const author = app.store.login().result.id
+for (let i = 0; i < 20; i++) app.store.act(author, { type: 'chat', text: 'Test ' + i })
+app.server.listen(0, '127.0.0.1')
+await once(app.server, 'listening')
+const url = 'http://127.0.0.1:' + app.server.address().port
+let browser, peer
+try {
+  const session = await fetch(url + '/api/session', { method: 'POST' })
+  await session.json()
+  peer = io(url, { extraHeaders: { Cookie: session.headers.get('set-cookie').split(';')[0] } })
+  await once(peer, 'connect', { signal: AbortSignal.timeout(6000) })
+  const post = async (text) =>
+    expect((await peer.timeout(3000).emitWithAck('act', { type: 'chat', text })).ok).toBe(true)
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  const errors = []
+  for (const [width, height, lang, theme] of [
+    [320, 480, 'ru', 'night'],
+    [480, 320, 'ru', 'night'],
+    [568, 320, 'en', 'day'],
+    [1366, 680, 'ru', 'day'],
+    [1920, 1080, 'en', 'night'],
+  ]) {
+    const phone = width < 600
+    const p = await browser.newPage({ viewport: { width, height }, isMobile: phone, hasTouch: phone })
+    p.setDefaultTimeout(5000)
+    p.on('pageerror', (e) => errors.push(e.message))
+    const blocked = []
+    await p.route('**/*', (r) => {
+      const target = new URL(r.request().url())
+      if (target.origin === url && target.pathname !== '/guide/3.gif') return r.continue()
+      blocked.push(target.href)
+      return r.abort()
+    })
+    await p.addInitScript(
+      ([l, t]) => {
+        if (window === top) {
+          localStorage.setItem('lang', l)
+          localStorage.setItem('theme', t)
+        }
+      },
+      [lang, theme],
+    )
+    await p.goto(url)
+    const get = (css) => p.locator(css)
+    const click = (css) => get(css).first().click()
+    await click('.identity .square')
+    await p.getByText(lang === 'ru' ? 'Как играть' : 'How to play', { exact: true }).click()
+    const fit = async () =>
+      expect(
+        await get('.dialog')
+          .last()
+          .evaluate(
+            (el) => el.clientWidth >= el.scrollWidth - 1 && el.clientHeight >= el.scrollHeight - 1,
+          ),
+        'overflow at ' + width + 'x' + height,
+      ).toBe(true)
+    await fit()
+    await p.keyboard.press('ArrowRight')
+    await expect(get('.guide')).toHaveAttribute(
+      'src',
+      '/guide/' + (lang === 'ru' ? '' : 'en-') + '2.gif',
+    )
+    await p.keyboard.press('ArrowRight')
+    if (lang === 'ru') await expect(get('.guide.still')).toBeVisible()
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.keyboard.press('ArrowLeft')
+    await expect(get('.guide.still')).toBeVisible()
+    await fit()
+    await click('.guide-motion')
+    await expect(get('.guide')).toHaveAttribute('src', /2\.gif$/)
+    await click('.guide-actions .btn')
+    await click('.guide-actions .btn')
+    await fit()
+    await click('.guide-actions .btn')
+    await click('.chat-button')
+    const field = get('.chat-form input')
+    const send = get('.chat-form .btn')
+    await field.fill('Hi friend!')
+    await field.evaluate((el) => el.setSelectionRange(3, 9))
+    await click('.chat-emotes')
+    await expect(get('.emote-grid .emote-code').first()).toBeVisible()
+    await fit()
+    await p.keyboard.press('ArrowRight')
+    await expect(get('.emote-grid button').nth(1)).toBeFocused()
+    await p.keyboard.press('Escape')
+    await expect(field).toBeFocused()
+    await click('.chat-emotes')
+    await click('.emote-grid [title="Kappa"]')
+    await expect(field).toHaveValue('Hi Kappa !')
+    expect(await field.evaluate((el) => el.selectionStart)).toBe(9)
+    await field.fill('x'.repeat(194))
+    await click('.chat-emotes')
+    await click('.emote-grid [title="Kappa"]')
+    await expect(send).toBeEnabled()
+    await field.fill('🎄'.repeat(201))
+    await expect(send).toBeDisabled()
+    await click('.chat-emotes')
+    await expect(get('.emote-grid small')).toBeVisible()
+    await p.keyboard.press('Escape')
+    await field.fill('🎄'.repeat(200))
+    await field.press('Enter')
+    await expect(get('.chat-msg.mine').last()).toContainText('🎄'.repeat(200))
+    await expect(field).toHaveValue('')
+    await field.fill('Saved draft')
+    await click('.chat-body .switch button:last-child')
+    await expect(get('.twitch-chat')).toHaveAttribute(
+      'src',
+      'https://www.twitch.tv/embed/welovegames/chat?parent=127.0.0.1' +
+        (theme === 'day' ? '' : '&darkpopout'),
+    )
+    await click('.twitch-tools button')
+    await expect
+      .poll(() => blocked.filter((x) => x.startsWith('https://www.twitch.tv/embed/')).length)
+      .toBeGreaterThanOrEqual(2)
+    if (width === 320) {
+      await post('Unread')
+      await expect(get('.chat-dot')).toBeVisible()
+      await p.context().setOffline(true)
+      await expect(get('.twitch-offline')).toBeVisible()
+      await p.context().setOffline(false)
+      await expect(get('iframe.twitch-chat')).toBeVisible()
+    }
+    await click('.chat-body .switch button:first-child')
+    await expect(field).toHaveValue('Saved draft')
+    const log = get('.chat-log')
+    await expect
+      .poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(3)
+    await log.evaluate((el) => (el.scrollTop = 0))
+    await expect(get('.chat-latest')).toBeVisible()
+    if (width === 1920) {
+      await post('From peer')
+      await expect(get('.chat-latest')).toHaveText('New messages')
+      expect(await log.evaluate((el) => el.scrollTop)).toBe(0)
+    }
+    await click('.chat-latest')
+    await expect(get('.chat-latest')).toHaveCount(0)
+    if (width === 1366) {
+      await click('.identity .square')
+      await post('Under modal')
+      await expect(get('.chat-dot')).toBeVisible()
+      await p.keyboard.press('Escape')
+      await expect(get('.chat-dot')).toHaveCount(0)
+    }
+    await fit()
+    await p.close()
+    console.log('Passed', width, height, lang, theme)
+  }
+  expect(errors).toEqual([])
+} finally {
+  peer?.disconnect()
+  await browser?.close()
+  await app.close()
+}

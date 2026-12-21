@@ -417,3 +417,33 @@
     gap: 2px;
   }
 }
+/* Reserve an independent hit area at the right of short title plaques. */
+.game .shade .dialog > header > h2 {
+  max-width: calc(100% - 88px);
+}
+.game .shade .dialog > header > .close {
+  right: 0;
+}
+.game .guide-actions .textbtn {
+  min-width: 44px;
+}
+@media (max-width: 355px) {
+  .game .shade .dialog > header > h2 {
+    margin-right: 12px;
+    max-width: calc(100% - 76px);
+    padding-inline: 5%;
+    font-size: clamp(14px, 4.6vw, 16px);
+    text-wrap: balance;
+  }
+}
+@media (max-width: 304px) {
+  .game .modal-menu .menulist button {
+    padding-inline: 3px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .game .modal-menu .menulist button img {
+    width: 20px;
+    height: 20px;
+  }
+}

@@ -29,7 +29,8 @@
 }
 .wg-grid.wg-match {
   grid-template: repeat(6, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
-  gap: 4px;
+  --match-space: 4px;
+  gap: var(--match-space);
   width: min(100%, max(265px, 46dvh), 366px);
   overflow: clip;
   overflow-clip-margin: 5px;

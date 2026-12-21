@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ArrowDown, X, Check, Scan, ZoomIn } from 'lucide-react'
 import Tree from './tree/Tree'
 import { anchor, reach } from './tree/attachments'
+import { arrange, visiblePosition } from './tree/layout'
 import { art, meter } from './session'
 import { Toy } from './Items'
 
@@ -22,8 +23,8 @@ function Scene({ ctx }) {
     camera === 'zoom' ? Math.max(1.45, growth) : camera === 'fit' ? Math.min(0.965, growth) : growth
   const placing = useRef(null)
   const pending = useRef(false)
-  const activeSelection = useRef(selected)
-  activeSelection.current = selected
+  const activeSelection = useRef({ selected })
+  if (activeSelection.current.selected?.id !== selected?.id) activeSelection.current = { selected }
 
   function reveal(y) {
     if (!detail) return
@@ -41,9 +42,51 @@ function Scene({ ctx }) {
       placing.current?.focus({ preventScroll: true })
     }
   }
-  const occupied = tree.items.filter((i) => i.x != null && i.id !== selected?.id)
-  const diameter = Math.min(11, 60 / Math.sqrt(Math.max(1, occupied.length)))
+  const { positions, diameter, nearest, start } = useMemo(
+    () => arrange(tree.items, height, selected),
+    [tree.items, height, selected],
+  )
+  function target(point) {
+    return nearest(
+      visiblePosition(point, size, page, detail),
+      (p) => visiblePosition(p, size, page, detail).y === p.y,
+    )
+  }
+  const preview = selected ? target(cursor) : null
   const own = !guest && !shared
+  const ornaments = useMemo(
+    () =>
+      positions.map(({ item: i, point: { x, y } }) => {
+        const e = lookup(i)
+        const attrs = {
+          className: 'hanging' + (e.key.startsWith('twitch_') ? ' emote-bauble' : ''),
+          style: {
+            left: x * 100 + '%',
+            top: y * 100 + '%',
+            width: 'clamp(3px,' + diameter + '%,70px)',
+          },
+          title: e.name,
+        }
+        return own && !selected ? (
+          <button
+            {...attrs}
+            key={i.id}
+            onFocus={(e) => {
+              if (e.currentTarget.matches(':focus-visible')) reveal(y)
+            }}
+            onClick={() => open('bag', i.id)}
+            aria-label={e.name}
+          >
+            <Toy entry={e} />
+          </button>
+        ) : (
+          <span {...attrs} key={i.id}>
+            <Toy entry={e} />
+          </span>
+        )
+      }),
+    [positions, lookup, diameter, own, selected, size, detail, open],
+  )
   const previous = useRef(me)
   useEffect(() => {
     const earlier = previous.current
@@ -84,7 +127,8 @@ function Scene({ ctx }) {
   useEffect(() => {
     if (!selected) return
     const initial =
-      selected.x == null ? { x: 0.5, y: page && detail ? 0.36 : 0.55 } : anchor(selected, height)
+      start ??
+      (selected.x == null ? { x: 0.5, y: page && detail ? 0.36 : 0.55 } : anchor(selected, height))
     aim(initial)
     reveal(initial.y)
     placing.current?.focus({ preventScroll: true })
@@ -104,13 +148,34 @@ function Scene({ ctx }) {
     const y = limit((e.clientY - r.top) / r.height, 0.17, 0.87)
     return { x: limit((e.clientX - r.left) / r.width, 0.5 - reach(y), 0.5 + reach(y)), y }
   }
+  // Expand small targets into empty space, never over a neighbouring toy.
+  function pickNearby(e) {
+    if (!own || selected || e.target.closest('button')) return
+    const box = ref.current.getBoundingClientRect()
+    let nearestItem,
+      best = 17
+    for (const { point, item } of positions) {
+      const d = Math.hypot(
+        box.left + box.width * point.x - e.clientX,
+        box.top + box.height * point.y - e.clientY,
+      )
+      if (d < best) {
+        best = d
+        nearestItem = item
+      }
+    }
+    if (nearestItem) open('bag', nearestItem.id)
+  }
   async function place(pos) {
     if (pending.current || !selected) return
+    const request = activeSelection.current
+    pos = target(pos)
+    aim(pos)
     pending.current = true
     wait(true)
     try {
       await act({ type: 'place', id: selected.id, ...pos })
-      if (activeSelection.current?.id !== selected.id) return
+      if (activeSelection.current !== request) return
       choose(null)
       notify(t('Игрушка на ветке!', 'Ornament placed!'))
     } catch {
@@ -120,6 +185,12 @@ function Scene({ ctx }) {
     }
   }
   function steer(e) {
+    if (pending.current) return
+    if (detail && (e.key === 'PageUp' || e.key === 'PageDown')) {
+      e.preventDefault()
+      changePage(e.key === 'PageUp' ? 1 : 0)
+      return
+    }
     if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault()
       const y = e.key === 'Home' ? 0.17 : 0.87
@@ -147,13 +218,20 @@ function Scene({ ctx }) {
         data-detail={detail || undefined}
         data-placing={!!selected || undefined}
       >
-        <div className="plant" ref={ref} style={{ '--size': size, '--page': detail ? page : 0 }}>
+        <div
+          className="plant"
+          ref={ref}
+          onClick={pickNearby}
+          style={{ '--size': size, '--page': detail ? page : 0 }}
+        >
           <div className="ground" />
           <Tree tree={tree} day={day} />
           {own && !selected ? (
             <button
               className="winter-star replace-star"
-              onFocus={() => reveal(0)}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(':focus-visible')) reveal(0)
+              }}
               onClick={() => open('bag', 'tops')}
               title={t('Сменить верхушку', 'Change topper')}
               aria-label={t('Сменить верхушку', 'Change topper')}
@@ -168,34 +246,7 @@ function Scene({ ctx }) {
             <img src={art('gift')} alt="" />
             <img src={art('gift')} alt="" />
           </div>
-          {occupied.map((i) => {
-            const { x, y } = anchor(i, height),
-              e = lookup(i)
-            const attrs = {
-              className: 'hanging' + (e.key.startsWith('twitch_') ? ' emote-bauble' : ''),
-              style: {
-                left: x * 100 + '%',
-                top: y * 100 + '%',
-                width: 'clamp(13px,' + diameter + '%,70px)',
-              },
-              title: e.name,
-            }
-            return own && !selected ? (
-              <button
-                {...attrs}
-                key={i.id}
-                onFocus={() => reveal(y)}
-                onClick={() => open('bag', i.id)}
-                aria-label={e.name}
-              >
-                <Toy entry={e} />
-              </button>
-            ) : (
-              <span {...attrs} key={i.id}>
-                <Toy entry={e} />
-              </span>
-            )
-          })}
+          {ornaments}
           {selected && (
             <>
               <button
@@ -206,13 +257,15 @@ function Scene({ ctx }) {
                   'Move with arrow keys, press Enter to place or Escape to cancel.',
                 )}
                 aria-label={t('Выберите ветку', 'Pick a branch')}
+                aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home End PageUp PageDown Enter Escape"
                 className="place"
                 onKeyDown={steer}
                 onPointerDown={(e) => {
                   if (!busy) aim(point(e))
                 }}
                 onPointerMove={(e) => {
-                  if (!busy) aim(point(e))
+                  if (!busy && (e.pointerType === 'touch' || e.buttons || e.movementX || e.movementY))
+                    aim(point(e))
                 }}
                 onClick={(e) => place(e.detail ? point(e) : cursor)}
               />
@@ -220,7 +273,7 @@ function Scene({ ctx }) {
                 className={
                   'hanging preview' + (selected.key.startsWith('twitch_') ? ' emote-bauble' : '')
                 }
-                style={{ left: cursor.x * 100 + '%', top: cursor.y * 100 + '%' }}
+                style={{ left: preview.x * 100 + '%', top: preview.y * 100 + '%' }}
               >
                 <Toy entry={lookup(selected)} />
               </div>
@@ -232,7 +285,9 @@ function Scene({ ctx }) {
         {detail && (
           <button
             className="glass"
+            disabled={busy}
             onClick={() => changePage(1 - page)}
+            title={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
             aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
           >
             {page ? <ArrowDown /> : <ArrowUp />}
@@ -240,31 +295,46 @@ function Scene({ ctx }) {
         )}
         <button
           className="glass"
+          disabled={busy}
           onClick={() => {
-            if (!detail && selected) move(cursor.y < 0.5 ? 1 : 0)
+            if (!detail && selected) move(preview.y < 0.5 ? 1 : 0)
             zoom(detail ? 'fit' : 'zoom')
             placing.current?.focus({ preventScroll: true })
           }}
+          title={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
           aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
         >
           {!detail ? <ZoomIn /> : <Scan />}
         </button>
       </div>
       {!selected ? (
-        <div className="growth glass">
-          <span title={guest?.name}>{guest ? guest.name : shared ? 'WELOVEGAMES' : stage}</span>
+        <div
+          className="growth glass"
+          role="group"
+          aria-label={
+            guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))
+          }
+        >
+          {shared ? (
+            <>
+              <span className="world-full">WELOVEGAMES</span>
+              <span className="world-short">{t('Общая', 'Shared')}</span>
+            </>
+          ) : (
+            <span title={guest?.name}>{guest ? guest.name : stage}</span>
+          )}
           <i />
-          <img src={art('ruler')} alt="" />
+          <img src={art('ruler')} alt={t('Высота', 'Height')} />
           {meter(height, t)}
           <i />
           {shared ? (
             <>
-              <img src={art('friend')} alt="" />
+              <img src={art('friend')} alt={t('Общий вклад', 'Total contribution')} />
               {world.contribution}
             </>
           ) : (
             <>
-              <img src={art('love')} alt="" />
+              <img src={art('love')} alt={t('Голоса', 'Votes')} />
               {tree.votes}
             </>
           )}
@@ -272,7 +342,7 @@ function Scene({ ctx }) {
       ) : (
         <div className="place-help glass">
           {t('Нажмите на ветку', 'Tap a branch')}
-          <button disabled={busy} onClick={() => place(cursor)} aria-label={t('Повесить', 'Place')}>
+          <button disabled={busy} onClick={() => place(preview)} aria-label={t('Повесить', 'Place')}>
             <Check />
           </button>
           <button disabled={busy} onClick={() => choose(null)} aria-label={t('Отмена', 'Cancel')}>

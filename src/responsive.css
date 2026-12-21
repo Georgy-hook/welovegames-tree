@@ -143,3 +143,290 @@
     border-radius: 11px;
   }
 }
+
+.game .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  margin: 0;
+  white-space: nowrap;
+}
+.loading-panel {
+  background: var(--panel);
+  color: var(--ink);
+  max-width: min(390px, 90vw);
+  max-height: 90dvh;
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  text-align: center;
+  text-shadow: none;
+}
+.loading-panel h1 {
+  font-size: 23px;
+  margin: 0;
+}
+.game .menu-preferences,
+.game .menu-meta {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+.game .menu-meta {
+  gap: 4px;
+  padding-block: 4px;
+}
+.game .menu-meta small {
+  font-size: 13px;
+}
+.game .menu-meta a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.game .menu-meta a svg {
+  width: 18px;
+  height: 18px;
+}
+.game .modal-menu .menulist .share-feedback {
+  display: grid;
+  grid-column: 1/-1;
+  min-width: 0;
+  padding: 7px 10px;
+  gap: 3px;
+  background: var(--tile);
+  border-radius: 12px;
+  line-height: 1.28;
+}
+.share-feedback label {
+  min-width: 0;
+}
+.share-feedback .field {
+  font-size: 15px;
+  user-select: all;
+  cursor: text;
+}
+.game .modal-menu .share-feedback small {
+  font-size: 13px;
+}
+.game .modal-menu .menu-preferences .wg-pad-switch {
+  width: 100%;
+  min-width: 0;
+}
+.game .modal-menu .menu-preferences .wg-pad-switch span {
+  min-width: 0;
+}
+.game .modal-menu .menu-preferences .switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.game.day .modal-menu .switch button:not([aria-pressed='true']) {
+  color: #364e72;
+}
+.game .modal-menu .menulist button {
+  width: 100%;
+}
+.game .modal-menu .dialog .menulist .share-feedback {
+  grid-row: 2;
+}
+.game .modal-about .reading h3 img {
+  border-radius: 9px;
+  flex: none;
+}
+.game .modal-about .reading p {
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.game .modal-about .reading {
+  gap: 10px;
+}
+.game .modal-about .reading p + h3 {
+  margin-top: 7px;
+}
+.game .modal-about .reading h3 {
+  color: var(--accent);
+}
+@media (max-height: 705px) {
+  .game .modal-menu .dialog {
+    padding-bottom: 10px;
+  }
+  .game .modal-menu .menu-layout {
+    gap: 8px;
+  }
+  .game .modal-menu .menu-preferences {
+    gap: 6px;
+  }
+  .game .modal-menu .menulist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .game .modal-menu .menulist button {
+    display: flex;
+    min-height: 47px;
+    align-items: center;
+    background: var(--tile);
+    border-radius: 12px;
+    padding: 5px;
+    gap: 5px;
+    font-size: 14px;
+    line-height: 1.1;
+    overflow-wrap: normal;
+  }
+  .game .modal-menu .menulist button img {
+    width: 29px;
+    height: 29px;
+  }
+  .game .modal-menu .menulist button svg {
+    display: none;
+  }
+  .game .modal-menu .menu-meta {
+    gap: 3px;
+  }
+  .game .modal-menu .menu-meta small {
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) and (max-width: 479px) {
+  .game .modal-menu .dialog > header {
+    min-height: 48px;
+    padding: 3px 0;
+  }
+  .game .modal-menu .dialog > header h2 {
+    height: 44px;
+    max-width: calc(100% - 88px);
+  }
+  .game .modal-menu .dialog > header .close {
+    top: 2px;
+    right: 0;
+  }
+  .game .modal-menu .menu-preferences .switch {
+    padding: 2px;
+  }
+  .game .modal-menu .menu-preferences .switch button {
+    min-height: 40px;
+  }
+  .game .modal-menu .menulist button {
+    font-size: 13px;
+  }
+  .game .modal-menu .menu-meta small {
+    font-size: 11.5px;
+  }
+}
+@media (min-width: 480px) and (max-height: 540px) {
+  .game .modal-menu .dialog {
+    width: min(100%, 713px);
+    max-width: 713px;
+    padding-inline: 12px;
+  }
+  .game .modal-menu .dialog > header {
+    padding: 2px 0;
+    min-height: 52px;
+  }
+  .game .modal-menu .dialog > header .close {
+    right: 0;
+    top: 3px;
+  }
+  .game .modal-menu .dialog > header h2 {
+    max-width: 260px;
+    height: 44px;
+  }
+  .game .modal-menu .menu-layout {
+    display: grid;
+    grid-template-columns: 39% minmax(0, 1fr);
+    align-items: start;
+    gap: 9px;
+  }
+  .game .modal-menu .menu-preferences .switch {
+    padding: 2px;
+  }
+  .game .modal-menu .menu-preferences .switch button {
+    padding-inline: 1px;
+    gap: 2px;
+    font-size: 13px;
+  }
+  .game .modal-menu .menu-preferences .wg-pad-switch {
+    font-size: 13px;
+    padding: 2px 6px;
+    gap: 4px;
+    line-height: 1.14;
+  }
+  .game .modal-menu .menu-preferences .wg-pad-switch img {
+    width: 21px;
+    height: 23px;
+  }
+  .game .modal-menu .menulist {
+    grid-auto-rows: minmax(49px, auto);
+  }
+  .game .modal-menu .menulist button {
+    font-size: 13px;
+  }
+  .game .modal-menu .menu-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    grid-column: 1/-1;
+  }
+  .game .modal-menu .menu-meta small {
+    max-width: 56%;
+  }
+}
+@media (max-width: 355px) {
+  .game .modal-menu .menulist button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 320px) {
+  .game .modal-menu .menulist button img {
+    width: 23px;
+    height: 23px;
+  }
+  .game .modal-menu .menu-preferences .wg-pad-switch {
+    font-size: 13px;
+  }
+}
+@media (max-width: 540px) and (min-width: 480px) and (max-height: 540px) {
+  .game .modal-menu .menu-preferences .switch img {
+    display: none;
+  }
+  .game .modal-menu .menulist button {
+    font-size: 12px;
+  }
+  .game .modal-menu .menulist button img {
+    width: 24px;
+    height: 24px;
+  }
+}
+/* On short screens keep notifications clear of dialog actions and the close button. */
+.game > div.offline {
+  pointer-events: none;
+}
+.game:has(> .shade) > :is(.toast, .offline) {
+  top: calc(var(--visible-top, 0px) + max(var(--safe-top, 0px), 8px));
+  left: 50%;
+  min-width: 0;
+  width: max-content;
+  max-width: min(500px, calc(100% - var(--safe-left, 0px) - var(--safe-right, 0px) - 108px));
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 7px 11px;
+}
+.game:has(> .shade) > button.offline {
+  min-height: 44px;
+}
+.game .offline svg {
+  flex: none;
+}
+.game .modal-menu .share-feedback input {
+  font-size: 16px;
+}

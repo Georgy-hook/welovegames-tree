@@ -4,16 +4,19 @@ import './match.css'
 
 // All three boards keep the same set of buttons for a whole round, including
 // unavailable cells. Only the current cell belongs in the Tab sequence.
-export function Board({ children, columns, t, pad, ...rest }) {
+export function Board({ children, columns, t, pad, phase, ...rest }) {
   const grid = useRef(null)
+  const pressed = useRef(null)
+  const position = useRef(0)
   const [cursor, setCursor] = useState(0)
 
   function focusCell(index) {
-    grid.current.children[index]?.focus({ preventScroll: true })
+    grid.current?.children[index]?.focus({ preventScroll: true })
   }
 
   function step(direction) {
     const delta = [-columns, 1, columns, -1][direction]
+    const cursor = position.current
     const next = cursor + delta
     const crossedRow =
       Math.abs(delta) === 1 && Math.floor(cursor / columns) !== Math.floor(next / columns)
@@ -21,6 +24,7 @@ export function Board({ children, columns, t, pad, ...rest }) {
   }
 
   function activate() {
+    const cursor = position.current
     focusCell(cursor)
     grid.current.children[cursor].click()
   }
@@ -73,10 +77,25 @@ export function Board({ children, columns, t, pad, ...rest }) {
               tabIndex: cursor === i ? 0 : -1,
               'data-cursor': cursor === i && pad ? '' : undefined,
               onFocus(e) {
+                position.current = i
                 setCursor(i)
                 child.props.onFocus?.(e)
               },
+              onPointerDown(e) {
+                if (e.button === 0) pressed.current = { i, phase }
+              },
+              onPointerCancel() {
+                pressed.current = null
+              },
               onClick(e) {
+                // A pointer held across a turn must not select a newly fallen tile
+                // or throw at a new target. Keyboard and assistive clicks have detail 0.
+                if (
+                  e.detail &&
+                  pressed.current &&
+                  (pressed.current.phase !== phase || pressed.current.i !== i)
+                )
+                  return
                 // Safari doesn't focus a button on tap.
                 focusCell(i)
                 child.props.onClick?.(e)

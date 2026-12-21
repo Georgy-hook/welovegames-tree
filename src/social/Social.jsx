@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useEffect, useCallback, memo } from 'react'
 import { ArrowLeft, ChevronRight, Check } from 'lucide-react'
-import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
+import { Art, Avatar, Genes, Lookup, Timer, Mini, useServerTime } from './Common'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
 import { stacks, priority } from '../collection'
@@ -30,7 +30,11 @@ const Board = memo(function Board({
 }) {
   const ranked = useMemo(() => rank(players, board), [players, board])
   const mine = ranked.find((row) => row.player.id === self)
-  const hits = useMemo(() => find(query), [find, query])
+  const eligible = useMemo(
+    () => (online ? new Set(players.filter((p) => p.online).map((p) => p.id)) : null),
+    [online, players],
+  )
+  const hits = useMemo(() => find(query, eligible), [find, query, eligible])
   const rows = useMemo(() => matches(ranked, hits, online), [ranked, hits, online])
   const art = tabs.find(([key]) => key === board)[1]
   function score(player) {
@@ -118,7 +122,8 @@ const Board = memo(function Board({
           {t('Ник не найден', 'No match')}
           <button
             className="soc-link"
-            onClick={() => {
+            onClick={(event) => {
+              event.currentTarget.closest('.social')?.querySelector('input[type=search]')?.focus()
               search('')
               toggle(false)
             }}
@@ -131,29 +136,38 @@ const Board = memo(function Board({
   )
 })
 
-function GiftPicker({ me, t, busy, toy, send, now }) {
+function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
   const [selected, select] = useState(null)
-  const item = me.items.find((i) => i.id === selected)
+  const slots = useMemo(() => stacks(me.items), [me.items])
+  const item = slots.find((slot) => slot.item.id === selected)?.item
   const action = useRef(null)
   useEffect(() => {
     if (selected) action.current?.scrollIntoView({ block: 'nearest' })
   }, [selected])
   if (!me.items.length)
-    return <small>{t('За игрушками загляните в магазин.', 'Visit the shop to get ornaments.')}</small>
+    return (
+      <button className="btn soft" onClick={() => open('shop', 'toys')}>
+        <Art name="shop" />
+        {t('Выбрать игрушку в магазине', 'Find an ornament in the shop')}
+      </button>
+    )
   return (
     <>
       <small>
         {t('Подарков осталось', 'Gifts left')} · {me.giftsReset <= now ? 3 : me.giftsLeft}
       </small>
       <div className="soc-toys">
-        {stacks(me.items)
+        {[...slots]
           .sort(
             (a, b) =>
               priority(toy(a.item)) - priority(toy(b.item)) ||
               Number(a.item.x != null) - Number(b.item.x != null),
           )
           .map(({ item: i, count }) => {
-            const name = toy(i).name + (i.x != null ? t(' (на ёлке)', ' (on tree)') : '')
+            const name =
+              toy(i).name +
+              (i.x != null ? t(' (на ёлке)', ' (on tree)') : '') +
+              (i.shared ? t(' · копия уже на общей ёлке', ' · already shared') : '')
             return (
               <button
                 key={i.id}
@@ -173,6 +187,9 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
       {item && (
         <span>
           {toy(item).name} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
+          <small>
+            {t('Кому', 'To')} · <bdi>{recipient.name}</bdi>
+          </small>
         </span>
       )}
       <button ref={action} className="btn" disabled={!item || busy} onClick={() => send(item)}>
@@ -182,26 +199,36 @@ function GiftPicker({ me, t, busy, toy, send, now }) {
   )
 }
 
-function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
+function Profile({
+  me,
+  player,
+  t,
+  busy,
+  run,
+  visit,
+  toy,
+  inbox,
+  lab,
+  open,
+  clockOffset,
+  feedback,
+  clearNotice,
+}) {
   const [panel, setPanel] = useState('')
   const options = useRef(null)
   useEffect(() => {
     if (panel) options.current?.scrollIntoView({ block: 'nearest' })
   }, [panel])
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const next = Math.min(...[me.stealAt, me.giftsReset].filter((date) => date > now))
-    if (Number.isFinite(next)) {
-      const id = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()))
-      return () => clearTimeout(id)
-    }
-  }, [now, me.stealAt, me.giftsReset])
+  const now = useServerTime(clockOffset, [me.stealAt, me.giftsReset])
 
   if (!player) return <div className="soc-empty">{t('Игрок не найден', 'Player not found')}</div>
   const target = player.id
   const voted = me.voted.includes(target)
   const pending = me.offers.filter((o) => o.from === target)
-  const toggle = (key) => setPanel(panel === key ? '' : key)
+  const toggle = (key) => {
+    clearNotice()
+    setPanel(panel === key ? '' : key)
+  }
   const send = async (data, message) => {
     if (await run({ ...data, target }, message)) setPanel('')
   }
@@ -244,7 +271,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
           </div>
         ))}
       </div>
-      <button className="btn" onClick={() => visit(target)}>
+      <button className="btn" disabled={busy} onClick={() => visit(target)}>
         <Art name="fir-icon" />
         {t('Посмотреть ёлку', 'View tree')}
       </button>
@@ -262,37 +289,47 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
             <button
               className="btn soft"
               disabled={busy || giftWait}
-              aria-expanded={panel === 'gift'}
+              aria-expanded={panel === 'gift' && !giftWait}
               onClick={() => toggle('gift')}
             >
               <Art name="gift" />
               {t('Подарить', 'Give gift')}
-              {giftWait && <Timer until={me.giftsReset} />}
+              {giftWait && (
+                <span>
+                  <Timer until={me.giftsReset} offset={clockOffset} />
+                </span>
+              )}
             </button>
             <button
               className="btn soft"
               disabled={busy || stealWait}
-              aria-expanded={panel === 'steal'}
+              aria-expanded={panel === 'steal' && !stealWait}
               onClick={() => toggle('steal')}
             >
               <Art name="steal" />
               {t('Украсть', 'Steal')}
-              {stealWait && <Timer until={me.stealAt} />}
+              {stealWait && (
+                <span>
+                  <Timer until={me.stealAt} offset={clockOffset} />
+                </span>
+              )}
             </button>
             <button className="btn soft" disabled={busy} onClick={lab}>
               <Art name="lab" />
               {t('Гены', 'Genes')}
             </button>
           </div>
-          {panel === 'gift' && (
+          {feedback}
+          {panel === 'gift' && !giftWait && (
             <div ref={options} className="soc-box">
               <GiftPicker
-                {...{ me, t, busy, toy, now }}
+                {...{ me, t, busy, toy, now, open }}
+                recipient={player}
                 send={(i) => send({ type: 'give', id: i.id }, t('Подарок отправлен!', 'Gift sent!'))}
               />
             </div>
           )}
-          {panel === 'steal' && (
+          {panel === 'steal' && !stealWait && (
             <div ref={options} className="soc-box">
               <span>
                 {t(
@@ -312,7 +349,7 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
             </div>
           )}
           {pending.length > 0 && (
-            <button className="soc-link" onClick={inbox}>
+            <button className="soc-link" disabled={busy} onClick={inbox}>
               <Art name="mail" />
               {t('Открыть предложения', 'View offers')} · {pending.length}
             </button>
@@ -324,7 +361,8 @@ function Profile({ me, player, t, busy, run, visit, toy, inbox, lab, open }) {
 }
 
 export default function Social({
-  me,
+  me: account,
+  clockOffset = 0,
   players,
   catalog,
   act,
@@ -336,6 +374,12 @@ export default function Social({
   earn,
   onTitle,
 }) {
+  const now = useServerTime(
+    clockOffset,
+    account.offers.map((o) => o.expires),
+  )
+  const live = account.offers.filter((o) => o.expires > now)
+  const me = live.length === account.offers.length ? account : { ...account, offers: live }
   const startsOnBoard = tabs.some(([key]) => key === initial)
   const [board, setBoard] = useState(startsOnBoard ? initial : 'height')
   const [selected, setSelected] = useState(startsOnBoard || initial === 'offers' ? null : initial)
@@ -347,7 +391,11 @@ export default function Social({
   useEffect(() => {
     setLimit(30)
   }, [online, query, board])
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(null)
+  const status = useRef(null)
+  useEffect(() => {
+    if (notice && !inLab) status.current?.scrollIntoView({ block: 'nearest' })
+  }, [notice, inLab])
   const [busy, setBusy] = useState(false)
   const container = useRef(null)
   const previous = useRef(null)
@@ -358,24 +406,11 @@ export default function Social({
   const inspect = useCallback((id, pinned = false) => {
     fromPinned.current = pinned
     setSelected(id)
-    setNotice('')
+    setNotice(null)
   }, [])
   function toy(i) {
     const entry = catalogMap.get(i?.key)
     if (!entry) return { key: i.key, name: t('Игрушка', 'Ornament'), image: '/art/toy1.webp' }
-    if (lang === 'en' && /^toy[1-8]$/.test(entry.key)) {
-      const names = [
-        'Red bauble',
-        'Blue bauble',
-        'Bell',
-        'Gingerbread',
-        'Kitten',
-        'Candy cane',
-        'Penguin',
-        'Crescent moon',
-      ]
-      return { ...entry, name: names[Number(entry.key.slice(3)) - 1] }
-    }
     return entry
   }
   const incoming = me.offers.filter((o) => o.to === me.id).length
@@ -402,11 +437,11 @@ export default function Social({
 
   function lab() {
     setReadOffer(false)
-    setNotice('')
+    setNotice(null)
     setLab(true)
   }
   function back(retain = false) {
-    if (!retain) setNotice('')
+    if (!retain) setNotice(null)
     if (inLab) setLab(false)
     else setSelected(null)
   }
@@ -414,10 +449,10 @@ export default function Social({
   async function run(action, success) {
     if (busy) return false
     setBusy(true)
-    setNotice('')
+    setNotice(null)
     try {
       const result = await act(action)
-      setNotice(typeof success === 'function' ? success(result) : success)
+      setNotice({ action, text: typeof success === 'function' ? success(result) : success })
       return true
     } catch {
       // The app shows localized errors for failed actions.
@@ -427,7 +462,18 @@ export default function Social({
     }
   }
 
-  const common = { me, t, run, busy, visit }
+  const clearNotice = () => setNotice(null)
+  const common = { me, t, run, busy, visit, clockOffset, clearNotice }
+  const feedback = (
+    <div role="status" ref={status} className="soc-feedback">
+      {notice && (
+        <>
+          <Check size={18} />
+          {notice.text}
+        </>
+      )}
+    </div>
+  )
   return (
     <section ref={container} className="social">
       {selected || inLab ? (
@@ -450,14 +496,6 @@ export default function Social({
           </button>
         </div>
       )}
-      <div role="status">
-        {notice && (
-          <>
-            <Check size={18} />
-            {notice}
-          </>
-        )}
-      </div>
       {inLab ? (
         <Lab
           {...common}
@@ -468,12 +506,15 @@ export default function Social({
           peer={selected}
           back={back}
           readOffer={readOffer}
+          feedback={feedback}
+          completed={notice?.action.id}
         />
       ) : selected ? (
         <Profile
           {...common}
           player={selected === me.id ? me : players.find((p) => p.id === selected)}
           open={open}
+          feedback={feedback}
           toy={toy}
           lab={lab}
           inbox={() => {

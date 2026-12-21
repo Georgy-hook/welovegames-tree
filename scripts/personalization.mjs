@@ -15,7 +15,7 @@ const owned = paid.map((item) => item.id).sort()
 const title = byId.get(equipped.title)
 const ink = byId.get(equipped.ink)
 
-const accountDir = fileURLToPath(new URL('../work/account-test/', import.meta.url))
+const accountDir = fileURLToPath(new URL('../work/qa-profile/', import.meta.url))
 async function visibleArt(locator, src) {
   await expect(locator).toBeVisible()
   await expect(locator).toHaveAttribute('src', src)
@@ -51,15 +51,16 @@ const close = async (page) => {
 async function register(mobile) {
   const name = mobile ? 'Polar Finch' : 'Зимняя Лиса'
   const lang = mobile ? 'en' : 'ru'
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale: lang,
     hasTouch: mobile,
     isMobile: mobile,
-    viewport: mobile ? { width: 320, height: 568 } : { width: 1366, height: 768 },
+    viewport: mobile ? { width: 320, height: 480 } : { width: 1366, height: 768 },
   })
+  const page = await context.newPage()
   page.setDefaultTimeout(5800)
   page.on('pageerror', (e) => issues.push(e.message))
-  await page.route('**/*', (route) =>
+  await context.route('**/*', (route) =>
     new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
   )
   await page.addInitScript((lang) => {
@@ -177,8 +178,8 @@ try {
   await a.choose(equipped)
   await dressed(a.studio.locator('.look-card'), 'ru')
   await expect(a.get('.studio-save')).toContainText(String(total))
-  await a.click('.studio-save')
-  await expect(a.get('.studio-confirm')).toBeVisible()
+  await a.get('.studio-save').dblclick()
+  await expect(a.get('.studio-confirm')).toBeEnabled()
   assert.deepEqual(a.read(), original)
   await checkPublic(defaults)
   await expect(profile).not.toContainText(title.en)
@@ -189,6 +190,7 @@ try {
   await expect(a.get('.review-balance')).toContainText('0')
   await a.page.keyboard.press('Escape')
   await expect(a.get('.studio-confirm')).toHaveCount(0)
+  await expect(a.get('.studio-save')).toBeFocused()
   await dressed(a.studio.locator('.look-card'), 'ru')
   assert.deepEqual(a.read(), original)
   await a.click('.studio-save')
@@ -243,6 +245,10 @@ try {
 
   // One coin short. A phone rotation must keep the selection without charging anything.
   await b.enter('.market')
+  await b.get('[data-slot=portrait]').press('ArrowDown')
+  await expect(b.get('[data-slot=badge]')).toBeFocused()
+  await b.get('[data-slot=badge]').press('ArrowUp')
+  await expect(b.get('[data-slot=portrait]')).toBeFocused()
   await b.page.getByRole('button', { name: 'Shuffle', exact: true }).tap()
   await expect(b.get('.studio-footer')).toContainText('No charge')
   await b.page.getByRole('button', { name: 'Reset', exact: true }).tap()
@@ -252,6 +258,10 @@ try {
   await b.click('.studio-save')
   await expect(b.get('.studio-confirm')).toBeInViewport({ ratio: 0.98 })
   await b.click('.studio-cancel')
+  await expect(b.get('.studio-save')).toBeFocused()
+  await b.click('.studio-save')
+  await b.click('.modal-studio header .close')
+  await expect(b.get('.studio-save')).toBeFocused()
   await expect(b.get('.studio-save')).toBeEnabled()
   assert.deepEqual(b.read(), other)
   await b.choose(equipped)
@@ -269,11 +279,13 @@ try {
   await expect(b.get('[data-style="' + equipped.title + '"]')).toHaveAttribute('aria-pressed', 'true')
   await b.click('.studio-earn')
   await expect(b.get('.wg-choice')).toHaveCount(4)
-  await b.page.setViewportSize({ width: 320, height: 568 })
+  await b.page.setViewportSize({ width: 320, height: 480 })
   await b.page.keyboard.press('Escape')
   await dressed(b.studio.locator('.look-card'), 'en')
   await expect(b.get('.studio-save')).toBeDisabled()
   assert.deepEqual(b.read(), other)
+  await b.page.keyboard.press('Escape')
+  await expect(b.get('.modal-shop')).toBeVisible()
   await close(b.page)
 
   // Free options must not be added to the purchased collection.
@@ -283,11 +295,73 @@ try {
   assert.equal(b.read().coins, total - 1)
   assert.deepEqual(b.read().unlocked, [])
   assertOwned(equipped)
+  // Two real connections for the same account. Untouched fields should track the newer tab,
+  // and a partial purchase elsewhere invalidates the first tab's pending review.
+  const second = await b.page.context().newPage()
+  second.setDefaultTimeout(5800)
+  second.on('pageerror', (e) => issues.push(e.message))
+  await second.goto(url)
+  await second.locator('.avatar').click()
+  const nameInput = '.modal-profile input[autocomplete=nickname]'
+  const longName = '🌲'.repeat(23) + 'W'
+  await second.locator(nameInput).fill(longName)
+  await second.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(b.get(nameInput)).toHaveValue(longName)
+  await b.get(nameInput).fill('Local draft')
+  await b.click('.open-studio')
+  await expect(b.get('.studio-preview .look-name')).toContainText('Local draft')
+  // Malformed input and both ways to cancel must preserve edits and restore keyboard focus.
+  const upload = b.get('.studio-upload input[type=file]')
+  await upload.setInputFiles({
+    name: 'broken.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('not a photo'),
+  })
+  await expect(b.get('.toast')).toContainText('PNG')
+  await expect(b.get('.studio-upload button').first()).toBeFocused()
+  for (const action of ['header', 'keyboard']) {
+    await upload.setInputFiles('dist/art/toy2.webp')
+    await expect(b.get('button.photo-crop-frame')).toBeFocused()
+    if (action === 'header') await b.click('.modal-studio header .close')
+    else await b.page.keyboard.press('Escape')
+    await expect(b.get('.studio-upload button').first()).toBeFocused()
+    await expect(b.get('.studio-preview .look-name')).toContainText('Local draft')
+  }
+  await b.choose({ frame: equipped.frame, banner: equipped.banner })
+  await b.click('.studio-save')
+  await expect(b.get('.studio-review li')).toHaveCount(2)
+  await second.locator('.avatar').click()
+  await second.locator('.open-studio').click()
+  await second.locator('[data-slot=frame]').click()
+  await second.locator('[data-style="' + equipped.frame + '"]').click()
+  await second.locator('.studio-save').click()
+  await second.locator('.studio-confirm').click()
+  await expect(second.locator('.modal-profile')).toBeVisible()
+  await expect(b.get('.studio-confirm')).toHaveCount(0)
+  await expect(b.get('.studio-save')).toContainText(String(byId.get(equipped.banner).price))
+  await b.click('.studio-back')
+  await expect(b.get(nameInput)).toHaveValue('Local draft')
+  assert.equal(b.read().name, longName)
+  await second.close()
+
+  // Erasing a hidden photo must not remove or charge for the equipped portrait.
+  await a.click('.avatar')
+  await a.click('.open-studio')
+  await a.click('.studio-upload button:last-of-type')
+  await dressed(a.studio.locator('.look-card'), 'ru')
+  await a.click('.studio-back')
+  await a.click('.clear-photo')
+  await dressed(a.get('.modal-profile .look-card'), 'ru')
+  await a.get('.account-form > .btn').click()
+  await expect(a.get('.modal-profile')).toHaveCount(0)
+  assert.equal(a.read().avatar, '')
+  assert.deepEqual(a.read().style, equipped)
+  assert.equal((await a.page.request.get(photo)).status(), 404)
   assert.deepEqual(issues, [])
   console.log(
     'Personalization passed: RU/EN, six slots, ' +
       total +
-      ' coins, live profile, chat, avatar privacy, mobile and free changes',
+      ' coins, live profile, chat, photo privacy, mobile, free changes and concurrent edits',
   )
 } catch (error) {
   console.error(issues)

@@ -166,7 +166,7 @@
   border-color: var(--ink);
 }
 /* In landscape the status and the virtual controls move alongside the board. */
-@media (min-width: 732px), (min-width: 472px) and (max-height: 590px) {
+@media (min-width: 732px), (min-width: 400px) and (max-height: 590px) {
   .wg-round .wg-stage {
     grid-template-columns: minmax(0, 1fr) clamp(159px, 28%, 258px);
     grid-template-areas: 'board stats' 'board response' 'board controls' 'board tip';
@@ -335,7 +335,7 @@
     padding: 2px 3px;
   }
   .wg-round .wg-grid.wg-match {
-    gap: 3px;
+    --match-space: 3px;
   }
 }
 @media (max-height: 650px) and (max-width: 731px) {
@@ -479,7 +479,7 @@
     font-size: 12px;
   }
 }
-@media (max-height: 490px) and (min-width: 454px) {
+@media (max-height: 490px) and (min-width: 400px) {
   .game .modal-games:has(.wg-menu) .dialog {
     padding-inline: 12px;
     padding-bottom: 10px;
@@ -541,7 +541,7 @@
     width: min(55%, 265px);
   }
 }
-@media (max-height: 530px) and (max-width: 453px) {
+@media (max-height: 530px) and (max-width: 399px) {
   .game .modal-games:has(.wg-menu) .dialog {
     padding-inline: 10px;
     padding-bottom: 12px;
@@ -582,7 +582,7 @@
   }
 }
 /* A short portrait viewport needs the height for the six-row board. */
-@media (max-width: 471px) and (max-height: 560px) {
+@media (max-width: 399px) and (max-height: 560px) {
   .wg-round .wg-pad {
     --key-size: min(54px, 19cqw);
     grid-template-areas: 'left up down right ok';
@@ -612,7 +612,7 @@
     grid-area: ok;
   }
 }
-@media (min-width: 472px) and (max-height: 335px) {
+@media (min-width: 400px) and (max-height: 335px) {
   .wg-round .match-note {
     font-size: 12px;
     padding-top: 3px;
@@ -624,11 +624,97 @@
     font-size: 12px;
   }
 }
-@media (min-width: 472px) and (max-height: 305px) {
+@media (min-width: 400px) and (max-height: 305px) {
   .wg-round .wg-pad {
-    --key-size: 38px;
+    --key-size: 40px;
   }
   .wg-round .match-note .wg-hint {
     display: none;
   }
+}
+
+/* Keep the board stable when the bonus or the opponent changes. */
+.wg-round .match-note {
+  width: 100%;
+  max-width: 440px;
+  line-height: 1.35;
+}
+.wg-round .match-result {
+  font-variant-numeric: tabular-nums;
+}
+.wg-score {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  justify-self: center;
+  max-width: 100%;
+  gap: 10px;
+}
+.wg-score span:last-child {
+  text-align: left;
+}
+.wg-stage .wg-feedback {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wg-games .wg-center > img {
+  object-fit: contain;
+}
+.wg-games .wg-center > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wg-games .wg-center {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wg-grid button,
+.wg-key {
+  -webkit-touch-callout: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-joint.wg-exit {
+    display: none;
+  }
+}
+@media (min-width: 400px) and (max-width: 491px) and (max-height: 590px) {
+  .wg-round .wg-stage {
+    grid-template-columns: minmax(0, 1fr) 137px;
+    column-gap: 6px;
+  }
+  .wg-round .wg-stage .wg-pad {
+    --key-size: 44px;
+  }
+  .wg-round .wg-stage .wg-feedback {
+    font-size: 11px;
+  }
+  .wg-round .wg-stage .match-stats {
+    font-size: 12px;
+    column-gap: 4px;
+  }
+  .wg-round .wg-stage .wg-stats {
+    font-size: 12px;
+  }
+  .wg-round .wg-stage .wg-score {
+    gap: 5px;
+  }
+}
+@media (min-width: 400px) and (max-width: 540px) and (max-height: 490px) {
+  .wg-menu .wg-lobby .wg-choice {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+  .wg-menu .wg-lobby .wg-choice strong {
+    font-size: 14px;
+  }
+  .wg-menu .wg-lobby .wg-choice span span {
+    font-size: 11.5px;
+  }
+  .wg-menu .wg-lobby .wg-choice > svg {
+    display: none;
+  }
+}
+
+.game.day .wg-games .wg-gold,
+.game.day .wg-games .wg-feedback,
+.game.day .wg-games .match-result,
+.game.day .wg-games .match-stats b,
+.game.day .wg-games .match-note b {
+  color: #853d00;
 }

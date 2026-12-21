@@ -7,13 +7,13 @@ export function Art({ name, size = 27 }) {
   return <img alt="" className="soc-art" width={size} height={size} src={'/art/' + name + '.webp'} />
 }
 
-export const Mini = memo(function Mini({ seed, height, species, color, secondary }) {
+export const Mini = memo(function Mini({ seed, height, species, color, secondary, preview }) {
   const model = useMemo(
     () => growth({ seed, height, species, color, secondary }),
     [seed, height, species, color, secondary],
   )
   return (
-    <div className="soc-mini" aria-hidden="true">
+    <div className="soc-mini" data-preview={preview} aria-hidden="true">
       <Silhouette model={model} day />
     </div>
   )
@@ -74,14 +74,28 @@ export function Genes({ tree, t }) {
   )
 }
 
-export function Timer({ until }) {
-  const [now, setNow] = useState(Date.now)
-  const left = Math.max(0, Math.ceil((until - now) / 1000))
+// Use the same server clock as the hourly reward. Only the visible countdown
+// needs one update per second. Parent views wake at the next state transition.
+export function useServerTime(offset, deadlines) {
+  const [, wake] = useState(0)
+  const now = Date.now() + offset
+  const next = Math.min(...deadlines.filter((time) => time > now))
+  useEffect(() => {
+    if (!Number.isFinite(next)) return
+    const id = setTimeout(() => wake((n) => n + 1), Math.max(1, next - offset - Date.now()))
+    return () => clearTimeout(id)
+  }, [next, offset])
+  return now
+}
+
+export function Timer({ until, offset }) {
+  const [, wake] = useState(0)
+  const left = Math.max(0, Math.ceil((until - Date.now() - offset) / 1000))
   useEffect(() => {
     if (!left) return
-    const id = setTimeout(() => setNow(Date.now()), 1000)
-    return () => clearTimeout(id)
-  }, [left, now])
+    const id = setInterval(() => wake((n) => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [until, offset, left > 0])
   const parts = [Math.floor(left / 60) % 60, left % 60]
   if (left >= 3600) parts.unshift(Math.floor(left / 3600))
   return parts.map((n) => String(n).padStart(2, '0')).join(':')

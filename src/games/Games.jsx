@@ -6,6 +6,8 @@ import { PadSwitch } from './PadSwitch'
 import Snake from './Snake'
 import './games.css'
 
+// A reopened modal can receive the previous round's last packet on the same socket.
+let requestSequence = 0
 const kinds = ['memory', 'snow', 'snake', 'match']
 
 // Freeze the faces at round start, so an emote loading late can never change a pair.
@@ -32,7 +34,7 @@ function preload(catalog) {
         }),
     ),
   )
-  const entries = new Map(catalog.map((item) => [item.image, item]))
+  const entries = new Map(catalog.filter((item) => !item.animated).map((item) => [item.image, item]))
   return async (kind) => {
     if (loaded.size < 10) await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 950))])
     const emotes = sources.filter((src) => loaded.has(src)).map((src) => entries.get(src))
@@ -49,21 +51,22 @@ function preload(catalog) {
       const key = 'toy' + ((i % 8) + 1)
       return catalog.find((item) => item.key === key) || { name: key, image: '/art/' + key + '.webp' }
     })
-    return [...emotes, ...local].slice(0, 10)
+    // Reserve a different fallback for every card pair, even with partial CDN availability.
+    return local.map((item, i) => (emotes[i] ? { ...emotes[i], fallback: item.image } : item))
   }
 }
 
 function useTime(end) {
-  const [now, setNow] = useState(Date.now)
+  const [, refresh] = useState(0)
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 200)
+    const interval = setInterval(() => refresh((n) => n + 1), 200)
     return () => clearInterval(interval)
   }, [])
-  return Math.max(0, Math.ceil((end - Math.max(now, Date.now())) / 1000))
+  return Math.max(0, Math.ceil((end - performance.now()) / 1000))
 }
 
 const emptyCatalog = []
-export default function Games({ socket, lang, catalog = emptyCatalog, pad, togglePad }) {
+export default function Games({ socket, lang, catalog = emptyCatalog, pad, togglePad, status }) {
   const t = (ru, en) => (lang === 'ru' ? ru : en)
   const titles = [
     t('Найди пару', 'Matching pairs'),
@@ -73,8 +76,10 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
   ]
   const rules = [
     t('Откройте 8 пар за минуту.', 'Match 8 pairs in one minute.'),
-    t('Опередите соперника в 12 бросках.', 'Race to hit 12 targets first.'),
-    t('Поймайте 10 смайликов на льду.', 'Catch 10 emotes on the ice.'),
+    t('12 бросков на скорость.', 'Race to hit 12 targets first.'),
+    catalog.some((item) => item.key.startsWith('twitch_'))
+      ? t('Поймайте 10 смайликов на льду.', 'Catch 10 emotes on the ice.')
+      : t('Соберите 10 игрушек на льду.', 'Collect 10 ornaments on the ice.'),
     t('Соберите 72 очка за 12 ходов.', 'Score 72 points in 12 moves.'),
   ]
   const [g, update] = useState(null)
@@ -99,9 +104,10 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
   }, [catalog])
   useEffect(() => {
     function receive(state) {
-      if (state.kind !== active.current) return
+      if (state.kind !== active.current || state.request !== serial.current) return
       if (state.result) active.current = null
-      update({ ...state, end: Date.now() + state.remaining })
+      const received = performance.now()
+      update({ ...state, received, end: received + (state.remaining || 0) })
     }
     function offline() {
       if (active.current) {
@@ -116,13 +122,13 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
     socket.on('connect', ready).on('disconnect', offline).on('game', receive)
     return () => {
       socket.off('game', receive).off('connect', ready).off('disconnect', offline)
-      if (active.current && socket.connected) socket.emit('game:leave')
+      if (active.current && socket.connected) socket.emit('game:leave', serial.current)
       active.current = null
     }
   }, [socket])
 
   function leave() {
-    if (active.current && socket?.connected) socket.emit('game:leave')
+    if (active.current && socket?.connected) socket.emit('game:leave', serial.current)
     active.current = null
     update(null)
   }
@@ -130,14 +136,19 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
     if (!socket?.connected || active.current) return
     active.current = kind
     update({ kind, starting: true })
-    const ticket = ++serial.current
+    const ticket = ++requestSequence
+    serial.current = ticket
     const loaded = kind === 'snow' ? [] : await prepare.current(kind)
     if (active.current !== kind || ticket !== serial.current || !socket.connected) return
     faces.current = loaded
-    socket.emit('game:start', kind)
+    socket.emit('game:start', kind, ticket)
   }
   function move(i) {
-    if (active.current && socket.connected) socket.emit('game:move', g.id, i, g.turn)
+    // Ignore clicks while the replacement tiles are still passing through
+    // other rows. The server independently checks its 220 ms turn interval.
+    if (g.kind === 'match' && g.turn > 0 && performance.now() - g.received < 220) return
+    if (active.current === g.kind && socket.connected && g.request === serial.current)
+      socket.emit('game:move', g.id, i, g.turn)
   }
   const index = kinds.indexOf(g?.kind)
   const playing = !!g && !g.result && !g.starting && !g.searching
@@ -148,12 +159,14 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
     if (!g && lastKind.current)
       panel.current.querySelector('[data-kind="' + lastKind.current + '"]')?.focus()
     if (g?.kind) lastKind.current = g.kind
-    if (g?.result) panel.current.querySelector('.wg-center button')?.focus()
-  }, [g?.kind, g?.result])
+    if (online && g?.result) panel.current.querySelector('.wg-center button')?.focus()
+  }, [g?.kind, g?.result, online])
   useEffect(() => {
     function key(e) {
       if (
         e.code !== 'KeyG' ||
+        e.target?.isContentEditable ||
+        e.target?.closest?.('input,textarea,select,[role="textbox"]') ||
         e.repeat ||
         e.isComposing ||
         e.altKey ||
@@ -179,8 +192,11 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
         (pad ? ' has-pad' : '')
       }
       data-game={g?.kind}
+      onKeyDownCapture={(e) => {
+        if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+      }}
     >
-      {!online && <p role="status">{t('Ждём подключения…', 'Reconnecting…')}</p>}
+      {!online && status === 'offline' && <p role="status">{t('Ждём подключения…', 'Reconnecting…')}</p>}
       {!g ? (
         <>
           <PadSwitch {...{ pad, togglePad, t }} />
@@ -193,7 +209,15 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
               const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key]
               if (!step) return
               e.preventDefault()
-              options[options.indexOf(e.target) + step]?.focus()
+              const current = options.indexOf(e.target)
+              const next = current + step
+              if (
+                columns > 1 &&
+                Math.abs(step) === 1 &&
+                Math.floor(next / columns) !== Math.floor(current / columns)
+              )
+                return
+              options[next]?.focus()
             }}
           >
             {kinds.map((kind, i) => (
@@ -218,15 +242,24 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
           </div>
           <small>
             {t(
-              'За любые 5 минут можно заработать до 150 монет во всех играх вместе.',
-              'Earn up to 150 coins across all games in any five minutes.',
+              'Общий лимит игр — 150 монет за 5 минут.',
+              'Earn up to 150 coins every 5 minutes across all games.',
             )}
           </small>
         </>
       ) : (
         <>
           <div className="wg-bar">
-            <button className="btn soft wg-back-button" aria-label={t('Игры', 'Games')} onClick={leave}>
+            <button
+              className="btn soft wg-back-button"
+              aria-label={t('Игры', 'Games')}
+              title={
+                playing
+                  ? t('Выйти из партии без награды', 'Leave without a reward')
+                  : t('К играм', 'Back to games')
+              }
+              onClick={leave}
+            >
               <ArrowLeft size={20} /> <span>{t('Игры', 'Games')}</span>
             </button>
             <strong>{titles[index]}</strong>
@@ -273,7 +306,7 @@ function Clock({ g }) {
 function Result({ g, t, online, play }) {
   const title = {
     busy: t('Игра уже открыта в другой вкладке.', 'You’re already playing in another tab.'),
-    offline: t('Связь прервалась', 'Connection lost'),
+    offline: t('Связь прервалась. Партия завершена.', 'Connection lost. The round has ended.'),
     failed: t('Не удалось начислить монеты', 'Couldn’t add coins'),
     win: t('Победа!', 'You won!'),
     loss:
@@ -337,6 +370,7 @@ function Memory({ g, move, t, faces, pad }) {
       </p>
       <Board
         columns={4}
+        phase={g.turn * 2 + Number(!!g.blocked)}
         t={t}
         pad={pad}
         className="wg-grid wg-memory"
@@ -356,7 +390,17 @@ function Memory({ g, move, t, faces, pad }) {
             aria-label={v ? faces[v - 1].name : t('Карточка ', 'Card ') + (i + 1)}
             onClick={() => !v && !g.blocked && move(i)}
           >
-            <img key={v} alt="" draggable="false" src={v ? faces[v - 1].image : '/art/card.webp'} />
+            <img
+              key={v}
+              alt=""
+              draggable="false"
+              src={v ? faces[v - 1].image : '/art/card.webp'}
+              onError={(e) => {
+                const fallback = faces[v - 1]?.fallback
+                if (fallback && e.currentTarget.getAttribute('src') !== fallback)
+                  e.currentTarget.src = fallback
+              }}
+            />
           </button>
         ))}
       </Board>
@@ -393,6 +437,8 @@ function Duel({ g, move, t, pad }) {
         !e.defaultPrevented &&
         !e.isComposing &&
         /^[1-9]$/.test(e.key) &&
+        !e.target?.isContentEditable &&
+        !e.target?.closest?.('input,textarea,select,[role="textbox"]') &&
         !e.ctrlKey &&
         !e.altKey &&
         !e.metaKey &&
@@ -413,10 +459,11 @@ function Duel({ g, move, t, pad }) {
         <b>
           {g.mine} ∶ {g.theirs}
         </b>
-        <span>{g.rival || t('Бот', 'Bot')}</span>
+        <span title={g.rival || undefined}>{g.rival || t('Бот', 'Bot')}</span>
       </div>
       <Board
         columns={3}
+        phase={g.target < 0 ? 0 : g.turn}
         t={t}
         pad={pad}
         className="wg-grid wg-snow"
@@ -442,7 +489,7 @@ function Duel({ g, move, t, pad }) {
           </button>
         ))}
       </Board>
-      <p className="wg-feedback" aria-live="polite">
+      <p className="wg-feedback" aria-live="polite" aria-atomic="true">
         {g.turn}/12 ·{' '}
         {g.missed
           ? t('Мимо!', 'Miss!')
@@ -451,7 +498,7 @@ function Duel({ g, move, t, pad }) {
             : g.hit === false
               ? t('Очко соперника', 'Rival scores')
               : g.target >= 0
-                ? t('Бросайте!', 'Throw!')
+                ? t('Мишень ', 'Target ') + (g.target + 1)
                 : t('Приготовьтесь…', 'Get ready…')}
       </p>
       <small>

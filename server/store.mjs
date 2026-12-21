@@ -1,3 +1,4 @@
+import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { findRoom } from './placement.mjs'
@@ -84,10 +85,32 @@ export function check(condition, code = 'INVALID') {
   if (!condition) throw new GameError(code)
 }
 
+// Bind a retry to the original action, even when JSON fields arrive in a different order.
+function fingerprint(action) {
+  const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
+  const payload = { type, id, target, key, x, y, name, text, avatar, style, purchase }
+  if (type === 'offer') payload.price = action.price
+  const sorted = (value) =>
+    Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, value[key]]),
+    )
+  if (payload.style && typeof payload.style === 'object' && !Array.isArray(payload.style))
+    payload.style = sorted(payload.style)
+  return hash(JSON.stringify(sorted(payload)))
+}
+
 function clean(value, min, max) {
   check(typeof value === 'string')
   const s = value.normalize('NFKC').trim().replace(/\s+/gu, ' ')
-  check(!/[\p{Cc}\p{Cs}\p{Cf}]/u.test(s) && [...s].length >= min && [...s].length <= max)
+  // Emoji sequences can contain joiners. Keep rejecting control characters and invisible-only names.
+  const visible = s.replace(
+    /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic})/gu,
+    '',
+  )
+  check(!/[\p{Cc}\p{Cs}\p{Cf}]/u.test(visible) && [...s].length >= min && [...s].length <= max)
+  check(/[^\s\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u.test(s))
   return s
 }
 
@@ -134,6 +157,7 @@ function publicData(p, online) {
     twitch,
     twitchName: p.twitchName,
     topper: p.topper,
+    treeRevision: p.treeRevision ?? 1,
     height,
     votes,
     contribution,
@@ -176,8 +200,8 @@ export function createStore(
   db.prepare(
     `
     UPDATE players
-       SET data=json_insert(data, '$.style', json(?), '$.unlocked', json_array())
-     WHERE json_type(data,'$.style') IS NULL OR json_type(data,'$.unlocked') IS NULL
+       SET data=json_insert(data, '$.style', json(?), '$.unlocked', json_array(), '$.treeRevision',1)
+     WHERE json_type(data,'$.style') IS NULL OR json_type(data,'$.unlocked') IS NULL OR json_type(data,'$.treeRevision') IS NULL
   `,
   ).run(JSON.stringify(defaultStyle))
   const statements = new Map()
@@ -216,9 +240,18 @@ export function createStore(
   const read = (row) => row && JSON.parse(row.data)
   const load = (id) => read(sql('SELECT data FROM players WHERE id=?').get(id))
   const players = new Map()
+  const giftDeadlines = new Map()
+  let nextDeadline = Infinity
+  function trackPlayer(p) {
+    if (p.giftsReset) {
+      giftDeadlines.set(p.id, p.giftsReset)
+      nextDeadline = Math.min(nextDeadline, p.giftsReset)
+    } else giftDeadlines.delete(p.id)
+  }
   for (const row of sql('SELECT data FROM players').iterate()) {
     const p = read(row)
     players.set(p.id, publicData(p, false))
+    trackPlayer(p)
   }
   function player(id) {
     const p = players.get(id)
@@ -235,8 +268,12 @@ export function createStore(
     // Reuse post-commit values for immediate delivery instead of reparsing every inventory.
     const p = events?.changed.get(id) ?? load(id)
     if (!p) return
-    const view = { ...p, online: online(id), offers: offers(id) }
-    if (p.giftsReset <= now()) {
+    const time = now()
+    const pending = offers(id)
+    const view = { ...p, online: online(id), offers: pending.filter((o) => o.expires > time) }
+    // A snapshot can fall between a deadline and the next socket flush.
+    for (const o of pending) if (o.expires <= time && o.from === id) view.syringes++
+    if (p.giftsReset <= time) {
       view.giftsLeft = 3
       view.giftsReset = 0
     }
@@ -248,7 +285,16 @@ export function createStore(
   // A single synchronous transaction owns every affected inventory and balance.
   function transact(fn) {
     const changed = new Map()
+    const publicChanges = new Map()
     const save = (p) => {
+      check(Number.isSafeInteger(p.coins) && p.coins >= 0)
+      const prev = players.get(p.id)
+      const next = publicData(p, false)
+      if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
+      if (!prev || events.decor.has(p.id) || Object.keys(next).some((key) => next[key] !== prev[key])) {
+        p.treeRevision = next.treeRevision = (prev?.treeRevision ?? 0) + 1
+        publicChanges.set(p.id, next)
+      }
       sql('UPDATE players SET data=?, nickname=? WHERE id=?').run(
         JSON.stringify(p),
         p.name.toLowerCase(),
@@ -256,7 +302,14 @@ export function createStore(
       )
       changed.set(p.id, p)
     }
-    const events = { ids: new Set(), public: false, publicIds: new Set(), changed, world: false }
+    const events = {
+      ids: new Set(),
+      public: false,
+      publicIds: new Set(),
+      decor: new Set(),
+      changed,
+      world: false,
+    }
     db.exec('BEGIN IMMEDIATE')
     try {
       events.result = fn(save, events)
@@ -266,14 +319,12 @@ export function createStore(
       throw e
     }
     if (events.history) history = events.history
+    if (events.deadline) nextDeadline = Math.min(nextDeadline, events.deadline)
     for (const [id, p] of changed) {
+      trackPlayer(p)
       events.ids.add(id)
-      const next = publicData(p, false)
-      const prev = players.get(id)
-      // Profiles are decoded from SQLite on each action. Compare style values, not object identity.
-      if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
-      if (!prev || Object.keys(next).some((key) => next[key] !== prev[key])) {
-        players.set(id, next)
+      if (publicChanges.has(id)) {
+        players.set(id, publicChanges.get(id))
         events.public = true
         events.publicIds.add(id)
       }
@@ -349,24 +400,44 @@ export function createStore(
     transact((save) => {
       check(Number.isSafeInteger(coins) && coins > 0)
       const p = load(id)
+      check(p, 'TARGET')
       p.coins += coins
       save(p)
     })
   function cleanup() {
-    return transact((save) => {
-      const time = now()
+    const time = now()
+    const result = transact((save, events) => {
       sql('DELETE FROM sessions WHERE expires<=?').run(time)
       sql('DELETE FROM requests WHERE expires<=?').run(time)
       const expired = sql('DELETE FROM offers WHERE expires<=? RETURNING seller,buyer').all(time)
-      for (const { seller } of expired) {
-        const p = load(seller)
-        p.syringes++
-        save(p)
+      const updates = new Map()
+      function edit(id) {
+        if (!updates.has(id)) updates.set(id, load(id))
+        return updates.get(id)
       }
+      for (const { seller, buyer } of expired) {
+        edit(seller).syringes++
+        events.ids.add(buyer)
+      }
+      for (const [id, deadline] of giftDeadlines)
+        if (deadline <= time) {
+          const p = edit(id)
+          p.giftsLeft = 3
+          p.giftsReset = 0
+        }
+      for (const p of updates.values()) save(p)
       return expired.map((o) => o.buyer)
     })
+    nextDeadline = sql('SELECT min(expires) AS due FROM offers').get().due ?? Infinity
+    for (const deadline of giftDeadlines.values()) nextDeadline = Math.min(nextDeadline, deadline)
+    return result
   }
-  function act(id, a, avatar) {
+  function settle() {
+    if (now() >= nextDeadline) return cleanup()
+  }
+  function act(id, a, avatar, onDeadline) {
+    const due = settle()
+    if (due) onDeadline?.(due)
     return transact((save, events) => {
       const time = now()
       if (a.requestId !== undefined) {
@@ -376,7 +447,13 @@ export function createStore(
           a.requestId,
           time,
         )
-        if (cached) return JSON.parse(cached.result)
+        if (cached) {
+          const record = JSON.parse(cached.result)
+          // Receipts written by the previous version have no fingerprint.
+          if (!record?.fingerprint) return record
+          check(record.fingerprint === fingerprint(a))
+          return record.result
+        }
       }
       const p = a.type === 'chat' ? players.get(id) : load(id)
       check(p, 'SESSION')
@@ -390,7 +467,7 @@ export function createStore(
         return i
       }
       function add(to, i) {
-        check(to.items.length < 500, 'LIMIT')
+        check(to.items.length < BAG_CAPACITY, 'LIMIT')
         to.items.push(i)
         return i
       }
@@ -401,7 +478,7 @@ export function createStore(
       function contribute(i) {
         const w = world()
         if (i) {
-          w.items.push({ ...i, id: uuid(), placedHeight: w.height, ...findRoom(i, w) })
+          w.items.push({ ...i, id: uuid(), placedHeight: w.height, ...findRoom(i, w, p.height) })
           w.items = w.items.slice(-150)
         } else w.height += 10
         w.contribution++
@@ -491,6 +568,7 @@ export function createStore(
           break
         case 'sell': {
           const i = owned()
+          if (i.x !== null) events.decor.add(id)
           p.coins += Math.floor(catalog.get(i.key).price / 2)
           p.items.splice(p.items.indexOf(i), 1)
           break
@@ -498,9 +576,11 @@ export function createStore(
         case 'place':
           check([a.x, a.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
           check(a.y >= 0.14 && a.y <= 0.9 && Math.abs(a.x - 0.5) <= 0.075 + 0.44 * a.y + 1e-10)
+          events.decor.add(id)
           Object.assign(owned(), { x: a.x, y: a.y, placedHeight: p.height })
           break
         case 'remove':
+          if (owned().x !== null) events.decor.add(id)
           unplace(owned())
           break
         case 'share': {
@@ -528,6 +608,7 @@ export function createStore(
           check(p.giftsLeft > 0, 'COOLDOWN')
           p.giftsLeft--
           p.items.splice(p.items.indexOf(i), 1)
+          if (i.x !== null) events.decor.add(id)
           add(t, unplace(i))
           save(t)
           break
@@ -538,6 +619,7 @@ export function createStore(
           check(t.items.length, 'EMPTY')
           p.stealAt = time + 3 * HOUR
           const [i] = t.items.splice(randomInt(t.items.length), 1)
+          if (i.x !== null) events.decor.add(t.id)
           result = add(p, unplace(i))
           save(t)
           break
@@ -561,6 +643,7 @@ export function createStore(
           }
           sql('INSERT INTO offers VALUES(?,?,?,?,?)').run(o.id, id, t.id, o.expires, JSON.stringify(o))
           events.ids.add(t.id)
+          events.deadline = o.expires
           break
         }
         case 'accept':
@@ -590,7 +673,7 @@ export function createStore(
           id,
           a.requestId,
           time + 60000,
-          JSON.stringify(result ?? null),
+          JSON.stringify({ fingerprint: fingerprint(a), result }),
         )
       return result
     })
@@ -622,6 +705,7 @@ export function createStore(
     act,
     reward,
     cleanup,
+    settle,
     players: () => Array.from(players.keys(), player),
     avatar: (id) => sql('SELECT image FROM avatars WHERE id=?').get(id)?.image,
     catalog: [...catalog.values()],

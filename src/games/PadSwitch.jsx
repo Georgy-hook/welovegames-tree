@@ -1,9 +1,10 @@
+import { prefs } from '../prefs'
 import React, { useCallback, useEffect, useState } from 'react'
 
 const key = 'virtualPad'
 const touch = window.matchMedia('(any-pointer: coarse)')
 function initialPad() {
-  const saved = localStorage.getItem(key)
+  const saved = prefs.getItem(key)
   if (saved === 'on' || saved === 'off') return saved === 'on'
   return touch.matches || navigator.maxTouchPoints > 0
 }
@@ -14,15 +15,18 @@ export function useVirtualPad() {
     function update() {
       setPad(initialPad())
     }
-    window.addEventListener('storage', update)
-    touch.addEventListener('change', update)
+    function storage(e) {
+      if (!e.key || e.key === key) update()
+    }
+    window.addEventListener('storage', storage)
+    touch.addEventListener?.('change', update)
     return () => {
-      window.removeEventListener('storage', update)
-      touch.removeEventListener('change', update)
+      window.removeEventListener('storage', storage)
+      touch.removeEventListener?.('change', update)
     }
   }, [])
   const togglePad = useCallback(() => {
-    localStorage.setItem(key, pad ? 'off' : 'on')
+    prefs.setItem(key, pad ? 'off' : 'on')
     setPad(!pad)
   }, [pad])
   return { pad, togglePad }

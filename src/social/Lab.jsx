@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react'
 import { Art, Avatar, Genes, Lookup, Mini, Timer } from './Common'
+import { tradeSelection, resolveTrade } from './trade'
 import { hybrid, matches } from './directory'
 import { StyledName } from '../profile/Identity'
 
@@ -10,9 +11,9 @@ function Experiment({ recipient, donor, t, own = false }) {
   return (
     <div className="lab-experiment">
       <div className="lab-window">
-        <Mini {...recipient} />
+        <Mini {...recipient} preview="before" />
         <Art name="trade" size={60} />
-        <Mini {...result} />
+        <Mini {...result} preview="after" />
       </div>
       <div className="lab-labels">
         <div>
@@ -28,7 +29,7 @@ function Experiment({ recipient, donor, t, own = false }) {
   )
 }
 
-function Compose({ me, target, run, earn, busy, t, sent }) {
+function Compose({ me, player, run, earn, busy, t, sent }) {
   const [paid, setPaid] = useState(false)
   const [price, setPrice] = useState('50')
   const valid = !paid || (/^\d{1,4}$/.test(price) && Number(price) > 0)
@@ -37,9 +38,10 @@ function Compose({ me, target, run, earn, busy, t, sent }) {
     if (
       !busy &&
       me.syringes > 0 &&
+      me.offers.length < 30 &&
       valid &&
       (await run(
-        { type: 'offer', target, price: paid ? Number(price) : 0 },
+        { type: 'offer', target: player.id, price: paid ? Number(price) : 0 },
         t('Предложение отправлено', 'Offer sent'),
       ))
     )
@@ -48,11 +50,11 @@ function Compose({ me, target, run, earn, busy, t, sent }) {
   return (
     <form className="lab-compose" onSubmit={submit}>
       <div className="lab-cost">
-        <button type="button" aria-pressed={!paid} onClick={() => setPaid(false)}>
+        <button type="button" disabled={busy} aria-pressed={!paid} onClick={() => setPaid(false)}>
           <Art name="gift" />
           {t('Подарить', 'Gift')}
         </button>
-        <button type="button" aria-pressed={paid} onClick={() => setPaid(true)}>
+        <button type="button" disabled={busy} aria-pressed={paid} onClick={() => setPaid(true)}>
           <Art name="coin" />
           {t('Продать', 'Sell')}
         </button>
@@ -62,6 +64,8 @@ function Compose({ me, target, run, earn, busy, t, sent }) {
             aria-label={t('Цена в монетах от 1 до 9999', 'Price in coins from 1 to 9999')}
             aria-invalid={!valid}
             inputMode="numeric"
+            readOnly={busy}
+            autoComplete="off"
             placeholder="1–9999"
             value={price}
             onFocus={(e) => e.target.select()}
@@ -77,26 +81,38 @@ function Compose({ me, target, run, earn, busy, t, sent }) {
               'They have an hour to accept. You get your syringe back if they don’t.',
             )}
       </small>
-      {me.syringes > 0 ? (
-        <button
-          className="btn"
-          disabled={busy || !valid}
-          aria-description={t('На отправку уйдёт один шприц', 'Sending costs one syringe')}
-        >
-          {!paid ? (
-            t('Предложить бесплатно', 'Offer for free')
-          ) : valid ? (
-            <>
-              {t('Предложить за ', 'Offer for ')}
-              {Number(price)} <Art name="coin" size={22} />
-            </>
-          ) : (
-            t('Предложить', 'Offer')
+      {me.offers.length >= 30 ? (
+        <small role="status">
+          {t(
+            'У вас 30 предложений. Завершите одно из них.',
+            'You have 30 open offers. Close one before sending another.',
           )}
-          <span aria-hidden="true" className="lab-charge">
-            −1 <Art name="syringe" size={26} />
-          </span>
-        </button>
+        </small>
+      ) : me.syringes > 0 ? (
+        <>
+          <small className="lab-address">
+            {t('Кому', 'To')} · <bdi>{player.name}</bdi>
+          </small>
+          <button
+            className="btn"
+            disabled={busy || !valid}
+            aria-description={t('На отправку уйдёт один шприц', 'Sending costs one syringe')}
+          >
+            {!paid ? (
+              t('Предложить бесплатно', 'Offer for free')
+            ) : valid ? (
+              <>
+                {t('Предложить за ', 'Offer for ')}
+                {Number(price)} <Art name="coin" size={22} />
+              </>
+            ) : (
+              t('Предложить', 'Offer')
+            )}
+            <span aria-hidden="true" className="lab-charge">
+              −1 <Art name="syringe" size={26} />
+            </span>
+          </button>
+        </>
       ) : me.coins >= 75 ? (
         <button
           className="btn"
@@ -126,15 +142,9 @@ function Compose({ me, target, run, earn, busy, t, sent }) {
   )
 }
 
-function Decision({ offer, me, t, run, busy }) {
+function Decision({ offer, me, t, run, busy, clockOffset, withdrawn, earn }) {
   const incoming = offer.to === me.id
   const short = offer.price - me.coins
-  const [expired, setExpired] = useState(offer.expires <= Date.now())
-  useEffect(() => {
-    const id = setTimeout(() => setExpired(true), Math.max(0, offer.expires - Date.now()))
-    return () => clearTimeout(id)
-  }, [offer.expires])
-  if (expired) return <small>{t('Срок предложения истёк', 'Offer expired')}</small>
   return (
     <>
       <div className="lab-summary">
@@ -148,30 +158,40 @@ function Decision({ offer, me, t, run, busy }) {
           </small>
         )}
         <span>
-          <Timer until={offer.expires} />
+          <Timer until={offer.expires} offset={clockOffset} />
         </span>
       </div>
       <div className="soc-actions">
-        {incoming && (
-          <button
-            className="btn"
-            disabled={busy || short > 0}
-            onClick={() => run({ type: 'accept', id: offer.id }, t('Гены получены!', 'Genes received!'))}
-          >
-            {offer.price ? t('Купить за ', 'Buy for ') + offer.price : t('Принять', 'Accept')}
+        {incoming && short > 0 ? (
+          <button className="btn" disabled={busy} onClick={earn}>
+            <Art name="play" />
+            {t('Заработать', 'Earn coins')}
           </button>
+        ) : (
+          incoming && (
+            <button
+              className="btn"
+              disabled={busy || short > 0}
+              onClick={() =>
+                run({ type: 'accept', id: offer.id }, t('Гены получены!', 'Genes received!'))
+              }
+            >
+              {offer.price ? t('Купить за ', 'Buy for ') + offer.price : t('Принять', 'Accept')}
+            </button>
+          )
         )}
         <button
           className="btn soft"
           disabled={busy}
-          onClick={() =>
-            run(
+          onClick={async () => {
+            const ok = await run(
               { type: 'decline', id: offer.id },
               incoming
                 ? t('Вы отказались', 'Offer declined')
                 : t('Предложение отменено', 'Offer withdrawn'),
             )
-          }
+            if (ok && !incoming) withdrawn()
+          }}
         >
           {incoming ? t('Отказаться', 'Decline') : t('Отозвать предложение', 'Withdraw offer')}
         </button>
@@ -180,38 +200,56 @@ function Decision({ offer, me, t, run, busy }) {
   )
 }
 
-function Picker({ options, choose, find, t }) {
+function Picker({ options, choose, find, t, cancel }) {
   const [query, search] = useState('')
   const [limit, setLimit] = useState(20)
-  const rows = useMemo(() => matches(options, find(query)), [options, find, query])
+  const eligible = useMemo(() => new Set(options.map((row) => row.player.id)), [options])
+  const rows = useMemo(() => matches(options, find(query, eligible)), [options, find, query, eligible])
   return (
     <>
-      <Lookup focus {...{ query, search, t }} />
-      <div className="soc-list">
-        {rows.slice(0, limit).map(({ player, offer }) => (
-          <button key={player.id} className="soc-person" onClick={() => choose(player.id)}>
-            <Avatar player={player} t={t} />
-            <span className="soc-grow">
-              <StyledName player={player} t={t} />
-              <small>
-                <Genes tree={offer || player} t={t} />
-              </small>
-            </span>
-            {offer && (
-              <>
-                {offer.price || ''}
-                <Art name={offer.price ? 'coin' : 'gift'} />
-              </>
-            )}
-            <ChevronRight size={16} />
-          </button>
-        ))}
-        {!rows.length && <small>{t('Ник не найден', 'No match')}</small>}
-        {rows.length > limit && (
-          <button className="btn soft" onClick={() => setLimit((n) => n + 20)}>
-            {t('Показать ещё', 'Show more')}
-          </button>
-        )}
+      <div
+        className="lab-picker"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            cancel()
+          }
+        }}
+      >
+        <Lookup focus {...{ query, search, t }} />
+        <div className="soc-list" key={query}>
+          {rows.slice(0, limit).map(({ player, offer }) => (
+            <button key={player.id} className="soc-person" onClick={() => choose(player.id)}>
+              <Avatar player={player} t={t} />
+              <span className="soc-grow">
+                <StyledName player={player} t={t} />
+                <small>
+                  <Genes tree={offer || player} t={t} />
+                </small>
+              </span>
+              {offer && (
+                <>
+                  {offer.price || ''}
+                  <Art name={offer.price ? 'coin' : 'gift'} />
+                </>
+              )}
+              <ChevronRight size={16} />
+            </button>
+          ))}
+          {!rows.length && <small>{t('Ник не найден', 'No match')}</small>}
+          {rows.length > limit && (
+            <button
+              className="btn soft"
+              onClick={(event) => {
+                const list = event.currentTarget.parentElement
+                setLimit((n) => n + 20)
+                requestAnimationFrame(() => list.querySelectorAll('.soc-person')[limit]?.focus())
+              }}
+            >
+              {t('Показать ещё', 'Show more')}
+            </button>
+          )}
+        </div>
       </div>
     </>
   )
@@ -248,7 +286,7 @@ function Solo({ me, t, shop }) {
       {!me.syringes && (
         <button className="btn" onClick={shop}>
           <Art name="syringe" />
-          {t('Купить шприц', 'Buy a syringe')} · 75 <Art name="coin" />
+          {t('За шприцем в магазин', 'Shop for a syringe')} · 75 <Art name="coin" />
         </button>
       )}
     </>
@@ -268,6 +306,10 @@ export default function Lab({
   back,
   visit,
   readOffer,
+  clockOffset,
+  feedback,
+  completed,
+  clearNotice,
 }) {
   const people = useMemo(() => new Map(players.map((p) => [p.id, p])), [players])
   const groups = useMemo(() => {
@@ -294,8 +336,8 @@ export default function Lab({
   }, [players, people, me.id, me.color, me.species, me.offers])
 
   const { compose, incoming, outgoing } = groups
-  const [mode, setMode] = useState(() =>
-    readOffer
+  const [selection, select] = useState(() => {
+    const mode = readOffer
       ? 'incoming'
       : peer
         ? outgoing.some((o) => o.player.id === peer)
@@ -305,32 +347,35 @@ export default function Lab({
           ? 'incoming'
           : compose.length
             ? 'compose'
-            : 'outgoing',
-  )
-  const [id, select] = useState(peer || groups[mode][0]?.player.id)
+            : 'outgoing'
+    return tradeSelection(groups, mode, peer || groups[mode][0]?.player.id)
+  })
   const [picking, setPicking] = useState(false)
   const recipient = useRef(null)
-  const active = groups[mode].length
-    ? mode
-    : incoming.length
-      ? 'incoming'
-      : compose.length
-        ? 'compose'
-        : 'outgoing'
-  const options = groups[active]
-  const index = Math.max(
-    0,
-    options.findIndex((o) => o.player.id === id),
-  )
-  const { player, offer } = options[index] || {}
-  function choose(id, tab = active) {
+  const active = selection.mode
+  const { options, index, row } = resolveTrade(groups, selection)
+  const { player, offer } = row || {}
+  useEffect(() => {
+    // The full roster arrives after the compact session snapshot.
+    if (selection.id && (active === 'compose' || selection.offerId || !offer)) return
+    const mode = selection.id
+      ? active
+      : incoming.length
+        ? 'incoming'
+        : compose.length
+          ? 'compose'
+          : 'outgoing'
+    const id = selection.id || groups[mode][0]?.player.id
+    if (id) select(tradeSelection(groups, mode, id))
+  }, [active, selection, groups, offer, compose.length, incoming.length])
+  function choose(id, tab = active, keepNotice = false) {
+    if (!keepNotice) clearNotice()
     if (picking) recipient.current?.focus()
-    select(id)
-    setMode(tab)
+    select(tradeSelection(groups, tab, id))
     setPicking(false)
   }
 
-  if (!player) return <Solo {...{ me, t, shop }} />
+  if (!compose.length && !outgoing.length && !incoming.length) return <Solo {...{ me, t, shop }} />
   const receiving = active === 'incoming'
   return (
     <>
@@ -343,8 +388,14 @@ export default function Lab({
           <button
             key={key}
             disabled={!groups[key].length || busy}
-            aria-pressed={active === key}
-            onClick={() => choose(groups[key][0].player.id, key)}
+            aria-pressed={active === key && !!player}
+            onClick={() =>
+              choose(
+                groups[key].find((o) => o.player.id === selection.id)?.player.id ??
+                  groups[key][0].player.id,
+                key,
+              )
+            }
           >
             <Art name={art} />
             {title}
@@ -352,60 +403,88 @@ export default function Lab({
           </button>
         ))}
       </div>
-      <div className="lab-recipient">
-        {options.length > 1 && (
-          <button
-            disabled={busy}
-            aria-label={t('Предыдущий', 'Previous')}
-            onClick={() => choose(options[(index + options.length - 1) % options.length].player.id)}
-          >
-            <ChevronLeft />
-          </button>
-        )}
-        <button
-          ref={recipient}
-          className="soc-person"
-          disabled={busy}
-          onClick={() => setPicking(!picking)}
-          aria-expanded={picking}
-        >
-          <Avatar player={player} t={t} />
-          <span className="soc-grow">
-            <small>{receiving ? t('От кого', 'From') : t('Кому', 'To')}</small>
-            <StyledName player={player} t={t} />
-          </span>
-          <Art name="find" size={25} />
-          <ChevronDown size={16} />
-        </button>
-        {options.length > 1 && (
-          <button
-            disabled={busy}
-            aria-label={t('Следующий', 'Next')}
-            onClick={() => choose(options[(index + 1) % options.length].player.id)}
-          >
-            <ChevronRight />
-          </button>
-        )}
-      </div>
-      {picking ? (
-        <Picker {...{ options, choose, find, t }} />
+      {!player ? (
+        <div className="soc-empty" role="status">
+          <Art name="mail" size={44} />
+          {completed && completed === selection.offerId
+            ? feedback
+            : t('Предложение больше не активно.', 'This offer is no longer active.')}
+          {options.length > 0 ? (
+            <button disabled={busy} className="btn soft" onClick={() => choose(options[0].player.id)}>
+              {t('Следующее предложение', 'Next offer')}
+            </button>
+          ) : (
+            compose.length > 0 && (
+              <button
+                className="btn soft"
+                disabled={busy}
+                onClick={() => choose(compose[0].player.id, 'compose')}
+              >
+                {t('Новое предложение', 'New offer')}
+              </button>
+            )
+          )}
+        </div>
       ) : (
         <>
-          <Experiment own={receiving} recipient={receiving ? me : player} donor={offer || me} t={t} />
-          {offer ? (
-            <Decision key={offer.id} {...{ offer, me, t, run, busy }} />
-          ) : (
-            <Compose
-              key={player.id}
-              {...{ me, run, busy, earn, t }}
-              target={player.id}
-              sent={() => (peer === player.id ? back(true) : choose(player.id, 'outgoing'))}
-            />
-          )}
-          <button className="soc-link" onClick={() => visit(player.id)}>
-            <Art name="fir-icon" />
-            {t('Посмотреть ёлку', 'View tree')}
-          </button>
+          <div className="lab-recipient">
+            {options.length > 1 && (
+              <button
+                disabled={busy}
+                aria-label={t('Предыдущий', 'Previous')}
+                onClick={() => choose(options[(index + options.length - 1) % options.length].player.id)}
+              >
+                <ChevronLeft />
+              </button>
+            )}
+            <button
+              ref={recipient}
+              className="soc-person"
+              disabled={busy}
+              onClick={() => setPicking(!picking)}
+              aria-expanded={picking}
+            >
+              <Avatar player={player} t={t} />
+              <span className="soc-grow">
+                <small>{receiving ? t('От кого', 'From') : t('Кому', 'To')}</small>
+                <StyledName player={player} t={t} />
+              </span>
+              <Art name="find" size={25} />
+              <ChevronDown size={16} />
+            </button>
+            {options.length > 1 && (
+              <button
+                disabled={busy}
+                aria-label={t('Следующий', 'Next')}
+                onClick={() => choose(options[(index + 1) % options.length].player.id)}
+              >
+                <ChevronRight />
+              </button>
+            )}
+          </div>
+          {picking && <Picker {...{ options, choose, find, t }} cancel={() => choose(player.id)} />}
+          <div className="lab-details" hidden={picking}>
+            <Experiment own={receiving} recipient={receiving ? me : player} donor={offer || me} t={t} />
+            {offer ? (
+              <Decision
+                key={offer.id}
+                {...{ offer, me, t, run, busy, clockOffset, earn }}
+                withdrawn={() => choose(player.id, 'compose', true)}
+              />
+            ) : (
+              <Compose
+                key={player.id}
+                {...{ me, run, busy, earn, t }}
+                player={player}
+                sent={() => (peer === player.id ? back(true) : choose(player.id, 'outgoing', true))}
+              />
+            )}
+            <button className="soc-link" disabled={busy} onClick={() => visit(player.id)}>
+              <Art name="fir-icon" />
+              {t('Посмотреть ёлку', 'View tree')}
+            </button>
+            {feedback}
+          </div>
         </>
       )}
     </>

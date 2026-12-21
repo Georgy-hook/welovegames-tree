@@ -94,20 +94,28 @@
   outline-offset: -2px;
   border-radius: 20%;
 }
-.game .view .replace-star::after,
-.game .view button.hanging::after {
+.game .view .plant {
+  pointer-events: auto;
+}
+.game .view .replace-star::after {
   content: '';
   position: absolute;
   inset: 50% auto auto 50%;
   translate: -50% -50%;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 44px;
   width: 100%;
   height: 100%;
 }
+.game .view .hanging:not(button) {
+  pointer-events: none;
+}
+.game .view button.hanging {
+  z-index: 2;
+}
 .game .view button.hanging:focus-visible {
   border-radius: 50%;
-  z-index: 2;
+  z-index: 3;
 }
 .game .view[data-placing] .place {
   touch-action: none;
@@ -697,5 +705,78 @@
   .game .camera button {
     width: 37px;
     height: 37px;
+  }
+}
+
+/* The history pane yields height before the send field or close button. */
+.game > .chat-dock:has(.chat-body) {
+  display: flex;
+  flex-direction: column;
+  height: min(820px, calc(43dvh + 215px));
+}
+.game > .chat-dock .chat-body {
+  min-height: 0;
+  flex: 1;
+}
+.game > .chat-dock .chat-body > :is(.switch, .chat-form, .chat-limit) {
+  flex: none;
+}
+.game > .chat-dock .chat-history {
+  min-height: 0;
+  flex: 1;
+}
+.game > .chat-dock .chat-history .chat-log {
+  height: 100%;
+  min-height: 0;
+}
+.game > .chat-dock .chat-body .twitch-chat {
+  min-height: 0;
+}
+@media (max-height: 465px) {
+  .game > .chat-dock:has(.chat-body) {
+    padding: 0 12px 10px;
+  }
+  .game > .chat-dock.dialog > header {
+    min-height: 44px;
+    padding: 0;
+  }
+  .game > .chat-dock.dialog > header h2 {
+    height: 42px;
+    width: 132px;
+    font-size: 16px;
+  }
+  .game > .chat-dock.dialog > header .close {
+    top: 0;
+    right: -7px;
+  }
+  .game > .chat-dock .chat-body {
+    gap: 4px;
+  }
+  .game > .chat-dock .switch {
+    padding: 2px;
+  }
+  .game > .chat-dock .switch button {
+    min-height: 32px;
+    font-size: 14px;
+  }
+  .game > .chat-dock .chat-history .chat-log {
+    padding-block: 4px;
+  }
+  .game > .chat-dock .blank h3 {
+    font-size: 15px;
+  }
+  .game > .chat-dock .blank small {
+    font-size: 12px;
+  }
+}
+.game .growth .world-short {
+  display: none;
+}
+@media (max-width: 400px) {
+  .game .growth .world-short {
+    display: block;
+  }
+  .game .growth .world-full {
+    display: none;
   }
 }

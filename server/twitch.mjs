@@ -66,10 +66,20 @@ async function profile(clientId, access) {
 
 // The server drops Twitch sessions on restart. A fresh login supersedes the
 // previous proof for this account, including for its other active devices.
-function sessionChecks(clientId, logoutTwitch, hasTwitchSession) {
+function sessionChecks(clientId, logoutTwitch, hasTwitchSession, signal) {
   const tokens = new Map()
+  signal?.addEventListener(
+    'abort',
+    () => {
+      for (const timer of tokens.values()) clearTimeout(timer)
+      tokens.clear()
+    },
+    { once: true },
+  )
   function schedule(id, access) {
+    if (signal?.aborted) return
     const timer = setTimeout(async () => {
+      if (signal?.aborted || tokens.get(id) !== timer) return
       if (!hasTwitchSession(id)) {
         tokens.delete(id)
         return
@@ -94,11 +104,15 @@ function sessionChecks(clientId, logoutTwitch, hasTwitchSession) {
   return schedule
 }
 
-export function setupTwitch(app, { login, logoutTwitch, hasTwitchSession = () => true }) {
+export function setupTwitch(
+  app,
+  { login, logoutTwitch, hasTwitchSession = () => true, sessionId = () => null, signal },
+) {
   const client = credentials()
   const redirect_uri = redirectUri()
   if (!client || !redirect_uri) return false
-  const verifyLater = logoutTwitch && sessionChecks(client.client_id, logoutTwitch, hasTwitchSession)
+  const verifyLater =
+    logoutTwitch && sessionChecks(client.client_id, logoutTwitch, hasTwitchSession, signal)
   const pending = new Map()
   const secure = redirect_uri.startsWith('https:')
   const cookie = secure ? '__Host-twitch_nonce' : 'twitch_nonce'
@@ -115,7 +129,7 @@ export function setupTwitch(app, { login, logoutTwitch, hasTwitchSession = () =>
     if (pending.size >= 4096) return res.sendStatus(429)
     const state = nonce()
     const browser = nonce()
-    pending.set(state, { browser, expires: now + stateLifetime })
+    pending.set(state, { browser, player: sessionId(req), expires: now + stateLifetime })
     res.cookie(cookie, browser, { ...options, maxAge: stateLifetime })
     const params = new URLSearchParams({
       client_id: client.client_id,
@@ -137,11 +151,20 @@ export function setupTwitch(app, { login, logoutTwitch, hasTwitchSession = () =>
     pending.delete(state)
     res.clearCookie(cookie, options)
     if (error === 'access_denied') return res.redirect('/?twitch=cancelled')
-    if (error || typeof code !== 'string' || !code || code.length > 1024)
+    if (
+      flow.player !== sessionId(req) ||
+      error ||
+      typeof code !== 'string' ||
+      !code ||
+      code.length > 1024
+    )
       return res.redirect('/?twitch=error')
     try {
       const access = await token({ ...client, grant_type: 'authorization_code', redirect_uri, code })
       const user = await profile(client.client_id, access)
+      // A logout or switch in another tab must not bind Twitch to a different guest.
+      if (flow.player !== sessionId(req) || flow.expires <= Date.now() || signal?.aborted)
+        return res.redirect('/?twitch=error')
       login(req, res, user)
       verifyLater?.(user.id, access)
     } catch {
@@ -194,7 +217,7 @@ function ornament(name, id, rarity, animated = false) {
   }
 }
 
-export async function twitchCatalog() {
+export async function twitchCatalog({ offline = false } = {}) {
   if (process.env.TWITCH_EMOTES === '0') return []
   const items = new Map()
   function add(name, id, rarity, animated) {
@@ -206,7 +229,7 @@ export async function twitchCatalog() {
     if (animatedRarity) add(name, id, animatedRarity, true)
   }
   const client = credentials()
-  if (client) {
+  if (client && !offline) {
     // Limit startup delay even if Twitch or DNS is unavailable.
     const signal = AbortSignal.timeout(2500)
     try {

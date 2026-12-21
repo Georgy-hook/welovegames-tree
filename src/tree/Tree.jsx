@@ -57,7 +57,14 @@ function Tree({ tree: { seed, height, color, secondary, species }, day }) {
     let disposed = false,
       active
     const node = canvas.current
-    const context = node.getContext('webgl2', { alpha: true, antialias: true })
+    let context
+    try {
+      context = node.getContext('webgl2', { alpha: true, antialias: true })
+    } catch {
+      // A restricted browser may throw instead of returning null.
+      setView(null)
+      return
+    }
     if (!context) {
       setView(null)
       return

@@ -24,7 +24,7 @@ function Joint({ g, i, cell, grew }) {
   const previous = head
     ? bearing(delta(col(g.body[2]), col(g.body[1])), delta(row(g.body[2]), row(g.body[1])))
     : bearing(dx, dy)
-  const bend = g.tick && !grew && (head || tail) ? ((previous - direction + 6) % 4) - 2 : 0
+  const bend = g.tick && (head || (!grew && tail)) ? ((previous - direction + 6) % 4) - 2 : 0
   const wrap = Math.abs((from % 12) - (cell % 12)) > 1 || Math.abs(row(from) - row(cell)) > 1
   const part = head ? 'head' : tail ? 'tail' : 'segment'
   const shift = g.tick ? { '--dx': -dx * 100 + '%', '--dy': -dy * 100 + '%' } : {}
@@ -44,7 +44,7 @@ function Joint({ g, i, cell, grew }) {
       </span>
       {wrap && (
         <span
-          className="wg-joint"
+          className="wg-joint wg-exit"
           style={{
             ...shift,
             left: ((col(from) + dx + 0.5) / 12) * 100 + '%',
@@ -73,6 +73,17 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [move])
+  useEffect(() => {
+    const cancel = () => {
+      swipe.current = null
+    }
+    window.addEventListener('blur', cancel)
+    window.addEventListener('resize', cancel)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('resize', cancel)
+    }
+  }, [])
   function turn(e) {
     const start = swipe.current
     if (!start || e.pointerId !== start.id) return
@@ -91,7 +102,7 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
   }
   return (
     <>
-      <div className="wg-track">
+      <div className="wg-track" aria-live="polite">
         <span>
           {t('Уровень', 'Level')} {g.level}/3
         </span>
@@ -117,7 +128,7 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
           }}
         >
           <div className="wg-rink" style={{ '--tick': g.interval + 'ms' }}>
-            <div key={g.tick % 2}>
+            <div key={g.tick}>
               {g.body.map((cell, i) => (
                 <Joint key={i} {...{ g, i, cell }} grew={g.grew} />
               ))}
@@ -127,7 +138,15 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
               className={'wg-food' + (bonus ? ' bonus' : '')}
               style={position(g.food)}
             >
-              <img alt={snack.name} src={snack.image} draggable="false" />
+              <img
+                alt={snack.name}
+                src={snack.image}
+                draggable="false"
+                onError={(e) => {
+                  if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback)
+                    e.currentTarget.src = snack.fallback
+                }}
+              />
               {bonus && <Sparkles size={16} aria-hidden />}
             </span>
             {g.grew && (
@@ -151,7 +170,10 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
       </div>
       {pad && <VirtualPad t={t} onDirection={move} />}
       <small>
-        {t('Свайпы по льду, стрелки или WASD.', 'Swipe on the ice, use arrow keys or WASD.')}
+        {t(
+          'Свайпы, стрелки или WASD. Можно пройти сквозь край.',
+          'Swipe or use arrows or WASD. Cross an edge to wrap around.',
+        )}
       </small>
     </>
   )

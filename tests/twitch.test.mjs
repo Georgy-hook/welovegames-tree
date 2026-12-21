@@ -233,3 +233,31 @@ test('Helix honors explicit format support, updates cached IDs and limits GIFs',
   assert.equal(catalog.filter((x) => ['NoStill', 'BadFormat'].includes(x.name)).length, 0)
   assert.equal(new Set(catalog.map((x) => x.key)).size, catalog.length)
 })
+test('OAuth rejects guest changes before and during the callback', async (t) => {
+  let current = 'guest'
+  const first = await start(t, { sessionId: () => current })
+  const second = await start(t, { sessionId: () => current })
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/token')) return Response.json({ access_token: 'access' })
+    if (url.endsWith('/validate')) return Response.json({ client_id: 'game', user_id: '42', scopes: [] })
+    current = 'another'
+    return Response.json({ data: [{ id: '42', display_name: 'Fox' }] })
+  })
+  current = 'other'
+  assert.equal((await first.callback()).headers.get('location'), '/?twitch=error')
+  assert.equal(fetch.mock.callCount(), 0)
+  current = 'guest'
+  assert.equal((await second.callback()).headers.get('location'), '/?twitch=error')
+  assert.equal(fetch.mock.callCount(), 3)
+  assert.deepEqual(second.users, [])
+})
+
+test('offline startup catalog keeps bundled emotes without fetching or overriding opt-out', async (t) => {
+  configure(t)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.error())
+  const entries = await twitchCatalog({ offline: true })
+  assert.ok(entries.some((c) => c.name.startsWith('wlg')))
+  process.env.TWITCH_EMOTES = '0'
+  assert.deepEqual(await twitchCatalog({ offline: true }), [])
+  assert.equal(fetch.mock.callCount(), 0)
+})

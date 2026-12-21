@@ -106,7 +106,7 @@ test('rejected combinations cannot change money, name, owned collection or photo
 })
 
 test('legacy guest migrates without losing photo, purchases survive restart and Twitch linking', (t) => {
-  const work = fileURLToPath(new URL('../work/', import.meta.url))
+  const work = fileURLToPath(new URL('../work/qa-server/', import.meta.url))
   mkdirSync(work, { recursive: true })
   const dir = mkdtempSync(join(work, 'cosmetics-'))
   const path = join(dir, 'test.sqlite')

@@ -2,10 +2,15 @@ import { createGameServer } from './app.mjs'
 import { twitchCatalog } from './twitch.mjs'
 
 const port = Number(process.env.PORT ?? 4321)
+// Retain the bundled emotes even if the network misses the startup deadline.
+const fallback = () => twitchCatalog({ offline: true })
+let timer
 const extras = await Promise.race([
-  twitchCatalog().catch(() => []),
-  new Promise((resolve) => setTimeout(() => resolve([]), 3000).unref()),
-])
+  twitchCatalog().catch(fallback),
+  new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback()), 3000)
+  }),
+]).finally(() => clearTimeout(timer))
 const game = createGameServer({ dbPath: process.env.DB_PATH, extras })
 game.server.listen(port, process.env.HOST || '127.0.0.1', () =>
   console.log('WELOVEGAMES http://localhost:' + game.server.address().port),

@@ -260,7 +260,15 @@ export function createView(canvas, context, onError, onReady) {
       }
     })
   }
-  const observer = new ResizeObserver(() => redraw(false))
+  // CSS animates the camera over multiple frames. Let the existing texture
+  // scale during the transition and reallocate the GL buffer once it settles.
+  let resizeTimer
+  const observer = new ResizeObserver(() => {
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(() => {
+      if (!disposed) redraw(false)
+    }, 100)
+  })
   function redraw(force) {
     const h = Math.min(2048, Math.max(720, Math.round(canvas.clientHeight * devicePixelRatio * 1.3)))
     if (!force && h === lastHeight) return
@@ -277,6 +285,7 @@ export function createView(canvas, context, onError, onReady) {
     dispose() {
       cancelAnimationFrame(frame)
       observer.disconnect()
+      clearTimeout(resizeTimer)
       disposed = true
       for (const mesh of [fir.leavesMesh, fir.branchesMesh]) {
         mesh.geometry.dispose()
