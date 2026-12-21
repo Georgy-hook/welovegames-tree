@@ -55,7 +55,7 @@ export function LocalTime({ lang, day }) {
   const date = new Date(useClock())
   return (
     <time className="date glass" dateTime={date.toISOString()}>
-      <img src={hud(day ? 'sun' : 'moon')} alt="" />
+      <img key={String(day)} src={hud(day ? 'sun' : 'moon')} alt="" />
       <span>
         {date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
       </span>

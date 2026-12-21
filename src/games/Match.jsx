@@ -104,7 +104,10 @@ export default function Match({ g, move, t, catalog = [], pad }) {
                 key={distance ? g.turn : 'still'}
                 style={
                   distance
-                    ? { '--drop': `calc(${-distance} * (100% + var(--match-space) + 2px))` }
+                    ? {
+                        '--column': i % 6,
+                        '--drop': `calc(${-distance} * (100% + var(--match-space) + 2px))`,
+                      }
                     : undefined
                 }
                 className={distance ? 'match-drop' : ''}

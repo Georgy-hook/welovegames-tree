@@ -37,3 +37,10 @@
     0 0 min(1.35cqw, 6px) min(0.67cqw, 3px) #ff9900,
     0 0 min(3.8cqw, 17px) min(1.56cqw, 7px) #ff810088;
 }
+
+/* The first GPU frame and the decoded fallback can each arrive later than
+   the small ornament icons. Never reveal a crown of floating toys. */
+.winter-fir[data-waiting],
+.winter-fir[data-waiting] ~ :is(.winter-star, .hanging, .fir-sample) {
+  visibility: hidden;
+}

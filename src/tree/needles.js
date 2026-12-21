@@ -59,6 +59,11 @@ attribute vec4 bough;
 attribute vec4 tint;
 uniform float daylight;
 uniform vec3 shade;
+// Front position, light strength, flex angle and radius mode. All work
+// happens per vertex, before the overlapping transparent needle fragments.
+uniform vec4 wave;
+uniform vec3 glint;
+uniform vec2 touchPoint;
 varying vec3 lightColor;
 varying vec2 surface;
 varying vec2 texcoord;
@@ -72,6 +77,29 @@ void main() {
   float light = max(.035, reach * reach * .91 + above * .69 + .09);
   lightColor = tint.rgb * light * sun * sky + shade;
   surface = vec2(above * .75 + .38 * reach + .34 * tint.w, sun * sky);
+  if (wave.y > 0.) {
+    vec3 root = shoot[3].xyz;
+    // Successive tiers lead the tips, and snow catches the light on the
+    // exposed upper faces. A tap instead sends a ripple across nearby shoots.
+    float distanceToFront = wave.w > 0.
+      ? length((modelMatrix * vec4(root,1.)).xy - touchPoint)
+      : .68 * bough.x + .32 * root.y + .31 * length(root.xz) + .16 * root.x;
+    float phase = (distanceToFront - wave.x) / (wave.w > 0. ? 10. : 17.);
+    float crest = 1. - smoothstep(.0, 1., abs(phase));
+    float echo = 1. - smoothstep(.0, .74, abs(phase + 1.08));
+    float shine = wave.y * crest * (.24 + .76 * reach) * sky * (.35 + .65 * uv.y);
+    lightColor += shine * (glint + .45 * tint.rgb);
+    surface.y += 1.9 * shine;
+    // Rotate each pair rigidly around its attachment, in the vertical
+    // plane of its bough. A smaller return stroke lets the tips settle.
+    vec2 radial = root.xz / max(.001, length(root.xz));
+    float angle = wave.z * (crest - .36 * echo);
+    vec3 d = p.xyz - root;
+    float along = dot(d.xz,radial);
+    float c = cos(angle), s = sin(angle);
+    p.xz += radial * ((c - 1.) * along - s * d.y);
+    p.y += s * along + (c - 1.) * d.y;
+  }
   texcoord = uv;
   gl_Position = projectionMatrix * modelViewMatrix * p;
 }`

@@ -6,6 +6,8 @@ import { mkdir } from 'node:fs/promises'
 const widths = {
   'fir-icon': 176,
   menu: 120,
+  snow: 66,
+  leaf: 108,
   'my-tree': 80,
   forest: 84,
   shop: 140,

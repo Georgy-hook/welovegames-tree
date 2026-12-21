@@ -8,6 +8,7 @@ import { Bauble, shapeNames } from '../tree/Bauble'
 import { fallback } from '../session'
 import { IdentityCard, StyledName } from '../profile/Identity'
 import './social.css'
+import './motion.css'
 
 const tabs = [
   ['height', 'ruler', 'Высота', 'Height'],
@@ -67,7 +68,7 @@ const Board = memo(function Board({
       )}
       {mine && (
         <button className="soc-own" onClick={() => inspect(self, true)}>
-          <Art name="cup" size={46} />
+          <Art key={board + mine.place} name="cup" size={46} />
           <b>
             {t('Ваше место', 'Your rank')} · {mine.place}
           </b>
@@ -75,7 +76,7 @@ const Board = memo(function Board({
         </button>
       )}
       {rows.length ? (
-        <div key={board + query + online} className="soc-list">
+        <div key={board + query + online} className="soc-list" data-awards={!query && !online}>
           {rows.slice(0, limit).map(({ player, place }) => (
             <button
               key={player.id}
@@ -199,7 +200,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
           })}
       </div>
       {item && (
-        <span>
+        <span className="soc-gift-label" key={item.id}>
           {label(item)} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
           <small>
             {t('Кому', 'To')} · <bdi>{recipient.name}</bdi>
@@ -276,7 +277,7 @@ function Profile({
         {tabs.slice(0, 3).map(([key, art, ru, en]) => (
           <div key={key}>
             <small>{t(ru, en)}</small>
-            <span className="soc-score">
+            <span key={player[key]} className="soc-score">
               <Art name={art} />
               {key === 'contribution' && '+'}
               {player[key]}
@@ -466,7 +467,13 @@ export default function Social({
     setNotice(null)
     try {
       const result = await act(action)
-      setNotice({ action, text: typeof success === 'function' ? success(result) : success })
+      const ornament =
+        action.type === 'give'
+          ? me.items.find((i) => i.id === action.id)
+          : action.type === 'steal'
+            ? result
+            : null
+      setNotice({ action, ornament, text: typeof success === 'function' ? success(result) : success })
       return true
     } catch {
       // The app shows localized errors for failed actions.
@@ -478,11 +485,18 @@ export default function Social({
 
   const clearNotice = () => setNotice(null)
   const common = { me, t, run, busy, visit, clockOffset, clearNotice }
+  const icon = { vote: 'love', accept: 'sprout', offer: 'mail', buy: 'syringe' }[notice?.action.type]
   const feedback = (
-    <div role="status" ref={status} className="soc-feedback">
+    <div role="status" ref={status} className="soc-feedback" data-action={notice?.action.type}>
       {notice && (
         <>
-          <Check size={18} />
+          {notice.ornament ? (
+            <Bauble entry={toy(notice.ornament)} shape={notice.ornament.shape} size={34} />
+          ) : icon ? (
+            <Art name={icon} size={30} />
+          ) : (
+            <Check size={18} />
+          )}
           {notice.text}
         </>
       )}
@@ -506,7 +520,7 @@ export default function Social({
           <button onClick={lab}>
             <Art name="lab" size={32} />
             <span>{t('Обмен', 'Offers')}</span>
-            {incoming > 0 && <b>{incoming}</b>}
+            {incoming > 0 && <b key={incoming}>{incoming}</b>}
           </button>
         </div>
       )}

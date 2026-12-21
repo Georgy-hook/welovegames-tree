@@ -1,0 +1,139 @@
+import { useLayoutEffect, useRef } from 'react'
+import { motionAllowed } from '../motion'
+import { nudge } from './sway'
+import './ornament-motion.css'
+
+// The light travels along the projected tree, so changing species, zoom or
+// screen size doesn't change which tier receives the impulse first.
+const active = new WeakMap()
+function play(node, frames, duration, delay = 0) {
+  if (!node?.animate) return
+  active.get(node)?.cancel()
+  const motion = node.animate(frames, { duration, delay, easing: 'ease-out' })
+  active.set(node, motion)
+  return motion
+}
+
+function cascade(root, travel, origin) {
+  if (!motionAllowed()) return
+  const bulbs = root.querySelectorAll('.winter-bulb')
+  // Sample the garland in branch order, keeping the animation budget fixed.
+  const stride = Math.max(1, Math.ceil(bulbs.length / 30))
+  for (let i = 0; i < bulbs.length; i += stride) {
+    const bulb = bulbs[i]
+    const x = parseFloat(bulb.style.left) / 100
+    const y = parseFloat(bulb.style.top) / 100
+    const distance = origin
+      ? Math.hypot((x - origin.x) * 0.8, y - origin.y)
+      : Math.max(0, (0.9 - y) / 0.8)
+    play(
+      bulb,
+      [{ scale: 1 }, { scale: 2.15, offset: 0.32 }, { scale: 0.86, offset: 0.76 }, { scale: 1 }],
+      340,
+      distance * travel,
+    )
+  }
+  play(
+    root.querySelector('.winter-star'),
+    [
+      { scale: 1, rotate: '0deg' },
+      { scale: 1.18, rotate: '-9deg', offset: 0.25 },
+      { scale: 0.96, rotate: '5deg', offset: 0.55 },
+      { scale: 1.03, rotate: '-2deg', offset: 0.78 },
+      { scale: 1, rotate: '0deg' },
+    ],
+    520,
+    Math.max(0, travel * (origin?.y ?? 1) - 130),
+  )
+}
+
+// Only move artwork. The focus ring, hit area and saved point stay fixed.
+// Rotation is owned by the shape-dependent pendulum in sway.js.
+export function catchOrnament(node, point) {
+  if (!motionAllowed()) return
+  play(
+    node.querySelector('.bauble'),
+    [
+      { translate: '0 0', scale: 1 },
+      { translate: '0 -27%', scale: 1.16, offset: 0.23 },
+      { translate: '0 5%', scale: '0.95 1.1', offset: 0.46 },
+      { translate: '0 -3%', scale: '1.04 0.97', offset: 0.7 },
+      { translate: '0 0', scale: 1 },
+    ],
+    440,
+  )
+  cascade(node.closest('.plant'), 700, point)
+}
+
+export function useTreeMotion(ref, key, model, topper) {
+  const prior = useRef({ key, model, topper })
+  const sharedWave = useRef(-Infinity)
+  useLayoutEffect(() => {
+    const root = ref.current
+    const ready = () => cascade(root, 880)
+    root.addEventListener('fir-ready', ready)
+    return () => root.removeEventListener('fir-ready', ready)
+  }, [ref])
+  useLayoutEffect(() => {
+    const old = prior.current
+    prior.current = { key, model, topper }
+    if (!motionAllowed()) return
+    const root = ref.current
+    if (key !== old.key) {
+      // Fade the entire projection together, including the fallback renderer.
+      play(root, [{ opacity: 0.45 }, { opacity: 1 }], 260)
+      cascade(root, 880)
+    } else if (model !== old.model) {
+      // A stream can batch new heights every 500 ms. Allow the last sweep
+      // and the swinging ornaments to finish before sending another one.
+      if (key === 'world') {
+        const now = performance.now()
+        if (now - sharedWave.current < 1500) return
+        sharedWave.current = now
+      }
+      cascade(root, 660)
+      if (model.height > old.model.height) {
+        const toys = root.querySelectorAll('.hanging:not(.preview)')
+        const stride = Math.max(1, Math.ceil(toys.length / 24))
+        for (let i = 0; i < toys.length; i += stride) {
+          nudge(toys[i], parseFloat(toys[i].style.left) < 50 ? -0.85 : 0.85)
+        }
+      }
+    } else if (topper !== old.topper) {
+      cascade(root, 660, { x: 0.5, y: 0 })
+    }
+  }, [ref, key, model, topper])
+}
+
+export function useStageMotion(step) {
+  const host = useRef(null)
+  const previous = useRef(step)
+  useLayoutEffect(() => {
+    const root = host.current
+    const ready = () => cascade(root, 600)
+    root.addEventListener('fir-ready', ready)
+    return () => root.removeEventListener('fir-ready', ready)
+  }, [])
+  useLayoutEffect(() => {
+    const old = previous.current
+    previous.current = step
+    if (step === old || !motionAllowed()) return
+    const root = host.current
+    const forward = step > old
+    play(
+      root.querySelector('.fir-portrait > div'),
+      [{ scale: forward ? 0.85 : 1.09 }, { scale: forward ? 1.026 : 0.98, offset: 0.62 }, { scale: 1 }],
+      410,
+    )
+    play(
+      root.querySelector('.fir-stage'),
+      [
+        { opacity: 0.5, translate: forward ? '0 10px' : '0 -10px' },
+        { opacity: 1, translate: '0 0' },
+      ],
+      220,
+    )
+    cascade(root, 400, forward ? undefined : { x: 0.5, y: 0 })
+  }, [step])
+  return host
+}

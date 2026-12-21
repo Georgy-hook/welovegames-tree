@@ -5,6 +5,8 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
+import { applyMotion } from './motion'
+import { useFestivities, Snowfall, Scenery } from './Festivities'
 import { deferred } from './deferred'
 // Keep component styles ahead of responsive overrides even on the first lazy mount.
 import './collection.css'
@@ -66,7 +68,11 @@ export default function App() {
     }
   }
   const { data, socket, status, act } = useSession(t, notify)
-  const reduced = useReducedMotion()
+  const systemReduced = useReducedMotion()
+  const [motion, setMotion] = usePreference('motion', ['on', 'off'])
+  const reduced = systemReduced || motion === 'off'
+  useLayoutEffect(() => applyMotion(reduced), [reduced])
+  const festivities = useFestivities(data?.me, reduced)
   const [cover, setCover] = usePreference('snow-cover', snowLevels)
   const snow = Number(cover) / 100
   const setSnow = (value) => setCover(String(Math.min(100, Math.max(0, Math.round(value * 100)))))
@@ -125,6 +131,12 @@ export default function App() {
   const [selected, select] = useState(null)
   const [waiting, wait] = useState(false)
   const pendingTask = useRef(false)
+  const [milestone, celebrate] = useState(null)
+  useEffect(() => {
+    if (!milestone) return
+    const handle = setTimeout(() => celebrate(null), 2200)
+    return () => clearTimeout(handle)
+  }, [milestone])
   const [read, seen] = useState()
   const kind = modal.kind,
     extra = modal.extra
@@ -164,6 +176,7 @@ export default function App() {
     return () => wide.removeEventListener('change', resize)
   }, [pinned, kind, selected])
   function choose(i) {
+    if (i) festivities.pickUp()
     changingScreen()
     show({})
     home()
@@ -276,12 +289,17 @@ export default function App() {
         if (screen === generation.current) open('prize', item)
         else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
       } else if (screen === generation.current) {
+        festivities.feed()
         const { next, index } = stageFor(me.height)
-        const message =
-          next && next <= me.height + 10
-            ? t('Новая стадия · ', 'New stage · ') + stages[index + 1][lang]
-            : t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!')
-        notify(message, 'feed')
+        const stage = next && next <= me.height + 10 ? stages[index + 1] : null
+        // A mutation can also trigger a notification on the very same feed.
+        if (stage) celebrate({ stage, screen })
+        notify(
+          stage
+            ? t('Новая стадия · ', 'New stage · ') + stage[lang]
+            : t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'),
+          'feed',
+        )
       }
     } catch {
     } finally {
@@ -314,6 +332,8 @@ export default function App() {
     status,
     tree: guest || (shared ? { ...world, color: 'green', species: 'fir', seed: 30814134 } : me),
     reduced,
+    systemReduced,
+    toggleMotion: () => setMotion(reduced ? 'on' : 'off'),
     snow,
     setSnow,
     feedback: toast ? feedback : '',
@@ -400,7 +420,13 @@ export default function App() {
     failed: t('Не удалось подключиться. Повторить', 'Connection failed. Retry'),
   }[status]
   return (
-    <main className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}>
+    <main
+      className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
+      onClickCapture={festivities.capture}
+    >
+      <Scenery day={day} />
+      {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
+      <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</h1>
       <Scene ctx={{ ...ctx, open, choose, selected: activeItem || null }} />
       <header className="top">
@@ -580,8 +606,21 @@ export default function App() {
           {panels[kind][1]}
         </Modal>
       )}
+      {milestone &&
+        milestone.screen === generation.current &&
+        !kind &&
+        !selected &&
+        !guest &&
+        !reconnect && (
+          <div className="stage-banner" aria-hidden="true">
+            <img alt="" src={hud('top-gold')} />
+            <span>{t('Ваша ёлка', 'Your tree')}</span>
+            <strong>{milestone.stage[lang]}</strong>
+          </div>
+        )}
       {(toast || visiting) && !reconnect && (
         <div
+          key={toast || 'visiting'}
           className={feedback && toast && !kind && !selected && !guest ? 'toast sr-only' : 'toast glass'}
           role="status"
         >

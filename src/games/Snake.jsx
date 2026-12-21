@@ -108,7 +108,8 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
         </span>
         <span>{g.count}/10</span>
         <span className="wg-gold">
-          <img alt="" src="/art/coin.webp" /> +{g.earned}
+          <img key={g.count} data-earned={g.count > 0 || undefined} alt="" src="/art/coin.webp" /> +
+          {g.earned}
         </span>
       </div>
       <div className="wg-playfield">
@@ -128,7 +129,7 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
           }}
         >
           <div className="wg-rink" style={{ '--tick': g.interval + 'ms' }}>
-            <div key={g.tick}>
+            <div key={g.tick} className={g.grew ? 'wg-chomp' : undefined}>
               {g.body.map((cell, i) => (
                 <Joint key={i} {...{ g, i, cell }} grew={g.grew} />
               ))}
@@ -161,7 +162,7 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
             )}
           </div>
           {ready > 0 && (
-            <strong className="wg-countdown">
+            <strong key={ready} className="wg-countdown">
               {t('Старт через ', 'Starting in ')}
               {ready}
             </strong>

@@ -16,4 +16,8 @@ import './contrast.css'
 
 import './tree/scene.css'
 
+import { startMotion } from './motion'
+import './motion.css'
+
+startMotion()
 createRoot(document.getElementById('root')).render(<App />)

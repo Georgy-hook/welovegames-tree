@@ -7,6 +7,7 @@ import { art, hud, meter } from './session'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
+import { useTreeMotion, catchOrnament } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
 import { Bauble } from './tree/Bauble'
 import Shapes from './tree/Shapes'
@@ -167,16 +168,7 @@ function Scene({ ctx }) {
       }),
     [positions, lookup, diameter, own, !!selected],
   )
-  // Wake the pendulums only on an impulse. The rest of the scene stays still.
-  const lastTree = useRef({ key, height })
-  useEffect(() => {
-    const old = lastTree.current
-    lastTree.current = { key, height }
-    if (key !== old.key || height <= old.height || !own || selected) return
-    ref.current?.querySelectorAll('.hanging').forEach((el, i) => {
-      if (i < 45) nudge(el, i % 2 ? 0.65 : -0.8)
-    })
-  }, [height, key])
+  useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
     const earlier = previous.current
@@ -222,7 +214,8 @@ function Scene({ ctx }) {
       if (node && spot) {
         reveal(spot.point.y, spot.point.x)
         node.focus({ preventScroll: true })
-        nudge(node)
+        nudge(node, spot.point.x < 0.5 ? -1.35 : 1.35)
+        if (last.confirmed) catchOrnament(node, spot.point)
       } else if (!document.querySelector('.shade')) {
         document.querySelector('.game .actions .azure')?.focus({ preventScroll: true })
       }
@@ -279,6 +272,7 @@ function Scene({ ctx }) {
     try {
       await act({ type: 'place', id: selected.id, x: pos.x, y: pos.y, shape })
       if (activeSelection.current !== request) return
+      if (returning.current) returning.current.confirmed = true
       choose(null)
       notify(t('Игрушка на ветке!', 'Ornament placed!'), 'placed')
     } catch {
@@ -384,7 +378,7 @@ function Scene({ ctx }) {
                 onClick={() => place(preview)}
               />
               <div className="hanging preview" data-shape={shape} style={styleFor(preview, diameter)}>
-                <Bauble entry={lookup(selected)} shape={shape} />
+                <Bauble key={shape} entry={lookup(selected)} shape={shape} />
               </div>
             </>
           )}

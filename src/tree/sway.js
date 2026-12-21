@@ -1,3 +1,5 @@
+import { motionAllowed } from '../motion.js'
+
 // Small-angle pendulum in real time. Time, damping and effective string length
 // determine the motion. There is no render loop or React update while at rest.
 export function deflection(seconds, length, speed, drag = 2.65) {
@@ -7,7 +9,7 @@ export function deflection(seconds, length, speed, drag = 2.65) {
 
 const active = new WeakMap()
 export function nudge(element, velocity = 1.35) {
-  if (!element || matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return
+  if (!element || !motionAllowed()) return
   const target = element.querySelector('.bauble')
   if (!target || !target.animate) return
   const shape = element.dataset.shape

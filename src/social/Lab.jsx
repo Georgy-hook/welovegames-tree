@@ -8,19 +8,26 @@ import { StyledName } from '../profile/Identity'
 function Experiment({ recipient, donor, t, own = false }) {
   const result = hybrid(recipient, donor)
   const same = result.species === recipient.species && result.secondary === recipient.secondary
+  // Replay only the small accents. Keep both branch models mounted on rapid switches.
+  const preview = [recipient.id, donor.id, donor.color, donor.species].join(':')
   return (
     <div className="lab-experiment">
       <div className="lab-window">
         <Mini {...recipient} preview="before" />
-        <Art name="trade" size={60} />
+        <Art key={preview} name="trade" size={60} />
         <Mini {...result} preview="after" />
+        {!same && (
+          <span key={'gene' + preview} aria-hidden="true" className="lab-gene lab-colors">
+            <span data-color={donor.color} />
+          </span>
+        )}
       </div>
       <div className="lab-labels">
         <div>
           <small>{own ? t('Ваша ёлка', 'Your tree') : t('Ёлка соседа', 'Their tree')}</small>
           <Genes tree={recipient} t={t} />
         </div>
-        <div>
+        <div key={preview}>
           <small>{same ? t('Без изменений', 'No change') : t('После прививки', 'After grafting')}</small>
           <Genes tree={result} t={t} />
         </div>
@@ -444,7 +451,7 @@ export default function Lab({
               onClick={() => setPicking(!picking)}
               aria-expanded={picking}
             >
-              <Avatar player={player} t={t} />
+              <Avatar key={player.id} player={player} t={t} />
               <span className="soc-grow">
                 <small>{receiving ? t('От кого', 'From') : t('Кому', 'To')}</small>
                 <StyledName player={player} t={t} />

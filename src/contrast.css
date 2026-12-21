@@ -14,7 +14,7 @@
   .game .menulist button svg {
     color: ButtonText;
   }
-  .game .wg-pad-switch i::after {
+  .game :is(.wg-pad-switch, .motion-switch) i::after {
     forced-color-adjust: none;
     background: ButtonText;
   }

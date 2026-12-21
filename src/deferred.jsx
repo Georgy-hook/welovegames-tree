@@ -37,7 +37,11 @@ export function deferred(importer, name = 'default') {
         </div>
       )
     }
-    return <p role="status">{russian ? 'Загрузка…' : 'Loading…'}</p>
+    return (
+      <p role="status" className="deferred-wait">
+        {russian ? 'Загрузка…' : 'Loading…'}
+      </p>
+    )
   }
   Panel.preload = load
   return Panel

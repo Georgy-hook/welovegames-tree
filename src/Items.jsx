@@ -6,6 +6,7 @@ import { collectionIndex, frameShape, inventoryIndex, slotKey } from './collecti
 import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
 import './collection.css'
+import './collection-motion.css'
 export { Coins }
 
 const tiers = {
@@ -45,11 +46,29 @@ function OwnedToy({ item, entry, t }) {
     </span>
   )
 }
-function Reward({ item, entry, t, prize = false, hint = false }) {
+function Unwrap({ cover, rarity }) {
+  const special = rarity === 'epic' || rarity === 'legendary'
+  return (
+    <span className="unwrap" aria-hidden="true">
+      {cover && <img className="wrap-cover" alt="" src={art(cover)} />}
+      <img className="star-left" alt="" src={art('top-gold')} />
+      <img className="star-right" alt="" src={art('top-gold')} />
+      {special && (
+        <>
+          <img className="star-high" alt="" src={art('top-gold')} />
+          <img className="star-low" alt="" src={art('top-gold')} />
+        </>
+      )}
+    </span>
+  )
+}
+
+function Reward({ item, entry, t, prize = false, cover, hint = false }) {
   const shape = frameShape(item)
   return (
-    <div className={prize ? 'reward prize' : 'reward'}>
+    <div className={prize ? 'reward prize' : 'reward'} data-tier={entry.rarity} data-cover={cover}>
       {shape ? <Bauble entry={entry} shape={shape} /> : <Toy entry={entry} size={prize ? 124 : 104} />}
+      {prize && <Unwrap cover={cover} rarity={entry.rarity} />}
       <h3>
         {entry.name}
         {shape && ' · ' + t(...shapeNames[shape])}
@@ -110,7 +129,7 @@ function Filters({ t, shelf, shop }) {
   return (
     <div className="filters">
       <label className="row search-toys">
-        <Pic name="find" />
+        <Pic key={filter + sort} name="find" />
         <input
           type="search"
           enterKeyHint="search"
@@ -240,6 +259,7 @@ export function Shop({ ctx, initial }) {
     [busy, wait] = useState(false)
   const shelf = useShelf(ctx, tab === 'toys', initial)
   const panel = useRef(null)
+  const [delivery, delivered] = useState(null)
   const full = me.items.length >= BAG_CAPACITY
   const supplies = [
     {
@@ -295,7 +315,10 @@ export function Shop({ ctx, initial }) {
             scroll: panel.current.closest('.dialog')?.scrollTop,
           },
         })
-      else notify(entry.name + ' +1')
+      else {
+        delivered({ key: entry.key, balance: me.coins })
+        notify(entry.name + ' +1')
+      }
     } catch {
     } finally {
       wait(false)
@@ -333,7 +356,14 @@ export function Shop({ ctx, initial }) {
           {t('Заработать монеты', 'Earn coins')}
         </button>
       </div>
-      <ShelfTabs {...{ tab, set, t, busy }} shop />
+      <ShelfTabs
+        {...{ tab, t, busy }}
+        set={(next) => {
+          delivered(null)
+          set(next)
+        }}
+        shop
+      />
       {full && tab !== 'tops' && (
         <button className="textbtn" onClick={() => open('bag')}>
           <Pic name="bag" />
@@ -347,6 +377,11 @@ export function Shop({ ctx, initial }) {
           {supplies.map((entry) => (
             <div key={entry.key} className="row product">
               <img alt="" src={art(entry.key)} width="62" />
+              {delivery?.key === entry.key && (
+                <span key={delivery.balance} aria-hidden="true" className="delivery">
+                  +1
+                </span>
+              )}
               <div className="grow">
                 <b>{entry.name}</b>
                 <small>{entry.desc}</small>
@@ -429,7 +464,9 @@ export function Inventory({ ctx, initial }) {
   const grid = useRef(null)
   const previous = useRef(null)
   const rowIndex = useRef(0)
+  const [sold, markSold] = useState(false)
   const inspect = useCallback((id, card) => {
+    markSold(false)
     // Resolve the fallback position only on selection so reordering can reuse each card.
     rowIndex.current = Array.prototype.indexOf.call(grid.current.children, card)
     ask(false)
@@ -466,6 +503,7 @@ export function Inventory({ ctx, initial }) {
       await act({ type, id })
       if (type === 'share') notify(t('Копия теперь на общей ёлке!', 'Added a copy to the shared tree!'))
       if (type === 'sell') {
+        markSold(true)
         const amount = Math.floor(entry.price / 2)
         const unit = { one: 'монета', few: 'монеты', many: 'монет' }[
           new Intl.PluralRules('ru').select(amount)
@@ -578,7 +616,7 @@ export function Inventory({ ctx, initial }) {
   ) : (
     <div className="stack collection">
       <div className="spread">
-        <span className="row stock">
+        <span className="row stock" data-sold={sold || undefined}>
           <Coins value={me.coins} />
           <img alt={t('Подкормка', 'Food')} src={art('food')} />
           {me.food}
@@ -642,9 +680,10 @@ export function Prize({ ctx, item }) {
   const { t, lookup, choose, open, shared, me } = ctx,
     e = lookup(item)
   const live = me.items.find((i) => i.id === item.id)
+  const cover = !item.shop ? 'gift' : item.shop.key === 'box' ? 'box' : undefined
   return (
     <div className="stack prize-body">
-      <Reward item={live || item} entry={e} t={t} prize />
+      <Reward item={live || item} entry={e} t={t} prize cover={cover} />
       {live ? (
         <>
           <button className="btn" onClick={() => (shared ? open('bag', live.id) : choose(live))}>

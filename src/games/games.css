@@ -323,9 +323,6 @@
   .wg-grid button:not([aria-disabled='true']):hover {
     border-color: var(--accent);
   }
-  .wg-choice:enabled:hover {
-    transform: translateY(-2px);
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .wg-joint img {
@@ -360,18 +357,6 @@
       scale: 0.3;
     }
   }
-  .wg-face img,
-  .wg-target img,
-  .wg-center > img {
-    animation: wg-pop 0.18s ease-out;
-  }
-  .wg-hit,
-  .wg-rival {
-    animation: wg-throw 0.21s ease-out;
-  }
-  .wg-rival {
-    --aim: -75%;
-  }
   @keyframes wg-glide {
     from {
       transform: translate(var(--dx, 0), var(--dy, 0));
@@ -396,19 +381,6 @@
     to {
       opacity: 0;
       translate: -50% -175%;
-    }
-  }
-  @keyframes wg-pop {
-    from {
-      transform: scale(0.7);
-    }
-  }
-  @keyframes wg-throw {
-    from {
-      transform: translateY(var(--aim, 75%)) scale(0.4);
-    }
-    70% {
-      transform: scale(1.13);
     }
   }
 }

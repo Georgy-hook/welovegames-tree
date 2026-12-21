@@ -1,0 +1,225 @@
+/* Keep the specimen invisible when animations are disabled at any point in its flight. */
+.lab-window .lab-gene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.lab-gene [data-color] {
+  width: 15px;
+  height: 15px;
+  border: 2px solid white;
+  box-shadow: 0 0 8px white;
+}
+.soc-feedback > .bauble {
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* No moving hitboxes, and no animation per result as a search narrows. */
+  .soc-own > img,
+  .soc-list[data-awards='true'] > .soc-row:nth-child(-n + 3) .soc-rank img {
+    transform-origin: 50% 12%;
+    animation: soc-award 420ms ease-out backwards;
+  }
+  .soc-list[data-awards='true'] > .soc-row:nth-child(2) .soc-rank img {
+    animation-delay: 50ms;
+  }
+  .soc-list[data-awards='true'] > .soc-row:nth-child(3) .soc-rank img {
+    animation-delay: 100ms;
+  }
+  .social :is(.soc-tabs, .lab-tabs, .lab-cost, .soc-tools) [aria-pressed='true'] > .soc-art,
+  .soc-actions [aria-expanded='true'] > .soc-art,
+  .lab-colors [aria-pressed='true'] span,
+  .soc-tabs b,
+  .lab-charge img,
+  .lab-summary > img,
+  .soc-empty > img,
+  .soc-search:focus-within .soc-art {
+    animation: soc-hop 300ms ease-out;
+  }
+  .social > .look-card .look-face,
+  .soc-profile .soc-mini,
+  .lab-recipient .soc-avatar {
+    transform-origin: 50% 85%;
+    animation: soc-hop 360ms ease-out;
+  }
+  .soc-stats .soc-score,
+  .soc-box > :is(small, span),
+  .soc-gift-label,
+  .lab-labels > :last-child {
+    animation: soc-reveal 200ms ease-out backwards;
+  }
+  .soc-stats > :nth-child(2) .soc-score {
+    animation-delay: 45ms;
+  }
+  .soc-stats > :nth-child(3) .soc-score {
+    animation-delay: 90ms;
+  }
+  .soc-toys [aria-pressed='true'] > :first-child {
+    transform-origin: 50% 10%;
+    animation: soc-award 390ms ease-out;
+  }
+  .soc-feedback > :first-child {
+    animation: soc-deliver 440ms ease-out;
+  }
+  .soc-feedback[data-action='vote'] > img {
+    animation-name: soc-heart;
+  }
+  .soc-feedback[data-action='steal'] {
+    --soc-start: 24px;
+  }
+  .lab-recipient .soc-person > svg {
+    transition: rotate 180ms ease-out;
+  }
+  .lab-recipient .soc-person[aria-expanded='true'] > svg {
+    rotate: 180deg;
+  }
+  .lab-window > .soc-art {
+    animation: soc-transfer 380ms ease-out;
+  }
+  .lab-window .lab-gene {
+    animation: soc-graft 490ms ease-in-out;
+  }
+  .lab-window [data-preview='after'] {
+    transform-origin: 50% 94%;
+    animation: soc-grow 340ms 130ms ease-out backwards;
+  }
+  .lab-labels > :last-child {
+    animation-delay: 170ms;
+  }
+  @media (hover: hover) {
+    .social :is(.soc-row, .soc-person) > svg:last-child {
+      transition: translate 160ms ease-out;
+    }
+    .social :is(.soc-row, .lab-picker .soc-person):is(:hover, :focus-visible) > svg:last-child {
+      translate: 3px;
+    }
+  }
+  @keyframes soc-award {
+    from {
+      scale: 0.58;
+      rotate: -26deg;
+      translate: 0 -5px;
+    }
+    47% {
+      scale: 1.04;
+      rotate: 14deg;
+    }
+    73% {
+      rotate: -7deg;
+    }
+    to {
+      scale: 1;
+      rotate: 0deg;
+      translate: 0;
+    }
+  }
+  @keyframes soc-hop {
+    from {
+      scale: 0.78;
+      rotate: -12deg;
+    }
+    54% {
+      scale: 1.09;
+      rotate: 6deg;
+      translate: 0 -3px;
+    }
+    to {
+      scale: 1;
+      rotate: 0deg;
+      translate: 0;
+    }
+  }
+  @keyframes soc-reveal {
+    from {
+      opacity: 0.64;
+      translate: 0 6px;
+    }
+  }
+  @keyframes soc-grow {
+    from {
+      scale: 0.88 0.74;
+      rotate: -4deg;
+    }
+    65% {
+      scale: 0.98 1.04;
+      rotate: 2deg;
+    }
+    to {
+      scale: 1;
+      rotate: 0deg;
+    }
+  }
+  @keyframes soc-transfer {
+    from {
+      translate: -32%;
+      scale: 0.68;
+    }
+    48% {
+      translate: 19%;
+      scale: 1.14;
+    }
+    to {
+      translate: 0;
+      scale: 1;
+    }
+  }
+  @keyframes soc-graft {
+    from {
+      opacity: 0;
+      translate: -15% 5%;
+      scale: 0.6;
+    }
+    25% {
+      opacity: 1;
+      translate: -6% -13%;
+    }
+    60% {
+      opacity: 1;
+      translate: 11% -19%;
+      scale: 1.1;
+    }
+    to {
+      opacity: 0;
+      translate: 25% 7%;
+      scale: 0.4;
+    }
+  }
+  @keyframes soc-deliver {
+    from {
+      translate: var(--soc-start, -10px) 7px;
+      scale: 0.52;
+      rotate: -28deg;
+    }
+    52% {
+      translate: 3px -7px;
+      scale: 1.16;
+      rotate: 9deg;
+    }
+    to {
+      translate: 0;
+      scale: 1;
+      rotate: 0deg;
+    }
+  }
+  @keyframes soc-heart {
+    from {
+      scale: 0.65;
+    }
+    28% {
+      scale: 1.25;
+      translate: 0 -5px;
+    }
+    48% {
+      scale: 0.98;
+    }
+    70% {
+      scale: 1.16;
+      translate: 0 -2px;
+    }
+    to {
+      scale: 1;
+      translate: 0;
+    }
+  }
+}

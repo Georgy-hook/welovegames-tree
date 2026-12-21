@@ -51,16 +51,22 @@ export function StyledName({ player, t }) {
 }
 
 export function IdentityCard({ player, t }) {
-  const { banner, title } = player.style || {}
+  const { banner, title, ink, badge, portrait, frame } = player.style || {}
   const scene = byId.get(banner)
   const subtitle = byId.get(title)
   return (
     <div className="look-card" data-banner={banner || ''}>
-      <img draggable="false" alt="" className="look-scene" src={scene?.image || '/art/night.webp'} />
-      <div className="look-face">
+      <img
+        key={banner}
+        draggable="false"
+        alt=""
+        className="look-scene"
+        src={scene?.image || '/art/night.webp'}
+      />
+      <div className="look-face" key={[portrait, frame].join(':')}>
         <Portrait player={player} />
       </div>
-      <div className="look-sign">
+      <div className="look-sign" key={[ink, badge, title].join(':')}>
         <StyledName player={player} t={t} />
         {subtitle && <span className="look-title">{labelOf(subtitle, t)}</span>}
       </div>

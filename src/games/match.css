@@ -90,28 +90,6 @@
     padding: 2px 5px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .match-drop {
-    animation: match-drop 210ms ease-out;
-  }
-  .match-note b {
-    animation: match-gain 320ms ease-out;
-  }
-  @keyframes match-drop {
-    from {
-      transform: translateY(var(--drop));
-      opacity: 0.3;
-    }
-    80% {
-      transform: translateY(4%);
-    }
-  }
-  @keyframes match-gain {
-    from {
-      transform: scale(1.5);
-    }
-  }
-}
 .wg-grid.wg-match img {
   width: 85%;
   height: 85%;

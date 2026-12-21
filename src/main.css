@@ -130,7 +130,9 @@ small {
   height: 100dvh;
   width: 100%;
   isolation: isolate;
+  /* Focus may scroll a dialog, never the entire fixed game surface. */
   overflow: hidden;
+  overflow: clip;
   color: var(--ink);
   background: #19295a url(/hud/night-wide.webp) center center/cover no-repeat;
 }

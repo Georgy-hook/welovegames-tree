@@ -8,6 +8,7 @@ import { growth } from './growth'
 import { arrange } from './layout'
 import { crownFor, stageFor, stages } from './stages'
 import { snowAmount } from './needles'
+import { useStageMotion } from './ornament-motion'
 import './info.css'
 
 const plural = new Intl.PluralRules('ru')
@@ -24,6 +25,7 @@ export default function TreeInfo({ ctx }) {
   const { index, from, next } = stageFor(height)
   const [picked, pick] = useState(null)
   const step = picked ?? index
+  const host = useStageMotion(step)
   const preview = step !== index
   const shown = preview ? stages[step].from : height
   const chooseStage = (i) => pick(i === index ? null : i)
@@ -40,7 +42,7 @@ export default function TreeInfo({ ctx }) {
   const percent = Math.round(snowAmount(snow) * 100)
   const reset = t('Вернуть стандартное количество снега', 'Restore default snow cover')
   return (
-    <div className="fir-info">
+    <div ref={host} className="fir-info">
       <div className="fir-portrait" aria-hidden="true">
         <div>
           <Tree tree={tree} model={model} day={day} snow={snow} />

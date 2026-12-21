@@ -2,13 +2,15 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowDown, ExternalLink, Play, RefreshCw, Send, Square } from 'lucide-react'
 import { art } from './session'
 import { prefs } from './prefs'
+import { motionAllowed } from './motion'
 import { StyledName } from './profile/Identity'
 import './chat-guide.css'
+import './player-motion.css'
 export { Profile } from './profile/Account'
 
-export function Guide({ ctx: { t, open, me } }) {
-  const [page, go] = useState(0)
-  const [playing, play] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+export function Guide({ ctx: { t, open, me, reduced } }) {
+  const [{ page, direction }, go] = useState({ page: 0, direction: 1 })
+  const [playing, play] = useState(!reduced)
   const [failed, fail] = useState(false)
   const tips = [
     [
@@ -48,24 +50,28 @@ export function Guide({ ctx: { t, open, me } }) {
   useEffect(() => {
     prefs.setItem('guide-' + me.id, '1')
   }, [me.id])
+  const step = React.useCallback(
+    (direction) => {
+      go((current) => {
+        const page = current.page + direction
+        return page < 0 || page > last ? current : { page, direction }
+      })
+    },
+    [last],
+  )
+  useEffect(() => {
+    if (reduced) play(false)
+  }, [reduced])
   useEffect(() => {
     function turn(e) {
       if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       e.preventDefault()
-      go((n) => Math.max(0, Math.min(last, n + (e.key === 'ArrowRight' ? 1 : -1))))
+      step(e.key === 'ArrowRight' ? 1 : -1)
     }
-    const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    const stop = () => {
-      if (motion.matches) play(false)
-    }
-    motion.addEventListener('change', stop)
     document.addEventListener('keydown', turn)
-    return () => {
-      motion.removeEventListener('change', stop)
-      document.removeEventListener('keydown', turn)
-    }
-  }, [last])
+    return () => document.removeEventListener('keydown', turn)
+  }, [step])
   const [title, body, icon] = tips[page]
   const gif = '/guide/' + t('', 'en-') + (page + 1) + '.gif'
   const broken = failed === gif
@@ -75,12 +81,12 @@ export function Guide({ ctx: { t, open, me } }) {
       ? t('Скрыть анимацию', 'Hide animation')
       : t('Показать анимацию', 'Show animation')
   return (
-    <div className="stack guide-pages">
+    <div className="stack guide-pages" style={{ '--turn': direction }}>
       <div className="guide-media">
         {playing && !broken ? (
           <img key={gif} className="guide" src={gif} alt="" onError={() => fail(gif)} />
         ) : (
-          <img className="guide still" src={art(icon)} alt="" />
+          <img key={icon} className="guide still" src={art(icon)} alt="" />
         )}
         <button
           type="button"
@@ -102,17 +108,17 @@ export function Guide({ ctx: { t, open, me } }) {
         </button>
       </div>
       <div className="guide-copy" aria-live="polite" aria-atomic="true">
-        <h3>{title}</h3>
-        <p>{body}</p>
+        <h3 key={icon}>{title}</h3>
+        <p key={page}>{body}</p>
       </div>
       <div className="spread guide-actions">
-        <button className="textbtn" onClick={() => (page ? go(page - 1) : open(null))}>
+        <button className="textbtn" onClick={() => (page ? step(-1) : open(null))}>
           {page ? t('Назад', 'Back') : t('Пропустить', 'Skip')}
         </button>
-        <small>
+        <small key={page}>
           {page + 1} / {tips.length}
         </small>
-        <button className="btn" onClick={() => (page === last ? open(null) : go(page + 1))}>
+        <button className="btn" onClick={() => (page === last ? open(null) : step(1))}>
           {page === last ? t('К ёлке', 'Play') : t('Дальше', 'Next')}
         </button>
       </div>
@@ -226,7 +232,7 @@ const Message = React.memo(function Message({ m, mine, style, t, open, emotes })
 })
 
 export function Chat({
-  ctx: { t, chat, me, act, open, day, world, catalog, chatState, players, status },
+  ctx: { t, chat, me, act, open, day, world, catalog, chatState, players, status, reduced },
 }) {
   const { twitch, tab, draft: editor, pending, wait, seen, unread, occluded } = chatState
   const draft = React.useSyncExternalStore(editor.subscribe, editor.read)
@@ -271,6 +277,22 @@ export function Chat({
   const offline = status && status !== 'online'
   const active = !twitch && !picking && visible && !occluded
   const last = chat.at(-1)?.id
+  const previousLast = useRef(last)
+  useLayoutEffect(() => {
+    // Animate only a live arrival at the bottom, never the history or a remounted dock.
+    const changed = previousLast.current !== last
+    previousLast.current = last
+    if (!changed || !last || reduced || !active || !following || !motionAllowed()) return
+    const bubble = log.current?.querySelector('.chat-msg:last-child')
+    if (!bubble) return
+    bubble.dataset.arriving = ''
+    const clear = () => delete bubble.dataset.arriving
+    bubble.addEventListener('animationend', clear)
+    return () => {
+      bubble.removeEventListener('animationend', clear)
+      clear()
+    }
+  }, [last, reduced, active, following])
 
   useEffect(() => {
     const update = () => show(!document.hidden)

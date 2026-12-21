@@ -1,0 +1,76 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game .fir-portrait > div {
+    transform-origin: 50% 92%;
+  }
+  :root:not([data-motion='off']) .game .view .hanging.preview .bauble {
+    animation: ornament-lift 320ms ease-out;
+  }
+  :root:not([data-motion='off']) .game .shape-picker .bauble {
+    animation: ornament-unfold 240ms ease-out backwards;
+    transform-origin: 50% 10%;
+  }
+  :root:not([data-motion='off']) .game .shape-picker button:nth-child(odd) .bauble {
+    animation-delay: 45ms;
+  }
+  :root:not([data-motion='off']) .game .shape-toggle svg {
+    transition: rotate 200ms ease;
+  }
+  :root:not([data-motion='off'])
+    .game
+    :is(.camera button, .tree-pan, .fir-steps button):not(:disabled):active
+    svg {
+    scale: 0.82;
+  }
+  :root:not([data-motion='off']) .game :is(.camera button, .tree-pan, .fir-steps button) svg {
+    transition: scale 160ms ease-out;
+  }
+  :root:not([data-motion='off']) .game .growth:is(:hover, :focus-visible) .stage-more {
+    animation: fir-more 580ms ease-out;
+  }
+  :root:not([data-motion='off']) .game .fir-snow button:active svg {
+    rotate: -120deg;
+  }
+  :root:not([data-motion='off']) .game .fir-snow button svg {
+    transition: rotate 250ms ease-out;
+  }
+}
+
+@keyframes ornament-lift {
+  from {
+    translate: 0 34%;
+    scale: 0.6;
+    rotate: -14deg;
+  }
+  56% {
+    translate: 0 -5%;
+    scale: 1.06;
+    rotate: 6deg;
+  }
+  to {
+    translate: 0 0;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes ornament-unfold {
+  from {
+    scale: 0.68;
+    rotate: -17deg;
+  }
+  64% {
+    scale: 1.04;
+    rotate: 5deg;
+  }
+  to {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes fir-more {
+  40% {
+    translate: 3px 0;
+  }
+  75% {
+    translate: -1px 0;
+  }
+}

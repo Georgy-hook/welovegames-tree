@@ -40,7 +40,7 @@
 .game .dialog .menulist > * > img {
   flex: none;
 }
-.game .wg-pad-switch {
+.game :is(.wg-pad-switch, .motion-switch) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -54,12 +54,12 @@
   font-weight: 900;
   font-size: 15px;
 }
-.wg-pad-switch img {
+:is(.wg-pad-switch, .motion-switch) img {
   width: 29px;
   height: 30px;
   flex-shrink: 0;
 }
-.wg-pad-switch i {
+:is(.wg-pad-switch, .motion-switch) i {
   display: flex;
   flex: none;
   margin-left: auto;
@@ -71,7 +71,7 @@
   border: 1px solid var(--muted);
   padding: 3px;
 }
-.wg-pad-switch i::after {
+:is(.wg-pad-switch, .motion-switch) i::after {
   content: '';
   display: block;
   border-radius: 50%;
@@ -80,11 +80,11 @@
   background: var(--muted);
   transition: translate 0.16s ease-out;
 }
-.wg-pad-switch[aria-pressed='true'] i {
+:is(.wg-pad-switch, .motion-switch)[aria-pressed='true'] i {
   background: #148455;
   border-color: #76edc2;
 }
-.wg-pad-switch[aria-pressed='true'] i::after {
+:is(.wg-pad-switch, .motion-switch)[aria-pressed='true'] i::after {
   background: white;
   translate: 16px 0;
 }
@@ -125,7 +125,7 @@
   .game .modal-menu .dialog .menulist > * {
     padding-block: 5px;
   }
-  .game .modal-menu .wg-pad-switch {
+  .game .modal-menu :is(.wg-pad-switch, .motion-switch) {
     font-size: 14px;
     padding-inline: 8px;
     gap: 6px;
@@ -216,11 +216,11 @@
 .game .modal-menu .share-feedback small {
   font-size: 13px;
 }
-.game .modal-menu .menu-preferences .wg-pad-switch {
+.game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) {
   width: 100%;
   min-width: 0;
 }
-.game .modal-menu .menu-preferences .wg-pad-switch span {
+.game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) span {
   min-width: 0;
 }
 .game .modal-menu .menu-preferences .switch button {
@@ -354,13 +354,13 @@
     gap: 2px;
     font-size: 13px;
   }
-  .game .modal-menu .menu-preferences .wg-pad-switch {
+  .game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) {
     font-size: 13px;
     padding: 2px 6px;
     gap: 4px;
     line-height: 1.14;
   }
-  .game .modal-menu .menu-preferences .wg-pad-switch img {
+  .game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) img {
     width: 21px;
     height: 23px;
   }
@@ -391,7 +391,7 @@
     width: 23px;
     height: 23px;
   }
-  .game .modal-menu .menu-preferences .wg-pad-switch {
+  .game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) {
     font-size: 13px;
   }
 }

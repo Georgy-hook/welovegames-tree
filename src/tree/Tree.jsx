@@ -14,7 +14,7 @@ if (globalThis.WebGL2RenderingContext && !globalThis.navigator?.connection?.save
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
 
-export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0 }) {
+export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0, onPaint }) {
   // Shared previews need only the pine asset. Reserve shadow filtering for
   // the full-size fallback when WebGL is unavailable.
   const amount = snowAmount(snow)
@@ -42,6 +42,8 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0 
         return (
           <img
             key={id}
+            onLoad={id === 0 ? onPaint : undefined}
+            onError={id === 0 ? onPaint : undefined}
             alt=""
             crossOrigin="anonymous"
             src={pine}
@@ -72,6 +74,7 @@ function Tree({ tree: { seed, height, color, secondary, species }, day, model: s
   preload(pine, { as: 'image', fetchPriority: 'high', crossOrigin: 'anonymous' })
   const canvas = useRef(null)
   const [delayed, setDelayed] = useState(false)
+  const [fallbackReady, setFallbackReady] = useState(false)
   const [view, setView] = useState()
   const [ready, setReady] = useState(false)
   const model = useMemo(
@@ -128,10 +131,21 @@ function Tree({ tree: { seed, height, color, secondary, species }, day, model: s
   useEffect(() => {
     view?.render(model.seed ?? seed, model, day, snow)
   }, [seed, model, day, view, snow])
+  const revealed = ready || (view === null && fallbackReady)
+  useEffect(() => {
+    // Let the garland follow the same wave, after React has mounted its bulbs.
+    if (revealed) canvas.current.dispatchEvent(new CustomEvent('fir-ready', { bubbles: true }))
+  }, [revealed])
   return (
-    <div className="winter-fir" aria-hidden="true">
+    <div
+      className="winter-fir"
+      data-waiting={(!ready && !fallbackReady) || undefined}
+      aria-hidden="true"
+    >
       <canvas ref={canvas} hidden={view === null} />
-      {(view === null || (!ready && delayed)) && <Silhouette model={model} day={day} snow={snow} />}
+      {(view === null || (!ready && delayed)) && (
+        <Silhouette model={model} day={day} snow={snow} onPaint={() => setFallbackReady(true)} />
+      )}
       {(ready || delayed || view === null) &&
         model.bulbs.map(({ x, y, size, branch }, i) => (
           <i

@@ -1,0 +1,272 @@
+/* Temporary effects never occupy a hit target or a grid track of their own. */
+.collection .delivery,
+.reward .unwrap {
+  display: none;
+  pointer-events: none;
+}
+.reward.prize img {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collection .shelves [aria-pressed='true'] img,
+  .collection .filters img,
+  .collection .product > img,
+  .collection .wardrobe [aria-pressed='true'] img.ui-icon {
+    animation: shelf-turn 320ms ease-out;
+  }
+  .collection .search-toys:focus-within img {
+    animation: shelf-scan 300ms ease-out;
+  }
+  .collection .product {
+    position: relative;
+  }
+  .collection .product + .product > img {
+    animation-delay: 45ms;
+  }
+  .collection .product + .product + .product > img {
+    animation-delay: 90ms;
+  }
+  .collection .stock[data-sold] .coins img,
+  .item-detail .sale-choice .coins img {
+    animation: sale-flip 390ms ease-out;
+  }
+  html:not([data-motion='off']) .collection .delivery {
+    display: block;
+    position: absolute;
+    top: 28%;
+    left: 15px;
+    color: var(--gold);
+    font-size: 21px;
+    font-weight: 1000;
+    text-shadow:
+      0 2px 2px #221642,
+      0 0 4px #221642;
+    opacity: 0;
+    animation: supply-added 400ms ease-out;
+  }
+  /* A short fan, bounded even when the bag holds 500 separate ornaments. */
+  .collection .product-card:nth-child(-n + 9) {
+    --fan: 0deg;
+    --deal: 0ms;
+    --row: 0ms;
+    animation: shelf-deal 270ms cubic-bezier(0.22, 0.82, 0.32, 1.16) calc(var(--deal) + var(--row))
+      backwards;
+  }
+  .collection .product-card:nth-child(3n + 1):nth-child(-n + 9) {
+    --fan: 5deg;
+    --deal: 18ms;
+  }
+  .collection .product-card:nth-child(3n):nth-child(-n + 9) {
+    --fan: -5deg;
+    --deal: 36ms;
+  }
+  .collection .product-card:nth-child(n + 4):nth-child(-n + 6) {
+    --row: 35ms;
+  }
+  .collection .product-card:nth-child(n + 7):nth-child(-n + 9) {
+    --row: 70ms;
+  }
+  .collection .product-card:nth-child(-n + 9):focus {
+    animation: none;
+  }
+  .collection .fitting > img,
+  .item-detail .reward > :is(img, .bauble) {
+    transform-origin: 50% 12%;
+    animation: hang-preview 390ms ease-out;
+  }
+  .item-detail .sale-choice,
+  .collection details[open] p,
+  .collection .products + .stack {
+    animation: shelf-label 190ms ease-out;
+  }
+  @keyframes shelf-turn {
+    0% {
+      scale: 0.68;
+      rotate: -19deg;
+    }
+    55% {
+      scale: 1.12;
+      rotate: 8deg;
+    }
+  }
+  @keyframes shelf-scan {
+    40% {
+      translate: 4px -2px;
+      rotate: -18deg;
+      scale: 1.14;
+    }
+    75% {
+      translate: -2px 0;
+      rotate: 7deg;
+    }
+  }
+  @keyframes sale-flip {
+    45% {
+      transform: translateY(-9px) rotateY(180deg) scale(1.25);
+    }
+    100% {
+      transform: rotateY(360deg);
+    }
+  }
+  @keyframes supply-added {
+    0% {
+      opacity: 0;
+      transform: translateY(12px) scale(0.5);
+    }
+    32% {
+      opacity: 1;
+      transform: scale(1.2) rotate(8deg);
+    }
+    70% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-22px);
+    }
+  }
+  @keyframes shelf-deal {
+    from {
+      opacity: 0.4;
+      scale: 0.86;
+      translate: 0 10px;
+      rotate: var(--fan);
+    }
+  }
+  @keyframes hang-preview {
+    0% {
+      scale: 0.68;
+      rotate: -19deg;
+    }
+    42% {
+      scale: 1.06;
+      rotate: 10deg;
+    }
+    72% {
+      rotate: -4deg;
+    }
+  }
+  @keyframes shelf-label {
+    from {
+      opacity: 0.45;
+      translate: 0 6px;
+    }
+  }
+
+  /* Share the toy's grid cell, including the compact landscape layout. */
+  .prize-body .reward {
+    --shine: #a2e8ff;
+    --wait: 0ms;
+  }
+  .prize-body .reward[data-tier='rare'] {
+    --shine: #42abff;
+  }
+  .prize-body .reward[data-tier='epic'] {
+    --shine: #d37aff;
+  }
+  .prize-body .reward[data-tier='legendary'] {
+    --shine: #ffc340;
+  }
+  .prize-body .reward[data-cover] {
+    --wait: 280ms;
+  }
+  .prize-body .reward > :is(img, .bauble) {
+    grid-area: 1/1;
+    animation: prize-lift 500ms cubic-bezier(0.19, 0.7, 0.25, 1) var(--wait) backwards;
+  }
+  .prize-body .reward > h3 {
+    animation: shelf-label 230ms ease-out var(--wait) backwards;
+  }
+  .prize-body .reward > .rarity {
+    animation: shelf-turn 300ms ease-out calc(var(--wait) + 115ms) backwards;
+  }
+  html:not([data-motion='off']) .reward .unwrap {
+    display: block;
+    position: relative;
+    grid-area: 1/1;
+    align-self: stretch;
+    width: min(100%, 240px);
+  }
+  .game .prize-body .unwrap > img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: 24px;
+    height: 24px;
+    opacity: 0;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 5px var(--shine));
+    animation: prize-star 570ms ease-out calc(var(--wait) + 90ms);
+  }
+  .game .prize-body .unwrap > .wrap-cover {
+    width: auto;
+    height: 100%;
+    animation: prize-unbox 365ms ease-out;
+  }
+  .unwrap .star-left {
+    --x: -72px;
+    --y: -25px;
+  }
+  .unwrap .star-right {
+    --x: 72px;
+    --y: 16px;
+  }
+  .unwrap .star-high {
+    --x: 59px;
+    --y: -39px;
+  }
+  .unwrap .star-low {
+    --x: -62px;
+    --y: 31px;
+  }
+  @keyframes prize-star {
+    0% {
+      opacity: 0;
+      transform: rotate(-60deg) scale(0.15);
+    }
+    42% {
+      opacity: 1;
+      transform: translate(var(--x), var(--y)) rotate(12deg) scale(1.15);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--x), calc(var(--y) - 13px)) rotate(70deg) scale(0.25);
+    }
+  }
+  @keyframes prize-unbox {
+    0% {
+      opacity: 1;
+      transform: scale(0.75) rotate(-8deg);
+    }
+    32% {
+      transform: rotate(9deg);
+    }
+    52% {
+      transform: rotate(-9deg);
+    }
+    74% {
+      opacity: 1;
+      transform: translateY(5px) scale(1.06, 0.87);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-6px) scale(1.16);
+    }
+  }
+  @keyframes prize-lift {
+    0% {
+      opacity: 0;
+      transform: translateY(17px) rotate(-24deg) scale(0.2);
+    }
+    43% {
+      opacity: 1;
+      transform: translateY(-7px) rotate(8deg) scale(1.12);
+      filter: drop-shadow(0 0 15px var(--shine));
+    }
+    72% {
+      transform: translateY(2px) rotate(-4deg) scale(0.96);
+    }
+  }
+}

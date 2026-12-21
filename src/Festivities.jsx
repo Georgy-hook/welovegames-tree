@@ -1,0 +1,222 @@
+import React, { useEffect, useRef, useLayoutEffect } from 'react'
+import { motionAllowed } from './motion'
+import { hud } from './session'
+
+// Crossfade the previous, already decoded panorama only after the new one
+// is ready. Keep the input targets and the live 3D canvas in place.
+export function Scenery({ day }) {
+  const sky = useRef(null)
+  const last = useRef(day)
+  useLayoutEffect(() => {
+    const prior = last.current
+    last.current = day
+    const node = sky.current
+    if (prior === day || !motionAllowed() || !node.animate) return
+    const narrow = matchMedia('(max-aspect-ratio: 2/3)').matches
+    const source = (light) => hud((light ? 'day' : 'night') + (narrow ? '' : '-wide'))
+    const image = new Image()
+    node.style.backgroundImage = 'url(' + source(prior) + ')'
+    image.src = source(day)
+    let active = true,
+      animation
+    function clear() {
+      active = false
+      animation?.cancel()
+      node.style.removeProperty('background-image')
+      clearTimeout(limit)
+    }
+    const limit = setTimeout(clear, 2000)
+    image.decode().then(
+      () => {
+        if (!active) return
+        if (!motionAllowed()) return clear()
+        animation = node.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 560,
+          easing: 'ease-in-out',
+          fill: 'forwards',
+        })
+        animation.finished.then(clear, () => {
+          if (active) clear()
+        })
+      },
+      () => {
+        if (active) clear()
+      },
+    )
+    return clear
+  }, [day])
+  return <div ref={sky} aria-hidden="true" className="old-sky" />
+}
+
+// Two distances, a single small existing snowflake, compositor-only movement.
+export const Snowfall = React.memo(function Snowfall({ intensity, paused }) {
+  return (
+    <div className="falling-snow" data-still={paused || undefined} aria-hidden="true">
+      {Array.from({ length: Math.round(6 + intensity * 16) }, (_, i) => (
+        <img key={i} alt="" draggable="false" fetchPriority="low" src={hud('snow')} />
+      ))}
+    </div>
+  )
+})
+
+function center(node, y = 0.5) {
+  const r = node?.getBoundingClientRect()
+  if (!r?.width || !r.height) return null
+  return { x: r.x + r.width / 2, y: r.y + r.height * y }
+}
+
+// A single reward can replace the previous flight. The game never waits for it.
+function transfer(host, name, from, to, count) {
+  if (!host || !from || !to || !motionAllowed() || !host.animate) return
+  host.replaceChildren()
+  const leaf = name === 'leaf'
+  const width = leaf ? 44 : 28
+  const distance = Math.hypot(to.x - from.x, to.y - from.y)
+  if (distance < 22) return
+  const duration = leaf ? 385 : Math.min(540, 320 + distance * 0.32)
+  for (let i = 0; i < count; i++) {
+    const token = new Image(width, width)
+    token.src = hud(name)
+    token.alt = ''
+    token.draggable = false
+    host.append(token)
+    // Sample a ballistic path using the current source and destination on screen.
+    const rise = leaf ? Math.min(64, distance * 0.34) : Math.min(50, distance * 0.16) + i * 4
+    const frames = []
+    for (let j = 0; j <= 24; j++) {
+      const progress = j / 24
+      const lift = 4 * progress * (1 - progress)
+      const x = from.x + (to.x - from.x) * progress - width / 2 + (leaf ? -32 : (i - 1) * 21) * lift
+      const y = from.y + (to.y - from.y) * progress - width / 2 - rise * lift
+      const spin = leaf
+        ? 'rotateZ(' + (-26 + progress * 60) + 'deg)'
+        : 'rotateY(' + progress * 540 + 'deg)'
+      const size = (leaf ? 0.58 : 0.62) + lift * 0.63
+      frames.push({
+        transform:
+          'translate3d(' + x + 'px,' + y + 'px,0) perspective(220px) ' + spin + ' scale(' + size + ')',
+        opacity: Math.min(1, progress * 8, (1 - progress) * 5),
+      })
+    }
+    const anim = token.animate(frames, { duration, delay: i * 58, fill: 'both' })
+    const release = () => token.remove()
+    anim.finished.then(release, release)
+  }
+}
+
+export function useFestivities(me, reduced) {
+  const flights = useRef(null)
+  const last = useRef(null)
+  const previous = useRef(me?.coins)
+  function capture(event) {
+    if (reduced) return
+    const button = event.target.closest('button')
+    if (button && button.closest('.shade') && !button.closest('.wg-games')) {
+      last.current = {
+        point: center(button.querySelector('.coins img') || button),
+        at: performance.now(),
+      }
+    }
+  }
+  // Hand the actual ornament from the open reward to the preview at its
+  // chosen branch. A gesture cancels the effect before the player moves it.
+  function pickUp() {
+    if (!motionAllowed()) return
+    const game = flights.current?.parentElement
+    const reward = game?.querySelector('.shade .reward > :is(img,.bauble)')
+    const from = center(reward)
+    if (!from || from.y < 0 || from.y > innerHeight) return
+    requestAnimationFrame(() => {
+      const preview = game.querySelector('.view .hanging.preview')
+      if (!preview?.animate || !motionAllowed()) return
+      const to = center(preview)
+      if (!to) return
+      const dx = from.x - to.x,
+        dy = from.y - to.y
+      const flight = preview.animate(
+        [
+          { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(2.2)' },
+          {
+            transform: 'translate(' + dx * 0.46 + 'px,' + (dy * 0.46 - 30) + 'px) scale(1.48)',
+            offset: 0.42,
+          },
+          { transform: 'translate(0,3px) scale(.96)', offset: 0.83 },
+          { transform: 'none' },
+        ],
+        { duration: 365, easing: 'ease-out' },
+      )
+      const stop = () => flight.cancel()
+      const clear = () => {
+        document.removeEventListener('keydown', stop, true)
+        document.removeEventListener('pointerdown', stop, true)
+      }
+      document.addEventListener('keydown', stop, true)
+      document.addEventListener('pointerdown', stop, true)
+      flight.finished.then(clear, clear)
+    })
+  }
+  function feed() {
+    const parent = flights.current?.parentElement
+    if (!parent || !motionAllowed()) return
+    transfer(
+      flights.current,
+      'leaf',
+      center(parent.querySelector('.actions .emerald img')),
+      center(parent.querySelector('.view'), 0.8),
+      1,
+    )
+  }
+  useLayoutEffect(() => {
+    const balance = me?.coins,
+      prior = previous.current
+    previous.current = balance
+    const host = flights.current
+    if (reduced) host?.replaceChildren()
+    if (!host || prior == null || balance == null || balance === prior || reduced || !motionAllowed())
+      return
+    const game = host.parentElement
+    const purse = game.querySelector('.purse .coins img')
+    const wallet = game.querySelector('.collection > .spread .coins img, .studio-balance .coins img')
+    const shop = wallet?.closest('.dialog')
+    const pos = center(wallet)
+    const visible = pos && shop && shop.contains(document.elementFromPoint(pos.x, pos.y))
+    const target = visible ? wallet : purse
+    const action = last.current
+    last.current = null
+    const earn = balance > prior
+    const gameResult = game.querySelector('.modal-games .wg-center')
+    const press = action && performance.now() - action.at < 2200 ? action.point : null
+    const other =
+      center(gameResult) ||
+      press ||
+      center(game.querySelector('.shade .dialog') || game.querySelector('.view'), 0.56)
+    const coin = center(target)
+    transfer(
+      host,
+      'coin',
+      earn ? other : coin,
+      earn ? coin : other,
+      Math.min(3, Math.abs(balance - prior)),
+    )
+    target?.animate?.(
+      [
+        { transform: 'scale(1)' },
+        { transform: 'scale(1.34) rotate(-17deg)' },
+        { transform: 'scale(1)' },
+      ],
+      { duration: 300, delay: earn ? 360 : 0, easing: 'ease-out' },
+    )
+  }, [me?.coins, reduced])
+  useEffect(() => {
+    function clear() {
+      flights.current?.replaceChildren()
+    }
+    window.addEventListener('resize', clear)
+    document.addEventListener('visibilitychange', clear)
+    return () => {
+      window.removeEventListener('resize', clear)
+      document.removeEventListener('visibilitychange', clear)
+    }
+  }, [])
+  return { flights, capture, feed, pickUp }
+}

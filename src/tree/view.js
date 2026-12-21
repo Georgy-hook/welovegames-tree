@@ -1,3 +1,4 @@
+import { motionAllowed } from '../motion.js'
 import { branchCapacity as capacity, growthFrame } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
@@ -208,6 +209,9 @@ export class WinterFir extends Tree {
         uniforms: {
           // Each canvas owns a GPU texture but shares the decoded image.
           pineMap: { value: getLeafTexture()?.clone() },
+          wave: { value: new THREE.Vector4(0, 0, 0, 0) },
+          glint: { value: new THREE.Color() },
+          touchPoint: { value: new THREE.Vector2() },
           accumulation: { value: 0 },
           daylight: { value: 0 },
           snow: { value: new THREE.Color() },
@@ -382,67 +386,149 @@ export function createView(canvas, context, onError, onReady) {
     })
     .catch(onError)
 
-  // Skip idle frames and coalesce multiple feeds. Interrupting a transition
-  // (new tree, resize, snow slider) cannot leave the buffer half grown.
-  let growing = false
+  // Only one transient runs per canvas. Inputs coalesce before a frame,
+  // and a newer model always starts from the last committed geometry.
+  const plant = canvas.closest('.plant')
+  const portrait = !!canvas.closest('.fir-portrait')
+  let dayMode,
+    transition,
+    lastSharedWave = -Infinity
+  function settle() {
+    if (!transition) return
+    if (transition.grow) fir.extend(fir.prior)
+    fir.leavesMesh.material.uniforms.wave.value.setScalar(0)
+    transition = null
+  }
+
   function schedule() {
     cancelAnimationFrame(frame)
-    frame = requestAnimationFrame((now) => {
-      try {
+    if (!disposed && !document.hidden) frame = requestAnimationFrame(step)
+  }
+
+  function step(now) {
+    if (disposed || document.hidden) return
+    try {
+      if (pending) {
+        const ongoing = transition
+        settle()
         const previous = fir.prior
-        const [seed, model] = pending
-        const animate =
-          previous &&
-          previous.seed === seed &&
-          previous.profile === model.profile &&
-          previous.height < model.height &&
-          model.height <= 1760 &&
-          model.height - previous.height <= 50 &&
-          !document.hidden &&
-          !matchMedia('(prefers-reduced-motion: reduce)').matches
-        if (growing) fir.extend(previous)
-        growing = false
+        const [seed, model, day] = pending
         fir.build(...pending)
         pending = null
-        if (animate) {
-          growing = true
-          let last = -Infinity
-          const step = (stamp) => {
-            if (disposed || !growing) return
-            try {
-              const t = Math.min(1, (stamp - now) / 480)
-              if (t >= 1 || stamp - last >= 1000 / 30 - 1) {
-                last = stamp
-                fir.extend(growthFrame(previous, model, 1 - (1 - t) ** 2))
-                redraw(true)
-              }
-              if (t < 1) frame = requestAnimationFrame(step)
-              else growing = false
-            } catch (error) {
-              console.error(error)
-              onError()
+        const changed = !previous || previous.seed !== seed || previous.profile !== model.profile
+        const heightChange = changed ? 0 : model.height - previous.height
+        const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= 1760
+        const lightingChange = !changed && dayMode !== day
+        dayMode = day
+        if (motionAllowed() && (changed || previous !== model || lightingChange)) {
+          const collective =
+            !changed &&
+            !lightingChange &&
+            heightChange > 0 &&
+            plant?.closest('.view')?.dataset.view === 'world'
+          // A busy room can send another growth snapshot before the light
+          // reaches the star. Update geometry immediately, finish that sweep.
+          if (collective && now - lastSharedWave < 1500) {
+            if (ongoing) transition = { ...ongoing, grow: null }
+          } else {
+            if (collective) lastSharedWave = now
+            transition = {
+              duration: portrait ? (changed ? 770 : 515) : changed ? 1100 : grow ? 860 : 680,
+              grow: grow ? previous : null,
+              reverse: lightingChange ? !day : heightChange < 0,
+              power: grow ? 0.93 : lightingChange ? 0.51 : 0.71,
+              flex: grow ? 0.125 : lightingChange ? 0 : 0.055,
+              color: grow ? 0xffc965 : day ? 0xffe6a3 : 0x78edff,
             }
           }
-          step(now)
-        } else redraw(true)
+        }
+      }
+      const effect = transition
+      if (effect) {
+        effect.start ??= now
+        const elapsed = now - effect.start
+        if (elapsed >= effect.duration || !motionAllowed()) {
+          settle()
+        } else {
+          // Limit the full-resolution pass, particularly on high-DPI phones.
+          if (now - effect.last < 1000 / 30 - 1) {
+            frame = requestAnimationFrame(step)
+            return
+          }
+          effect.last = now
+          const t = elapsed / effect.duration
+          if (effect.grow) {
+            const progress = Math.min(1, elapsed / 480)
+            fir.extend(growthFrame(effect.grow, fir.prior, 1 - (1 - progress) ** 2))
+            if (progress === 1) effect.grow = null
+          }
+          const { wave, glint } = fir.leavesMesh.material.uniforms
+          glint.value.setHex(effect.color)
+          const strength = Math.min(1, (1 - t) * (effect.tap ? 1.5 : 6))
+          const front = effect.tap ? t * 38 : (effect.reverse ? 1 - t : t) * 124 - 10
+          wave.value.set(front, strength * effect.power, strength * effect.flex, effect.tap ? 1 : 0)
+          frame = requestAnimationFrame(step)
+        }
+      }
+      const first = !lastHeight
+      redraw(true)
+      if (first) {
         observer.observe(canvas)
         onReady()
-      } catch (error) {
-        console.error(error)
-        onError()
+        // Don't spend the reveal compiling shaders on a cold context.
+        if (transition) transition.start = performance.now()
       }
-    })
+    } catch (error) {
+      console.error(error)
+      onError()
+    }
   }
+
+  function ripple(event) {
+    if (
+      !fir.prior ||
+      pending ||
+      transition?.grow ||
+      !motionAllowed() ||
+      event.target !== plant ||
+      !event.detail ||
+      plant.hasAttribute('data-panning')
+    )
+      return
+    const box = canvas.getBoundingClientRect()
+    if (!box.width || !box.height) return
+    const x = ((event.clientX - box.left) / box.width - 0.5) * 80
+    const y = ((box.bottom - event.clientY) / box.height) * 100
+    if (y < 6 || y > 94 || Math.abs(x) > 40 - y * 0.32) return
+    fir.leavesMesh.material.uniforms.touchPoint.value.set(x, y)
+    transition = { tap: true, duration: 580, power: 0.7, flex: -0.16, color: 0x9feaff }
+    schedule()
+  }
+
+  function visibility() {
+    cancelAnimationFrame(frame)
+    if (document.hidden) {
+      // No offscreen draws. Settle on the first visible frame.
+      if (transition) transition.duration = 0
+      clearTimeout(resizeTimer)
+    } else if (loaded && (transition || pending)) schedule()
+    else if (fir.prior) redraw(false)
+  }
+  document.addEventListener('visibilitychange', visibility)
+  plant?.addEventListener('click', ripple)
   // CSS animates the camera over multiple frames. Let the existing texture
   // scale during the transition and reallocate the GL buffer once it settles.
   let resizeTimer
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
-      if (!disposed) redraw(false)
+      if (!disposed && !document.hidden) redraw(false)
     }, 100)
   })
   function redraw(force) {
+    // While the camera is zooming, leave resizing to the debounced observer.
+    // Reading layout and reallocating a multisampled buffer per frame is costly.
+    if (force && lastHeight) return renderer.render(scene, camera)
     const h = Math.min(2048, Math.max(512, Math.round(canvas.clientHeight * devicePixelRatio * 1.2)))
     if (!force && h === lastHeight) return
     if (h !== lastHeight) renderer.setSize(Math.round(0.8 * h), h, false)
@@ -457,6 +543,8 @@ export function createView(canvas, context, onError, onReady) {
     },
     dispose() {
       cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', visibility)
+      plant?.removeEventListener('click', ripple)
       observer.disconnect()
       clearTimeout(resizeTimer)
       disposed = true

@@ -1,0 +1,140 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep the guide controls stationary and turn only the new page. */
+  .guide-pages .guide {
+    animation: guide-turn 390ms cubic-bezier(0.16, 0.76, 0.22, 1);
+  }
+  .guide-pages .guide-copy h3,
+  .guide-pages .guide-copy p {
+    animation: guide-line 290ms ease-out backwards;
+  }
+  .guide-pages .guide-copy p {
+    animation-delay: 65ms;
+  }
+  .guide-pages .guide-actions small,
+  .chat-body .chat-dot,
+  .studio-choice .choice-tick {
+    animation: player-stamp 320ms ease-out;
+  }
+
+  .chat-body .chat-msg[data-arriving] {
+    transform-origin: bottom left;
+    animation: chat-arrival 280ms ease-out;
+  }
+  .chat-body .chat-msg.mine[data-arriving] {
+    transform-origin: bottom right;
+  }
+  .chat-body:has(.chat-msg.mine[data-arriving]) .chat-form .btn svg {
+    animation: chat-launch 260ms ease-in-out;
+  }
+  .chat-body .chat-latest svg,
+  .chat-body .emote-grid,
+  .photo-crop .photo-crop-tools,
+  .studio-review {
+    animation: player-rise 240ms ease-out;
+  }
+  .chat-body .chat-emotes[aria-expanded='true'] img,
+  .studio-tabs [aria-pressed='true'] img,
+  .account-form .open-studio:is(:hover, :focus-visible) img {
+    animation: player-tilt 420ms ease-out;
+  }
+
+  /* Preview layers are keyed independently so trying ink leaves the portrait still. */
+  :is(.account-form, .studio-preview) .look-scene {
+    animation: profile-pan 630ms ease-out;
+  }
+  :is(.account-form, .studio-preview) .look-face {
+    animation: profile-bounce 440ms cubic-bezier(0.18, 0.79, 0.27, 1);
+  }
+  :is(.account-form, .studio-preview) .look-ring {
+    animation: profile-frame 520ms cubic-bezier(0.2, 0.82, 0.22, 1);
+  }
+  :is(.account-form, .studio-preview) .look-sign {
+    animation: player-rise 290ms ease-out;
+  }
+  :is(.account-form, .studio-preview) .look-badge {
+    animation: player-stamp 370ms 70ms ease-out backwards;
+  }
+  @keyframes guide-turn {
+    from {
+      opacity: 0.4;
+      transform: perspective(660px) rotateY(calc(var(--turn) * 21deg)) scale(0.89);
+    }
+    68% {
+      transform: perspective(660px) rotateY(calc(var(--turn) * -2deg)) scale(0.99);
+    }
+  }
+  @keyframes guide-line {
+    from {
+      opacity: 0.2;
+      transform: translateX(calc(var(--turn) * 9px));
+    }
+  }
+  @keyframes chat-arrival {
+    from {
+      opacity: 0.25;
+      transform: scale(0.86);
+    }
+    65% {
+      opacity: 1;
+      transform: scale(1.012);
+    }
+  }
+  @keyframes chat-launch {
+    18% {
+      transform: translate(-2px, 2px) rotate(-12deg);
+    }
+    51% {
+      transform: translate(11px, -11px) scale(0.5);
+      opacity: 0;
+    }
+    52% {
+      transform: translate(-8px, 8px) scale(0.5);
+      opacity: 0;
+    }
+  }
+  @keyframes player-rise {
+    from {
+      opacity: 0.35;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes player-stamp {
+    from {
+      transform: scale(0.35) rotate(-16deg);
+    }
+    58% {
+      transform: scale(1.16) rotate(6deg);
+    }
+  }
+  @keyframes player-tilt {
+    26% {
+      transform: rotate(-15deg) scale(1.12);
+    }
+    60% {
+      transform: rotate(9deg) scale(1.06);
+    }
+  }
+  @keyframes profile-pan {
+    from {
+      transform: scale(1.16) translateX(-4%);
+      opacity: 0.52;
+    }
+  }
+  @keyframes profile-bounce {
+    from {
+      transform: translateY(12%) rotate(-12deg) scale(0.65);
+    }
+    60% {
+      transform: rotate(4deg) scale(1.06);
+    }
+  }
+  @keyframes profile-frame {
+    from {
+      transform: rotate(-46deg) scale(1.25);
+      opacity: 0.2;
+    }
+    70% {
+      transform: rotate(4deg) scale(0.96);
+    }
+  }
+}

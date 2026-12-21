@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useLayoutEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, ExternalLink, Code2, Copy, Check } from 'lucide-react'
-import { art } from './session'
+import { art, hud } from './session'
+import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
 
 export function Modal({ title, close, kind, t, children }) {
@@ -8,10 +9,42 @@ export function Modal({ title, close, kind, t, children }) {
   const latest = useRef(close)
   latest.current = close
   const down = useRef(false)
-  function dismiss() {
+  const leaving = useRef(false)
+  function dismiss(event) {
     const el = box.current
     if (!el || el.querySelector(':is(.studio,.account-form)[aria-busy=true]')) return
-    if (el.dispatchEvent(new Event('cancel', { cancelable: true }))) latest.current()
+    if (leaving.current || !el.dispatchEvent(new Event('cancel', { cancelable: true }))) return
+    // Navigation and keyboard dismissal are synchronous. A tap can finish the
+    // return stroke, without keeping an extra copy of a live form or game.
+    if (
+      !motionAllowed() ||
+      !el.animate ||
+      !event?.detail ||
+      event.type !== 'click' ||
+      el.querySelector('.wg-round')
+    ) {
+      latest.current()
+      return
+    }
+    const shade = el.parentElement
+    const origin = getComputedStyle(el).transform
+    const fade = shade.animate([{ opacity: getComputedStyle(shade).opacity }, { opacity: 0 }], {
+      duration: 120,
+      easing: 'ease-in',
+      fill: 'forwards',
+    })
+    el.animate([{ transform: origin }, { transform: 'translateY(12px) scale(.93)' }], {
+      duration: 120,
+      easing: 'ease-in',
+      fill: 'forwards',
+    })
+    leaving.current = true
+    el.inert = true
+    shade.dataset.leaving = ''
+    const finish = () => {
+      if (el.isConnected && leaving.current) latest.current()
+    }
+    fade.finished.then(finish, finish)
   }
   useLayoutEffect(() => {
     const el = box.current
@@ -19,6 +52,15 @@ export function Modal({ title, close, kind, t, children }) {
     const host = shade.parentElement
     const before = document.activeElement
     const hidden = new Set()
+    if (motionAllowed() && host.contains(before) && before.matches('button,a')) {
+      const r = before.getBoundingClientRect()
+      const x = (r.x + r.width / 2) / window.innerWidth - 0.5
+      const y = (r.y + r.height / 2) / window.innerHeight - 0.5
+      el.style.transformOrigin = 50 + x * 64 + '% ' + (50 + y * 64) + '%'
+      el.style.setProperty('--launch-x', x * 52 + 'px')
+      el.style.setProperty('--launch-y', y * 52 + 'px')
+      el.style.setProperty('--launch-tilt', -x * 14 + 'deg')
+    }
     function isolate() {
       for (const node of host.children) {
         if (node === shade || node.inert || node.matches('.toast,.offline')) continue
@@ -35,6 +77,10 @@ export function Modal({ title, close, kind, t, children }) {
     const observer = new MutationObserver(isolate)
     observer.observe(host, { childList: true })
     function key(e) {
+      if (leaving.current) {
+        if (e.key === 'Tab' || e.key === 'Escape') e.preventDefault()
+        return
+      }
       if (e.defaultPrevented || e.isComposing) return
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -67,6 +113,7 @@ export function Modal({ title, close, kind, t, children }) {
     document.addEventListener('keydown', key)
     document.addEventListener('wlg:back', dismiss)
     return () => {
+      leaving.current = false
       document.removeEventListener('keydown', key)
       document.removeEventListener('wlg:back', dismiss)
       observer.disconnect()
@@ -86,7 +133,7 @@ export function Modal({ title, close, kind, t, children }) {
           down.current &&
           !box.current?.querySelector('.wg-round,.photo-crop')
         )
-          dismiss()
+          dismiss(e)
         down.current = false
       }}
     >
@@ -101,7 +148,7 @@ export function Modal({ title, close, kind, t, children }) {
         <header className="spread">
           <h2 id="modalHeading">{title}</h2>
           <button type="button" className="close" onClick={dismiss} aria-label={t('Закрыть', 'Close')}>
-            <img alt="" src={art('close')} />
+            <img alt="" src={hud('close')} />
           </button>
         </header>
         {children}
@@ -218,6 +265,21 @@ export function Menu({ ctx }) {
           </button>
         </div>
         <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
+        <button
+          type="button"
+          className="motion-switch"
+          data-motion-toggle
+          aria-pressed={!ctx.reduced}
+          disabled={ctx.systemReduced}
+          onClick={ctx.toggleMotion}
+        >
+          <img alt="" src={hud('snow')} />
+          <span>
+            {t('Анимации', 'Animations')}
+            {ctx.systemReduced && <small>{t('Отключены в системе', 'Off in system settings')}</small>}
+          </span>
+          <i aria-hidden="true" />
+        </button>
       </div>
       <nav className="menulist" aria-label={t('Разделы игры', 'Game menu')}>
         <Share ctx={ctx} />

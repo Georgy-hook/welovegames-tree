@@ -6,6 +6,7 @@ import { Board } from './Board'
 import { PadSwitch } from './PadSwitch'
 import Snake from './Snake'
 import './games.css'
+import './motion.css'
 
 // A reopened modal can receive the previous round's last packet on the same socket.
 let requestSequence = 0
@@ -285,7 +286,7 @@ function Result({ g, t, online, play }) {
   }[g.result]
   const icon = g.result === 'win' ? 'cup' : g.result === 'crash' ? 'snake-head' : 'snow'
   return (
-    <div className="wg-center" role="status">
+    <div className="wg-center" role="status" data-result={g.result}>
       <img alt="" width="68" height="68" src={'/art/' + icon + '.webp'} />
       <strong>{title}</strong>
       {g.cards && (
@@ -340,6 +341,7 @@ function Memory({ g, move, t, faces, pad }) {
         t={t}
         pad={pad}
         className="wg-grid wg-memory"
+        data-blocked={g.blocked || undefined}
         aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
       >
         {g.cards.map((v, i) => (
@@ -383,7 +385,7 @@ function Memory({ g, move, t, faces, pad }) {
 function Search({ g, t }) {
   const left = useTime(g.end)
   return (
-    <div className="wg-center" role="status">
+    <div className="wg-center wg-search" role="status">
       <img alt="" width="56" height="56" src="/art/find.webp" />
       <strong>{t('Ищем соперника…', 'Finding a rival…')}</strong>
       <span>
@@ -422,7 +424,7 @@ function Duel({ g, move, t, pad }) {
     <>
       <div className="wg-score">
         <span>{t('Вы', 'You')}</span>
-        <b>
+        <b key={g.mine + g.theirs} data-scored={g.mine + g.theirs > 0 || undefined}>
           {g.mine} ∶ {g.theirs}
         </b>
         <span title={g.rival || undefined}>{g.rival || t('Бот', 'Bot')}</span>
@@ -455,7 +457,7 @@ function Duel({ g, move, t, pad }) {
           </button>
         ))}
       </Board>
-      <p className="wg-feedback" aria-live="polite" aria-atomic="true">
+      <p className="wg-feedback" data-miss={g.missed || undefined} aria-live="polite" aria-atomic="true">
         {g.turn}/12 ·{' '}
         {g.missed
           ? t('Мимо!', 'Miss!')

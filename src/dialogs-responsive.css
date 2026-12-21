@@ -44,7 +44,7 @@
 .modal-menu .menulist > * {
   min-width: 0;
 }
-.modal-menu .wg-pad-switch img {
+.modal-menu :is(.wg-pad-switch, .motion-switch) img {
   max-width: 38px;
   max-height: 38px;
 }
