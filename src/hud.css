@@ -601,19 +601,6 @@
   }
 }
 
-/* Scale the glow with the crown so individual lights stay visible on small screens. */
-.game .winter-fir {
-  container-type: inline-size;
-}
-.game .winter-bulb {
-  box-shadow:
-    0 0 min(0.45cqw, 2px) min(0.22cqw, 1px) #fff689,
-    0 0 min(1.35cqw, 6px) min(0.67cqw, 3px) #ff9900,
-    0 0 min(3.8cqw, 17px) min(1.56cqw, 7px) #ff810088;
-}
-.game .view .preview {
-  width: clamp(20px, 11%, 70px);
-}
 .game .chat-dock:focus-within {
   bottom: max(
     calc(var(--safe-bottom) + 23px),

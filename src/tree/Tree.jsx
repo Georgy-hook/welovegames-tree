@@ -2,23 +2,39 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import pine from '../../node_modules/@dgreenheck/ez-tree/src/lib/assets/leaves/pine_color.png'
 import { growth } from './growth'
+import { snowAmount, snowExposure } from './needles'
 import './tree.css'
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
 
-export const Silhouette = React.memo(function Silhouette({ model, day }) {
-  const boughs = [...model.branches].sort((a, b) => Math.cos(a.yaw) - Math.cos(b.yaw))
+export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0 }) {
+  // Shared previews need only the pine asset. Reserve shadow filtering for
+  // the full-size fallback when WebGL is unavailable.
+  const amount = snowAmount(snow)
+  const snowy = amount > 0
+  const boughs = useMemo(() => {
+    const exposure = snowy ? snowExposure(model.branches) : null
+    return model.branches
+      .map((b, id) => ({ ...b, id, exposure: exposure?.[id] ?? 0 }))
+      .sort((a, b) => Math.cos(a.yaw) - Math.cos(b.yaw))
+  }, [model, snowy])
   return (
     <>
       <i className="winter-trunk" />
-      {boughs.map(({ yaw, pitch, length, needles, origin, tint }, i) => {
+      {boughs.map(({ yaw, pitch, length, needles, origin, tint, id, exposure }) => {
         const x = Math.sin(yaw) * Math.sin(pitch),
           up = Math.cos(pitch)
         const width = (length + needles) * (pitch < 1 ? 1.1 : 0.72 + 0.19 * Math.abs(x))
         const h = (length + needles * 0.78) * Math.max(0.39, Math.hypot(x, up))
+        const angle = Math.atan2(x, up)
+        const depth = amount * exposure * 2
+        const frost =
+          depth > 0.3
+            ? ` drop-shadow(${-Math.sin(angle) * depth}cqw ${-Math.cos(angle) * depth}cqw 0 ${day ? '#e1f4ff' : '#b5d5ff'})`
+            : ''
         return (
           <img
-            key={i}
+            key={id}
             alt=""
             src={pine}
             style={{
@@ -28,13 +44,14 @@ export const Silhouette = React.memo(function Silhouette({ model, day }) {
               width: width * 1.25 + '%',
               height: h + '%',
               transformOrigin: 'bottom center',
-              transform: 'rotate(' + Math.atan2(x, up) + 'rad)',
+              transform: 'rotate(' + angle + 'rad)',
               filter:
                 'hue-rotate(' +
-                filters[tint] +
+                (filters[tint] ?? filters.green) +
                 'deg) brightness(' +
-                (0.78 + 0.17 * Math.cos(yaw) + (day ? 0.19 : 0)) +
-                ')',
+                (0.64 + 0.27 * Math.cos(yaw) + (day ? 0.22 : 0)) +
+                ')' +
+                frost,
             }}
           />
         )
@@ -43,15 +60,15 @@ export const Silhouette = React.memo(function Silhouette({ model, day }) {
   )
 })
 
-function Tree({ tree: { seed, height, color, secondary, species }, day }) {
+function Tree({ tree: { seed, height, color, secondary, species }, day, model: supplied, snow = 0.62 }) {
   preload(pine, { as: 'image', fetchPriority: 'high' })
   const canvas = useRef(null)
   const [delayed, setDelayed] = useState(false)
   const [view, setView] = useState()
   const [ready, setReady] = useState(false)
   const model = useMemo(
-    () => growth({ seed, height, color, secondary, species }),
-    [seed, height, color, secondary, species],
+    () => supplied ?? growth({ seed, height, color, secondary, species }),
+    [supplied, seed, height, color, secondary, species],
   )
   useEffect(() => {
     let disposed = false,
@@ -101,15 +118,20 @@ function Tree({ tree: { seed, height, color, secondary, species }, day }) {
     }
   }, [])
   useEffect(() => {
-    view?.render(seed, model, day)
-  }, [seed, model, day, view])
+    view?.render(model.seed ?? seed, model, day, snow)
+  }, [seed, model, day, view, snow])
   return (
     <div className="winter-fir" aria-hidden="true">
       <canvas ref={canvas} hidden={view === null} />
-      {(view === null || (!ready && delayed)) && <Silhouette model={model} day={day} />}
-      {model.bulbs.map(({ x, y, size }, i) => (
-        <i className="winter-bulb" key={i} style={{ left: x + '%', top: y + '%', width: size + '%' }} />
-      ))}
+      {(view === null || (!ready && delayed)) && <Silhouette model={model} day={day} snow={snow} />}
+      {(ready || delayed || view === null) &&
+        model.bulbs.map(({ x, y, size, branch }, i) => (
+          <i
+            className="winter-bulb"
+            key={branch ?? i}
+            style={{ left: x + '%', top: y + '%', width: size + '%' }}
+          />
+        ))}
     </div>
   )
 }
@@ -118,5 +140,8 @@ const appearance = ['seed', 'height', 'color', 'secondary', 'species']
 export default React.memo(
   Tree,
   (previous, next) =>
-    previous.day === next.day && appearance.every((key) => previous.tree[key] === next.tree[key]),
+    previous.model === next.model &&
+    previous.snow === next.snow &&
+    previous.day === next.day &&
+    appearance.every((key) => previous.tree[key] === next.tree[key]),
 )

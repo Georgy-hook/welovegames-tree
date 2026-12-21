@@ -1,65 +1,119 @@
 import { anchor, reach } from './attachments.js'
+import { growth } from './growth.js'
+import { distance2, growthTargets, seats, inside } from './perches.js'
 
-// Positions remain in tree space, independent of screen, camera and zoom. Store
-// coordinates are never altered when resolving overlaps in existing collections.
-const distance2 = (a, b) => ((a.x - b.x) * 0.8) ** 2 + (a.y - b.y) ** 2
-const inside = ({ x, y }) => y >= 0.17 && y <= 0.87 && Math.abs(x - 0.5) <= reach(y)
-export function arrange(items, height, selected) {
-  const hanging = items.filter((item) => item.x != null)
-  const count = hanging.length + (selected && !hanging.some((item) => item.id === selected.id) ? 1 : 0)
-  const diameter = Math.min(11, 54 / Math.sqrt(Math.max(1, count)))
-  const gap = diameter * 0.008
-  const gap2 = gap * gap
+function closest(options, point, allowed) {
+  let best,
+    score = Infinity
+  for (const option of options) {
+    const d = distance2(option, point)
+    if (d < score && (!allowed || allowed(option))) {
+      best = option
+      score = d
+      if (score === 0) break
+    }
+  }
+  return best
+}
+
+// Reuse the same free list throughout a drag. A move releases its old
+// footprint only after the other decorations have found their places.
+function pack(hanging, targets, selected, options, diameter, legacy) {
+  // 80% width, plus room for independent sway of 5% per bauble.
+  const gap2 = (diameter * 0.0089) ** 2
   const occupied = []
-  let spaces
-  function newSpaces() {
-    // Stagger the rows to use the whole triangular crown on a crowded tree.
-    const options = []
-    for (let row = 0; row * gap * 0.87 <= 0.7; row++) {
-      const y = 0.87 - row * gap * 0.87
-      const step = gap / 0.8
-      const offset = row % 2 ? 0.5 : 0
-      const n = Math.floor(reach(y) / step + offset)
-      for (let j = -n; j <= n; j++) {
-        const point = { x: 0.5 + (j + offset) * step, y }
-        if (inside(point) && !occupied.some((b) => distance2(point, b) < gap2 * 0.999))
-          options.push(point)
-      }
-    }
-    return options
-  }
-  function nearest(point, allowed) {
-    if (!occupied.some((b) => distance2(point, b) < gap2 * 0.999)) return point
-    spaces ??= newSpaces()
-    let best = point,
-      score = Infinity
-    for (const option of spaces) {
-      if (allowed && !allowed(option)) continue
-      const d = distance2(option, point)
-      if (d < score) {
-        best = option
-        score = d
-      }
-    }
-    return best
-  }
-  const positions = hanging.map((item) => {
-    const point = nearest(anchor(item, height))
+  const free = options.slice()
+  const clear = (p) => occupied.every((q) => distance2(p, q) >= gap2)
+  function take(point) {
     occupied.push(point)
-    if (spaces) spaces = spaces.filter((candidate) => distance2(point, candidate) >= gap2 * 0.999)
-    return { item, point }
-  })
+    let n = 0
+    for (const q of free) if (distance2(q, point) >= gap2) free[n++] = q
+    free.length = n
+  }
+  // An exact saved spot wins over automatic repairs to old or stacked
+  // placements, including when a new item precedes them in inventory.
+  const positions = hanging.map((item) => ({ item }))
+  const priority = targets.map((_, i) => i)
+  const error = (i) => distance2(targets[i], hanging[i])
+  if (!legacy) priority.sort((a, b) => error(a) - error(b))
+  for (const i of priority) {
+    const point = targets[i]
+    if ((legacy || (point.branchIndex != null && inside(point))) && clear(point)) {
+      take(point)
+      positions[i].point = point
+    }
+  }
+  for (let i = 0; i < positions.length; i++) {
+    if (positions[i].point) continue
+    const point = closest(free, targets[i])
+    if (!point) return
+    take(point)
+    positions[i].point = point
+  }
+
+  // Only when a whole camera page is full, relocate its least faithful
+  // match to the other page. Leave the released hook for the preview.
+  for (const visible of [(p) => p.y <= 0.51, (p) => p.y >= 0.49]) {
+    if (free.some(visible)) continue
+    const index = priority.findLast((i) => visible(positions[i].point))
+    if (index == null) return
+    const release = positions[index].point
+    const replacement = closest(free, release)
+    if (!replacement) return
+    occupied.splice(occupied.indexOf(release), 1)
+    take(replacement)
+    positions[index].point = replacement
+    free.push(release)
+  }
+  if (!free.some((p) => p.y <= 0.51)) return
   let start
   if (selected) {
     const index = positions.findIndex(({ item }) => item.id === selected.id)
     if (index >= 0) {
       start = positions[index].point
       positions.splice(index, 1)
-      occupied.splice(index, 1)
-      spaces = undefined
+      occupied.splice(occupied.indexOf(start), 1)
+      for (const p of options) if (distance2(p, start) < gap2 && clear(p)) free.push(p)
+      free.push(start)
     }
   }
+  function nearest(point, allowed) {
+    if (legacy && (!allowed || allowed(point)) && clear(point)) return point
+    return closest(free, point, allowed) ?? closest(free, point)
+  }
   return { diameter, positions, nearest, start }
+}
+
+const areas = new WeakMap()
+
+export function arrange(items, height, selected, model) {
+  const hanging = items.filter((item) => item.x != null)
+  const count = hanging.length + (selected && !hanging.some((item) => item.id === selected.id) ? 1 : 0)
+  if (model && !count) return { diameter: 10, positions: [], nearest: (p) => p }
+  const tree = model ?? growth({ height })
+  // Estimate the area from the projected canopy, so the narrowest
+  // saplings need not squeeze as many ornaments into the same row.
+  if (!areas.has(tree)) areas.set(tree, seats(tree, 2).length)
+  const coverage = areas.get(tree)
+  const size = Math.min(44, Math.sqrt(coverage) * 0.68)
+  let diameter = Math.min(10.2 - Math.min(20, count) * 0.04, size / Math.sqrt(Math.max(1, count)))
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const targets = model
+      ? growthTargets(hanging, model, diameter)
+      : hanging.map((item) => anchor(item, height))
+    const options = seats(tree, diameter)
+    const result = pack(
+      hanging,
+      targets,
+      selected,
+      model ? options : options.map(({ x, y }) => ({ x, y })),
+      diameter,
+      !model,
+    )
+    if (result) return result
+    diameter *= 0.88
+  }
+  throw new RangeError('No visible branch space for this inventory')
 }
 
 export function visiblePosition(pos, size, page, detail) {

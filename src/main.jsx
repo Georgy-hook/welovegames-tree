@@ -14,4 +14,6 @@ import './games/layout.css'
 import './hud.css'
 import './contrast.css'
 
+import './tree/scene.css'
+
 createRoot(document.getElementById('root')).render(<App />)

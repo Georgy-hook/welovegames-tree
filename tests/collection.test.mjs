@@ -38,6 +38,38 @@ test('stacks preserve all instance ids and never combine shared, placed or anima
   assert.equal(stacks(items.filter((i) => i.id !== '5')).find((s) => s.count > 1).item.id, '6')
   assert.equal(items.length, 500)
 })
+test('shapes split stacks, while legacy originals and explicit classic copies match', () => {
+  const copy = (id, shape, shared = false, x = null) => ({ id, key: 'toy1', shape, shared, x })
+  const items = [
+    copy('legacy'),
+    copy('red', 'heart'),
+    copy('blue', 'drop'),
+    copy('original', 'classic'),
+    copy('spare', 'heart'),
+    copy('shared', 'heart', true),
+    copy('hung', 'heart', false, 0.4),
+  ]
+  const groups = (list) =>
+    inventorySlots(list, catalog, 'copies').map(({ item, count }) => [item.id, count])
+  assert.deepEqual(groups(items), [
+    ['legacy', 2],
+    ['red', 2],
+    ['blue', 1],
+    ['shared', 1],
+    ['hung', 1],
+  ])
+  assert.deepEqual(groups(items.slice(2)), [
+    ['blue', 1],
+    ['original', 1],
+    ['spare', 1],
+    ['shared', 1],
+    ['hung', 1],
+  ])
+  assert.deepEqual(groups(items.slice(1, 3)), [
+    ['red', 1],
+    ['blue', 1],
+  ])
+})
 test('explicit price sort wins over name relevance without changing default search order', () => {
   const find = collectionIndex(catalog)
   const prices = (sort) => find('wlgParty', 'all', new Set(), sort).map((e) => e.price)

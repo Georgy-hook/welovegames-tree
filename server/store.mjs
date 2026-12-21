@@ -1,7 +1,8 @@
+import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
-import { findRoom } from './placement.mjs'
+import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -90,6 +91,7 @@ function fingerprint(action) {
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   const payload = { type, id, target, key, x, y, name, text, avatar, style, purchase }
   if (type === 'offer') payload.price = action.price
+  if (type === 'place') payload.shape = action.shape
   const sorted = (value) =>
     Object.fromEntries(
       Object.keys(value)
@@ -485,6 +487,7 @@ export function createStore(
         p.contribution++
         set('world', w)
         events.world = true
+        events.worldSnapshot = w
       }
       let result
       switch (a.type) {
@@ -530,9 +533,9 @@ export function createStore(
           check(p.food > 0, 'FOOD')
           p.food--
           p.height += 10
-          if (randomInt(100) < 12) p.color = different(colors, p.color)
+          if (percent() < 12) p.color = different(colors, p.color)
           if (p.color === p.secondary) p.secondary = null
-          if (randomInt(100) < 4) p.species = different(species, p.species)
+          if (percent() < 4) p.species = different(species, p.species)
           contribute()
           break
         case 'hourly':
@@ -573,12 +576,17 @@ export function createStore(
           p.items.splice(p.items.indexOf(i), 1)
           break
         }
-        case 'place':
+        case 'place': {
           check([a.x, a.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
           check(a.y >= 0.14 && a.y <= 0.9 && Math.abs(a.x - 0.5) <= 0.075 + 0.44 * a.y + 1e-10)
+          check(a.shape === undefined || shapes.includes(a.shape))
+          const i = owned()
+          // Older clients move an ornament without specifying a new shape.
+          if (a.shape !== undefined) i.shape = a.shape
           events.decor.add(id)
-          Object.assign(owned(), { x: a.x, y: a.y, placedHeight: p.height })
+          Object.assign(i, branchPoint(a), { placedHeight: p.height })
           break
+        }
         case 'remove':
           if (owned().x !== null) events.decor.add(id)
           unplace(owned())

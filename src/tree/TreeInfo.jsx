@@ -1,0 +1,169 @@
+import { useState, useMemo } from 'react'
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { art } from '../session'
+import { Genes } from '../social/Common'
+import Tree from './Tree'
+import { Bauble } from './Bauble'
+import { growth } from './growth'
+import { arrange } from './layout'
+import { crownFor, stageFor, stages } from './stages'
+import { snowAmount } from './needles'
+import './info.css'
+
+const plural = new Intl.PluralRules('ru')
+
+function foodCount(n, t) {
+  const form = plural.select(n)
+  const ru = { one: 'подкормка', few: 'подкормки', many: 'подкормок' }
+  return t('Ещё ' + n + ' ' + ru[form], n + (n === 1 ? ' feeding left' : ' feedings left'))
+}
+
+export default function TreeInfo({ ctx }) {
+  const { tree, day, snow, setSnow, t, lang, lookup } = ctx
+  const { height } = tree
+  const { index, from, next } = stageFor(height)
+  const [picked, pick] = useState(null)
+  const step = picked ?? index
+  const preview = step !== index
+  const shown = preview ? stages[step].from : height
+  const chooseStage = (i) => pick(i === index ? null : i)
+  const { seed, species, color, secondary } = tree
+  const model = useMemo(
+    () => growth({ height: shown, seed, species, color, secondary }),
+    [shown, seed, species, color, secondary],
+  )
+  const { positions, diameter } = useMemo(
+    () => arrange(tree.items, shown, null, model),
+    [tree.items, shown, model],
+  )
+  const cm = t(' см', ' cm')
+  const percent = Math.round(snowAmount(snow) * 100)
+  const reset = t('Вернуть стандартное количество снега', 'Restore default snow cover')
+  return (
+    <div className="fir-info">
+      <div className="fir-portrait" aria-hidden="true">
+        <div>
+          <Tree tree={tree} model={model} day={day} snow={snow} />
+          {positions.map(({ item, point: p }) => (
+            <span
+              className="fir-sample"
+              key={item.id}
+              style={{
+                left: p.x * 100 + '%',
+                top: p.y * 100 + '%',
+                width: diameter * (p.scale ?? 1) + '%',
+              }}
+            >
+              <Bauble entry={lookup(item)} shape={item.shape} />
+            </span>
+          ))}
+          <img alt="" className="winter-star" src={art('top-' + (tree.topper || 'gold'))} />
+        </div>
+      </div>
+      <div className="fir-stats">
+        <div className="fir-stage" aria-live="polite" aria-atomic="true">
+          <small>
+            {preview ? t('Пример', 'Preview') : t('Стадия', 'Stage')} {step + 1} / {stages.length}
+          </small>
+          <h3>{stages[step][lang]}</h3>
+          <strong className={shown >= 100000 ? 'fir-tall' : undefined}>
+            {shown}
+            {cm}
+          </strong>
+        </div>
+        <Genes tree={tree} t={t} />
+        <div>
+          {t('Крона', 'Crown')} · {crownFor(tree)[lang]}
+        </div>
+        <div
+          className="fir-steps"
+          role="group"
+          aria-label={t('Просмотр стадий роста', 'Preview growth stages')}
+        >
+          <button
+            type="button"
+            aria-label={t('Предыдущая стадия', 'Previous stage')}
+            disabled={step === 0}
+            onClick={() => chooseStage(step - 1)}
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label={t('Вернуться к текущей высоте', 'Return to current height')}
+            disabled={!preview}
+            onClick={() => pick(null)}
+          >
+            {t('Сейчас', 'Now')}
+          </button>
+          <button
+            type="button"
+            aria-label={t('Следующая стадия', 'Next stage')}
+            disabled={step === stages.length - 1}
+            onClick={() => chooseStage(step + 1)}
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+      </div>
+      {next ? (
+        <div className="fir-goal">
+          <div>
+            <b>
+              {preview
+                ? t('Сейчас · ', 'Now · ') + height + cm
+                : t('Дальше · ', 'Next · ') + stages[index + 1][lang]}
+            </b>
+            <span>
+              {next}
+              {cm}
+            </span>
+          </div>
+          <progress
+            value={Math.max(0, height - from)}
+            max={next - from}
+            aria-label={t('Рост до следующей стадии', 'Growth towards next stage')}
+            aria-valuetext={height + cm + t(' из ', ' of ') + next + cm}
+          />
+          <div>
+            <img src={art('food')} width="30" height="30" alt="" />
+            {foodCount(Math.ceil((next - height) / 10), t)}
+          </div>
+        </div>
+      ) : (
+        <div className="fir-goal">
+          {t(
+            'Все стадии пройдены! Каждая подкормка даёт ещё 10 см.',
+            'All stages reached. Each feeding still adds 10 cm.',
+          )}
+        </div>
+      )}
+      <div className="fir-snow">
+        <label htmlFor="fir-snow-level">
+          <img src={art('snow')} width="30" height="30" alt="" />
+          {t('Снег на ветках', 'Snow cover')}
+          <b aria-hidden="true">{percent}%</b>
+        </label>
+        <div>
+          <input
+            id="fir-snow-level"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={percent}
+            aria-valuetext={percent + '%'}
+            aria-describedby="fir-snow-note"
+            onChange={(e) => setSnow(e.target.valueAsNumber / 100)}
+          />
+          <button type="button" aria-label={reset} title={reset} onClick={() => setSnow(snowAmount())}>
+            <RotateCcw size={19} aria-hidden="true" />
+          </button>
+        </div>
+        <small id="fir-snow-note">
+          {t('Для всех ёлок на этом устройстве', 'For all trees on this device')}
+        </small>
+      </div>
+    </div>
+  )
+}

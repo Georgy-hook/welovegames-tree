@@ -160,6 +160,9 @@ test('guest persistence and Twitch identity survive restart without saved OAuth 
   s.act(a.id, { type: 'profile', name: 'Сова' })
   assert.throws(() => s.act(b.id, { type: 'profile', name: 'сова' }), /NAME_TAKEN/)
   s.act(a.id, { type: 'feed' })
+  const { id } = s.me(a.id).items[0]
+  s.act(a.id, { type: 'place', id, x: 0.5, y: 0.5, shape: 'facet' })
+  s.act(a.id, { type: 'share', id })
   const identity = { id: '123', name: 'Streamer', avatar: '' }
   const user = s.login(b.token, identity).result
   assert.equal(user.id, b.id)
@@ -171,6 +174,8 @@ test('guest persistence and Twitch identity survive restart without saved OAuth 
   assert.equal(s.session(a.token), a.id)
   assert.equal(s.world().height, 120)
   assert.equal(s.me(a.id).height, 120)
+  assert.equal(s.world().items[0].shape, 'facet')
+  assert.equal(s.tree(a.id).items[0].shape, 'facet')
   assert.ok(!s.hasTwitchSession(identity.id))
   const next = s.login(null, identity).result
   assert.equal(next.id, b.id)
@@ -208,12 +213,23 @@ test(
     const a = await connect()
     const b = await connect()
     const c = await connect({ Cookie: b.Cookie })
+    let liveWorld
+    a.socket.on('world', (world) => {
+      liveWorld = world
+    })
     const update = once(a.socket, 'state')
     const feed = await a.act({ type: 'feed' })
     assert.ok(feed.ok)
     assert.equal(feed.me, undefined)
     assert.equal((await update)[0].me.height, 120)
+    assert.equal(liveWorld.height, 120)
     assert.equal((await a.act({ type: 'feed', includeMe: true })).me.height, 130)
+    const id = a.me.items[0].id
+    assert.ok((await a.act({ type: 'place', id, x: 0.5, y: 0.5, shape: 'heart' })).ok)
+    assert.ok((await a.act({ type: 'share', id })).ok)
+    assert.equal(liveWorld.items[0].shape, 'heart')
+    const guest = await (await fetch(url + '/api/tree/' + a.me.id)).json()
+    assert.equal(guest.items[0].shape, 'heart')
     const next = once(b.socket, 'chat')
     await a.act({ type: 'chat', text: 'Зима' })
     assert.equal((await next)[0].text, 'Зима')

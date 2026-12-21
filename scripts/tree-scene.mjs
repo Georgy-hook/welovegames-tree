@@ -1,0 +1,320 @@
+// Run against a Vite build in ./dist. Browser and server share no production data.
+import { chromium, expect } from '@playwright/test'
+import { once } from 'node:events'
+import { createGameServer } from '../server/app.mjs'
+
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+const { store } = app
+const portrait = { width: 390, height: 844 }
+const landscape = { width: 844, height: 390 }
+const errors = []
+
+try {
+  app.server.listen(0, '127.0.0.1')
+  await once(app.server, 'listening')
+  const url = 'http://127.0.0.1:' + app.server.address().port
+  const page = await browser.newPage({
+    viewport: portrait,
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  })
+  page.setDefaultTimeout(6000)
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+  )
+  const find = (selector) => page.locator(selector)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const press = (key) => page.keyboard.press(key)
+  const view = find('.view')
+  const plant = find('.plant')
+  const toy = find('.view .hanging')
+  const branch = find('.place')
+  const { id, token } = store.login().result
+  store.act(id, { type: 'buy', key: 'food' })
+  await page.context().addCookies([{ name: 'wlgtree', value: token, url }])
+  const placed = () => store.me(id).items.filter((i) => i.x != null)
+
+  // Measure the rendered ornament even when only part of the tree is on screen.
+  async function position() {
+    return toy.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const tree = el.closest('.plant').getBoundingClientRect()
+      return {
+        x: (r.x + r.width / 2 - tree.x) / tree.width,
+        y: (r.y + r.height / 2 - tree.y) / tree.height,
+      }
+    })
+  }
+  async function expectPoint(point) {
+    await expect
+      .poll(async () => {
+        const { x, y } = await position()
+        return Math.hypot(x - point.x, y - point.y)
+      })
+      .toBeLessThan(0.005)
+  }
+  async function fullTree(key) {
+    await expect(view).toHaveAttribute('data-view', key)
+    await expect(button('Приблизить')).toBeVisible()
+    await expect(plant).toBeInViewport({ ratio: 0.99 })
+  }
+
+  await page.goto(url)
+  await fullTree('my')
+  const snow = find('.fir-snow input')
+  await find('.growth').tap()
+  await expect(find('.fir-goal progress')).toHaveAttribute('max', '40')
+  await expect(snow).toHaveValue('62')
+  for (const height of [150, 220, 440, 880, 1760]) {
+    await button('Следующая стадия').tap()
+    await expect(find('.fir-stage strong')).toContainText(String(height))
+  }
+  await expect(button('Следующая стадия')).toBeDisabled()
+  await expect(find('.fir-goal progress')).toHaveAttribute('value', '0')
+  await button('Вернуться к текущей высоте').tap()
+  await expect(find('.fir-stage strong')).toContainText('110')
+  expect(store.me(id).height).toBe(110)
+  await snow.press('End')
+  await expect(snow).toHaveValue('100')
+  await snow.press('Home')
+  await expect(snow).toHaveValue('0')
+  await press('Escape')
+  const initial = await plant.boundingBox()
+  await find('.hourly').tap()
+  await button('Повесить на ёлку').tap()
+  await find('.shape-toggle').tap()
+  await expect(find('.shape-picker button')).toHaveCount(7)
+  await press('Escape')
+  await expect(find('.shape-toggle')).toBeFocused()
+  await find('.shape-toggle').tap()
+  await branch.tap()
+  await expect(find('.shape-picker')).toHaveCount(0)
+  await expect(branch).toBeFocused()
+  expect(placed()).toHaveLength(0)
+  await find('.shape-toggle').tap()
+  await find('.shape-picker [data-shape=round]').tap()
+  await button('Приблизить').tap()
+  await expect(branch).toBeFocused()
+  await expect.poll(async () => (await plant.boundingBox()).height).toBeGreaterThan(initial.height)
+  await press('Home')
+  await expect(toy).toBeInViewport({ ratio: 0.99 })
+  const top = await position()
+  expect(top.y).toBeLessThan(0.3)
+  await press('PageDown')
+  await expect(toy).toBeInViewport({ ratio: 0.99 })
+  expect((await position()).y).toBeGreaterThan(top.y)
+  await press('PageUp')
+  await expect(find('.winter-star')).toBeInViewport()
+  await press('End')
+  await press('ArrowLeft')
+  await expect(toy).toBeInViewport({ ratio: 0.99 })
+  const preview = await position()
+  expect(preview.y).toBeGreaterThan(0.7)
+  expect(preview.x).toBeLessThan(0.5)
+  await press('Enter')
+  await expect(branch).toHaveCount(0)
+  await expect(toy).toBeFocused()
+  await expect(toy).toHaveAttribute('data-shape', 'round')
+  await expectPoint(preview)
+  await expect
+    .poll(() => toy.locator('.bauble-glass').evaluate((img) => img.naturalWidth))
+    .toBeGreaterThan(0)
+  expect(placed()).toHaveLength(1)
+  const [saved] = placed()
+  expect(saved).toMatchObject({ shape: 'round', placedHeight: 110 })
+  expect(saved.x).toBeCloseTo(preview.x, 2)
+  expect(saved.y).toBeCloseTo(preview.y, 2)
+
+  await toy.tap()
+  await button('Перевесить').tap()
+  await expect(branch).toBeFocused()
+  await find('.shape-toggle').tap()
+  await expect(find('.shape-picker [data-shape=round]')).toBeFocused()
+  await press('ArrowRight')
+  await expect(find('.shape-picker [data-shape=drop]')).toBeFocused()
+  await press('Enter')
+  await expect(branch).toBeFocused()
+  await press('Home')
+  await press('Escape')
+  await expect(branch).toHaveCount(0)
+  await expectPoint(preview)
+  await expect(toy).toBeFocused()
+  await expect(toy).toBeInViewport()
+  await expect(toy).toHaveAttribute('data-shape', 'round')
+  expect(placed()).toEqual([saved])
+
+  const center = await plant.boundingBox()
+  expect(center.width / center.height).toBeCloseTo(0.8, 2)
+  await find('.tree-pan.right').tap()
+  await expect.poll(async () => (await plant.boundingBox()).x).toBeLessThan(center.x - 10)
+  await find('.tree-pan.left').tap()
+  await expect.poll(async () => (await plant.boundingBox()).x).toBeCloseTo(center.x, 0)
+  // Drag over the ornament, ensuring that the gesture does not open its bag.
+  const touch = await page.context().newCDPSession(page)
+  const target = await toy.boundingBox()
+  const swipe = (type, dx = 0) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:
+        type === 'touchEnd'
+          ? []
+          : [
+              {
+                x: target.x + target.width / 2 + dx,
+                y: target.y + target.height / 2,
+              },
+            ],
+    })
+  try {
+    await swipe('touchStart')
+    await swipe('touchMove', 24)
+    await swipe('touchMove', 76)
+    await swipe('touchEnd')
+  } finally {
+    await touch.detach()
+  }
+  await expect.poll(async () => (await plant.boundingBox()).x).toBeGreaterThan(center.x + 10)
+  await expect(find('.modal-bag')).toHaveCount(0)
+  await expectPoint(preview)
+
+  await button('К макушке').tap()
+  await expect(find('.winter-star')).toBeInViewport()
+  await button('К стволу').press('Enter')
+  await expect(view).toHaveAttribute('data-page', '0')
+  await button('К макушке').press('Enter')
+  await expect(view).toHaveAttribute('data-page', '1')
+  await button('Вся ёлка').tap()
+  await fullTree('my')
+  await toy.tap()
+  await button('Перевесить').tap()
+  await page.setViewportSize({ width: 320, height: 990 })
+  await button('Приблизить').tap()
+  await expect(branch).toBeFocused()
+  // Auto-pan can move the tree underneath a stationary pointer. Releasing
+  // must commit the preview, not re-project the screen point after the pan.
+  const frame = await view.boundingBox()
+  await page.mouse.move(frame.x + frame.width - 10, frame.y + frame.height * 0.78)
+  await page.mouse.down()
+  const edge = await position()
+  await page.mouse.up()
+  await expect(branch).toHaveCount(0)
+  await expectPoint(edge)
+  await button('Вся ёлка').tap()
+  await fullTree('my')
+  await toy.tap()
+  await button('Перевесить').tap()
+  await expect(branch).toBeFocused()
+  await page.setViewportSize(landscape)
+  await expect(toy).toBeInViewport({ ratio: 0.99 })
+  const box = await plant.boundingBox()
+  await page.touchscreen.tap(box.x + box.width * 0.56, box.y + box.height * 0.53)
+  await expect(branch).toHaveCount(0)
+  const [moved] = placed()
+  expect(moved.id).toBe(saved.id)
+  expect(moved.x).toBeCloseTo(0.56, 1)
+  expect(moved.y).toBeCloseTo(0.53, 1)
+  await expectPoint(moved)
+  await page.reload()
+  await fullTree('my')
+  await expect(toy).toHaveAttribute('data-shape', 'round')
+  await expectPoint(moved)
+  await toy.tap()
+  await button('Копия для общей ёлки').tap()
+  await expect.poll(() => store.world().items.length).toBe(1)
+  await press('Escape')
+  await button('Приблизить').tap()
+  await button('Общая').tap()
+  await fullTree('world')
+  await expect(toy).toHaveAttribute('data-shape', 'round')
+  await expect(find('button.hanging, button.replace-star')).toHaveCount(0)
+  await button('Приблизить').tap()
+  await button('Моя ёлка').tap()
+  await fullTree('my')
+  await expectPoint(moved)
+  await expect(find('.growth')).toContainText('Саженец')
+  for (const height of [120, 130, 140, 150]) {
+    await find('.actions .emerald').tap()
+    await expect(find('.growth')).toContainText(String(height))
+  }
+  await expect(find('.growth')).toContainText('Молодая')
+  await toy.evaluate((el) =>
+    Promise.allSettled(
+      el
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => a.finished),
+    ),
+  )
+  const grown = await position()
+  await page.reload()
+  await expect(find('.growth')).toContainText('150')
+  await expectPoint(grown)
+  expect(placed()).toEqual([{ ...moved, shared: true }])
+  await find('.growth').tap()
+  await expect(find('.fir-goal progress')).toHaveAttribute('max', '70')
+  await expect(snow).toHaveValue('0')
+  await press('Escape')
+
+  // An old guest save without shape metadata on a full-grown tree.
+  const guest = store.login().result.id
+  store.act(guest, { type: 'profile', name: 'Снежинка' })
+  store.reward(guest, 5000)
+  for (let h = 110; h < 1760; h += 10) {
+    store.act(guest, { type: 'buy', key: 'food' })
+    store.act(guest, { type: 'feed' })
+  }
+  store.act(guest, { type: 'place', id: store.me(guest).items[0].id, x: 0.5, y: 0.55 })
+  await page.setViewportSize(portrait)
+  await page.goto(url + '/?tree=' + guest)
+  await fullTree(guest)
+  await expect(find('.growth')).toContainText('Снежинка')
+  await expect(toy).toBeInViewport()
+  await expect(find('button.hanging, button.replace-star')).toHaveCount(0)
+  await button('Приблизить').tap()
+  await page.setViewportSize({ width: 320, height: 480 })
+  await button('Вся ёлка').tap()
+  await fullTree(guest)
+  await find('.growth').tap()
+  await expect(find('.fir-stats h3')).toHaveText('До небес')
+  await expect(find('.fir-goal progress')).toHaveCount(0)
+  await expect(snow).toHaveValue('0')
+  await find('.fir-snow button').tap()
+  await expect(snow).toHaveValue('62')
+  await press('Escape')
+  await button('Приблизить').tap()
+  await button('К себе').tap()
+  await fullTree('my')
+  await expectPoint(grown)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto(url + '/?stream=1')
+  await fullTree('world')
+  await button('Моя ёлка').tap()
+  await fullTree('my')
+  await page.reload()
+  await fullTree('my')
+  await expectPoint(grown)
+  // A real pointer enters the suspended glass. With motion reduction it must stay still.
+  const pendant = toy.locator('.bauble')
+  const moving = () => pendant.evaluate((el) => el.getAnimations().length)
+  await toy.hover()
+  expect(await moving()).toBe(0)
+  await page.mouse.move(1, 1)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await toy.hover()
+  await expect.poll(moving).toBeGreaterThan(0)
+  await expect.poll(moving).toBe(0)
+  const canvas = find('.view .winter-fir canvas')
+  await expect(canvas).toBeVisible()
+  await canvas.evaluate((el) => el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+  await expect(find('.view .winter-trunk')).toBeVisible()
+  await expectPoint(grown)
+  await expect(toy).toHaveAttribute('data-shape', 'round')
+  expect(errors).toEqual([])
+  console.log('Tree scene passed: keyboard, touch, growth, zoom, sharing, guest and reload')
+} finally {
+  await browser.close()
+  await app.close()
+}

@@ -1,92 +1,180 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, X, Check, Scan, ZoomIn } from 'lucide-react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'lucide-react'
 import Tree from './tree/Tree'
 import { anchor, reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
 import { art, meter } from './session'
-import { Toy } from './Items'
+import { growth } from './tree/growth'
+import { stageFor, stages } from './tree/stages'
+import { useCamera, usePanGesture, limit } from './tree/camera'
+import { nudge } from './tree/sway'
+import { Bauble } from './tree/Bauble'
+import Shapes from './tree/Shapes'
 
-const limit = (n, min, max) => Math.max(min, Math.min(max, n))
+function styleFor(p, diameter) {
+  return {
+    left: p.x * 100 + '%',
+    top: p.y * 100 + '%',
+    width: 'clamp(3px,' + diameter * (p.scale ?? 1) + '%,88px)',
+  }
+}
+
+// Chromium sometimes drops the synthetic click immediately after a flick.
+// Finish a short touch on pointer-up, and consume only its matching click.
+// Keyboard, assistive tech, pen and mouse still use ordinary button activation.
+function CameraButton({ onClick, ...props }) {
+  const tap = useRef(null)
+  return (
+    <button
+      type="button"
+      {...props}
+      onPointerDown={(e) => {
+        if (e.isPrimary && e.pointerType === 'touch') e.preventDefault()
+        tap.current =
+          e.isPrimary && e.pointerType === 'touch'
+            ? { id: e.pointerId, x: e.clientX, y: e.clientY }
+            : null
+      }}
+      onPointerCancel={() => {
+        tap.current = null
+      }}
+      onPointerUp={(e) => {
+        const start = tap.current
+        if (start?.id !== e.pointerId || props.disabled) return
+        start.done = true
+        const rect = e.currentTarget.getBoundingClientRect()
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        )
+          return
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 12) onClick()
+      }}
+      onClick={(e) => {
+        if (tap.current?.done && e.detail > 0) {
+          tap.current = null
+          return
+        }
+        onClick()
+      }}
+    />
+  )
+}
 
 function Scene({ ctx }) {
-  const { me, world, open, day, act, lookup, shared, guest, selected, choose, t, notify } = ctx
-  const tree = guest || (shared ? { ...world, color: 'green', seed: 30814134, species: 'fir' } : me)
-  const { height } = tree
-  const ref = useRef(),
-    [page, move] = useState(0),
-    [camera, zoom] = useState(shared || height > 150 ? 'fit' : 'auto'),
-    [cursor, aim] = useState({ x: 0.5, y: 0.55 })
+  const {
+    me,
+    world,
+    open,
+    day,
+    act,
+    lookup,
+    shared,
+    guest,
+    selected,
+    choose,
+    t,
+    notify,
+    tree,
+    snow,
+    lang,
+  } = ctx
+  const { height, seed, species, color, secondary } = tree
+  const model = useMemo(
+    () => growth({ height, seed, species, color, secondary }),
+    [height, seed, species, color, secondary],
+  )
+  const key = guest?.id || (shared ? 'world' : 'my')
+  const view = useRef(null)
+  const ref = useRef()
+  const [cursor, aim] = useState({ x: 0.5, y: 0.55 })
+  const [shape, reshape] = useState('classic')
   const [busy, wait] = useState(false)
-  const growth = Math.min(1.69, 0.94 + Math.log2(height / 110) * 0.255)
-  const detail = camera === 'zoom' || (camera === 'auto' && growth > 1)
-  const size =
-    camera === 'zoom' ? Math.max(1.45, growth) : camera === 'fit' ? Math.min(0.965, growth) : growth
+  const { detail, page, move, size, edge, reveal, side, travel, toggle, panTo, style } = useCamera(
+    view,
+    height,
+    key,
+  )
+  const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
+  const showSpot = useRef(reveal)
+  showSpot.current = reveal
   const placing = useRef(null)
   const pending = useRef(false)
   const activeSelection = useRef({ selected })
   if (activeSelection.current.selected?.id !== selected?.id) activeSelection.current = { selected }
 
-  function reveal(y) {
-    if (!detail) return
-    const edge = 0.965 / size - 0.06
-    if (y < 1 - edge) move(1)
-    else if (y > edge) move(0)
+  function focusPicker() {
+    placing.current?.focus({ preventScroll: true })
   }
   function changePage(next) {
     move(next)
+    panTo(0.5)
     if (selected) {
-      // Keep the preview on a visible branch so "Place" never confirms a hidden position.
-      const edge = 0.965 / size - 0.06
       const y = next ? Math.min(cursor.y, edge) : Math.max(cursor.y, 1 - edge)
       aim({ x: limit(cursor.x, 0.5 - reach(y), 0.5 + reach(y)), y })
-      placing.current?.focus({ preventScroll: true })
+      focusPicker()
     }
   }
   const { positions, diameter, nearest, start } = useMemo(
-    () => arrange(tree.items, height, selected),
-    [tree.items, height, selected],
+    () => arrange(tree.items, height, selected, model),
+    [tree.items, height, selected, model],
   )
   function target(point) {
     return nearest(
       visiblePosition(point, size, page, detail),
-      (p) => visiblePosition(p, size, page, detail).y === p.y,
+      (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge),
     )
   }
   const preview = selected ? target(cursor) : null
   const own = !guest && !shared
   const ornaments = useMemo(
     () =>
-      positions.map(({ item: i, point: { x, y } }) => {
+      positions.map(({ item: i, point }) => {
         const e = lookup(i)
         const attrs = {
-          className: 'hanging' + (e.key.startsWith('twitch_') ? ' emote-bauble' : ''),
-          style: {
-            left: x * 100 + '%',
-            top: y * 100 + '%',
-            width: 'clamp(3px,' + diameter + '%,70px)',
-          },
+          className: 'hanging',
+          style: styleFor(point, diameter),
+          'data-shape': i.shape || 'classic',
+          'data-ornament': i.id,
           title: e.name,
+          onPointerEnter: (event) => {
+            if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
+          },
         }
+        const bauble = <Bauble entry={e} shape={i.shape} />
         return own && !selected ? (
           <button
             {...attrs}
             key={i.id}
-            onFocus={(e) => {
-              if (e.currentTarget.matches(':focus-visible')) reveal(y)
+            type="button"
+            onFocus={(event) => {
+              if (event.currentTarget.matches(':focus-visible')) showSpot.current(point.y, point.x)
             }}
             onClick={() => open('bag', i.id)}
             aria-label={e.name}
           >
-            <Toy entry={e} />
+            {bauble}
           </button>
         ) : (
           <span {...attrs} key={i.id}>
-            <Toy entry={e} />
+            {bauble}
           </span>
         )
       }),
-    [positions, lookup, diameter, own, selected, size, detail, open],
+    [positions, lookup, diameter, own, !!selected, open],
   )
+  // Wake the pendulums only on an impulse. The rest of the scene stays still.
+  const lastTree = useRef({ key, height })
+  useEffect(() => {
+    const old = lastTree.current
+    lastTree.current = { key, height }
+    if (key !== old.key || height <= old.height || !own || selected) return
+    ref.current?.querySelectorAll('.hanging').forEach((el, i) => {
+      if (i < 45) nudge(el, i % 2 ? 0.65 : -0.8)
+    })
+  }, [height, key])
   const previous = useRef(me)
   useEffect(() => {
     const earlier = previous.current
@@ -119,30 +207,43 @@ function Scene({ ctx }) {
     }
     previous.current = me
   }, [me.id, me.color, me.species, me.secondary, me.height])
-  const key = guest?.id || (shared ? 'world' : 'my')
-  useEffect(() => {
-    move(0)
-    zoom(shared || height > 150 ? 'fit' : 'auto')
-  }, [key])
-  useEffect(() => {
-    if (!selected) return
+  const returning = useRef(null)
+  useLayoutEffect(() => {
+    if (!selected) {
+      const last = returning.current
+      returning.current = null
+      if (!last || last.key !== key || !own || ref.current.closest('[inert]')) return
+      const spot = positions.find((p) => p.item.id === last.id)
+      const node = Array.from(ref.current.querySelectorAll('button.hanging')).find(
+        (el) => el.dataset.ornament === last.id,
+      )
+      if (node && spot) {
+        reveal(spot.point.y, spot.point.x)
+        node.focus({ preventScroll: true })
+        nudge(node)
+      } else if (!document.querySelector('.shade')) {
+        document.querySelector('.game .actions .azure')?.focus({ preventScroll: true })
+      }
+      return
+    }
+    returning.current = { id: selected.id, key }
+    reshape(selected.shape || 'classic')
     const initial =
       start ??
-      (selected.x == null ? { x: 0.5, y: page && detail ? 0.36 : 0.55 } : anchor(selected, height))
+      (selected.x == null
+        ? { x: 0.5 + side, y: page && detail ? 0.36 : 0.55 }
+        : anchor(selected, height))
     aim(initial)
-    reveal(initial.y)
-    placing.current?.focus({ preventScroll: true })
-  }, [selected?.id])
-  const stage =
-    height < 150
-      ? t('Саженец', 'Sapling')
-      : height < 250
-        ? t('Молодая', 'Young')
-        : height < 500
-          ? t('Взрослая', 'Mature')
-          : height < 1000
-            ? t('Великан', 'Giant')
-            : t('До небес', 'Sky high')
+    reveal(initial.y, initial.x)
+    focusPicker()
+  }, [selected?.id, key])
+  useLayoutEffect(() => {
+    if (!preview || !detail) return
+    if (Math.abs(preview.x - 0.5 - side) > 0.44 - travel) panTo(preview.x)
+  }, [preview?.x, travel, detail, page])
+  const { index, from, next } = stageFor(height)
+  const stage = stages[index][lang]
+  const progress = next ? Math.round((100 * (height - from)) / (next - from)) : 100
   function point(e) {
     const r = ref.current.getBoundingClientRect()
     const y = limit((e.clientY - r.top) / r.height, 0.17, 0.87)
@@ -174,10 +275,10 @@ function Scene({ ctx }) {
     pending.current = true
     wait(true)
     try {
-      await act({ type: 'place', id: selected.id, ...pos })
+      await act({ type: 'place', id: selected.id, x: pos.x, y: pos.y, shape })
       if (activeSelection.current !== request) return
       choose(null)
-      notify(t('Игрушка на ветке!', 'Ornament placed!'))
+      notify(t('Игрушка на ветке!', 'Ornament placed!'), 'placed')
     } catch {
     } finally {
       pending.current = false
@@ -186,6 +287,11 @@ function Scene({ ctx }) {
   }
   function steer(e) {
     if (pending.current) return
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault()
+      if (!e.repeat) place(preview)
+      return
+    }
     if (detail && (e.key === 'PageUp' || e.key === 'PageDown')) {
       e.preventDefault()
       changePage(e.key === 'PageUp' ? 1 : 0)
@@ -214,18 +320,15 @@ function Scene({ ctx }) {
     <>
       <div
         className="view"
+        ref={view}
         data-view={key}
         data-detail={detail || undefined}
+        data-page={detail ? page : undefined}
         data-placing={!!selected || undefined}
       >
-        <div
-          className="plant"
-          ref={ref}
-          onClick={pickNearby}
-          style={{ '--size': size, '--page': detail ? page : 0 }}
-        >
+        <div className="plant" {...touch} ref={ref} onClick={pickNearby} style={style}>
           <div className="ground" />
-          <Tree tree={tree} day={day} />
+          <Tree tree={tree} day={day} model={model} snow={snow} />
           {own && !selected ? (
             <button
               className="winter-star replace-star"
@@ -267,23 +370,40 @@ function Scene({ ctx }) {
                   if (!busy && (e.pointerType === 'touch' || e.buttons || e.movementX || e.movementY))
                     aim(point(e))
                 }}
-                onClick={(e) => place(e.detail ? point(e) : cursor)}
+                onClick={() => place(preview)}
               />
-              <div
-                className={
-                  'hanging preview' + (selected.key.startsWith('twitch_') ? ' emote-bauble' : '')
-                }
-                style={{ left: preview.x * 100 + '%', top: preview.y * 100 + '%' }}
-              >
-                <Toy entry={lookup(selected)} />
+              <div className="hanging preview" data-shape={shape} style={styleFor(preview, diameter)}>
+                <Bauble entry={lookup(selected)} shape={shape} />
               </div>
             </>
           )}
         </div>
       </div>
+      {!!travel && detail && !selected && (
+        <>
+          {side > -travel + 0.002 && (
+            <CameraButton
+              className="tree-pan left glass"
+              aria-label={t('Влево', 'Pan left')}
+              onClick={() => panTo(0.5 + side - Math.min(0.28, travel))}
+            >
+              <ChevronLeft />
+            </CameraButton>
+          )}
+          {side < travel - 0.002 && (
+            <CameraButton
+              className="tree-pan right glass"
+              aria-label={t('Вправо', 'Pan right')}
+              onClick={() => panTo(0.5 + side + Math.min(0.28, travel))}
+            >
+              <ChevronRight />
+            </CameraButton>
+          )}
+        </>
+      )}
       <div className="camera">
         {detail && (
-          <button
+          <CameraButton
             className="glass"
             disabled={busy}
             onClick={() => changePage(1 - page)}
@@ -291,28 +411,39 @@ function Scene({ ctx }) {
             aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
           >
             {page ? <ArrowDown /> : <ArrowUp />}
-          </button>
+          </CameraButton>
         )}
-        <button
+        <CameraButton
           className="glass"
           disabled={busy}
           onClick={() => {
-            if (!detail && selected) move(preview.y < 0.5 ? 1 : 0)
-            zoom(detail ? 'fit' : 'zoom')
+            toggle(preview)
             placing.current?.focus({ preventScroll: true })
           }}
           title={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
           aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
         >
           {!detail ? <ZoomIn /> : <Scan />}
-        </button>
+        </CameraButton>
       </div>
       {!selected ? (
-        <div
+        <button
+          type="button"
+          onClick={() => open('tree')}
           className="growth glass"
-          role="group"
+          title={t('Стадии роста и снег', 'Growth stages and snow')}
           aria-label={
-            guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))
+            (guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))) +
+            ' · ' +
+            stage +
+            ' · ' +
+            meter(height, t) +
+            ' · ' +
+            (shared
+              ? t('Общий вклад', 'Total contribution') + ' ' + world.contribution
+              : t('Голоса', 'Votes') + ' ' + tree.votes) +
+            ' · ' +
+            t('Подробнее', 'Details')
           }
         >
           {shared ? (
@@ -326,29 +457,44 @@ function Scene({ ctx }) {
           <i />
           <img src={art('ruler')} alt={t('Высота', 'Height')} />
           {meter(height, t)}
-          <i />
-          {shared ? (
-            <>
-              <img src={art('friend')} alt={t('Общий вклад', 'Total contribution')} />
-              {world.contribution}
-            </>
-          ) : (
-            <>
-              <img src={art('love')} alt={t('Голоса', 'Votes')} />
-              {tree.votes}
-            </>
+          <i className="vote-separator" />
+          <span className="tree-votes">
+            {ctx.feedback && !guest ? (
+              <strong key={height} className="tree-credit" aria-hidden="true">
+                {ctx.feedback === 'feed' ? '+10' : <img alt="" src={art('heart-toy')} />}
+              </strong>
+            ) : shared ? (
+              <>
+                <img src={art('friend')} alt={t('Общий вклад', 'Total contribution')} />
+                {world.contribution}
+              </>
+            ) : (
+              <>
+                <img src={art('love')} alt={t('Голоса', 'Votes')} />
+                {tree.votes}
+              </>
+            )}
+          </span>
+          <ChevronRight className="stage-more" size={15} />
+          {next && (
+            <progress
+              aria-hidden="true"
+              tabIndex={-1}
+              className="growth-progress"
+              value={progress}
+              max="100"
+            />
           )}
-        </div>
+        </button>
       ) : (
-        <div className="place-help glass">
-          {t('Нажмите на ветку', 'Tap a branch')}
-          <button disabled={busy} onClick={() => place(preview)} aria-label={t('Повесить', 'Place')}>
-            <Check />
-          </button>
-          <button disabled={busy} onClick={() => choose(null)} aria-label={t('Отмена', 'Cancel')}>
-            <X />
-          </button>
-        </div>
+        <Shapes
+          {...{ shape, t, busy }}
+          entry={lookup(selected)}
+          setShape={reshape}
+          back={focusPicker}
+          cancel={() => choose(null)}
+          confirm={() => place(preview)}
+        />
       )}
     </>
   )
@@ -364,6 +510,8 @@ export default React.memo(
     a.guest === b.guest &&
     a.selected === b.selected &&
     a.day === b.day &&
+    a.snow === b.snow &&
+    a.feedback === b.feedback &&
     a.catalog === b.catalog &&
     a.lang === b.lang,
 )

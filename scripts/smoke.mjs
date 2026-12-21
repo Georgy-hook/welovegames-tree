@@ -117,6 +117,10 @@ try {
   await a.setViewportSize({ width: 1366, height: 768 })
   await click(a, '.actions .emerald')
   await click(a, '.actions .emerald')
+  // Growth must keep the entire tree visible until the player explicitly zooms.
+  await expect(a.locator('.view')).not.toHaveAttribute('data-detail', 'true')
+  await expect(a.locator('.winter-star')).toBeInViewport()
+  await hit(a, 'Zoom in')
   await hit(a, 'See top')
   await hit(a, 'See base')
   await hit(a, 'Fit tree')

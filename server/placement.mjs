@@ -1,6 +1,13 @@
 import { randomInt } from 'node:crypto'
 import { anchor, reach } from '../src/tree/attachments.js'
 
+// Keep accepting coordinates from older clients, but never start a new
+// attachment or a world copy outside the current branch envelope.
+export function branchPoint({ x, y }) {
+  y = Math.max(0.17, Math.min(0.87, y))
+  return { x: Math.max(0.5 - reach(y), Math.min(0.5 + reach(y), x)), y }
+}
+
 // Preserve the original placement if there is space. Otherwise choose a
 // less crowded branch on the shared tree. The server persists the result.
 export function findRoom(item, world, ownerHeight) {
@@ -20,10 +27,9 @@ export function findRoom(item, world, ownerHeight) {
   }
   if (item.x !== null) {
     // Placement coordinates use the height when the item was hung. Copy its current branch.
-    const point =
-      ownerHeight && ownerHeight !== item.placedHeight
-        ? anchor(item, ownerHeight)
-        : { x: item.x, y: item.y }
+    const point = branchPoint(
+      ownerHeight && ownerHeight !== item.placedHeight ? anchor(item, ownerHeight) : item,
+    )
     if (clearance(point, 0.008) > 0.008) return point
   }
   let best,

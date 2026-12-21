@@ -17,7 +17,7 @@
 | buy | key из каталога либо food, syringe, box. Для украшений и коробки в result игрушка |
 | buyTopper, equipTopper | key из src/toppers.js. Покупка также надевает верхушку |
 | sell, remove, share | id игрушки |
-| place | id, x, y в долях всей ёлки. Сервер запоминает placedHeight |
+| place | id, x, y в долях всей ёлки и необязательное поле shape из `shared/baubles.mjs`. Сервер запоминает placedHeight. Без shape сохраняется предыдущая форма. Отсутствие формы у предмета равносильно classic |
 | vote, steal | target с id другого игрока. При краже в result полученная игрушка |
 | give | target и id игрушки |
 | offer | target и целая цена price от 0 до 9999 |

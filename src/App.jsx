@@ -8,6 +8,8 @@ import { Shop, Inventory, Prize, Coins } from './Items'
 import Social from './social/Social'
 import GamePanel from './games/Games'
 import Scene from './Scene'
+import TreeInfo from './tree/TreeInfo'
+import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import Studio from './profile/Studio'
 import { Hourly, LocalTime } from './Clock'
@@ -22,6 +24,8 @@ import {
   usePanelHistory,
   useReducedMotion,
 } from './navigation'
+
+const snowLevels = Array.from(new Set(['62', ...Array.from({ length: 101 }, (_, i) => String(i))]))
 const Games = React.memo(GamePanel)
 
 export default function App() {
@@ -33,13 +37,18 @@ export default function App() {
   const day = lighting === 'day'
   const [toast, say] = useState(''),
     timer = useRef()
-  function notify(s) {
+  const [feedback, mark] = useState('')
+  function notify(s, kind = '') {
     clearTimeout(timer.current)
     say(s)
-    timer.current = setTimeout(() => say(''), 2900)
+    mark(kind)
+    timer.current = setTimeout(() => say(''), kind ? 2100 : 2900)
   }
   const { data, socket, status, act } = useSession(t, notify)
   const reduced = useReducedMotion()
+  const [cover, setCover] = usePreference('snow-cover', snowLevels)
+  const snow = Number(cover) / 100
+  const setSnow = (value) => setCover(String(Math.min(100, Math.max(0, Math.round(value * 100)))))
   const catalog = useMemo(
     () => catalogForLang(data?.catalog || [], lang, reduced),
     [data?.catalog, lang, reduced],
@@ -83,7 +92,7 @@ export default function App() {
   useEffect(() => {
     function updateUrl() {
       const url = new URL(location.href)
-      if (!url.searchParams.has('tree')) return
+      if (!shared && url.searchParams.get('stream') === '1') url.searchParams.delete('stream')
       if (guest) {
         followLink.current = true
         url.searchParams.set('tree', guest.id)
@@ -93,7 +102,7 @@ export default function App() {
     updateUrl()
     window.addEventListener('popstate', updateUrl)
     return () => window.removeEventListener('popstate', updateUrl)
-  }, [guest?.id])
+  }, [guest?.id, shared])
   const [selected, select] = useState(null)
   const [waiting, wait] = useState(false)
   const pendingTask = useRef(false)
@@ -144,6 +153,7 @@ export default function App() {
   }
   function showTree(publicTree) {
     changingScreen()
+    if (feedback) say('')
     select(null)
     show({})
     home()
@@ -247,7 +257,14 @@ export default function App() {
       if (type === 'hourly') {
         if (screen === generation.current) open('prize', item)
         else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
-      } else notify(t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'))
+      } else if (screen === generation.current) {
+        const { next, index } = stageFor(me.height)
+        const message =
+          next && next <= me.height + 10
+            ? t('Новая стадия · ', 'New stage · ') + stages[index + 1][lang]
+            : t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!')
+        notify(message, 'feed')
+      }
     } catch {
     } finally {
       pendingTask.current = false
@@ -277,6 +294,11 @@ export default function App() {
   const ctx = {
     ...data,
     status,
+    tree: guest || (shared ? { ...world, color: 'green', species: 'fir', seed: 30814134 } : me),
+    reduced,
+    snow,
+    setSnow,
+    feedback: toast ? feedback : '',
     visiting,
     chatState: {
       draft,
@@ -309,6 +331,14 @@ export default function App() {
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = {
+    tree: [
+      guest
+        ? t('В гостях', 'Visiting')
+        : shared
+          ? t('Общая ёлка', 'Shared tree')
+          : t('Моя ёлка', 'My tree'),
+      <TreeInfo ctx={ctx} />,
+    ],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} initial={extra} />],
@@ -520,7 +550,10 @@ export default function App() {
         </Modal>
       )}
       {(toast || visiting) && !reconnect && (
-        <div className="toast glass" role="status">
+        <div
+          className={feedback && toast && !kind && !selected && !guest ? 'toast sr-only' : 'toast glass'}
+          role="status"
+        >
           {toast || t('Открываем ёлку…', 'Opening tree…')}
         </div>
       )}

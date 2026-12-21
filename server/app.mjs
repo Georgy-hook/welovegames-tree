@@ -88,6 +88,10 @@ export function createGameServer({
       io.to(id).emit('state', { me })
       if (id === ackId) self = me
     }
+    // The contributor can open the shared tree immediately after the ack.
+    // Keep room-wide broadcasts batched even during bursts of contributions.
+    if (ackId && events.worldSnapshot)
+      io.to(ackId).emit('world', { ...events.worldSnapshot, online: connected.size })
     return self
   }
   // A transient SQLite write failure must not terminate all games from a timer callback.

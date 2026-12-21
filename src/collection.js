@@ -1,4 +1,11 @@
 import { directory } from './social/directory.js'
+import { shapes } from '../shared/baubles.mjs'
+
+export const frameShape = (item) =>
+  item.shape !== 'classic' && shapes.includes(item.shape) ? item.shape : null
+
+export const slotKey = (item) =>
+  item.x !== null ? item.id : [item.key, Number(item.shared), frameShape(item)].join(':')
 
 export const isEmote = (e) => !!e.key?.startsWith('twitch_')
 export const priority = (e) => (!isEmote(e) ? 2 : /^wlg/i.test(e.name) ? 0 : 1)
@@ -7,7 +14,7 @@ export const priority = (e) => (!isEmote(e) ? 2 : /^wlg/i.test(e.name) ? 0 : 1)
 export function stacks(items) {
   const slots = new Map()
   for (const item of items) {
-    const id = item.x !== null ? item.id : item.key + ':' + Number(item.shared)
+    const id = slotKey(item)
     const group = slots.get(id)
     if (group) group.count++
     else slots.set(id, { item, count: 1 })

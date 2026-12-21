@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
+import { shapes } from '../shared/baubles.mjs'
 
 const count = 300
 const now = () => performance.now()
@@ -186,7 +187,7 @@ async function benchmark(url, clients) {
     clients.map(async (c, i) => {
       const moves = [
         { type: 'feed' },
-        { type: 'place', id: c.item, x: 0.5, y: 0.6 },
+        { type: 'place', id: c.item, x: 0.5, y: 0.6, shape: shapes[i % shapes.length] },
         { type: 'buy', key: 'food' },
         { type: 'vote', target: clients[(i + 1) % count].id },
         { type: 'hourly' },
@@ -234,7 +235,14 @@ async function benchmark(url, clients) {
       me.food === 2 &&
       me.items.length === 4 &&
       me.giftAt > 0 &&
-      me.items.some((it) => it.id === item && it.shared && it.x === 0.5 && it.y === 0.6) &&
+      me.items.some(
+        (it) =>
+          it.id === item &&
+          it.shared &&
+          it.x === 0.5 &&
+          it.y === 0.6 &&
+          it.shape === shapes[i % shapes.length],
+      ) &&
       equal(me.voted, [clients[(i + 1) % count].id]) &&
       byText.get('Привет от ёлки ' + i) === id,
   ).length
@@ -275,6 +283,7 @@ async function benchmark(url, clients) {
     reference.height !== 110 + 20 * count ||
     reference.contribution !== 3 * count ||
     reference.items.length !== 150 ||
+    !reference.items.every((it) => shapes.includes(it.shape)) ||
     new Set(reference.items.map((i) => i.id)).size !== 150
   )
     throw Error('Load test failed')

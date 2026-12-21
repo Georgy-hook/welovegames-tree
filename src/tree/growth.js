@@ -1,12 +1,28 @@
+import { crownFor, stages } from './stages.js'
+
 const maxTiers = 28
-export function tiers(height) {
-  return Math.min(maxTiers, 8 + Math.floor(5 * Math.log2(Math.max(110, height || 110) / 110)))
+const initial = stages[0].from
+const clampedHeight = (height) => Math.max(initial, height || initial)
+
+export function continuousTiers(height) {
+  const level = Math.min(maxTiers, 8 + 5 * Math.log2(clampedHeight(height) / initial))
+  // Round off log2 error at exact powers, without quantizing the motion in between.
+  return Math.abs(level - Math.round(level)) < 1e-12 ? Math.round(level) : level
 }
+
+export const tiers = (height) => Math.floor(continuousTiers(height))
 
 const speciesProfiles = {
   fir: { count: 15, slope: 0.31, spread: 1, needles: 1, fan: 37 },
   spruce: { count: 16, slope: 0.44, spread: 0.92, needles: 0.85, fan: 26 },
   pine: { count: 12, slope: 0.18, spread: 1.01, needles: 1.14, fan: 46 },
+}
+
+const forms = {
+  spire: { radius: 19, taper: 1.12, droop: 0.08 },
+  classic: { radius: 26, taper: 1, droop: 0 },
+  bell: { radius: 28, taper: 1.72, droop: 0.05 },
+  oval: { radius: 25, taper: 0.68, droop: -0.07 },
 }
 
 export const branchCapacity =
@@ -21,42 +37,88 @@ function stream(seed) {
   }
 }
 
-// Normalized projection, 80 units wide and 100 high. Angles measured from +Z.
+// Orthographic projection into the 80 × 100 camera, in fractions from top left.
+export function projectBranch({ yaw, pitch, origin, length }, fraction = 1) {
+  const d = length * fraction
+  return {
+    x: 0.5 + (Math.sin(yaw) * Math.sin(pitch) * d) / 80,
+    y: 1 - (origin + Math.cos(pitch) * d) / 100,
+  }
+}
+
+function lightWhorl(branches, start, bulbs, rand, i) {
+  const face = []
+  for (let j = start; j < branches.length; j++) {
+    if (Math.cos(branches[j].yaw) > 0) face.push(j)
+  }
+  face.sort((a, b) => Math.sin(branches[a].yaw) - Math.sin(branches[b].yaw))
+  // Address the same boughs throughout growth. Leave more space around the leader.
+  const count = Math.min(face.length, i < 5 ? 6 : i < 12 ? 4 : i < 20 ? 3 : 2)
+  for (let k = 0; k < count; k++) {
+    const branch = face[Math.round((k * (face.length - 1)) / (count - 1))]
+    const fraction = 0.53 + rand() * 0.47
+    const { x, y } = projectBranch(branches[branch], fraction)
+    const size = 0.6 + rand() * 0.5
+    // Keep older lights when two boughs overlap in the camera projection.
+    if (bulbs.some((b) => ((b.x - x * 100) * 0.8) ** 2 + (b.y - y * 100) ** 2 < 4.2 ** 2)) continue
+    bulbs.push({ branch, fraction, x: x * 100, y: y * 100, size })
+  }
+}
+
 export function growth({ seed = 1, species, height, color, secondary }) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
-  const n = tiers(height)
+  const form = forms[crownFor({ seed }).id]
+  const levels = continuousTiers(height)
+  const n = Math.floor(levels)
   const branches = [],
     bulbs = []
-  const progress = 1 - 110 / Math.max(110, height || 110)
+  const maturity = 1 - initial / clampedHeight(height)
   for (let i = 0; i < n; ++i) {
     const rand = stream(seed ^ Math.imul(i + 1, 0x9e3779b9))
     const spin = rand() * Math.PI * 2
-    const age = 1 - i / (n - 1)
-    const spread = profile.spread * (0.94 + 0.055 * progress)
-    const extent = (7 + 29 * age) * spread
-    const needles = (6.6 + 5.2 * age) * profile.needles
-    const slope = profile.slope * (0.45 + 0.55 * age)
-    const y = 82 - 66 * age + extent * slope * 0.58
+    // A whorl starts as a bud under the leader. Fractional spacing keeps existing
+    // boughs moving smoothly even on the frame when the next bud appears.
+    const age = 1 - i / (levels - 1)
+    const fullness = age ** form.taper + (form === forms.oval ? 0.21 * Math.sin(Math.PI * age) : 0)
+    const vigor = 0.91 + 0.15 * rand()
+    const extent = (2.6 + form.radius * fullness * vigor) * profile.spread * (0.62 + 0.4 * maturity)
+    // Keep pitch and needle size intrinsic to each whorl for the renderer's incremental updates.
+    const weight = 1 / (1 + 0.14 * i)
+    const needles = (5.1 + 5 * weight) * profile.needles
+    const slope = profile.slope * (0.35 + 0.65 * weight) + form.droop + (rand() - 0.5) * 0.13
+    const y = 81 - 65 * age + extent * Math.tan(slope) * 0.74
     const graft = i % 3 === 1 || (i % 3 === 2 && rand() < 0.5)
     const tint = secondary && graft ? secondary : color
+    const start = branches.length
     for (let j = 0; j < profile.count; j++) {
       const yaw = spin + ((j + rand() * 0.55) * 2 * Math.PI) / profile.count
       const pitch = Math.PI / 2 + slope + (rand() - 0.5) * 0.17
-      const length = ((extent - needles * 0.55) * (0.93 + 0.14 * rand())) / Math.sin(pitch)
+      const length = (extent * (0.9 + 0.18 * rand())) / Math.sin(pitch)
       branches.push({ i, yaw, pitch, length, needles, tint, origin: y + (rand() - 0.5) * 2.8 })
     }
 
+    lightWhorl(branches, start, bulbs, rand, i)
     branches.push({ i, yaw: spin, pitch: 0.025, origin: y - 5, length: 6, needles: 7, tint })
-    const count = Math.max(2, Math.round((3 + 7 * age) * Math.sqrt(8 / n)))
-    for (let b = 0; b < count; ++b) {
-      const x = (2 * (b + rand() * 0.56 + 0.22)) / count - 1
-      bulbs.push({
-        x: 50 + x * extent * 1.04,
-        y: 17 + 67 * age + (1 - 2 * x * x) * 2.7 + 2 * rand(),
-        size: 0.62 + 0.5 * rand(),
-      })
-    }
   }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
-  return { branches, bulbs, profile, height }
+  return { branches, bulbs, profile, height, seed, species }
+}
+
+// Interpolate lengths and attachment heights only. Immutable yaw, pitch and
+// shoot rotations preserve the identity of every existing bough. A newly
+// emerged whorl unfolds from the leader, never from last frame's terminal tip.
+export function growthFrame(previous, next, fraction) {
+  if (fraction >= 1) return next
+  const branches = next.branches.map((b, i) => {
+    if (!b.pitch) return b
+    const old = i < previous.branches.length - 1 ? previous.branches[i] : null
+    const length = old?.length ?? 0.1
+    const origin = old?.origin ?? 81
+    return {
+      ...b,
+      length: length + (b.length - length) * fraction,
+      origin: origin + (b.origin - origin) * fraction,
+    }
+  })
+  return { ...next, branches }
 }

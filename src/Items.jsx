@@ -2,7 +2,8 @@ import React, { useState, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { art, fallback } from './session'
-import { collectionIndex, inventorySlots } from './collection'
+import { collectionIndex, frameShape, inventorySlots, slotKey } from './collection'
+import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
 import './collection.css'
 export { Coins }
@@ -32,6 +33,42 @@ export function Toy({ entry, size = 56 }) {
       alt=""
       onError={fallback}
     />
+  )
+}
+function OwnedToy({ item, entry, t }) {
+  const shape = frameShape(item)
+  if (!shape) return <Toy entry={entry} />
+  return (
+    <span className="bag-frame">
+      <Bauble entry={entry} shape={shape} />
+      <span className="sr-only">{t(...shapeNames[shape])}</span>
+    </span>
+  )
+}
+function Reward({ item, entry, t, prize = false, hint = false }) {
+  const shape = frameShape(item)
+  return (
+    <div className={prize ? 'reward prize' : 'reward'}>
+      {shape ? <Bauble entry={entry} shape={shape} /> : <Toy entry={entry} size={prize ? 124 : 104} />}
+      <h3>
+        {entry.name}
+        {shape && ' · ' + t(...shapeNames[shape])}
+      </h3>
+      <Rarity entry={entry} t={t} />
+      {hint && (
+        <small className="shape-hint">
+          {item.x === null
+            ? t(
+                'Когда вешаете игрушку, можно бесплатно выбрать форму.',
+                'Change the shape for free when you hang it.',
+              )
+            : t(
+                'Когда перевешиваете игрушку, можно бесплатно сменить форму.',
+                'Change the shape for free when you move it.',
+              )}
+        </small>
+      )}
+    </div>
   )
 }
 function ShelfTabs({ t, tab, set, shop, busy }) {
@@ -341,17 +378,19 @@ export function Inventory({ ctx, initial }) {
   const cancel = useRef(false)
   useLayoutEffect(() => {
     if (item) {
-      previous.current = item.id
+      previous.current = item
       const next = confirm ? keep.current : cancel.current ? sell.current : detail.current
       cancel.current = false
       next?.focus({ preventScroll: true })
       next?.scrollIntoView({ block: next === detail.current ? 'start' : 'nearest' })
     } else if (previous.current) {
-      const row = Array.from(grid.current?.querySelectorAll('[data-item]') || []).find(
-        (el) => el.dataset.item === previous.current,
-      )
+      // Selling the first copy promotes a different id, possibly further down the list.
+      const rows = Array.from(grid.current?.querySelectorAll('[data-item]') || [])
+      const row = rows.find((el) => el.dataset.item === previous.current.id)
+      const sameStack = slots.findIndex(({ item }) => slotKey(item) === slotKey(previous.current))
       const next =
         row ||
+        rows[sameStack] ||
         grid.current?.children[Math.min(rowIndex.current, grid.current.childElementCount - 1)] ||
         grid.current?.closest('.dialog')?.querySelector('.shelves button')
       next?.focus({ preventScroll: true })
@@ -403,11 +442,7 @@ export function Inventory({ ctx, initial }) {
         <ArrowLeft size={17} />
         {t('Все игрушки', 'All ornaments')}
       </button>
-      <div className="reward">
-        <Toy entry={entry} size={104} />
-        <h3>{entry.name}</h3>
-        <Rarity entry={entry} t={t} />
-      </div>
+      <Reward item={item} entry={entry} t={t} hint={!shared && !confirm} />
       {confirm ? (
         <>
           <p>
@@ -534,7 +569,7 @@ export function Inventory({ ctx, initial }) {
                   {i.shared && (
                     <img alt={t('Копия отправлена', 'Shared')} className="copied" src={art('forest')} />
                   )}
-                  <Toy entry={e} />
+                  <OwnedToy item={i} entry={e} t={t} />
                   <b>{e.name}</b>
                   <Rarity entry={e} t={t} />
                 </button>
@@ -573,11 +608,7 @@ export function Prize({ ctx, item }) {
   const live = me.items.find((i) => i.id === item.id)
   return (
     <div className="stack prize-body">
-      <div className="reward prize">
-        <Toy entry={e} size={124} />
-        <h3>{e.name}</h3>
-        <Rarity entry={e} t={t} />
-      </div>
+      <Reward item={live || item} entry={e} t={t} prize />
       {live ? (
         <>
           <button className="btn" onClick={() => (shared ? open('bag', live.id) : choose(live))}>

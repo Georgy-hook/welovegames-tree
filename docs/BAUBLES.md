@@ -1,0 +1,12 @@
+# Стеклянные подвески
+
+Шесть оригинальных подвесок созданы одним запросом в Image Gen с прозрачным фоном. Исходный лист 1536 × 1024, две строки по три ячейки 512 × 512. SHA-256 исходного PNG — `6142ef51757a424513be2e21ca921a9276898cc3c92dcec744b476046162cbf3`.
+
+В папке `public/art/baubles/` лежат точные вырезки ячеек в WebP 224 × 224 с прозрачностью. При экспорте использованы ближайший сосед, качество 96 и качество альфа-канала 100. Ручной дорисовки не было. Сверху идут `round`, `drop`, `facet`, снизу — `star`, `heart`, `violet`. Смайлик остаётся отдельным слоем, анимированный вариант продолжает воспроизводиться. У исходного оформления `classic` остаётся собственная игрушка или смайлик с подвесом.
+
+## Запрос к Image Gen
+
+```text
+One game-ready, transparent sprite atlas for a cozy winter tree decorating game. Wide landscape 3:2, EXACT REGULAR GRID of 3 columns by 2 rows, SIX equally scaled isolated front-facing sprites, one centred in each equal square cell, generous clear padding around every sprite including hanger. No dividers, no type or numbers. This coherent atlas will be sliced into its six cells by the game. A collection of hanging collectible glass Christmas baubles, fairy tale casual game art, very readable and bold at tiny scale, hand painted polished enamel, bright juicy jewel colours, dimensional refractive highlights, dark rim and a fine bright gold filigree trim around the outside edge, white curved specular glints on the upper left and warm reflected bounce light along the bottom edge. Each has the same short detailed gold fluted metal cap and one real thin oval upright golden wire hanging loop at 12 o'clock, facing us. Absolutely NO strings or bows, no dangling bits or drop shadows. Keep a wide open EMPTY softly shaded slightly lighter coloured area across the central face on every ornament as a place for a character sticker later. No opaque white circles, no symbols, no motif, no character, no sticker in the middle.
+TOP row from left to right: 1 rich cranberry red spherical bauble, 2 wide azure ice-blue glass pear drop tapering to a bottom point, 3 emerald turquoise cut gemstone ornament with chunky beveled octagonal edges. BOTTOM row: 4 bright honey yellow five pointed star bauble with rounded inflated points and wide central face, 5 raspberry pink plump heart glass bauble, 6 purple violet glass spherical bauble. One whole ornament in every cell, never two. Exact centres of sprites in the grid, all at the same scale. Clear wide gaps. Everything OUTSIDE THE ORNAMENT silhouettes is fully TRANSPARENT.
+```

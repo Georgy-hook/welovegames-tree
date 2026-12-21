@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
+import { snowExposure, snowAmount } from '../src/tree/needles.js'
 
 test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree build', async (t) => {
   const vite = await createServer({
@@ -22,7 +23,11 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
     live.build(34431, model(120), true)
     assert.equal(wood, live.branchesMesh.geometry)
     assert.equal(leaves, live.leavesMesh.geometry)
+    const tip = () =>
+      leaves.attributes.shoot.array.slice((leaves.instanceCount - 16) * 16, leaves.instanceCount * 16)
+    const youngTip = tip()
     live.build(34431, model(2000), true)
+    assert.deepEqual(tip(), youngTip)
     assert.notEqual(wood, live.branchesMesh.geometry)
     const mature = live.branchesMesh.geometry
     for (let h = 2010; h <= 2200; h += 10) live.build(34431, model(h), true)
@@ -37,6 +42,28 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
       assert.ok(max < 0.00002, 'Maximum error ' + max)
     }
     near(mature.attributes.position.array, fresh.branchesMesh.geometry.attributes.position.array)
-    near(leaves.attributes.shoot.array, fresh.leavesMesh.geometry.attributes.shoot.array)
+    for (const name of ['shoot', 'tint', 'bough']) {
+      near(leaves.attributes[name].array, fresh.leavesMesh.geometry.attributes[name].array)
+    }
+    const { accumulation } = live.leavesMesh.material.uniforms
+    assert.equal(accumulation.value, 0.62)
+    const versions = () => Object.values(leaves.attributes).map((a) => a.version)
+    const initial = versions()
+    for (const amount of [0, 1, 0.32]) {
+      live.build(34431, live.prior, false, amount)
+      assert.equal(accumulation.value, amount)
+      assert.deepEqual(versions(), initial)
+    }
   }
+})
+
+test('Upper boughs intercept snow above covered tips and leave exposed ones clear', () => {
+  const lower = { yaw: 0, pitch: Math.PI / 2, length: 10, origin: 6, needles: 4 }
+  const upper = { ...lower, origin: 12, length: 15 }
+  const opposite = { ...lower, yaw: Math.PI }
+  assert.deepEqual(snowExposure([lower, upper, opposite]), [0, 1, 1])
+  assert.deepEqual(snowExposure([opposite, upper, lower]), [1, 1, 0])
+  const partial = snowExposure([lower, { ...upper, yaw: 0.1 }])[0]
+  assert.ok(partial > 0 && partial < 1)
+  assert.deepEqual([undefined, NaN, -1, 0, 0.5, 1, 2].map(snowAmount), [0.62, 0.62, 0, 0, 0.5, 1, 1])
 })

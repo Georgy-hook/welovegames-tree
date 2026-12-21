@@ -1,7 +1,7 @@
-import { branchCapacity as capacity } from './growth'
+import { branchCapacity as capacity, growthFrame } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
-import { vertexShader, fragmentShader } from './needles'
+import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
 const tints = {
@@ -21,7 +21,7 @@ export class WinterFir extends Tree {
   scaleVector = new THREE.Vector3()
   shoots = new THREE.InstancedBufferAttribute(new Float32Array(capacity * count * 16), 16)
   boughs = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
-  colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3, false, count)
+  colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
 
   generateChildBranches() {
     this.branchQueue.push(...this.whorls)
@@ -29,11 +29,14 @@ export class WinterFir extends Tree {
 
   generateBranch(branch) {
     if (!branch.level) return super.generateBranch(branch)
+    // The terminal shoot is generated last. Appending a whorl must not
+    // change the crown tip by consuming its random stream.
+    if (branch.pitch === 0) this.rng = new this.rng.constructor(this.options.seed)
     this.options.leaves.size = branch.needles
     this.boughs.setXYZW(
       this.cursor / count,
-      branch.origin.y,
-      Math.cos(branch.pitch),
+      branch.pitch > 1 ? branch.origin.y : branch.origin.y + branch.length,
+      branch.pitch > 1 ? 1 / Math.tan(branch.pitch) : 0,
       1 / branch.needles,
       1 / (branch.length + 0.65 * branch.needles),
     )
@@ -87,7 +90,9 @@ export class WinterFir extends Tree {
       mesh.frustumCulled = false
       mesh.material = new THREE.ShaderMaterial({
         uniforms: {
-          pineMap: { value: getLeafTexture() },
+          // Each canvas owns a GPU texture but shares the decoded image.
+          pineMap: { value: getLeafTexture()?.clone() },
+          accumulation: { value: 0 },
           daylight: { value: 0 },
           snow: { value: new THREE.Color() },
           shade: { value: new THREE.Color() },
@@ -102,14 +107,13 @@ export class WinterFir extends Tree {
   }
 
   fitCanopy() {
-    const mesh = this.leavesMesh
     this.upload(this.shoots, this.cursor)
     this.upload(this.boughs, this.cursor / count)
     const horizontal = Math.min(1, 39.9 / this.width)
     const lift = Math.max(0, 0.4 - this.floor)
     const vertical = 88 / (88 + lift)
-    mesh.scale.set(horizontal, vertical, horizontal)
-    mesh.position.y = lift * vertical
+    this.leavesMesh.scale.set(horizontal, vertical, horizontal)
+    this.leavesMesh.position.y = lift * vertical
   }
 
   upload(attribute, length) {
@@ -118,7 +122,7 @@ export class WinterFir extends Tree {
     attribute.needsUpdate = true
   }
 
-  build(seed, model, day) {
+  build(seed, model, day, amount) {
     const prior = this.prior
     if (
       !prior ||
@@ -133,16 +137,19 @@ export class WinterFir extends Tree {
     }
     if (prior !== model) {
       const tint = new THREE.Color()
-      model.branches.forEach((b, i) =>
-        tint.set(tints[b.tint] || tints.green).toArray(this.colors.array, i * 3),
-      )
+      const exposure = snowExposure(model.branches)
+      model.branches.forEach((b, i) => {
+        tint.set(tints[b.tint] || tints.green).toArray(this.colors.array, i * 4)
+        this.colors.setW(i, exposure[i])
+      })
       this.upload(this.colors, model.branches.length)
       this.prior = model
     }
-    const { daylight, snow, shade } = this.leavesMesh.material.uniforms
+    const { daylight, snow, shade, accumulation } = this.leavesMesh.material.uniforms
+    accumulation.value = snowAmount(amount)
     daylight.value = day ? 0.29 : 0
-    snow.value.set(day ? '#ffffff' : '#cbe6ff')
-    shade.value.set(day ? '#073837' : '#041d34')
+    snow.value.set(day ? '#e8f7ff' : '#aecfff')
+    shade.value.set(day ? '#03292c' : '#03162b')
   }
 
   rebuild(seed, model) {
@@ -199,7 +206,7 @@ export class WinterFir extends Tree {
       // Only section centres and shoot origins move along each bough.
       const ratio = current.length / base.length
       const shift = current.origin - base.origin * ratio
-      this.boughs.setX(i, current.origin)
+      this.boughs.setX(i, current.pitch > 1 ? current.origin : current.origin + current.length)
       this.boughs.setW(i, 1 / (current.length + 0.65 * current.needles))
       for (let j = 0; j < count; j++) {
         const offset = (i * count + j) * 16
@@ -245,13 +252,49 @@ export function createView(canvas, context, onError, onReady) {
     })
     .catch(onError)
 
+  // Skip idle frames and coalesce multiple feeds. Interrupting a transition
+  // (new tree, resize, snow slider) cannot leave the buffer half grown.
+  let growing = false
   function schedule() {
     cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame((now) => {
       try {
+        const previous = fir.prior
+        const [seed, model] = pending
+        const animate =
+          previous &&
+          previous.seed === seed &&
+          previous.profile === model.profile &&
+          previous.height < model.height &&
+          model.height <= 1760 &&
+          model.height - previous.height <= 50 &&
+          !document.hidden &&
+          !matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (growing) fir.extend(previous)
+        growing = false
         fir.build(...pending)
         pending = null
-        redraw(true)
+        if (animate) {
+          growing = true
+          let last = -Infinity
+          const step = (stamp) => {
+            if (disposed || !growing) return
+            try {
+              const t = Math.min(1, (stamp - now) / 480)
+              if (t >= 1 || stamp - last >= 1000 / 30 - 1) {
+                last = stamp
+                fir.extend(growthFrame(previous, model, 1 - (1 - t) ** 2))
+                redraw(true)
+              }
+              if (t < 1) frame = requestAnimationFrame(step)
+              else growing = false
+            } catch (error) {
+              console.error(error)
+              onError()
+            }
+          }
+          step(now)
+        } else redraw(true)
         observer.observe(canvas)
         onReady()
       } catch (error) {
@@ -270,7 +313,7 @@ export function createView(canvas, context, onError, onReady) {
     }, 100)
   })
   function redraw(force) {
-    const h = Math.min(2048, Math.max(720, Math.round(canvas.clientHeight * devicePixelRatio * 1.3)))
+    const h = Math.min(2048, Math.max(512, Math.round(canvas.clientHeight * devicePixelRatio * 1.2)))
     if (!force && h === lastHeight) return
     if (h !== lastHeight) renderer.setSize(Math.round(0.8 * h), h, false)
     lastHeight = h
@@ -278,8 +321,8 @@ export function createView(canvas, context, onError, onReady) {
   }
 
   return {
-    render(seed, model, day) {
-      pending = [seed, model, day]
+    render(seed, model, day, amount) {
+      pending = [seed, model, day, amount]
       if (loaded) schedule()
     },
     dispose() {
@@ -291,7 +334,7 @@ export function createView(canvas, context, onError, onReady) {
         mesh.geometry.dispose()
         mesh.material.dispose()
       }
-      getLeafTexture()?.dispose()
+      fir.leavesMesh.material.uniforms?.pineMap?.value?.dispose()
       renderer.dispose()
       if (!context.isContextLost()) renderer.forceContextLoss()
     },

@@ -3,7 +3,8 @@ import { ArrowLeft, ChevronRight, Check } from 'lucide-react'
 import { Art, Avatar, Genes, Lookup, Timer, Mini, useServerTime } from './Common'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
-import { stacks, priority } from '../collection'
+import { stacks, priority, frameShape } from '../collection'
+import { Bauble, shapeNames } from '../tree/Bauble'
 import { fallback } from '../session'
 import { IdentityCard, StyledName } from '../profile/Identity'
 import './social.css'
@@ -139,7 +140,16 @@ const Board = memo(function Board({
 function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
   const [selected, select] = useState(null)
   const slots = useMemo(() => stacks(me.items), [me.items])
-  const item = slots.find((slot) => slot.item.id === selected)?.item
+  const item =
+    selected &&
+    slots.find(
+      ({ item: i }) =>
+        i.id === selected.id &&
+        frameShape(i) === frameShape(selected) &&
+        (i.x == null) === (selected.x == null) &&
+        i.shared === selected.shared,
+    )?.item
+  const label = (i) => toy(i).name + (frameShape(i) ? ' · ' + t(...shapeNames[i.shape]) : '')
   const action = useRef(null)
   useEffect(() => {
     if (selected) action.current?.scrollIntoView({ block: 'nearest' })
@@ -165,7 +175,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
           )
           .map(({ item: i, count }) => {
             const name =
-              toy(i).name +
+              label(i) +
               (i.x != null ? t(' (на ёлке)', ' (on tree)') : '') +
               (i.shared ? t(' · копия уже на общей ёлке', ' · already shared') : '')
             return (
@@ -175,9 +185,13 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
                 aria-label={name}
                 aria-pressed={i === item}
                 disabled={busy}
-                onClick={() => select(i.id)}
+                onClick={() => select(i)}
               >
-                <img alt="" src={toy(i).image} loading="lazy" onError={fallback} />
+                {frameShape(i) ? (
+                  <Bauble entry={toy(i)} shape={i.shape} size={44} />
+                ) : (
+                  <img alt="" src={toy(i).image} loading="lazy" onError={fallback} />
+                )}
                 {i.x != null && <img className="gift-placed" alt="" src="/art/my-tree.webp" />}
                 {count > 1 && <b className="copies">×{count}</b>}
               </button>
@@ -186,7 +200,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
       </div>
       {item && (
         <span>
-          {toy(item).name} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
+          {label(item)} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
           <small>
             {t('Кому', 'To')} · <bdi>{recipient.name}</bdi>
           </small>
