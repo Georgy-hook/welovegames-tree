@@ -1,0 +1,157 @@
+.game .dialog:has(> .scene-showcase) {
+  width: min(100%, 680px);
+}
+.scene-showcase,
+.scene-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.scene-controls {
+  container-type: inline-size;
+}
+.scene-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 10px;
+  padding-bottom: 6px;
+}
+.scene-paused {
+  background: var(--tile);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.scene-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.scene-heading h3 span {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.scene-heading select {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  background: var(--tile);
+  color: var(--ink);
+  font: inherit;
+  max-width: 100%;
+  cursor: pointer;
+}
+.scene-modes.switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr 1fr;
+  gap: 2px;
+}
+.scene-modes.switch button {
+  padding: 4px 1px;
+}
+.scene-modes.switch [aria-pressed='true'] {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.scene-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 254px), 1fr));
+  gap: 8px;
+}
+.scene-catalog button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  background: var(--tile);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: 9px 12px 9px 8px;
+  text-align: left;
+}
+.scene-catalog strong {
+  display: block;
+  line-height: 1.22;
+}
+.scene-catalog small {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.scene-catalog svg {
+  color: var(--accent);
+}
+.scene-showcase [data-scene]:disabled {
+  opacity: 1;
+}
+.scene-catalog button:disabled svg {
+  visibility: hidden;
+}
+.scene-actions .btn[data-scene]:disabled {
+  background: var(--tile);
+  color: var(--muted);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .scene-catalog button:enabled:hover {
+    border-color: var(--accent);
+  }
+}
+@media (max-width: 480px), (max-height: 440px) {
+  .game .dialog:has(> .scene-showcase) {
+    padding-inline: 12px;
+  }
+  .scene-actions .btn {
+    gap: 5px;
+    font-size: 14px;
+    padding-inline: 9px;
+  }
+  .scene-catalog button {
+    gap: 8px;
+    padding: 6px 10px 6px 6px;
+    font-size: 15px;
+  }
+  .scene-catalog img {
+    width: 42px;
+    height: 42px;
+  }
+  .scene-showcase .scene-modes button {
+    font-size: 13px;
+  }
+  .scene-heading h3 {
+    font-size: 17px;
+  }
+}
+
+@container (max-width: 460px) {
+  .scene-actions {
+    grid-template-columns: 44px 1fr 1.1fr;
+    gap: 7px;
+  }
+  .scene-actions .btn {
+    padding: 4px;
+    font-size: 14px;
+    text-wrap: balance;
+  }
+  .scene-actions span,
+  .scene-actions [data-scene] svg {
+    display: none;
+  }
+}
+@media (min-width: 600px) and (max-height: 480px) {
+  .scene-showcase {
+    grid-template-columns: minmax(266px, 0.95fr) minmax(0, 1.05fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .scene-controls:not(:has(.scene-paused)) {
+    position: sticky;
+    top: 60px;
+    gap: 8px;
+  }
+  .scene-catalog {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -97,6 +97,7 @@ function Scene({ ctx }) {
     view,
     height,
     key,
+    ctx.screening,
   )
   const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
   const showSpot = useRef(reveal)
@@ -509,6 +510,7 @@ function Scene({ ctx }) {
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
+    a.screening === b.screening &&
     a.me === b.me &&
     a.shared === b.shared &&
     (!a.shared ||

@@ -1,0 +1,138 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { scenes } from '../src/parade/catalog.js'
+import { delay, program } from '../src/parade/program.js'
+import { forest, playForest } from '../src/parade/forest.js'
+import { sky, playSky } from '../src/parade/sky.js'
+import { cat, playCat } from '../src/parade/cat.js'
+import { visitors, playVisitors } from '../src/parade/visitors.js'
+
+const groups = [
+  [forest, playForest],
+  [sky, playSky],
+  [cat, playCat],
+  [visitors, playVisitors],
+]
+const file = (path) => new URL('../public/' + path, import.meta.url)
+
+test('Each pass covers the whole program and alternates sides even with a biased RNG', () => {
+  for (const rand of [0, 0.49, 0.5, 0.75, 0.99999]) {
+    const picker = program(() => rand)
+    let sides = ''
+    for (let i = 0; i < 5; i++) {
+      const ids = new Set()
+      for (let j = 0; j < scenes.length; j++) {
+        const { scene, side } = picker.next()
+        ids.add(scene.id)
+        sides += side[0]
+      }
+      assert.equal(ids.size, scenes.length)
+    }
+    assert.doesNotMatch(sides, /rrrr|llll/)
+  }
+  assert.equal(program().next('cat-paw').scene.actor, 'cat')
+  assert.equal(delay('off', true), null)
+  assert.equal(delay('off', false), null)
+  for (const [mode, min, max] of [
+    ['often', 8, 17],
+    ['normal', 24, 46],
+    ['rare', 60, 110],
+  ]) {
+    assert.equal(
+      delay(mode, true, () => 0),
+      4000,
+    )
+    assert.equal(
+      delay(mode, true, () => 1),
+      8000,
+    )
+    assert.equal(
+      delay(mode, false, () => 0),
+      min * 1000,
+    )
+    assert.equal(
+      delay(mode, false, () => 1),
+      max * 1000,
+    )
+  }
+})
+
+test('All advertised 3D clips exist in the local GLBs and have a fallback render', () => {
+  const models = new Map()
+  for (const { kind, clip, actor } of scenes) {
+    if (kind !== '3d') continue
+    if (!models.has(actor)) {
+      const glb = readFileSync(file('parade/' + actor + '.glb'))
+      assert.equal(glb.toString('ascii', 0, 4), 'glTF')
+      assert.equal(glb.readUInt32LE(8), glb.length)
+      const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)))
+      assert.ok(json.meshes.length)
+      models.set(
+        actor,
+        json.animations.map((a) => a.name),
+      )
+      assert.ok(existsSync(file('parade/' + actor + '.webp')))
+    }
+    assert.ok(models.get(actor).includes(clip), clip)
+    assert.ok(existsSync(file('parade/fallback/' + clip + '/0.webp')))
+  }
+  assert.equal(models.size, 4)
+})
+
+test('Every path is finite in portrait and landscape, including a tree with no ornaments', () => {
+  const used = new Set()
+  assert.ok(scenes.length >= 20)
+  assert.deepEqual(
+    groups.flatMap(([group]) => Object.keys(group)).sort(),
+    scenes.map((s) => s.id).sort(),
+  )
+  for (const scene of scenes) {
+    const [assets, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
+    assert.ok(scene.ru && scene.en && scene.duration > 0)
+    for (const [w, h, size] of [
+      [320, 234, 61],
+      [390, 494, 88],
+      [1920, 826, 148],
+      [844, 174, 45],
+    ]) {
+      const numbers = (...xs) => {
+        for (const x of xs) assert.ok(Number.isFinite(x), scene.id)
+      }
+      let models = 0
+      const state = {
+        ...scene,
+        w,
+        h,
+        size,
+        stop: w * 0.212,
+        floor: h * 0.956,
+        game: { isConnected: false },
+        local: (point) => point,
+        layer: { dataset: {} },
+        cue() {},
+        model(...xs) {
+          numbers(...xs)
+          models++
+        },
+        prop(key, art, ...xs) {
+          numbers(...xs)
+          assert.ok(assets[scene.id].includes(art))
+          used.add('art/' + art + '.webp')
+        },
+        sprite(key, actor, frame, ...xs) {
+          numbers(...xs)
+          assert.ok(actor === scene.actor || assets[scene.id].includes(actor))
+          used.add('parade/' + actor + '/' + frame + '.webp')
+        },
+      }
+      for (let n = 0; n <= 120; n++) {
+        state.p = n / 120
+        state.time = (state.p * scene.duration) / 1000
+        play(state)
+      }
+      assert.equal(models, scene.kind === '3d' ? 121 : 0)
+    }
+  }
+  for (const asset of used) assert.ok(existsSync(file(asset)), asset)
+})

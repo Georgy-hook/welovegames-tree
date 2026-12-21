@@ -287,10 +287,15 @@ export function Menu({ ctx }) {
           ['profile', t('Профиль', 'Profile'), 'profile'],
           ['cup', t('Лидеры', 'Rankings'), 'social'],
           ['lab', t('Обмен генами', 'Gene offers'), 'social', 'offers'],
+          ['snowman', t('Зимние сценки', 'Winter scenes'), 'parade'],
           ['book', t('Как играть', 'How to play'), 'guide'],
           ['shield', t('Правила и приватность', 'Rules and privacy'), 'about'],
         ].map(([Icon, label, k, tab]) => (
-          <button key={k + (tab || '')} onClick={() => open(k, tab)}>
+          <button
+            key={k + (tab || '')}
+            data-parade={k === 'parade' || undefined}
+            onClick={() => open(k, tab)}
+          >
             <img src={art(Icon)} alt="" />
             {label}
             <ChevronRight />

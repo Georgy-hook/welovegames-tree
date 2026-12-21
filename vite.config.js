@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
@@ -20,19 +20,22 @@ export default defineConfig(({ mode }) => {
         apply: 'build',
         async writeBundle({ dir }, bundle) {
           // Pay the compression cost once, not for each viewer joining the stream.
+          // Vite copies public models into the output without adding them to the bundle.
+          const files = Object.keys(bundle).filter((name) => /\.(js|css)$/.test(name))
+          for (const name of await readdir(join(dir, 'parade'))) {
+            if (/^[\w.-]+\.glb$/.test(name)) files.push(join('parade', name))
+          }
           await Promise.all(
-            Object.keys(bundle)
-              .filter((name) => /\.(js|css)$/.test(name))
-              .map(async (name) => {
-                const path = join(dir, name)
-                const raw = await readFile(path)
-                if (raw.length < 1024) return
-                const [br, gz] = await Promise.all([
-                  brotli(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
-                  compress(raw, { level: 9 }),
-                ])
-                await Promise.all([writeFile(path + '.br', br), writeFile(path + '.gz', gz)])
-              }),
+            files.map(async (name) => {
+              const path = join(dir, name)
+              const raw = await readFile(path)
+              if (raw.length < 1024) return
+              const [br, gz] = await Promise.all([
+                brotli(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+                compress(raw, { level: 9 }),
+              ])
+              await Promise.all([writeFile(path + '.br', br), writeFile(path + '.gz', gz)])
+            }),
           )
         },
       },

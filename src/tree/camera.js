@@ -4,9 +4,12 @@ export const limit = (v, min, max) => Math.max(min, Math.min(max, v))
 
 // Match the orthographic view of EZ Tree (80 x 100) in portrait and landscape.
 // Use the actual play area. A pinned chat or keyboard can change it without a resize.
-export function useCamera(view, height, key) {
+export function useCamera(view, height, key, screening) {
   const [ratio, update] = useState(1)
-  const [zoomed, zoom] = useState(false)
+  // A requested winter scene needs the full tree on its very first frame.
+  // Scope zoom to that view so the director never sees a stale detail flag.
+  const [zoomView, zoom] = useState(null)
+  const zoomed = zoomView?.key === key && zoomView?.screening === screening
   const [page, move] = useState(0)
   const [shift, pan] = useState(0)
   useLayoutEffect(() => {
@@ -20,10 +23,10 @@ export function useCamera(view, height, key) {
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    zoom(false)
+    zoom(null)
     move(0)
     pan(0)
-  }, [key])
+  }, [key, screening])
   const natural = 0.855 + 0.115 * Math.log2(Math.max(110, height) / 110)
   const fit = Math.min(0.965, natural, (ratio * 0.99) / 0.8)
   const size = zoomed ? Math.min(1.68, Math.max(1.18, fit * 1.68)) : fit
@@ -41,7 +44,7 @@ export function useCamera(view, height, key) {
   function toggle(spot) {
     move(zoomed ? 0 : Number(!!spot && spot.y < 0.5))
     pan(zoomed || !spot ? 0 : spot.x - 0.5)
-    zoom(!zoomed)
+    zoom(zoomed ? null : { key, screening })
   }
   const style = {
     '--size': size,

@@ -208,23 +208,27 @@ export function createGameServer({
   })
   app.get('/healthz', (req, res) => res.json({ ok: true }))
   const immutable = { immutable: true, maxAge: '1y' }
-  app.get(/^\/assets\/([\w.-]+\.(?:js|css))$/, (req, res, next) => {
+  const publicCache = { maxAge: '15m' }
+  app.get(/^\/(assets\/[\w.-]+\.(?:js|css)|parade\/[\w.-]+\.glb)$/, (req, res, next) => {
     res.vary('Accept-Encoding')
     if (req.headers.range) return next()
     const encoding = req.acceptsEncodings('br', 'gzip', 'identity')
     if (encoding !== 'br' && encoding !== 'gzip') return next()
     const name = req.params[0]
+    const model = name.endsWith('.glb')
     const path = name + (encoding === 'br' ? '.br' : '.gz')
     res.sendFile(
       path,
       {
-        ...immutable,
-        root: 'dist/assets',
+        ...(model ? publicCache : immutable),
+        root: 'dist',
         headers: {
           'Content-Encoding': encoding,
-          'Content-Type': name.endsWith('.js')
-            ? 'text/javascript; charset=utf-8'
-            : 'text/css; charset=utf-8',
+          'Content-Type': model
+            ? 'model/gltf-binary'
+            : name.endsWith('.js')
+              ? 'text/javascript; charset=utf-8'
+              : 'text/css; charset=utf-8',
         },
       },
       (err) => {
@@ -237,7 +241,7 @@ export function createGameServer({
   app.use('/assets', express.static('dist/assets', immutable))
   app.use(
     express.static('dist', {
-      maxAge: '15m',
+      ...publicCache,
       setHeaders(res, path) {
         if (path.endsWith('.html')) res.set('Cache-Control', 'no-cache')
       },
@@ -245,6 +249,9 @@ export function createGameServer({
   )
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err)
+    // express.static forwards unsatisfiable ranges after setting Content-Range.
+    if (err.statusCode === 416 && res.hasHeader('Content-Range'))
+      return res.status(416).set('Cache-Control', 'no-store').end()
     console.error('HTTP failure', err.message)
     res.status(500).json({ error: 'SERVER' })
   })

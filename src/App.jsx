@@ -5,6 +5,7 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
+import Parade from './parade/Parade'
 import { applyMotion } from './motion'
 import { useFestivities, Snowfall, Scenery } from './Festivities'
 import { deferred } from './deferred'
@@ -40,6 +41,7 @@ const Inventory = deferred(loadItems, 'Inventory')
 const Prize = deferred(loadItems, 'Prize')
 const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
+const Showcase = deferred(() => import('./parade/Showcase'))
 const Social = deferred(() => import('./social/Social'))
 const Studio = deferred(() => import('./profile/Studio'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
@@ -70,6 +72,8 @@ export default function App() {
   const { data, socket, status, act } = useSession(t, notify)
   const systemReduced = useReducedMotion()
   const [motion, setMotion] = usePreference('motion', ['on', 'off'])
+  const [paradeMode, setParadeMode] = usePreference('paradeMode', ['normal', 'often', 'rare', 'off'])
+  const [screening, requestScene] = useState(null)
   const reduced = systemReduced || motion === 'off'
   useLayoutEffect(() => applyMotion(reduced), [reduced])
   const festivities = useFestivities(data?.me, reduced)
@@ -330,6 +334,12 @@ export default function App() {
   const ctx = {
     ...data,
     status,
+    paradeMode,
+    setParadeMode,
+    playScene(id) {
+      open(null)
+      requestScene({ id })
+    },
     tree: guest || (shared ? { ...world, color: 'green', species: 'fir', seed: 30814134 } : me),
     reduced,
     systemReduced,
@@ -376,6 +386,7 @@ export default function App() {
           : t('Моя ёлка', 'My tree'),
       <TreeInfo ctx={ctx} />,
     ],
+    parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} initial={extra} />],
@@ -428,7 +439,13 @@ export default function App() {
       {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</h1>
-      <Scene ctx={{ ...ctx, open, choose, selected: activeItem || null }} />
+      <Scene ctx={{ ...ctx, screening, open, choose, selected: activeItem || null }} />
+      <Parade
+        mode={paradeMode}
+        blocked={Boolean(kind || valid || visiting || reduced || reconnect)}
+        request={screening}
+        t={t}
+      />
       <header className="top">
         <div className="identity row">
           <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>

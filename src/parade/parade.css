@@ -1,0 +1,107 @@
+.parade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  contain: strict;
+  overflow: clip;
+  visibility: hidden;
+}
+.parade[data-scene] {
+  visibility: visible;
+}
+.parade[data-front] {
+  z-index: auto;
+}
+.parade canvas,
+.parade .parade-cast img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 210px;
+  height: 210px;
+  max-width: none;
+  object-fit: contain;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  filter: drop-shadow(0 4px 3px #12255452);
+}
+.parade canvas:not([data-model]) {
+  visibility: hidden;
+}
+.parade .parade-cast img[hidden] {
+  display: none;
+}
+.parade-cast img[data-actor='santa'] {
+  height: 113.077px;
+}
+.parade-cast img[data-glow] {
+  filter: drop-shadow(0 0 6px #ffcf5ac9) drop-shadow(0 0 14px #ffa25485);
+}
+.game:has(> .parade-remote) > .growth {
+  visibility: hidden;
+}
+.game > .parade-remote {
+  position: absolute;
+  z-index: 3;
+  left: var(--middle);
+  bottom: calc(var(--bottom) + var(--action-h) + 4px);
+  translate: -50% 0;
+  width: min(358px, 85vw);
+  display: flex;
+  align-items: center;
+  height: min(42px, calc(var(--floor) - var(--bottom) - var(--action-h) - 7px));
+  padding: 0 4px 0 12px;
+  font-size: clamp(12px, 2.4dvh, 15px);
+  color: white;
+  font-weight: 800;
+  border-radius: 24px;
+  background: #102a57ed;
+}
+.parade-remote > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.12;
+}
+.parade-remote > span > span {
+  text-wrap: balance;
+}
+.parade-remote b {
+  color: #ffe388;
+  margin-right: 4px;
+}
+.parade-remote button {
+  width: 42px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: none;
+  border-radius: 20px;
+}
+.parade-remote button:is(:hover, :focus-visible) {
+  background: #ffffff2e;
+}
+@media (max-width: 540px) and (min-height: 456px) {
+  .game > .parade-remote {
+    left: var(--left-edge);
+    translate: none;
+    width: min(400px, calc(100vw - var(--left-edge) - var(--right-edge) - 53px));
+    font-size: clamp(11px, 3.54vw, 14px);
+    height: 44px;
+    bottom: calc(var(--bottom) + var(--action-h) + 6px);
+  }
+  .parade-remote > span {
+    gap: 1px;
+  }
+}
+@media (max-height: 455px) {
+  .game > .parade-remote {
+    width: min(340px, 80vw);
+    font-size: 11px;
+  }
+}
