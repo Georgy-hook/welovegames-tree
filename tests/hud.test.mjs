@@ -1,3 +1,4 @@
+import { seats, distance2 } from '../src/tree/perches.js'
 import { growth, projectBranch } from '../src/tree/growth.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -119,5 +120,25 @@ test('Repeatedly filling the same zoom page keeps each newly confirmed hook afte
     items.unshift({ id, x: p.x, y: p.y, placedHeight: 110 })
     const after = arrange(items, 110, null, growth(tree))
     assert.deepEqual(after.positions[0].point, p)
+  }
+})
+
+test('Packing agrees with an exhaustive search after removing hooks across cell boundaries', () => {
+  const model = growth({ seed: 725, species: 'pine', height: 880 })
+  for (const n of [12, 150, 500]) {
+    const items = bunch(n).map((item, i) => ({
+      ...item,
+      placedHeight: 880,
+      x: 0.25 + (i % 9) / 16,
+      y: 0.45 + ((i * 3) % 8) / 20,
+    }))
+    const { diameter, positions } = arrange(items, 880, null, model)
+    let free = seats(model, diameter)
+    for (const { item, point } of positions) {
+      const target = anchor(item, 880)
+      const best = free.reduce((a, b) => (distance2(a, target) <= distance2(b, target) ? a : b))
+      assert.deepEqual(point, best)
+      free = free.filter((p) => distance2(best, p) >= (diameter * 0.0089) ** 2)
+    }
   }
 })

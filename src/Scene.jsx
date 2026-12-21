@@ -3,7 +3,7 @@ import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'luc
 import Tree from './tree/Tree'
 import { anchor, reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
-import { art, meter } from './session'
+import { art, hud, meter } from './session'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
@@ -100,6 +100,8 @@ function Scene({ ctx }) {
   const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
   const showSpot = useRef(reveal)
   showSpot.current = reveal
+  const openBag = useRef(open)
+  openBag.current = open
   const placing = useRef(null)
   const pending = useRef(false)
   const activeSelection = useRef({ selected })
@@ -152,7 +154,7 @@ function Scene({ ctx }) {
             onFocus={(event) => {
               if (event.currentTarget.matches(':focus-visible')) showSpot.current(point.y, point.x)
             }}
-            onClick={() => open('bag', i.id)}
+            onClick={() => openBag.current('bag', i.id)}
             aria-label={e.name}
           >
             {bauble}
@@ -163,7 +165,7 @@ function Scene({ ctx }) {
           </span>
         )
       }),
-    [positions, lookup, diameter, own, !!selected, open],
+    [positions, lookup, diameter, own, !!selected],
   )
   // Wake the pendulums only on an impulse. The rest of the scene stays still.
   const lastTree = useRef({ key, height })
@@ -339,15 +341,24 @@ function Scene({ ctx }) {
               title={t('Сменить верхушку', 'Change topper')}
               aria-label={t('Сменить верхушку', 'Change topper')}
             >
-              <img alt="" src={art('top-' + (tree.topper || 'gold'))} />
+              <img
+                alt=""
+                src={
+                  !tree.topper || tree.topper === 'gold' ? hud('top-gold') : art('top-' + tree.topper)
+                }
+              />
             </button>
           ) : (
-            <img alt="" className="winter-star" src={art('top-' + (tree.topper || 'gold'))} />
+            <img
+              alt=""
+              className="winter-star"
+              src={!tree.topper || tree.topper === 'gold' ? hud('top-gold') : art('top-' + tree.topper)}
+            />
           )}
           <div className="gifts">
-            <img src={art('gift')} alt="" />
-            <img src={art('gift')} alt="" />
-            <img src={art('gift')} alt="" />
+            <img src={hud('gift')} alt="" />
+            <img src={hud('gift')} alt="" />
+            <img src={hud('gift')} alt="" />
           </div>
           {ornaments}
           {selected && (
@@ -455,22 +466,22 @@ function Scene({ ctx }) {
             <span title={guest?.name}>{guest ? guest.name : stage}</span>
           )}
           <i />
-          <img src={art('ruler')} alt={t('Высота', 'Height')} />
+          <img src={hud('ruler')} alt={t('Высота', 'Height')} />
           {meter(height, t)}
           <i className="vote-separator" />
           <span className="tree-votes">
             {ctx.feedback && !guest ? (
               <strong key={height} className="tree-credit" aria-hidden="true">
-                {ctx.feedback === 'feed' ? '+10' : <img alt="" src={art('heart-toy')} />}
+                {ctx.feedback === 'feed' ? '+10' : <img alt="" src={hud('heart-toy')} />}
               </strong>
             ) : shared ? (
               <>
-                <img src={art('friend')} alt={t('Общий вклад', 'Total contribution')} />
+                <img src={hud('friend')} alt={t('Общий вклад', 'Total contribution')} />
                 {world.contribution}
               </>
             ) : (
               <>
-                <img src={art('love')} alt={t('Голоса', 'Votes')} />
+                <img src={hud('love')} alt={t('Голоса', 'Votes')} />
                 {tree.votes}
               </>
             )}
@@ -506,7 +517,12 @@ export default React.memo(
   ({ ctx: a }, { ctx: b }) =>
     a.me === b.me &&
     a.shared === b.shared &&
-    (!a.shared || a.world === b.world) &&
+    (!a.shared ||
+      a.world === b.world ||
+      (a.world.items === b.world.items &&
+        a.world.height === b.world.height &&
+        a.world.contribution === b.world.contribution &&
+        a.world.topper === b.world.topper)) &&
     a.guest === b.guest &&
     a.selected === b.selected &&
     a.day === b.day &&

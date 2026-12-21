@@ -1,6 +1,6 @@
 // Reuse one decoded pine image without uploading any other species or bark maps.
 import { TextureLoader, SRGBColorSpace } from 'three'
-import pine from '../../node_modules/@dgreenheck/ez-tree/src/lib/assets/leaves/pine_color.png'
+import pine from './pine.webp'
 
 let map, loading
 export function loadPine() {

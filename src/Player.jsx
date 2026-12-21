@@ -192,10 +192,49 @@ function TwitchChat({ t, day }) {
   )
 }
 
+// The draft outlives the dock, without rerendering the entire game for each keystroke.
+export function createDraft() {
+  let value = ''
+  const listeners = new Set()
+  return {
+    subscribe(callback) {
+      listeners.add(callback)
+      return () => listeners.delete(callback)
+    },
+    read: () => value,
+    write(next) {
+      value = typeof next === 'function' ? next(value) : next
+      for (const refresh of listeners) refresh()
+    },
+  }
+}
+
+const Message = React.memo(function Message({ m, mine, style, t, open, emotes }) {
+  return (
+    <div className={'chat-msg' + (mine ? ' mine' : '') + (m.text.length > 100 ? ' long' : '')}>
+      <button onClick={() => (mine ? open.current('profile') : open.current('social', m.playerId))}>
+        <StyledName player={{ name: m.name, style }} t={t} />
+      </button>{' '}
+      <bdi>
+        {m.text.split(/(\s+)/).map((token, i) => {
+          const entry = emotes.get(token)
+          return entry ? <Emote key={i} entry={entry} code={token} /> : token
+        })}
+      </bdi>
+    </div>
+  )
+})
+
 export function Chat({
   ctx: { t, chat, me, act, open, day, world, catalog, chatState, players, status },
 }) {
-  const { twitch, tab, draft, input, pending, wait, seen, unread, occluded } = chatState
+  const { twitch, tab, draft: editor, pending, wait, seen, unread, occluded } = chatState
+  const draft = React.useSyncExternalStore(editor.subscribe, editor.read)
+  const input = editor.write
+  const panel = useRef(open)
+  useLayoutEffect(() => {
+    panel.current = open
+  }, [open])
   const authors = useMemo(() => new Map((players || []).map((p) => [p.id, p])), [players])
   const [picking, setPicker] = useState(false)
   const [following, follow] = useState(true)
@@ -213,6 +252,21 @@ export function Chat({
     }
     return map
   }, [catalog])
+  const messages = useMemo(
+    () =>
+      chat.map((m) => (
+        <Message
+          key={m.id}
+          m={m}
+          mine={m.playerId === me.id}
+          style={(m.playerId === me.id ? me : authors.get(m.playerId))?.style}
+          t={t}
+          open={panel}
+          emotes={emotes}
+        />
+      )),
+    [chat, me.id, me.style, authors, t, emotes],
+  )
   const count = lengthOf(draft)
   const offline = status && status !== 'online'
   const active = !twitch && !picking && visible && !occluded
@@ -267,12 +321,6 @@ export function Chat({
         return { code, entry, result, disabled: lengthOf(result.text) > 200 }
       })
     : []
-  function richText(text) {
-    return text.split(/(\s+)/).map((token, i) => {
-      const entry = emotes.get(token)
-      return entry ? <Emote key={i} entry={entry} code={token} /> : token
-    })
-  }
   async function send(e) {
     e.preventDefault()
     if (!count || count > 200 || pending || offline) return
@@ -361,31 +409,7 @@ export function Chat({
                     <small>{t('Поздоровайтесь с соседями!', 'Say hi to the neighbors!')}</small>
                   </div>
                 )}
-                {chat.map((m) => (
-                  <div
-                    key={m.id}
-                    className={
-                      'chat-msg' +
-                      (m.playerId === me.id ? ' mine' : '') +
-                      (m.text.length > 100 ? ' long' : '')
-                    }
-                  >
-                    <button
-                      onClick={() =>
-                        m.playerId === me.id ? open('profile') : open('social', m.playerId)
-                      }
-                    >
-                      <StyledName
-                        player={{
-                          name: m.name,
-                          style: (m.playerId === me.id ? me : authors.get(m.playerId))?.style,
-                        }}
-                        t={t}
-                      />
-                    </button>{' '}
-                    <bdi>{richText(m.text)}</bdi>
-                  </div>
-                ))}
+                {messages}
               </div>
             </section>
             {!picking && !following && (

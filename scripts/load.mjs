@@ -131,6 +131,7 @@ async function benchmark(url, clients) {
     const { me } = await response.json()
     sessions.push(now() - start)
     const socket = io(url, {
+      auth: { worldStats: i % 10 !== 0 }, // retain a legacy client in each group of ten
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
@@ -146,6 +147,9 @@ async function benchmark(url, clients) {
     socket.on('players', update).on('updates', update)
     socket.on('world', (world) => {
       c.world = world
+    })
+    socket.on('worldStats', (stats) => {
+      c.world = { ...c.world, ...stats }
     })
     socket.on('state', ({ me }) => {
       c.me = me

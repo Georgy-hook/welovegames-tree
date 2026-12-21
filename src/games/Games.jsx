@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, RotateCcw, Timer } from 'lucide-react'
+import { preload } from './faces'
 import Match from './Match'
 import { Board } from './Board'
 import { PadSwitch } from './PadSwitch'
@@ -10,63 +11,27 @@ import './games.css'
 let requestSequence = 0
 const kinds = ['memory', 'snow', 'snake', 'match']
 
-// Freeze the faces at round start, so an emote loading late can never change a pair.
-function preload(catalog) {
-  const sources = [
-    ...new Set(
-      catalog
-        .filter((item) => item.key.startsWith('twitch_') && !item.animated && item.image)
-        .map((item) => item.image),
-    ),
-  ].slice(0, 14)
-  const loaded = new Set()
-  const done = Promise.all(
-    sources.map(
-      (src) =>
-        new Promise((resolve) => {
-          const img = new Image()
-          img.onload = () => {
-            loaded.add(src)
-            resolve()
-          }
-          img.onerror = () => resolve()
-          img.src = src
-        }),
-    ),
-  )
-  const entries = new Map(catalog.filter((item) => !item.animated).map((item) => [item.image, item]))
-  return async (kind) => {
-    if (loaded.size < 10) await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 950))])
-    const emotes = sources.filter((src) => loaded.has(src)).map((src) => entries.get(src))
-    // Keep distinct faces within one turn. Replays get a fresh selection.
-    if (kind !== 'match') {
-      for (let i = emotes.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        const previous = emotes[i]
-        emotes[i] = emotes[j]
-        emotes[j] = previous
-      }
-    }
-    const local = Array.from({ length: 10 }, (_, i) => {
-      const key = 'toy' + ((i % 8) + 1)
-      return catalog.find((item) => item.key === key) || { name: key, image: '/art/' + key + '.webp' }
-    })
-    // Reserve a different fallback for every card pair, even with partial CDN availability.
-    return local.map((item, i) => (emotes[i] ? { ...emotes[i], fallback: item.image } : item))
-  }
-}
-
 function useTime(end) {
   const [, refresh] = useState(0)
+  const seconds = Math.max(0, Math.ceil((end - performance.now()) / 1000))
   useEffect(() => {
-    const interval = setInterval(() => refresh((n) => n + 1), 200)
-    return () => clearInterval(interval)
-  }, [])
-  return Math.max(0, Math.ceil((end - performance.now()) / 1000))
+    if (!seconds) return
+    const next = end - (seconds - 1) * 1000
+    const timer = setTimeout(() => refresh((n) => n + 1), Math.ceil(next - performance.now()) + 1)
+    return () => clearTimeout(timer)
+  }, [end, seconds])
+  return seconds
 }
 
 const emptyCatalog = []
 export default function Games({ socket, lang, catalog = emptyCatalog, pad, togglePad, status }) {
+  const panel = useRef(null)
+  // A keyboard user may have opened the dialog before the game bundle arrived.
+  React.useLayoutEffect(() => {
+    const box = panel.current?.closest('.dialog')
+    if (box && box === document.activeElement && box.matches(':focus-visible'))
+      box.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
+  }, [])
   const t = (ru, en) => (lang === 'ru' ? ru : en)
   const titles = [
     t('Найди пару', 'Matching pairs'),
@@ -90,6 +55,8 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
   const serial = useRef(0)
   useEffect(() => {
     prepare.current = preload(catalog)
+  }, [catalog])
+  useEffect(() => {
     for (const asset of [
       'ice',
       'snake-head',
@@ -101,7 +68,7 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
       ...Array.from({ length: 8 }, (_, i) => 'toy' + (i + 1)),
     ])
       new Image().src = '/art/' + asset + '.webp'
-  }, [catalog])
+  }, [])
   useEffect(() => {
     function receive(state) {
       if (state.kind !== active.current || state.request !== serial.current) return
@@ -152,7 +119,6 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
   }
   const index = kinds.indexOf(g?.kind)
   const playing = !!g && !g.result && !g.starting && !g.searching
-  const panel = useRef(null)
   const lastKind = useRef(null)
   useEffect(() => {
     // Return keyboard focus to the previous game when leaving a round.
@@ -290,7 +256,7 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
 }
 
 function SnakeRound(props) {
-  const ready = useTime(props.g.end) - 90
+  const ready = useTime(props.g.end - 90_000)
   return <Snake {...props} ready={ready} />
 }
 

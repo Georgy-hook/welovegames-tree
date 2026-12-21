@@ -2,7 +2,7 @@ import React from 'react'
 import { byId } from '../../shared/cosmetics.mjs'
 import './identity.css'
 
-const fox = '/art/avatar.webp'
+const fox = '/hud/avatar.webp'
 
 export const labelOf = (item, t) => t(item.ru, item.en)
 

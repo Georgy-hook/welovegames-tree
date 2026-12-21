@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
-import pine from '../../node_modules/@dgreenheck/ez-tree/src/lib/assets/leaves/pine_color.png'
+import pine from './pine.webp'
 import { growth } from './growth'
 import { snowAmount, snowExposure } from './needles'
 import './tree.css'
+
+// Queue the renderer ahead of the many icon requests in the first React commit.
+// The actual context and the fallback are still owned by the mounted tree.
+const loadRenderer = () => import('./view')
+if (globalThis.WebGL2RenderingContext && !globalThis.navigator?.connection?.saveData) {
+  loadRenderer().catch(() => {})
+}
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
 
@@ -36,6 +43,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0 
           <img
             key={id}
             alt=""
+            crossOrigin="anonymous"
             src={pine}
             style={{
               position: 'absolute',
@@ -61,7 +69,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0 
 })
 
 function Tree({ tree: { seed, height, color, secondary, species }, day, model: supplied, snow = 0.62 }) {
-  preload(pine, { as: 'image', fetchPriority: 'high' })
+  preload(pine, { as: 'image', fetchPriority: 'high', crossOrigin: 'anonymous' })
   const canvas = useRef(null)
   const [delayed, setDelayed] = useState(false)
   const [view, setView] = useState()
@@ -97,7 +105,7 @@ function Tree({ tree: { seed, height, color, secondary, species }, day, model: s
         disposed = true
       }
     }
-    import('./view')
+    loadRenderer()
       .then(({ createView }) => {
         if (!disposed) {
           active = createView(node, context, lost, () => {

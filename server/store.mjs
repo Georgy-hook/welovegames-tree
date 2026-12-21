@@ -4,7 +4,7 @@ import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
-import { randomInt, randomUUID, randomBytes, createHash } from 'node:crypto'
+import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -13,7 +13,7 @@ const colors = ['green', 'blue', 'orange', 'violet']
 const species = ['fir', 'spruce', 'pine']
 const pick = (arr) => arr[randomInt(arr.length)]
 const different = (arr, prev) => pick(arr.filter((v) => v !== prev))
-const hash = (token) => createHash('sha256').update(token).digest('hex')
+const hash = (token) => digest('sha256', token, 'hex')
 const uuid = randomUUID
 const topperPrices = new Map(toppers.map(({ key, price }) => [key, price]))
 const rarityIndex = new Map(['common', 'rare', 'epic', 'legendary'].map((key, i) => [key, i]))
@@ -89,9 +89,22 @@ export function check(condition, code = 'INVALID') {
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
 function fingerprint(action) {
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
-  const payload = { type, id, target, key, x, y, name, text, avatar, style, purchase }
-  if (type === 'offer') payload.price = action.price
-  if (type === 'place') payload.shape = action.shape
+  // Keep the original alphabetical order for receipts persisted across upgrades.
+  const payload = {
+    avatar,
+    id,
+    key,
+    name,
+    price: type === 'offer' ? action.price : undefined,
+    purchase,
+    shape: type === 'place' ? action.shape : undefined,
+    style,
+    target,
+    text,
+    type,
+    x,
+    y,
+  }
   const sorted = (value) =>
     Object.fromEntries(
       Object.keys(value)
@@ -100,7 +113,7 @@ function fingerprint(action) {
     )
   if (payload.style && typeof payload.style === 'object' && !Array.isArray(payload.style))
     payload.style = sorted(payload.style)
-  return hash(JSON.stringify(sorted(payload)))
+  return hash(JSON.stringify(payload))
 }
 
 function clean(value, min, max) {
@@ -196,6 +209,7 @@ export function createStore(
        SET data=json_set(data,'$.topper','gold','$.toppers',json_array('gold'))
      WHERE json_type(data,'$.toppers') IS NULL;
     CREATE INDEX IF NOT EXISTS session_player ON sessions(player);
+    CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
     CREATE INDEX IF NOT EXISTS request_expiry ON requests(expires);
     CREATE INDEX IF NOT EXISTS offer_expiry ON offers(expires);
   `)
@@ -215,14 +229,14 @@ export function createStore(
     const row = sql('SELECT data FROM kv WHERE key=?').get(key)
     return row ? JSON.parse(row.data) : fallback
   }
-  function set(key, value) {
-    sql('INSERT OR REPLACE INTO kv VALUES(?,?)').run(key, JSON.stringify(value))
+  function setJSON(key, json) {
+    sql('INSERT OR REPLACE INTO kv VALUES(?,?)').run(key, json)
   }
   const catalog = new Map(basic.map((c) => [c.key, c]))
   for (const entry of [...get('catalog', []), ...extras]) {
     if (entry.key.startsWith('twitch_')) catalog.set(entry.key, { ...entry })
   }
-  set('catalog', [...catalog.values()])
+  setJSON('catalog', JSON.stringify([...catalog.values()]))
   if (process.env.TWITCH_EMOTES === '0') {
     for (const c of catalog.values())
       if (c.key.startsWith('twitch_')) {
@@ -259,9 +273,29 @@ export function createStore(
     const p = players.get(id)
     return p && { ...p, style: { ...p.style }, online: online(id) }
   }
+  // Only cache public, flat ornaments. Invalidate local writes after commit and
+  // detect independent SQLite writes before reading either cache.
+  const trees = new Map()
+  let version, sharedTree
+  function refreshCaches() {
+    const current = sql('PRAGMA data_version').get().data_version
+    if (version === current) return
+    version = current
+    trees.clear()
+    sharedTree = undefined
+  }
+  const copyItems = (items) => items.map((item) => ({ ...item }))
   function tree(id) {
-    const p = load(id)
-    return p && { ...player(id), items: p.items.filter((i) => i.x !== null) }
+    refreshCaches()
+    let items = trees.get(id)
+    if (!items) {
+      const p = load(id)
+      if (!p) return
+      items = p.items.filter((i) => i.x !== null)
+      if (trees.size >= 512) trees.delete(trees.keys().next().value)
+      trees.set(id, items)
+    }
+    return { ...player(id), items: copyItems(items) }
   }
   function offers(id) {
     return sql('SELECT data FROM offers WHERE seller=? OR buyer=?').all(id, id).map(read)
@@ -281,8 +315,18 @@ export function createStore(
     }
     return view
   }
-  const world = () => get('world', { height: 110, contribution: 0, items: [] })
+  function currentWorld() {
+    refreshCaches()
+    if (!sharedTree) {
+      const { items, ...stats } = get('world', { height: 110, contribution: 0, items: [] })
+      sharedTree = { stats, items, encoded: items.map((item) => JSON.stringify(item)) }
+    }
+    return sharedTree
+  }
+  const snapshot = ({ stats, items }) => ({ ...stats, items: copyItems(items) })
+  const world = () => snapshot(currentWorld())
   let history = get('chat', [])
+  let encodedHistory = history.map((message) => JSON.stringify(message))
   const chat = () => history.map((message) => ({ ...message }))
   // A single synchronous transaction owns every affected inventory and balance.
   function transact(fn) {
@@ -320,9 +364,18 @@ export function createStore(
       db.exec('ROLLBACK')
       throw e
     }
-    if (events.history) history = events.history
+    if (events.history) {
+      history = events.history.map((message) => ({ ...message }))
+      encodedHistory = events.encodedHistory
+      delete events.encodedHistory
+    }
+    if (events.world) {
+      sharedTree = events.nextWorld
+      delete events.nextWorld
+    }
     if (events.deadline) nextDeadline = Math.min(nextDeadline, events.deadline)
     for (const [id, p] of changed) {
+      trees.delete(id)
       trackPlayer(p)
       events.ids.add(id)
       if (publicChanges.has(id)) {
@@ -478,16 +531,29 @@ export function createStore(
         p.coins -= cost
       }
       function contribute(i) {
-        const w = world()
+        // Copy on write. Feed changes only the counters, share appends one
+        // JSON object. Still persist the entire snapshot inside BEGIN IMMEDIATE.
+        const current = currentWorld()
+        const stats = { ...current.stats }
+        let { items, encoded } = current
         if (i) {
-          w.items.push({ ...i, id: uuid(), placedHeight: w.height, ...findRoom(i, w, p.height) })
-          w.items = w.items.slice(-150)
-        } else w.height += 10
-        w.contribution++
+          const copy = {
+            ...i,
+            id: uuid(),
+            placedHeight: stats.height,
+            ...findRoom(i, { ...stats, items }, p.height),
+          }
+          events.worldItems = true
+          items = [...items.slice(-149), copy]
+          encoded = [...encoded.slice(-149), JSON.stringify(copy)]
+        } else stats.height += 10
+        stats.contribution++
         p.contribution++
-        set('world', w)
+        const prefix = JSON.stringify(stats).slice(0, -1)
+        setJSON('world', prefix + ',"items":[' + encoded.join(',') + ']}')
         events.world = true
-        events.worldSnapshot = w
+        events.nextWorld = { stats, items, encoded }
+        events.worldSnapshot = snapshot(events.nextWorld)
       }
       let result
       switch (a.type) {
@@ -525,7 +591,8 @@ export function createStore(
             at: time,
           }
           events.history = [...history.slice(-49), message]
-          set('chat', events.history)
+          events.encodedHistory = [...encodedHistory.slice(-49), JSON.stringify(message)]
+          setJSON('chat', '[' + events.encodedHistory.join(',') + ']')
           events.message = message
           break
         }
@@ -714,7 +781,12 @@ export function createStore(
     reward,
     cleanup,
     settle,
-    players: () => Array.from(players.keys(), player),
+    players() {
+      const roster = []
+      for (const p of players.values())
+        roster.push({ ...p, style: { ...p.style }, online: online(p.id) })
+      return roster
+    },
     avatar: (id) => sql('SELECT image FROM avatars WHERE id=?').get(id)?.image,
     catalog: [...catalog.values()],
     close: () => db.close(),

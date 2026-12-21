@@ -1,8 +1,8 @@
-import React, { useState, useMemo, useRef, useLayoutEffect } from 'react'
+import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { art, fallback } from './session'
-import { collectionIndex, frameShape, inventorySlots, slotKey } from './collection'
+import { collectionIndex, frameShape, inventoryIndex, slotKey } from './collection'
 import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
 import './collection.css'
@@ -88,13 +88,16 @@ function ShelfTabs({ t, tab, set, shop, busy }) {
   )
 }
 
-function useShelf(ctx, initial) {
+function useShelf(ctx, active, initial) {
   const [filter, show] = useState(initial?.filter || 'all')
   const [query, search] = useState(initial?.query || '')
   const [sort, order] = useState(initial?.sort || 'default')
-  const index = useMemo(() => collectionIndex(ctx.catalog), [ctx.catalog])
-  const owned = useMemo(() => new Set(ctx.me.items.map((i) => i.key)), [ctx.me.items])
-  const results = useMemo(() => index(query, filter, owned, sort), [index, query, filter, owned, sort])
+  const index = useMemo(() => active && collectionIndex(ctx.catalog), [active, ctx.catalog])
+  const owned = useMemo(() => active && new Set(ctx.me.items.map((i) => i.key)), [active, ctx.me.items])
+  const results = useMemo(
+    () => (index ? index(query, filter, owned, sort) : []),
+    [index, query, filter, owned, sort],
+  )
   const reset = () => {
     show('all')
     search('')
@@ -176,11 +179,66 @@ function Empty({ t, reset }) {
     </div>
   )
 }
+const ShopCard = React.memo(function ShopCard({ e, owned, short, disabled, t, purchase }) {
+  return (
+    <button
+      className="product-card"
+      data-buy={e.key}
+      data-short={short || undefined}
+      aria-description={owned ? t('Уже есть', 'Owned') : undefined}
+      disabled={disabled}
+      onClick={() => purchase.current(e)}
+    >
+      <span className="sr-only">{t('Купить', 'Buy')}</span>
+      {owned && <Check className="placed" size={17} aria-hidden="true" />}
+      <Toy entry={e} />
+      <b>{e.name}</b>
+      <Rarity entry={e} t={t} />
+      <Coins value={e.price} />
+    </button>
+  )
+})
+const ShopCards = React.memo(function ShopCards({ entries, owned, coins, disabled, t, purchase }) {
+  return entries.map((e) => (
+    <ShopCard
+      key={e.key}
+      e={e}
+      owned={owned.has(e.key)}
+      short={e.price > coins}
+      disabled={disabled}
+      t={t}
+      purchase={purchase}
+    />
+  ))
+})
+
+const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspect }) {
+  return (
+    <button
+      data-item={i.id}
+      className="product-card"
+      onClick={(event) => inspect(i.id, event.currentTarget)}
+    >
+      {count > 1 && <span className="copies">×{count}</span>}
+      {i.x !== null && <img alt={t('На ёлке', 'On tree')} className="placed" src={art('my-tree')} />}
+      {i.shared && <img alt={t('Копия отправлена', 'Shared')} className="copied" src={art('forest')} />}
+      <OwnedToy item={i} entry={e} t={t} />
+      <b>{e.name}</b>
+      <Rarity entry={e} t={t} />
+    </button>
+  )
+})
+const BagCards = React.memo(function BagCards({ slots, lookup, t, inspect }) {
+  return slots.map(({ item, count }) => (
+    <BagCard key={item.id} item={item} count={count} entry={lookup(item)} t={t} inspect={inspect} />
+  ))
+})
+
 export function Shop({ ctx, initial }) {
   const { me, t, act, notify, open, reveal } = ctx
   const [tab, set] = useState(initial?.tab || (typeof initial === 'string' ? initial : 'supplies')),
     [busy, wait] = useState(false)
-  const shelf = useShelf(ctx, initial)
+  const shelf = useShelf(ctx, tab === 'toys', initial)
   const panel = useRef(null)
   const full = me.items.length >= BAG_CAPACITY
   const supplies = [
@@ -203,7 +261,12 @@ export function Shop({ ctx, initial }) {
       price: 75,
     },
   ]
-  const visible = shelf.results.filter((e) => !e.hidden)
+  const visible = useMemo(() => shelf.results.filter((e) => !e.hidden), [shelf.results])
+  // Keep the latest balance and return position without rebinding every card.
+  const purchase = useRef(null)
+  useLayoutEffect(() => {
+    purchase.current = buy
+  })
   async function buy(entry) {
     if (busy) return
     if (me.coins < entry.price) {
@@ -331,24 +394,14 @@ export function Shop({ ctx, initial }) {
         <>
           <Filters t={t} shelf={shelf} shop />
           <div className="products">
-            {visible.map((e) => (
-              <button
-                key={e.key}
-                className="product-card"
-                data-buy={e.key}
-                data-short={e.price > me.coins || undefined}
-                aria-description={shelf.owned.has(e.key) ? t('Уже есть', 'Owned') : undefined}
-                disabled={busy || full}
-                onClick={() => buy(e)}
-              >
-                <span className="sr-only">{t('Купить', 'Buy')}</span>
-                {shelf.owned.has(e.key) && <Check className="placed" size={17} aria-hidden="true" />}
-                <Toy entry={e} />
-                <b>{e.name}</b>
-                <Rarity entry={e} t={t} />
-                <Coins value={e.price} />
-              </button>
-            ))}
+            <ShopCards
+              entries={visible}
+              owned={shelf.owned}
+              coins={me.coins}
+              disabled={busy || full}
+              t={t}
+              purchase={purchase}
+            />
           </div>
           {!visible.length && <Empty t={t} reset={shelf.reset} />}
         </>
@@ -359,21 +412,29 @@ export function Shop({ ctx, initial }) {
 export function Inventory({ ctx, initial }) {
   const { t, me, open, act, notify, choose, lookup, shared } = ctx
   const [tab, set] = useState(initial === 'tops' ? 'tops' : 'toys')
-  const shelf = useShelf(ctx)
-  const slots = useMemo(
-    () => inventorySlots(me.items, shelf.results, shelf.filter),
-    [me.items, shelf.results, shelf.filter],
-  )
   const [id, select] = useState(initial === 'tops' ? null : initial || null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
-  const item = me.items.find((i) => i.id === id),
+  const item = id == null ? null : me.items.find((i) => i.id === id),
     entry = lookup(item)
+  const browsing = !item && tab === 'toys'
+  const shelf = useShelf(ctx, browsing)
+  const index = useMemo(() => browsing && inventoryIndex(me.items), [browsing, me.items])
+  const slots = useMemo(
+    () => (index ? index(shelf.results, shelf.filter) : []),
+    [index, shelf.results, shelf.filter],
+  )
   const detail = useRef(null)
   const keep = useRef(null)
   const grid = useRef(null)
   const previous = useRef(null)
   const rowIndex = useRef(0)
+  const inspect = useCallback((id, card) => {
+    // Resolve the fallback position only on selection so reordering can reuse each card.
+    rowIndex.current = Array.prototype.indexOf.call(grid.current.children, card)
+    ask(false)
+    select(id)
+  }, [])
   const sell = useRef(null)
   const cancel = useRef(false)
   useLayoutEffect(() => {
@@ -549,32 +610,7 @@ export function Inventory({ ctx, initial }) {
           )}
           {me.items.length > 0 && <Filters t={t} shelf={shelf} />}
           <div className="products" ref={grid}>
-            {slots.map(({ item: i, count }, index) => {
-              const e = lookup(i)
-              return (
-                <button
-                  key={i.id}
-                  data-item={i.id}
-                  className="product-card"
-                  onClick={() => {
-                    rowIndex.current = index
-                    ask(false)
-                    select(i.id)
-                  }}
-                >
-                  {count > 1 && <span className="copies">×{count}</span>}
-                  {i.x !== null && (
-                    <img alt={t('На ёлке', 'On tree')} className="placed" src={art('my-tree')} />
-                  )}
-                  {i.shared && (
-                    <img alt={t('Копия отправлена', 'Shared')} className="copied" src={art('forest')} />
-                  )}
-                  <OwnedToy item={i} entry={e} t={t} />
-                  <b>{e.name}</b>
-                  <Rarity entry={e} t={t} />
-                </button>
-              )
-            })}
+            <BagCards slots={slots} lookup={lookup} t={t} inspect={inspect} />
           </div>
           {!slots.length &&
             (me.items.length ? (

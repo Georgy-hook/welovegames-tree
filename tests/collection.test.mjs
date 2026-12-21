@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectionIndex, inventorySlots, stacks } from '../src/collection.js'
+import { collectionIndex, inventoryIndex, inventorySlots, stacks } from '../src/collection.js'
 const catalog = [
   { key: 'toy1', name: 'Колокольчик', price: 40 },
   { key: 'twitch_1', name: 'Kappa', price: 70 },
@@ -96,4 +96,41 @@ test('duplicate filter counts the same design across placements and sharing stat
     inventorySlots(items, [catalog[0]], 'copies').map((s) => s.item.id),
     ['free', 'placed'],
   )
+})
+
+test('indexed bag follows search order and rebuilds after a stack is sold', () => {
+  const items = Array.from({ length: 500 }, (_, i) => ({
+    id: String(i),
+    key: i < 498 ? 'toy1' : 'toy2',
+    x: i === 499 ? 0.3 : null,
+    shared: false,
+  }))
+  const rows = inventoryIndex(items)
+  const reversed = catalog.toReversed()
+  assert.deepEqual(
+    rows(reversed, 'copies').map((s) => s.item.id),
+    ['498', '499', '0'],
+  )
+  assert.deepEqual(
+    rows(catalog, 'free').map((s) => s.item.id),
+    ['0', '498'],
+  )
+  assert.deepEqual(rows([], 'all'), [])
+  assert.equal(rows(catalog, 'all')[0].count, 498)
+  const after = inventoryIndex(items.slice(1, 499))
+  assert.deepEqual(
+    after(catalog, 'copies').map((s) => s.item.id),
+    ['1'],
+  )
+})
+
+test('reusing a query does not freeze ownership, sorting or cleared results', () => {
+  const search = collectionIndex(catalog)
+  assert.equal(search('wlgParty', 'fresh', new Set(), 'asc').length, 2)
+  assert.deepEqual(
+    search('wlgParty', 'fresh', new Set(['twitch_3']), 'desc').map((e) => e.key),
+    ['twitch_anim_3'],
+  )
+  assert.equal(search('   ', 'all', new Set()).length, catalog.length)
+  assert.equal(search('wlgParty', 'gif', new Set()).length, 1)
 })

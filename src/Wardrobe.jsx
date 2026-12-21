@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { art } from './session'
+import { art, hud } from './session'
 import { toppers } from './toppers'
 
 export function Pic({ name }) {
@@ -8,7 +8,7 @@ export function Pic({ name }) {
 export function Coins({ value }) {
   return (
     <span className="coins">
-      <img src={art('coin')} alt="" />
+      <img src={hud('coin')} alt="" />
       {value}
     </span>
   )

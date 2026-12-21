@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import Board from './Board'
+import { winter } from './faces'
 
-const winter = ['wlgNygift', 'wlgNydeer', 'wlgNyduck', 'wlgNyfire']
 const toys = [1, 4, 3, 7]
 
 export default function Match({ g, move, t, catalog = [], pad }) {
@@ -19,7 +19,12 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       }
     )
   })
-  const highlighted = g.choices.find((group) => group.includes(hover ?? focus))
+  const groups = useMemo(() => {
+    const cells = []
+    for (const group of g.choices) for (const i of group) cells[i] = group
+    return cells
+  }, [g.choices])
+  const highlighted = groups[hover ?? focus]
   const invalid = miss?.turn === g.turn
   function face(i) {
     return (
@@ -61,7 +66,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         onBlur={() => setFocus(null)}
       >
         {g.board.map((v, i) => {
-          const group = g.choices.find((cells) => cells.includes(i))
+          const group = groups[i]
           const distance = g.reset ? 6 : g.fall?.[i]
           return (
             <button
@@ -77,7 +82,11 @@ export default function Match({ g, move, t, catalog = [], pad }) {
               aria-disabled={!group}
               data-face={v}
               className={
-                highlighted?.includes(i) ? 'match-group' : invalid && miss.cell === i ? 'match-miss' : ''
+                group && group === highlighted
+                  ? 'match-group'
+                  : invalid && miss.cell === i
+                    ? 'match-miss'
+                    : ''
               }
               onFocus={() => {
                 if (miss?.cell !== i) setMiss(null)

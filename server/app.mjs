@@ -75,12 +75,16 @@ export function createGameServer({
   const store = createStore(dbPath, extras, (id) => connected.has(id))
   const allow = limiter()
   const dirty = new Set()
-  let worldDirty = false
+  let worldDirty = false,
+    ornamentsDirty = false
+  const statsRoom = 'world:stats'
+  const legacy = 'world:full'
   const world = () => ({ ...store.world(), online: connected.size })
   function publish(events, ackId) {
     let self
     for (const id of events.publicIds) dirty.add(id)
     worldDirty ||= events.world
+    ornamentsDirty ||= events.worldItems === true
     if (events.message) io.emit('chat', events.message)
     for (const id of events.ids) {
       if (!connected.has(id)) continue
@@ -109,8 +113,18 @@ export function createGameServer({
     if (due) publish(due)
     if (dirty.size) io.emit('updates', Array.from(dirty, store.player))
     dirty.clear()
-    if (worldDirty) io.emit('world', world())
-    worldDirty = false
+    if (worldDirty) {
+      // A feed or a viewer joining changes only counters. One full snapshot on
+      // any ornament change also covers a burst of simultaneous shares.
+      const current = world()
+      if (ornamentsDirty) io.emit('world', current)
+      else {
+        const { items, ...stats } = current
+        io.to(statsRoom).emit('worldStats', stats)
+        if (io.sockets.adapter.rooms.has(legacy)) io.to(legacy).emit('world', current)
+      }
+    }
+    worldDirty = ornamentsDirty = false
   }, 500)
   const sweep = maintenance(() => {
     allow.prune()
@@ -193,7 +207,34 @@ export function createGameServer({
     res.type('image/webp').send(Buffer.from(bytes))
   })
   app.get('/healthz', (req, res) => res.json({ ok: true }))
-  app.use('/assets', express.static('dist/assets', { immutable: true, maxAge: '1y' }))
+  const immutable = { immutable: true, maxAge: '1y' }
+  app.get(/^\/assets\/([\w.-]+\.(?:js|css))$/, (req, res, next) => {
+    res.vary('Accept-Encoding')
+    if (req.headers.range) return next()
+    const encoding = req.acceptsEncodings('br', 'gzip', 'identity')
+    if (encoding !== 'br' && encoding !== 'gzip') return next()
+    const name = req.params[0]
+    const path = name + (encoding === 'br' ? '.br' : '.gz')
+    res.sendFile(
+      path,
+      {
+        ...immutable,
+        root: 'dist/assets',
+        headers: {
+          'Content-Encoding': encoding,
+          'Content-Type': name.endsWith('.js')
+            ? 'text/javascript; charset=utf-8'
+            : 'text/css; charset=utf-8',
+        },
+      },
+      (err) => {
+        if (!err) return
+        if (err.code === 'ENOENT' && !res.headersSent) return next()
+        next(err)
+      },
+    )
+  })
+  app.use('/assets', express.static('dist/assets', immutable))
   app.use(
     express.static('dist', {
       maxAge: '15m',
@@ -218,12 +259,15 @@ export function createGameServer({
   io.on('connection', (s) => {
     const id = s.data.playerId
     const sid = token(s.request)
-    s.join([id, 'session:' + sid])
+    const wantsStats = s.handshake.auth?.worldStats === true
+    s.join([id, 'session:' + sid, wantsStats ? statsRoom : legacy])
     connected.set(id, (connected.get(id) ?? 0) + 1)
     if (connected.get(id) === 1) {
       dirty.add(id)
       worldDirty = true
-    } else s.emit('world', world())
+    }
+    // Always replace the snapshot on reconnect, including any missed shares.
+    if (wantsStats || connected.get(id) > 1) s.emit('world', world())
     s.emit('players', store.players())
     s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
     s.on('disconnect', () => {

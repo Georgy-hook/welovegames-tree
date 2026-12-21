@@ -9,7 +9,21 @@
       name="description"
       content="Вырастите свою ёлку и нарядите общую вместе с чатом WELOVEGAMES. Игра для новогоднего конкурса."
     />
-    <link rel="icon" type="image/webp" href="/art/fir-icon.webp" />
+    <script>
+      // Start the single session handshake alongside the client bundle.
+      if (!document.prerendering) {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 12000)
+        window.wlgSession = {
+          controller,
+          timeout,
+          response: fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal })
+            .then((response) => ({ response, received: Date.now() }))
+            .catch(() => null),
+        }
+      }
+    </script>
+    <link rel="icon" type="image/webp" href="/hud/fir-icon.webp" />
   </head>
   <body style="margin: 0; background: #101d46">
     <div id="root"></div>

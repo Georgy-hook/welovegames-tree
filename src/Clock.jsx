@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { art, clock } from './session'
+import { hud, clock } from './session'
 
 // Timers are throttled in hidden tabs and suspended in the bfcache. Re-read
 // the clock on resume and schedule the next visible boundary, avoiding drift.
@@ -44,7 +44,7 @@ export function Hourly({ due, gift, waiting, notify, t }) {
       disabled={waiting}
       aria-label={label + ' · ' + t('Часовой подарок', 'Hourly gift')}
     >
-      <img alt="" src={art('gift')} />
+      <img alt="" src={hud('gift')} />
       <span>{label}</span>
       {ready && <b className="badge">!</b>}
     </button>
@@ -55,7 +55,7 @@ export function LocalTime({ lang, day }) {
   const date = new Date(useClock())
   return (
     <time className="date glass" dateTime={date.toISOString()}>
-      <img src={art(day ? 'sun' : 'moon')} alt="" />
+      <img src={hud(day ? 'sun' : 'moon')} alt="" />
       <span>
         {date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
       </span>

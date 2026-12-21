@@ -58,7 +58,7 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  })
+  }, [columns])
 
   return (
     <>

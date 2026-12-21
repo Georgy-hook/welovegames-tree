@@ -51,8 +51,10 @@ export function useSession(t, notify) {
   }
   useEffect(() => {
     let active = true
-    const controller = new AbortController()
-    const deadline = setTimeout(() => controller.abort(), 12000)
+    const startRequest = window.wlgSession
+    delete window.wlgSession
+    const controller = startRequest?.controller ?? new AbortController()
+    const deadline = startRequest?.timeout ?? setTimeout(() => controller.abort(), 12000)
     let baseline = Date.now() - performance.now()
     const correctClock = () => {
       const wall = Date.now() - performance.now()
@@ -63,10 +65,36 @@ export function useSession(t, notify) {
     }
     const skewCheck = setInterval(correctClock, 5000)
     window.addEventListener('focus', correctClock)
-    const patch = (changes) => set((old) => ({ ...old, ...changes }))
+    const patch = (changes) =>
+      set((old) => {
+        const next = { ...old, ...changes }
+        // A new connection count or a vote can repeat hundreds of identical toys.
+        for (const key of ['world', 'me']) {
+          const previous = old?.[key]?.items
+          const current = changes[key]?.items
+          if (
+            current &&
+            previous &&
+            current.length === previous.length &&
+            current.every((item, i) => {
+              const keys = Object.keys(item)
+              return (
+                keys.length === Object.keys(previous[i]).length &&
+                keys.every((k) => item[k] === previous[i][k])
+              )
+            })
+          )
+            next[key] = { ...next[key], items: previous }
+        }
+        return next
+      })
     async function start() {
       try {
-        const res = await fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal })
+        const early = await startRequest?.response
+        if (startRequest && !early) throw Error()
+        const res =
+          early?.response ??
+          (await fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal }))
         if (res.status === 429) {
           if (active) connect('rate')
           return
@@ -75,8 +103,15 @@ export function useSession(t, notify) {
         const initial = await res.json()
         if (!active) return
         baseline = Date.now() - performance.now()
-        set({ ...initial, clockOffset: initial.serverTime ? initial.serverTime - Date.now() : 0 })
-        const s = (socket.current = io({ transports: ['websocket', 'polling'], tryAllTransports: true }))
+        set({
+          ...initial,
+          clockOffset: initial.serverTime ? initial.serverTime - (early?.received ?? Date.now()) : 0,
+        })
+        const s = (socket.current = io({
+          auth: { worldStats: true },
+          transports: ['websocket', 'polling'],
+          tryAllTransports: true,
+        }))
         s.on('connect', () => connect('online'))
         s.on('connect_error', (e) =>
           connect(
@@ -100,6 +135,7 @@ export function useSession(t, notify) {
         })
         s.on('notice', (kind) => onNotice.current(kind))
         s.on('world', (world) => patch({ world }))
+        s.on('worldStats', (stats) => set((old) => ({ ...old, world: { ...old.world, ...stats } })))
         s.on('players', (players) => patch({ players }))
         s.on('updates', (updates) =>
           set((old) => {
@@ -154,6 +190,7 @@ export function useSession(t, notify) {
   }
   return { data, status, socket: socket.current, act }
 }
+export const hud = (name) => '/hud/' + name + '.webp'
 export const art = (name) => '/art/' + name + '.webp'
 export const fallback = (e) => {
   if (e.target.src.includes('/animated/')) e.target.src = e.target.src.replace('/animated/', '/static/')

@@ -1,17 +1,22 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { Plus, WifiOff } from 'lucide-react'
-import { art, useSession, catalogForLang } from './session'
+import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
-import { Profile, Chat, Guide } from './Player'
-import { Shop, Inventory, Prize, Coins } from './Items'
-import Social from './social/Social'
-import GamePanel from './games/Games'
+import { Profile, Chat, Guide, createDraft } from './Player'
+import { Coins } from './Wardrobe'
+import { deferred } from './deferred'
+// Keep component styles ahead of responsive overrides even on the first lazy mount.
+import './collection.css'
+import './social/social.css'
+import './games/controls.css'
+import './games/match.css'
+import './games/games.css'
 import Scene from './Scene'
 import TreeInfo from './tree/TreeInfo'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
-import Studio from './profile/Studio'
+import './profile/studio.css'
 import { Hourly, LocalTime } from './Clock'
 import './winter.css'
 import MusicButton from './music/MusicButton'
@@ -27,14 +32,22 @@ import {
 } from './navigation'
 
 const snowLevels = Array.from(new Set(['62', ...Array.from({ length: 101 }, (_, i) => String(i))]))
+const loadItems = () => import('./Items')
+const Shop = deferred(loadItems, 'Shop')
+const Inventory = deferred(loadItems, 'Inventory')
+const Prize = deferred(loadItems, 'Prize')
+const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
+const Social = deferred(() => import('./social/Social'))
+const Studio = deferred(() => import('./profile/Studio'))
+const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
 
 export default function App() {
   useEffect(watchViewport, [])
   const { pad, togglePad } = useVirtualPad()
   const [lang, language] = usePreference('lang', ['ru', 'en']),
     [lighting, change] = usePreference('theme', ['night', 'day'])
-  const t = (ru, en) => (lang === 'ru' ? ru : en)
+  const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const day = lighting === 'day'
   const [toast, say] = useState(''),
     timer = useRef()
@@ -62,16 +75,14 @@ export default function App() {
     [data?.catalog, lang, reduced],
   )
   const byKey = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
+  const lookup = useCallback((i) => byKey.get(i?.key) || catalog[0], [byKey, catalog])
   const [socialTitle, setSocialTitle] = useState('')
   const [stream] = useState(() => new URLSearchParams(location.search).get('stream') === '1')
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
   // Dock and popup share one in-memory draft, even while a send is pending.
-  const [draft, input] = useState('')
+  const draft = useMemo(createDraft, [data?.me?.id])
   const [chatBusy, setChatBusy] = useState(false)
   const [twitch, tab] = useState(stream)
-  useEffect(() => {
-    input('')
-  }, [data?.me?.id])
   const [modal, show] = useState({}),
     [shared, group] = useState(stream)
   const generation = useRef(0)
@@ -225,7 +236,7 @@ export default function App() {
     return (
       <main className={'game loading ' + lighting}>
         <div className="loading-panel">
-          <img alt="" src={art('fir-icon')} />
+          <img alt="" src={hud('fir-icon')} />
           <h1>{t('Ёлки чата', 'Chat Trees')}</h1>
           {loadingFailed ? (
             <>
@@ -250,7 +261,6 @@ export default function App() {
         </div>
       </main>
     )
-  const lookup = (i) => byKey.get(i?.key) || catalog[0]
   function visit(id) {
     if (id === me.id) return showTree(false)
     return fetchGuest(id)
@@ -310,7 +320,6 @@ export default function App() {
     visiting,
     chatState: {
       draft,
-      input,
       twitch,
       tab,
       pending: chatBusy,
@@ -338,7 +347,7 @@ export default function App() {
     lookup,
     reveal: inContext((item) => open('prize', item)),
   }
-  const panels = {
+  const panels = kind && {
     tree: [
       guest
         ? t('В гостях', 'Visiting')
@@ -397,7 +406,7 @@ export default function App() {
       <header className="top">
         <div className="identity row">
           <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
-            <img alt="" src={art('menu')} />
+            <img alt="" src={hud('menu')} />
           </button>
           <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
             <img alt="WELOVEGAMES" src="/welovegames.png" />
@@ -406,11 +415,11 @@ export default function App() {
         </div>
         <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
-            <img alt="" src={art('my-tree')} />
+            <img alt="" src={hud('my-tree')} />
             {t('Моя ёлка', 'My tree')}
           </button>
           <button aria-pressed={shared} onClick={() => showTree(true)}>
-            <img alt="" src={art('forest')} />
+            <img alt="" src={hud('forest')} />
             {t('Общая', 'Shared')}
           </button>
         </nav>
@@ -426,8 +435,14 @@ export default function App() {
             <Coins value={me.coins} />
             <Plus size={19} />
           </button>
-          <button className="btn market" onClick={() => open('shop')} aria-label={t('Магазин', 'Shop')}>
-            <img alt="" src={art('shop')} />
+          <button
+            className="btn market"
+            onPointerEnter={Shop.preload}
+            onFocus={Shop.preload}
+            onClick={() => open('shop')}
+            aria-label={t('Магазин', 'Shop')}
+          >
+            <img alt="" src={hud('shop')} />
             <span>{t('Магазин', 'Shop')}</span>
           </button>
           <button
@@ -452,9 +467,11 @@ export default function App() {
           <button
             key={k}
             className={'shortcut ' + k}
+            onPointerEnter={preload[k]}
+            onFocus={preload[k]}
             onClick={() => open(k, k === 'social' && pending ? 'offers' : undefined)}
           >
-            <img alt="" src={art(pic)} />
+            <img alt="" src={hud(pic)} />
             <span>{label}</span>
             {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
           </button>
@@ -477,7 +494,7 @@ export default function App() {
               onClick={() => pin(false)}
               aria-label={t('Закрыть чат', 'Close chat')}
             >
-              <img alt="" src={art('close')} />
+              <img alt="" src={hud('close')} />
             </button>
           </header>
           <Chat ctx={ctx} />
@@ -493,7 +510,7 @@ export default function App() {
           }
           onClick={() => open('chat')}
         >
-          <img src={art('chat')} alt="" />
+          <img src={hud('chat')} alt="" />
           <span>{t('Чат', 'Chat')}</span>
           <i />
           {world.online}
@@ -505,23 +522,28 @@ export default function App() {
           {guest ? (
             <>
               <button className="gamebtn emerald" onClick={() => showTree(false)}>
-                <img alt="" src={art('home')} />
+                <img alt="" src={hud('home')} />
                 {t('К себе', 'Home')}
               </button>
               <button className="gamebtn azure" onClick={() => open('social', guest.id)}>
-                <img alt="" src={art('profile')} />
+                <img alt="" src={hud('profile')} />
                 {t('К игроку', 'Player')}
               </button>
             </>
           ) : (
             <>
               <button className="gamebtn emerald" onClick={feed} disabled={waiting}>
-                <img alt="" src={art('food')} />
+                <img alt="" src={hud('food')} />
                 {me.food ? t('Подкормить', 'Feed') : t('За подкормкой', 'Buy food')}
                 <strong>{me.food}</strong>
               </button>
-              <button className="gamebtn azure" onClick={() => open('bag')}>
-                <img alt="" src={art('heart-toy')} />
+              <button
+                className="gamebtn azure"
+                onPointerEnter={Inventory.preload}
+                onFocus={Inventory.preload}
+                onClick={() => open('bag')}
+              >
+                <img alt="" src={hud('heart-toy')} />
                 {t('Нарядить', 'Decorate')}
               </button>
             </>

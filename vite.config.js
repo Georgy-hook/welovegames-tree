@@ -1,6 +1,13 @@
 import { defineConfig, loadEnv } from 'vite'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { brotliCompress, constants, gzip } from 'node:zlib'
+
+const brotli = promisify(brotliCompress)
+const compress = promisify(gzip)
 
 export default defineConfig(({ mode }) => {
   const { PORT } = loadEnv(mode, process.cwd(), '')
@@ -8,6 +15,27 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      {
+        name: 'precompress-game-assets',
+        apply: 'build',
+        async writeBundle({ dir }, bundle) {
+          // Pay the compression cost once, not for each viewer joining the stream.
+          await Promise.all(
+            Object.keys(bundle)
+              .filter((name) => /\.(js|css)$/.test(name))
+              .map(async (name) => {
+                const path = join(dir, name)
+                const raw = await readFile(path)
+                if (raw.length < 1024) return
+                const [br, gz] = await Promise.all([
+                  brotli(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+                  compress(raw, { level: 9 }),
+                ])
+                await Promise.all([writeFile(path + '.br', br), writeFile(path + '.gz', gz)])
+              }),
+          )
+        },
+      },
       {
         name: 'ez-tree-pine-only',
         enforce: 'pre',

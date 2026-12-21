@@ -22,32 +22,51 @@ export function stacks(items) {
   return [...slots.values()]
 }
 
-// Count designs across stacks, including placed and previously shared instances.
-export function inventorySlots(items, results, filter) {
-  const positions = new Map(results.map((e, i) => [e.key, i]))
-  const counts = new Map()
-  for (const { key } of items) counts.set(key, (counts.get(key) || 0) + 1)
-  return stacks(items)
-    .filter(
-      ({ item }) =>
-        positions.has(item.key) &&
-        (filter !== 'placed' || item.x !== null) &&
-        (filter !== 'free' || item.x === null) &&
-        (filter !== 'copies' || counts.get(item.key) > 1),
-    )
-    .sort(
+// Build once per inventory snapshot. Search results already specify design order.
+export function inventoryIndex(items) {
+  const designs = new Map()
+  for (const slot of stacks(items)) {
+    const key = slot.item.key
+    if (!designs.has(key)) designs.set(key, [])
+    designs.get(key).push(slot)
+  }
+  for (const slots of designs.values()) {
+    slots.sort(
       ({ item: a }, { item: b }) =>
-        positions.get(a.key) - positions.get(b.key) ||
-        Number(a.x !== null) - Number(b.x !== null) ||
-        Number(a.shared) - Number(b.shared),
+        Number(a.x !== null) - Number(b.x !== null) || Number(a.shared) - Number(b.shared),
     )
+  }
+  return (results, filter) => {
+    const rows = []
+    for (const { key } of results) {
+      const slots = designs.get(key)
+      if (!slots || (filter === 'copies' && slots.length === 1 && slots[0].count === 1)) continue
+      for (const slot of slots) {
+        if (filter === 'placed' && slot.item.x === null) continue
+        if (filter === 'free' && slot.item.x !== null) continue
+        rows.push(slot)
+      }
+    }
+    return rows
+  }
+}
+
+export function inventorySlots(items, results, filter) {
+  return inventoryIndex(items)(results, filter)
 }
 
 export function collectionIndex(catalog) {
   const order = [...catalog].sort((a, b) => priority(a) - priority(b) || a.price - b.price)
-  const find = directory(order.map((e) => ({ id: e.key, name: e.name })))
+  let find, lastQuery, scores
   return (query, filter, owned, sort) => {
-    const scores = find(query)
+    // Opening the shelf needs no fuzzy index. Filter and price changes reuse the last search.
+    if (query !== lastQuery) {
+      if (query.trim()) {
+        find ??= directory(order.map((e) => ({ id: e.key, name: e.name })))
+        scores = find(query)
+      } else scores = null
+      lastQuery = query
+    }
     const rows = order.filter(
       (e) =>
         (!scores || scores.has(e.key)) &&

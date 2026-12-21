@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { shapes } from '../../shared/baubles.mjs'
-import { art } from '../session'
+import { art, hud } from '../session'
 import './bauble.css'
 
 export const glass = (key) => art('baubles/' + key)
@@ -43,7 +43,7 @@ export function Bauble({ entry, shape = 'classic', size }) {
     >
       {framed && <img className="bauble-glass" draggable={false} alt="" src={glass(style)} />}
       <Face key={entry?.image} entry={entry} />
-      {ring && <img className="bauble-ring" alt="" draggable={false} src={art('hanger')} />}
+      {ring && <img className="bauble-ring" alt="" draggable={false} src={hud('hanger')} />}
     </span>
   )
 }

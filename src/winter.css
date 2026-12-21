@@ -65,7 +65,7 @@ button.replace-star:hover {
   filter: drop-shadow(0 3px 2px #0f235666);
 }
 .game .date {
-  background-image: url(/art/cloud.webp);
+  background-image: url(/hud/cloud.webp);
   height: 76px;
   min-width: 209px;
   bottom: calc(var(--bottom) - 13px);
@@ -90,7 +90,7 @@ button.replace-star:hover {
   rotate: -20deg;
 }
 .game .chat-button {
-  background-image: url(/art/bubble.webp);
+  background-image: url(/hud/bubble.webp);
   height: 78px;
   min-width: 168px;
   bottom: calc(var(--bottom) - 16px);
@@ -107,14 +107,14 @@ button.replace-star:hover {
   right: 9px;
 }
 .actions .gamebtn {
-  background-image: url(/art/green.webp);
+  background-image: url(/hud/green.webp);
   min-height: 76px;
   padding: 8px 26px 0 16px;
   text-shadow: 0 2px 3px #001635ca;
   gap: 8px;
 }
 .actions .gamebtn.azure {
-  background-image: url(/art/blue.webp);
+  background-image: url(/hud/blue.webp);
   padding-right: 34px;
 }
 .actions .gamebtn img {

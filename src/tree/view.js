@@ -15,23 +15,138 @@ const count = 16
 const sections = 6,
   segments = 4
 
+const right = new THREE.Vector3(1, 0, 0)
+const up = new THREE.Vector3(0, 1, 0)
+const identity = new THREE.Quaternion()
+const axes = Array.from({ length: segments }, (_, j) => {
+  const angle = (2 * Math.PI * j) / segments
+  return new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle))
+})
+axes.push(axes[0])
+
 export class WinterFir extends Tree {
   shootMatrix = new THREE.Matrix4()
   shootRotation = new THREE.Quaternion()
   scaleVector = new THREE.Vector3()
   shoots = new THREE.InstancedBufferAttribute(new Float32Array(capacity * count * 16), 16)
+  baseOrigins = new Float64Array(capacity * count * 3)
   boughs = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
   colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
 
   generateChildBranches() {
-    this.branchQueue.push(...this.whorls)
+    // EZ Tree has finished the trunk. Reserve the exact final buffers once
+    // instead of growing JS arrays and copying thousands of temporary vectors.
+    const tree = this.branches
+    this.vertex = tree.verts.length / 3
+    const vertices = this.vertex + this.whorls.length * (sections + 1) * (segments + 1)
+    for (const key of ['verts', 'normals', 'uvs']) {
+      // Young boughs can grow tenfold. Keep their rest positions in double
+      // precision until EZ Tree creates the final Float32 GPU buffers.
+      const Storage = key === 'verts' ? Float64Array : Float32Array
+      const data = new Storage(vertices * (key === 'uvs' ? 2 : 3))
+      data.set(tree[key])
+      tree[key] = data
+    }
+    const indices = new Uint16Array(tree.indices.length + this.whorls.length * sections * segments * 6)
+    indices.set(tree.indices)
+    let index = tree.indices.length
+    tree.indices = indices
+    for (let b = 0; b < this.whorls.length; b++) {
+      for (let i = 0; i <= sections; i++) {
+        const first = this.vertex + (b * (sections + 1) + i) * (segments + 1)
+        for (let j = 0; j <= segments; j++) {
+          const v = first + j
+          tree.uvs[v * 2] = j / segments
+          tree.uvs[v * 2 + 1] = i % 2
+          if (j === segments || i === sections) continue
+          const next = v + segments + 1
+          indices[index++] = v
+          indices[index++] = next
+          indices[index++] = v + 1
+          indices[index++] = v + 1
+          indices[index++] = next
+          indices[index++] = next + 1
+        }
+      }
+    }
+    this.fan.setFromAxisAngle(right, this.options.leaves.angle / (180 / Math.PI))
+    if (this.prefix) {
+      // Resume at the old leader. Reuse the original pose, never an animated
+      // frame, so appending many whorls cannot compound rounding errors.
+      const offset = (this.vertex + this.prefix * (sections + 1) * (segments + 1)) * 3
+      tree.verts.set(this.baseWood.subarray(0, offset))
+      tree.normals.set(this.branchesMesh.geometry.attributes.normal.array.subarray(0, offset))
+      this.vertex = offset / 3
+      this.cursor = this.prefix * count
+      this.rng = this.nextWhorlRng
+    }
+    this.branchQueue.push(...this.whorls.slice(this.prefix))
+  }
+
+  // Specialization of EZ Tree 1.1's evergreen branch and leaf loops (MIT,
+  // Daniel Greenheck). Cache section transforms and reuse scratch space.
+  rings = Array.from({ length: sections + 1 }, () => ({
+    origin: new THREE.Vector3(),
+    rotation: new THREE.Quaternion(),
+  }))
+  fan = new THREE.Quaternion()
+  turn = new THREE.Quaternion()
+  scratchRotation = new THREE.Quaternion()
+  vector = new THREE.Vector3()
+  angles = new THREE.Euler()
+
+  fillBranch(branch) {
+    const { verts, normals } = this.branches
+    const { origin, orientation } = branch
+    const { gnarliness, force } = this.options.branch
+    const { scratchRotation: rotation, turn, vector, angles, rings, rng } = this
+    for (let i = 0; i <= sections; i++) {
+      const radius = i === sections ? 0.001 : branch.radius * (1 - i / sections)
+      const ring = rings[i]
+      ring.origin.copy(origin)
+      ring.rotation.setFromEuler(orientation)
+      for (const axis of axes) {
+        const offset = this.vertex++ * 3
+        vector
+          .copy(axis)
+          .multiplyScalar(radius)
+          .applyQuaternion(ring.rotation)
+          .add(origin)
+          .toArray(verts, offset)
+        vector.copy(axis).applyQuaternion(ring.rotation).normalize().toArray(normals, offset)
+      }
+      origin.add(vector.set(0, branch.length / sections, 0).applyQuaternion(ring.rotation))
+      const bend = Math.max(1, 1 / Math.sqrt(radius)) * gnarliness[1]
+      orientation.x += rng.random(bend, -bend)
+      orientation.z += rng.random(bend, -bend)
+      // No twist and vertical force, so the target rotation is identity.
+      rotation.setFromEuler(orientation).rotateTowards(identity, force.strength / radius)
+      orientation.setFromQuaternion(rotation)
+    }
+    const radial = rng.random()
+    for (let i = 0; i < count; i++) {
+      const start = rng.random()
+      const j = Math.floor(start * sections)
+      const a = rings[j],
+        b = rings[j + 1]
+      const alpha = (start - j / sections) / (1 / sections)
+      vector.lerpVectors(a.origin, b.origin, alpha)
+      // Preserve the library's Euler conversion at gimbal lock.
+      angles.setFromQuaternion(rotation.copy(b.rotation).slerp(a.rotation, alpha))
+      turn.setFromAxisAngle(up, 2 * Math.PI * (radial + i / count)).multiply(this.fan)
+      angles.setFromQuaternion(rotation.setFromEuler(angles).multiply(turn))
+      this.generateLeaf(vector, angles)
+    }
   }
 
   generateBranch(branch) {
     if (!branch.level) return super.generateBranch(branch)
     // The terminal shoot is generated last. Appending a whorl must not
     // change the crown tip by consuming its random stream.
-    if (branch.pitch === 0) this.rng = new this.rng.constructor(this.options.seed)
+    if (branch.pitch === 0) {
+      this.nextWhorlRng = this.rng
+      this.rng = new this.rng.constructor(this.options.seed)
+    }
     this.options.leaves.size = branch.needles
     this.boughs.setXYZW(
       this.cursor / count,
@@ -40,7 +155,7 @@ export class WinterFir extends Tree {
       1 / branch.needles,
       1 / (branch.length + 0.65 * branch.needles),
     )
-    super.generateBranch(branch)
+    this.fillBranch(branch)
   }
 
   generateLeaf(origin, orientation) {
@@ -52,6 +167,7 @@ export class WinterFir extends Tree {
       this.shootRotation.setFromEuler(orientation),
       this.scaleVector.setScalar(width),
     )
+    origin.toArray(this.baseOrigins, this.cursor * 3)
     this.shootMatrix.toArray(this.shoots.array, this.cursor++ * 16)
     this.includeBounds(this.shootMatrix.elements, 0)
   }
@@ -103,7 +219,7 @@ export class WinterFir extends Tree {
       })
     }
     mesh.geometry.instanceCount = this.cursor
-    this.fitCanopy()
+    if (!this.prefix) this.fitCanopy()
   }
 
   fitCanopy() {
@@ -155,15 +271,25 @@ export class WinterFir extends Tree {
   rebuild(seed, model) {
     this.cursor = this.width = 0
     this.floor = Infinity
-    this.whorls = model.branches.map((b) => ({
-      ...b,
-      level: 1,
-      radius: b.needles * 0.034,
-      sectionCount: sections,
-      segmentCount: segments,
-      origin: new THREE.Vector3(0, b.origin, 0),
-      orientation: new THREE.Euler(b.pitch, b.yaw, 0, 'YXZ'),
-    }))
+    this.prefix =
+      this.priorSeed === seed &&
+      this.prior?.profile === model.profile &&
+      this.base.length < model.branches.length
+        ? this.base.length - 1
+        : 0
+    this.whorls = model.branches.map((b, i) =>
+      i < this.prefix
+        ? null
+        : {
+            ...b,
+            level: 1,
+            radius: b.needles * 0.034,
+            sectionCount: sections,
+            segmentCount: segments,
+            origin: new THREE.Vector3(0, b.origin, 0),
+            orientation: new THREE.Euler(b.pitch, b.yaw, 0, 'YXZ'),
+          },
+    )
     this.loadFromJson({
       seed,
       type: TreeType.Evergreen,
@@ -184,11 +310,14 @@ export class WinterFir extends Tree {
         start: 0,
       },
     })
+    this.baseWood = this.branches.verts
     this.leaves = this.branches = this.whorls = null
     // Keep an immutable reference pose. Repeated feeds must never accumulate rounding errors.
-    this.base = model.branches
-    this.baseWood = this.branchesMesh.geometry.attributes.position.array.slice()
-    this.baseShoots = this.shoots.array.slice(0, this.cursor * 16)
+    this.base = this.prefix
+      ? this.base.slice(0, this.prefix).concat(model.branches.slice(this.prefix))
+      : model.branches
+
+    if (this.prefix) this.extend(model)
   }
 
   extend(model) {
@@ -210,9 +339,10 @@ export class WinterFir extends Tree {
       this.boughs.setW(i, 1 / (current.length + 0.65 * current.needles))
       for (let j = 0; j < count; j++) {
         const offset = (i * count + j) * 16
-        shoots[offset + 12] = this.baseShoots[offset + 12] * ratio
-        shoots[offset + 13] = this.baseShoots[offset + 13] * ratio + shift
-        shoots[offset + 14] = this.baseShoots[offset + 14] * ratio
+        const xyz = (i * count + j) * 3
+        shoots[offset + 12] = this.baseOrigins[xyz] * ratio
+        shoots[offset + 13] = this.baseOrigins[xyz + 1] * ratio + shift
+        shoots[offset + 14] = this.baseOrigins[xyz + 2] * ratio
         this.includeBounds(shoots, offset)
       }
       for (let j = 0; j <= sections; j++, ring += segments + 1) {

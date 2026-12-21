@@ -13,9 +13,20 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
   t.after(() => vite.close())
   const { WinterFir } = await vite.ssrLoadModule('/src/tree/view.js')
   const { growth } = await vite.ssrLoadModule('/src/tree/growth.js')
+  // Compare against the actual installed library, independently of our
+  // specialized loop. The trunk and billboard template are shared.
+  const ezTree = Object.getPrototypeOf(WinterFir.prototype)
+  class Reference extends WinterFir {
+    generateChildBranches() {
+      this.branchQueue.push(...this.whorls)
+    }
+    fillBranch(branch) {
+      ezTree.generateBranch.call(this, branch)
+    }
+  }
   for (const species of ['pine', 'fir', 'spruce']) {
     const live = new WinterFir()
-    const fresh = new WinterFir()
+    const fresh = new Reference()
     const model = (height) => growth({ seed: 34431, height, color: 'green', secondary: 'blue', species })
     live.build(34431, model(110), false)
     const wood = live.branchesMesh.geometry
@@ -45,6 +56,9 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
     for (const name of ['shoot', 'tint', 'bough']) {
       near(leaves.attributes[name].array, fresh.leavesMesh.geometry.attributes[name].array)
     }
+    assert.deepEqual(mature.index.array, fresh.branchesMesh.geometry.index.array)
+    for (const key of ['normal', 'uv'])
+      assert.deepEqual(mature.attributes[key].array, fresh.branchesMesh.geometry.attributes[key].array)
     const { accumulation } = live.leavesMesh.material.uniforms
     assert.equal(accumulation.value, 0.62)
     const versions = () => Object.values(leaves.attributes).map((a) => a.version)
@@ -54,6 +68,17 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
       assert.equal(accumulation.value, amount)
       assert.deepEqual(versions(), initial)
     }
+    // Shrink, then append several tiers after interrupting a feed.
+    for (const h of [110, 220, 440, 880, 1760]) {
+      live.build(34431, model(h), true)
+      live.extend(model(h + 1))
+    }
+    live.build(34431, model(2200), true)
+    near(
+      live.branchesMesh.geometry.attributes.position.array,
+      fresh.branchesMesh.geometry.attributes.position.array,
+    )
+    near(leaves.attributes.shoot.array, fresh.leavesMesh.geometry.attributes.shoot.array)
   }
 })
 

@@ -14,19 +14,36 @@ export function snowExposure(branches) {
       needles,
     }
   })
+  // A whorl generally has a narrow range of heights and lengths. Bound
+  // its entire footprint, including ascending boughs and the needle fringe.
+  // The grouping only affects pruning, so unordered branches also work.
+  const groups = []
+  for (let i = 0; i < tips.length; i++) {
+    if (!i || branches[i].i !== branches[i - 1].i || branches[i].i == null)
+      groups.push({ start: i, end: i, radius: 0, top: -Infinity })
+    const group = groups[groups.length - 1]
+    const b = tips[i]
+    group.end++
+    group.radius = Math.max(group.radius, Math.abs(b.span) + Math.sqrt(b.width2))
+    group.top = Math.max(group.top, b.height + Math.max(0, b.slope * b.span))
+  }
   return tips.map((tip) => {
     const x = tip.span * tip.x
     const z = tip.span * tip.z
     const y = tip.height + tip.span * tip.slope
     let cover = 0
-    for (const other of tips) {
-      if (other === tip || (other.slope <= 0 && other.height <= y)) continue
-      const along = Math.max(0, Math.min(other.span, x * other.x + z * other.z))
-      const distance2 = (x - along * other.x) ** 2 + (z - along * other.z) ** 2
-      if (distance2 >= other.width2) continue
-      const above = (other.height + other.slope * along - y) / other.needles
-      if (above <= 0) continue
-      cover = Math.max(cover, Math.min(1, above * 2) * (1 - distance2 / other.width2))
+    for (const { start, end, radius, top } of groups) {
+      if (top <= y || Math.abs(tip.span) > radius + 1e-10) continue
+      for (let j = start; j < end; j++) {
+        const other = tips[j]
+        if (other === tip || (other.slope <= 0 && other.height <= y)) continue
+        const along = Math.max(0, Math.min(other.span, x * other.x + z * other.z))
+        const distance2 = (x - along * other.x) ** 2 + (z - along * other.z) ** 2
+        if (distance2 >= other.width2) continue
+        const above = (other.height + other.slope * along - y) / other.needles
+        if (above <= 0) continue
+        cover = Math.max(cover, Math.min(1, above * 2) * (1 - distance2 / other.width2))
+      }
     }
     return 1 - cover
   })

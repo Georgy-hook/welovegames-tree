@@ -1,6 +1,6 @@
 {
   "name": "welovegames-tree",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "type": "module",
   "private": true,
   "engines": {
@@ -18,12 +18,14 @@
     "phone": "npm run build && node scripts/phone.mjs",
     "test:profile": "npm run build && node scripts/personalization.mjs",
     "test:ui": "npm run build && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs",
-    "test:browser": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs && node scripts/personalization.mjs && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs && node scripts/responsive.mjs && node scripts/tree-scene.mjs && node scripts/music.mjs",
+    "test:browser": "npm run build && node scripts/delivery.mjs && node scripts/smoke.mjs && node scripts/collection.mjs && node scripts/personalization.mjs && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs && node scripts/responsive.mjs && node scripts/tree-scene.mjs && node scripts/music.mjs",
     "test:tree": "npm run build && node scripts/tree-scene.mjs",
-    "test:music": "npm run build && node scripts/music.mjs"
+    "test:music": "npm run build && node scripts/music.mjs",
+    "bench:web": "npm run build && node scripts/bench-web.mjs",
+    "hud": "node scripts/hud-assets.mjs"
   },
   "dependencies": {
-    "@dgreenheck/ez-tree": "^1.1.0",
+    "@dgreenheck/ez-tree": "1.1.0",
     "@fontsource/nunito": "^5.3.1",
     "express": "^5.3.0",
     "fuse.js": "^7.5.0",

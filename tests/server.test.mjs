@@ -517,3 +517,65 @@ test('invalid reward or balance overflow cannot corrupt an account or partially 
   assert.equal(s.me(b).coins, 150)
   assert.equal(s.me(b).offers.length, 1)
 })
+
+test(
+  'mixed clients get the same world after counters, new ornaments and missed messages',
+  { timeout: 9000 },
+  async (t) => {
+    const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+    const clients = []
+    t.after(async () => {
+      clients.forEach((s) => s.close())
+      await app.close()
+    })
+    app.server.listen(0, '127.0.0.1')
+    await once(app.server, 'listening')
+    const url = 'http://127.0.0.1:' + app.server.address().port
+    async function connect(worldStats) {
+      const response = await fetch(url + '/api/session', { method: 'POST' })
+      const { me } = await response.json()
+      const socket = io(url, {
+        transports: ['websocket'],
+        auth: { worldStats },
+        extraHeaders: { Cookie: response.headers.get('set-cookie').split(';')[0] },
+      })
+      clients.push(socket)
+      const snapshots = [],
+        counters = []
+      socket.on('world', (next) => snapshots.push(next))
+      socket.on('worldStats', (next) => counters.push(next))
+      await once(socket, 'state')
+      return { socket, snapshots, counters, me }
+    }
+    const viewer = await connect(true)
+    const old = await connect(false)
+    const player = await connect(true)
+    const act = async (payload) => {
+      const ack = await player.socket.timeout(2000).emitWithAck('act', payload)
+      assert.equal(ack.ok, true, ack.error)
+    }
+    const waitFor = async (socket, event, ready) => {
+      while (!ready()) await once(socket, event)
+    }
+    await act({ type: 'feed' })
+    await waitFor(viewer.socket, 'worldStats', () => viewer.counters.at(-1)?.height === 120)
+    await waitFor(old.socket, 'world', () => old.snapshots.at(-1)?.height === 120)
+    assert.equal(viewer.snapshots.length, 1)
+    assert.deepEqual(viewer.counters.at(-1), { height: 120, contribution: 1, online: 3 })
+    assert.equal(old.counters.length, 0)
+    async function share({ id }) {
+      await act({ type: 'place', id, x: 0.5, y: 0.55 })
+      await act({ type: 'share', id })
+    }
+    await share(player.me.items[0])
+    await waitFor(viewer.socket, 'world', () => viewer.snapshots.at(-1)?.items.length === 1)
+    await waitFor(old.socket, 'world', () => old.snapshots.at(-1)?.items.length === 1)
+    assert.deepEqual(viewer.snapshots.at(-1), old.snapshots.at(-1))
+    viewer.socket.disconnect()
+    await share(player.me.items[1])
+    await waitFor(old.socket, 'world', () => old.snapshots.at(-1)?.items.length === 2)
+    viewer.socket.connect()
+    await once(viewer.socket, 'state')
+    assert.deepEqual(viewer.snapshots.at(-1), { ...app.store.world(), online: 3 })
+  },
+)

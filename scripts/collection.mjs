@@ -123,7 +123,7 @@ try {
   await click('.replace-star')
   await click('[data-topper="gold"]')
   await click('.wardrobe .btn')
-  await expect(get('.replace-star img')).toHaveAttribute('src', '/art/top-gold.webp')
+  await expect(get('.replace-star img')).toHaveAttribute('src', '/hud/top-gold.webp')
   assert.equal(app.store.me(me).coins, balance - 320)
   await click('.shortcut.games')
   await expect(get('.wg-choice')).toHaveCount(4)
