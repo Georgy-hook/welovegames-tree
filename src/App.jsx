@@ -14,6 +14,7 @@ import { Portrait } from './profile/Identity'
 import Studio from './profile/Studio'
 import { Hourly, LocalTime } from './Clock'
 import './winter.css'
+import MusicButton from './music/MusicButton'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { prefs } from './prefs'
@@ -42,7 +43,14 @@ export default function App() {
     clearTimeout(timer.current)
     say(s)
     mark(kind)
-    timer.current = setTimeout(() => say(''), kind ? 2100 : 2900)
+    const id = setTimeout(() => say(''), kind ? 2100 : 2900)
+    timer.current = id
+    // A retry can dismiss its message without clearing a newer notification.
+    return () => {
+      if (timer.current !== id) return
+      clearTimeout(id)
+      say('')
+    }
   }
   const { data, socket, status, act } = useSession(t, notify)
   const reduced = useReducedMotion()
@@ -394,6 +402,7 @@ export default function App() {
           <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
             <img alt="WELOVEGAMES" src="/welovegames.png" />
           </a>
+          <MusicButton t={t} notify={notify} />
         </div>
         <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>

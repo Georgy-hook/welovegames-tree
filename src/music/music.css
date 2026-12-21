@@ -1,0 +1,30 @@
+.game .top .identity {
+  min-width: max-content;
+}
+.game .music-toggle {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+}
+.game .music-toggle[aria-pressed='true'] {
+  background: linear-gradient(#146959, #074839);
+  border-color: #9df9c7;
+  color: #ffeda6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .music-toggle[aria-busy='true'] svg {
+    animation: music-loading 1s linear infinite;
+  }
+}
+@keyframes music-loading {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (max-width: 860px), (max-height: 700px) {
+  .game .music-toggle {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "welovegames-tree",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "private": true,
   "engines": {
@@ -18,8 +18,9 @@
     "phone": "npm run build && node scripts/phone.mjs",
     "test:profile": "npm run build && node scripts/personalization.mjs",
     "test:ui": "npm run build && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs",
-    "test:browser": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs && node scripts/personalization.mjs && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs && node scripts/responsive.mjs && node scripts/tree-scene.mjs",
-    "test:tree": "npm run build && node scripts/tree-scene.mjs"
+    "test:browser": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs && node scripts/personalization.mjs && node scripts/visual-qa.mjs && node scripts/navigation.mjs && node scripts/chat-guide.mjs && node scripts/responsive.mjs && node scripts/tree-scene.mjs && node scripts/music.mjs",
+    "test:tree": "npm run build && node scripts/tree-scene.mjs",
+    "test:music": "npm run build && node scripts/music.mjs"
   },
   "dependencies": {
     "@dgreenheck/ez-tree": "^1.1.0",
