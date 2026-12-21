@@ -1,0 +1,25 @@
+[Unit]
+Description=WELOVEGAMES Chat Trees
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=welovegames
+Group=welovegames
+WorkingDirectory=/opt/welovegames-tree
+EnvironmentFile=/etc/welovegames-tree.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=welovegames-tree
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
