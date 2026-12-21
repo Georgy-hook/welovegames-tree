@@ -70,7 +70,13 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   )
 })
 
-function Tree({ tree: { seed, height, color, secondary, species }, day, model: supplied, snow = 0.62 }) {
+function Tree({
+  tree: { seed, height, color, secondary, species },
+  day,
+  model: supplied,
+  snow = 0.62,
+  onSurface,
+}) {
   preload(pine, { as: 'image', fetchPriority: 'high', crossOrigin: 'anonymous' })
   const canvas = useRef(null)
   const [delayed, setDelayed] = useState(false)
@@ -102,6 +108,7 @@ function Tree({ tree: { seed, height, color, secondary, species }, day, model: s
       if (!disposed) {
         clearTimeout(fallbackTimer)
         setView(null)
+        onSurface?.(null)
         node.removeEventListener('webglcontextlost', lost)
         active?.dispose()
         active = undefined
@@ -111,10 +118,16 @@ function Tree({ tree: { seed, height, color, secondary, species }, day, model: s
     loadRenderer()
       .then(({ createView }) => {
         if (!disposed) {
-          active = createView(node, context, lost, () => {
-            clearTimeout(fallbackTimer)
-            setReady(true)
-          })
+          active = createView(
+            node,
+            context,
+            lost,
+            () => {
+              clearTimeout(fallbackTimer)
+              setReady(true)
+            },
+            onSurface,
+          )
           setView(active)
         }
       })

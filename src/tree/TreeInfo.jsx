@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { art } from '../session'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
+import { Topper, Overhang, useCanopy } from './Canopy'
 import { Bauble } from './Bauble'
 import { growth } from './growth'
 import { arrange } from './layout'
@@ -38,6 +39,7 @@ export default function TreeInfo({ ctx }) {
     () => arrange(tree.items, shown, null, model),
     [tree.items, shown, model],
   )
+  const { surface, capture, mounted } = useCanopy(model, positions, diameter)
   const cm = t(' см', ' cm')
   const percent = Math.round(snowAmount(snow) * 100)
   const reset = t('Вернуть стандартное количество снега', 'Restore default snow cover')
@@ -45,8 +47,8 @@ export default function TreeInfo({ ctx }) {
     <div ref={host} className="fir-info">
       <div className="fir-portrait" aria-hidden="true">
         <div>
-          <Tree tree={tree} model={model} day={day} snow={snow} />
-          {positions.map(({ item, point: p }) => (
+          <Tree tree={tree} model={model} day={day} snow={snow} onSurface={capture} />
+          {mounted.map(({ item, point: p }) => (
             <span
               className="fir-sample"
               key={item.id}
@@ -57,9 +59,15 @@ export default function TreeInfo({ ctx }) {
               }}
             >
               <Bauble entry={lookup(item)} shape={item.shape} />
+              <Overhang surface={surface} point={p} diameter={diameter} />
             </span>
           ))}
-          <img alt="" className="winter-star" src={art('top-' + (tree.topper || 'gold'))} />
+          <Topper
+            surface={surface}
+            value={tree.topper || 'gold'}
+            shared={ctx.shared && !ctx.guest}
+            t={t}
+          />
         </div>
       </div>
       <div className="fir-stats">

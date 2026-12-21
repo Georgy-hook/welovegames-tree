@@ -1,9 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'lucide-react'
+import TapButton from './TapButton'
 import Tree from './tree/Tree'
 import { anchor, reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
-import { art, hud, meter } from './session'
+import { hud, meter } from './session'
+import TopperPicker from './tree/TopperPicker'
+import { Topper, Overhang, useCanopy } from './tree/Canopy'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
@@ -16,52 +19,8 @@ function styleFor(p, diameter) {
   return {
     left: p.x * 100 + '%',
     top: p.y * 100 + '%',
-    width: 'clamp(3px,' + diameter * (p.scale ?? 1) + '%,88px)',
+    width: diameter * (p.scale ?? 1) + '%',
   }
-}
-
-// Chromium sometimes drops the synthetic click immediately after a flick.
-// Finish a short touch on pointer-up, and consume only its matching click.
-// Keyboard, assistive tech, pen and mouse still use ordinary button activation.
-function CameraButton({ onClick, ...props }) {
-  const tap = useRef(null)
-  return (
-    <button
-      type="button"
-      {...props}
-      onPointerDown={(e) => {
-        if (e.isPrimary && e.pointerType === 'touch') e.preventDefault()
-        tap.current =
-          e.isPrimary && e.pointerType === 'touch'
-            ? { id: e.pointerId, x: e.clientX, y: e.clientY }
-            : null
-      }}
-      onPointerCancel={() => {
-        tap.current = null
-      }}
-      onPointerUp={(e) => {
-        const start = tap.current
-        if (start?.id !== e.pointerId || props.disabled) return
-        start.done = true
-        const rect = e.currentTarget.getBoundingClientRect()
-        if (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        )
-          return
-        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 12) onClick()
-      }}
-      onClick={(e) => {
-        if (tap.current?.done && e.detail > 0) {
-          tap.current = null
-          return
-        }
-        onClick()
-      }}
-    />
-  )
 }
 
 function Scene({ ctx }) {
@@ -133,9 +92,14 @@ function Scene({ ctx }) {
   }
   const preview = selected ? target(cursor) : null
   const own = !guest && !shared
+  const star = useRef(null)
+  const { topperChoice, previewTopper } = ctx
+  const choosing = own && !selected && !!topperChoice
+  const topper = (choosing ? topperChoice : tree.topper) || 'gold'
+  const { surface, capture, mounted, locate } = useCanopy(model, positions, diameter)
   const ornaments = useMemo(
     () =>
-      positions.map(({ item: i, point }) => {
+      mounted.map(({ item: i, point }) => {
         const e = lookup(i)
         const attrs = {
           className: 'hanging',
@@ -147,7 +111,12 @@ function Scene({ ctx }) {
             if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
           },
         }
-        const bauble = <Bauble entry={e} shape={i.shape} />
+        const bauble = (
+          <>
+            <Bauble entry={e} shape={i.shape} />
+            <Overhang surface={surface} point={point} diameter={diameter} />
+          </>
+        )
         return own && !selected ? (
           <button
             {...attrs}
@@ -167,7 +136,7 @@ function Scene({ ctx }) {
           </span>
         )
       }),
-    [positions, lookup, diameter, own, !!selected],
+    [mounted, surface, lookup, diameter, own, !!selected],
   )
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
@@ -251,7 +220,7 @@ function Scene({ ctx }) {
     const box = ref.current.getBoundingClientRect()
     let nearestItem,
       best = 17
-    for (const { point, item } of positions) {
+    for (const { point, item } of mounted) {
       const d = Math.hypot(
         box.left + box.width * point.x - e.clientX,
         box.top + box.height * point.y - e.clientY,
@@ -325,31 +294,17 @@ function Scene({ ctx }) {
       >
         <div className="plant" {...touch} ref={ref} onClick={pickNearby} style={style}>
           <div className="ground" />
-          <Tree tree={tree} day={day} model={model} snow={snow} />
-          {own && !selected ? (
-            <button
-              className="winter-star replace-star"
-              onFocus={(e) => {
-                if (e.currentTarget.matches(':focus-visible')) reveal(0)
-              }}
-              onClick={() => open('bag', 'tops')}
-              title={t('Сменить верхушку', 'Change topper')}
-              aria-label={t('Сменить верхушку', 'Change topper')}
-            >
-              <img
-                alt=""
-                src={
-                  !tree.topper || tree.topper === 'gold' ? hud('top-gold') : art('top-' + tree.topper)
-                }
-              />
-            </button>
-          ) : (
-            <img
-              alt=""
-              className="winter-star"
-              src={!tree.topper || tree.topper === 'gold' ? hud('top-gold') : art('top-' + tree.topper)}
-            />
-          )}
+          <Tree tree={tree} day={day} model={model} snow={snow} onSurface={capture} />
+          <Topper
+            surface={surface}
+            shared={shared && !guest}
+            value={topper}
+            anchor={star}
+            t={t}
+            expanded={choosing}
+            reveal={() => reveal(0)}
+            toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
+          />
           <div className="gifts">
             <img src={hud('gift')} alt="" />
             <img src={hud('gift')} alt="" />
@@ -378,38 +333,51 @@ function Scene({ ctx }) {
                 }}
                 onClick={() => place(preview)}
               />
-              <div className="hanging preview" data-shape={shape} style={styleFor(preview, diameter)}>
+              <div
+                className="hanging preview"
+                data-shape={shape}
+                style={styleFor(locate(preview), diameter)}
+              >
                 <Bauble key={shape} entry={lookup(selected)} shape={shape} />
               </div>
             </>
           )}
         </div>
       </div>
+      {choosing && (
+        <TopperPicker
+          ctx={ctx}
+          value={topper}
+          preview={previewTopper}
+          close={() => previewTopper(null)}
+          anchor={star}
+        />
+      )}
       {!!travel && detail && !selected && (
         <>
           {side > -travel + 0.002 && (
-            <CameraButton
+            <TapButton
               className="tree-pan left glass"
               aria-label={t('Влево', 'Pan left')}
               onClick={() => panTo(0.5 + side - Math.min(0.28, travel))}
             >
               <ChevronLeft />
-            </CameraButton>
+            </TapButton>
           )}
           {side < travel - 0.002 && (
-            <CameraButton
+            <TapButton
               className="tree-pan right glass"
               aria-label={t('Вправо', 'Pan right')}
               onClick={() => panTo(0.5 + side + Math.min(0.28, travel))}
             >
               <ChevronRight />
-            </CameraButton>
+            </TapButton>
           )}
         </>
       )}
       <div className="camera">
         {detail && (
-          <CameraButton
+          <TapButton
             className="glass"
             disabled={busy}
             onClick={() => changePage(1 - page)}
@@ -417,9 +385,9 @@ function Scene({ ctx }) {
             aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
           >
             {page ? <ArrowDown /> : <ArrowUp />}
-          </CameraButton>
+          </TapButton>
         )}
-        <CameraButton
+        <TapButton
           className="glass"
           disabled={busy}
           onClick={() => {
@@ -430,7 +398,7 @@ function Scene({ ctx }) {
           aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
         >
           {!detail ? <ZoomIn /> : <Scan />}
-        </CameraButton>
+        </TapButton>
       </div>
       {!selected ? (
         <button
@@ -510,6 +478,7 @@ function Scene({ ctx }) {
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
+    a.topperChoice === b.topperChoice &&
     a.screening === b.screening &&
     a.me === b.me &&
     a.shared === b.shared &&

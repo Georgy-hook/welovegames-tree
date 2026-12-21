@@ -1,3 +1,4 @@
+import TapButton from '../TapButton'
 import { prefs } from '../prefs'
 import React, { useCallback, useEffect, useState } from 'react'
 
@@ -36,8 +37,7 @@ export function PadSwitch({ pad, togglePad, t, compact = false }) {
   const label = t('Виртуальные кнопки', 'On-screen controls')
   const help = pad ? t('Скрыть кнопки', 'Hide controls') : t('Показать кнопки', 'Show controls')
   return (
-    <button
-      type="button"
+    <TapButton
       className={'wg-pad-switch' + (compact ? ' compact' : '')}
       aria-label={label}
       aria-pressed={pad}
@@ -48,6 +48,6 @@ export function PadSwitch({ pad, togglePad, t, compact = false }) {
       <img alt="" src="/art/joystick.webp" />
       <span>{label}</span>
       <i aria-hidden="true" />
-    </button>
+    </TapButton>
   )
 }

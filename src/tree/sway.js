@@ -2,9 +2,13 @@ import { motionAllowed } from '../motion.js'
 
 // Small-angle pendulum in real time. Time, damping and effective string length
 // determine the motion. There is no render loop or React update while at rest.
-export function deflection(seconds, length, speed, drag = 2.65) {
+export function deflection(seconds, length, speed, drag = 2.65, initial = 0) {
   const frequency = Math.sqrt(9.81 / length - drag * drag)
-  return (speed / frequency) * Math.exp(-drag * seconds) * Math.sin(frequency * seconds)
+  const phase = frequency * seconds
+  return (
+    Math.exp(-drag * seconds) *
+    (initial * Math.cos(phase) + ((speed + drag * initial) / frequency) * Math.sin(phase))
+  )
 }
 
 const active = new WeakMap()
@@ -14,16 +18,36 @@ export function nudge(element, velocity = 1.35) {
   if (!target || !target.animate) return
   const shape = element.dataset.shape
   const length = shape === 'drop' ? 0.147 : shape === 'heart' ? 0.112 : shape === 'star' ? 0.087 : 0.102
+  // A second touch changes velocity at the current angle. Read the
+  // animation's clock, never layout, to interpolate the displayed pose.
+  const prior = active.get(target)
+  let initial = 0
+  if (prior) {
+    const index = (prior.motion.currentTime ?? 0) * 0.03
+    if (index >= 0 && index < 54) {
+      const i = Math.floor(index)
+      const delta = prior.angles[i + 1] - prior.angles[i]
+      initial = prior.angles[i] + delta * (index - i)
+      velocity += delta * 30
+    }
+    prior.motion.cancel()
+  }
   const speed = Math.max(-1.35, Math.min(1.35, velocity))
+  const angles = []
   const frames = []
   for (let i = 0; i <= 54; i++) {
-    const theta = i === 54 ? 0 : deflection(i / 30, length, speed)
+    const theta =
+      i === 54 ? 0 : Math.max(-0.14, Math.min(0.14, deflection(i / 30, length, speed, 2.65, initial)))
+    angles.push(theta)
     frames.push({
+      filter: 'brightness(' + (1 + theta * 1.15) + ')',
       transform:
         'rotateZ(' + theta + 'rad) rotateY(' + theta * 1.6 + 'rad) rotateX(' + theta * 0.48 + 'rad)',
     })
   }
-  active.get(target)?.cancel()
   const motion = target.animate(frames, { duration: 1800, easing: 'linear' })
-  active.set(target, motion)
+  active.set(target, { motion, angles })
+  motion.onfinish = () => {
+    if (active.get(target)?.motion === motion) active.delete(target)
+  }
 }

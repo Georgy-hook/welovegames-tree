@@ -151,7 +151,9 @@ export class WinterFir extends Tree {
     this.options.leaves.size = branch.needles
     this.boughs.setXYZW(
       this.cursor / count,
-      branch.pitch > 1 ? branch.origin.y : branch.origin.y + branch.length,
+      branch.pitch > 1
+        ? branch.origin.y
+        : branch.origin.y + branch.length * (branch.pitch === 0 ? 0.63 : 1),
       branch.pitch > 1 ? 1 / Math.tan(branch.pitch) : 0,
       1 / branch.needles,
       1 / (branch.length + 0.65 * branch.needles),
@@ -212,6 +214,7 @@ export class WinterFir extends Tree {
           wave: { value: new THREE.Vector4(0, 0, 0, 0) },
           glint: { value: new THREE.Color() },
           touchPoint: { value: new THREE.Vector2() },
+          depthSample: { value: false },
           accumulation: { value: 0 },
           daylight: { value: 0 },
           snow: { value: new THREE.Color() },
@@ -339,7 +342,12 @@ export class WinterFir extends Tree {
       // Only section centres and shoot origins move along each bough.
       const ratio = current.length / base.length
       const shift = current.origin - base.origin * ratio
-      this.boughs.setX(i, current.pitch > 1 ? current.origin : current.origin + current.length)
+      this.boughs.setX(
+        i,
+        current.pitch > 1
+          ? current.origin
+          : current.origin + current.length * (current.pitch === 0 ? 0.63 : 1),
+      )
       this.boughs.setW(i, 1 / (current.length + 0.65 * current.needles))
       for (let j = 0; j < count; j++) {
         const offset = (i * count + j) * 16
@@ -365,7 +373,7 @@ export class WinterFir extends Tree {
   }
 }
 
-export function createView(canvas, context, onError, onReady) {
+export function createView(canvas, context, onError, onReady, onSurface) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
@@ -378,6 +386,45 @@ export function createView(canvas, context, onError, onReady) {
     lastHeight,
     disposed = false
   let pending
+  let needsSurface = false,
+    surfaceTarget,
+    sampleNumber = 0
+  // A small, non-multisampled picking pass. Use the same positions, snow
+  // shader and alpha cutoff as the visible tree, independent of CSS zoom.
+  const pickingCamera = new THREE.OrthographicCamera(-40, 40, 0, 100, 0.1, 220)
+  pickingCamera.position.z = 120
+  function readSurface() {
+    needsSurface = false
+    const width = 400,
+      height = 500
+    surfaceTarget ??= new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace })
+    const pixels = new Uint8Array(width * height * 4)
+    const request = ++sampleNumber
+    const model = fir.prior
+    const uniforms = fir.leavesMesh.material.uniforms
+    const wave = uniforms.wave.value.clone()
+    try {
+      renderer.setRenderTarget(surfaceTarget)
+      uniforms.depthSample.value = true
+      uniforms.wave.value.setScalar(0)
+      fir.branchesMesh.visible = false
+      renderer.render(scene, pickingCamera)
+      renderer
+        .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
+        .then(() => {
+          if (!disposed && request === sampleNumber && model === fir.prior)
+            onSurface({ width, height, pixels, model })
+        })
+        .catch(() => {
+          if (!disposed && request === sampleNumber) onSurface(null)
+        })
+    } finally {
+      fir.branchesMesh.visible = true
+      uniforms.depthSample.value = false
+      uniforms.wave.value.copy(wave)
+      renderer.setRenderTarget(null)
+    }
+  }
   let loaded = false
   loadPine()
     .then(() => {
@@ -414,6 +461,7 @@ export function createView(canvas, context, onError, onReady) {
         const previous = fir.prior
         const [seed, model, day] = pending
         fir.build(...pending)
+        needsSurface = !!onSurface
         pending = null
         const changed = !previous || previous.seed !== seed || previous.profile !== model.profile
         const heightChange = changed ? 0 : model.height - previous.height
@@ -472,6 +520,7 @@ export function createView(canvas, context, onError, onReady) {
       }
       const first = !lastHeight
       redraw(true)
+      if (needsSurface && !effect?.grow) readSurface()
       if (first) {
         observer.observe(canvas)
         onReady()
@@ -553,6 +602,7 @@ export function createView(canvas, context, onError, onReady) {
         mesh.material.dispose()
       }
       fir.leavesMesh.material.uniforms?.pineMap?.value?.dispose()
+      surfaceTarget?.dispose()
       renderer.dispose()
       if (!context.isContextLost()) renderer.forceContextLoss()
     },

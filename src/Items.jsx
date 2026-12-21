@@ -371,7 +371,7 @@ export function Shop({ ctx, initial }) {
         </button>
       )}
       {tab === 'tops' ? (
-        <Wardrobe ctx={ctx} />
+        <Wardrobe ctx={ctx} initial={initial?.topper} />
       ) : tab === 'supplies' ? (
         <>
           {supplies.map((entry) => (

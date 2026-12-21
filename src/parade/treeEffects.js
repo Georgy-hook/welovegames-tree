@@ -28,7 +28,9 @@ function lowerToys(root, side) {
     if (!image?.naturalWidth) continue
     const across = (side === 'right' ? box.right - x : x - box.left) / box.width
     const height = (box.bottom - y) / box.height
-    const score = across + height * 1.4 - (element.dataset.shape === 'round' ? 0.19 : 0)
+    const glass =
+      element.dataset.shape === 'round' ? 0.19 : image.classList?.contains('bauble-glass') ? 0.11 : 0
+    const score = across + height * 1.4 - glass
     candidates.push({ x, y, element, score })
   }
   return candidates.sort((a, b) => a.score - b.score)
@@ -107,7 +109,7 @@ export function treeCue(game, kind, side) {
   }
   if (kind === 'star') {
     // Animate the artwork inside the owner's replace button, never the button.
-    const star = root.querySelector('.winter-star img, img.winter-star')
+    const star = root.querySelector('.winter-star img.topper-art')
     star?.animate?.(
       [
         { filter: 'none' },

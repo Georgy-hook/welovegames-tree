@@ -119,6 +119,8 @@ export async function createActor(canvas, actor, signal) {
   const framing = cast[actor]
   let { side, y } = framing
   if (actor === 'georgy') {
+    // Resolve the complete skeleton before measuring the sleeve and glass.
+    body.updateMatrixWorld(true)
     const bounds = new THREE.Box3().setFromObject(body, true)
     const size = bounds.getSize(new THREE.Vector3())
     side = Math.max(size.x, size.y, size.z) * 1.12

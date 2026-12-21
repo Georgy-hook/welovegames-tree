@@ -12,9 +12,9 @@ const takes = {
   Greet: [12, 13.6],
   Tea: [12, 16.1],
   Window: [10, 11.8],
-  Toast: [10, 4],
-  Look: [6, 2.12],
-  Nod: [6, 1.2],
+  Toast: [25, 4],
+  Look: [14, 2.12],
+  Nod: [10, 1.2],
 }
 const groups = [
   [forest, playForest],
@@ -100,10 +100,15 @@ function projection(layer, view, scene, side, player, frames, play) {
     fired = false
   const stage = { ...scene, side, game, layer, sprite, prop, model, cue }
   function resize() {
-    Object.assign(stage, measure(game, view, side))
+    const layout = measure(game, view, side)
+    const changed = layout.w !== stage.w || layout.h !== stage.h || layout.top !== stage.top
+    Object.assign(stage, layout)
     const front = scene.actor === 'cat' || (stage.w < stage.h * 1.48 && !sky[scene.id])
     layer.toggleAttribute('data-front', front)
     layer.style.clipPath = 'inset(0px ' + Math.max(0, game.clientWidth - stage.w) + 'px 0px 0px)'
+    // ResizeObserver runs before paint. Project the same instant into the new
+    // opening even if the 30 Hz clock skips this frame during rotation.
+    if (changed && serial && layer.isConnected && !document.hidden) paint()
   }
   function move(el, x, y, width, rotate, opacity, facing, ratio = 1) {
     const left = (sign === 1 ? x : stage.w - x) - 105
@@ -174,20 +179,23 @@ function projection(layer, view, scene, side, player, frames, play) {
     fired = true
     treeCue(game, type, side)
   }
+  function paint() {
+    serial++
+    order = 0
+    play(stage)
+    for (const piece of pieces.values()) {
+      if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
+    }
+  }
   resize()
   const observer = new ResizeObserver(resize)
   observer.observe(view)
   observer.observe(game)
   return {
     render(ms) {
-      serial++
-      order = 0
       stage.p = clamp(ms / scene.duration)
       stage.time = ms / 1000
-      play(stage)
-      for (const piece of pieces.values()) {
-        if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
-      }
+      paint()
     },
     close() {
       observer.disconnect()

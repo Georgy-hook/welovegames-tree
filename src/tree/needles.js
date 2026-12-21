@@ -106,6 +106,7 @@ void main() {
 
 export const fragmentShader = `
 uniform sampler2D pineMap;
+uniform bool depthSample;
 uniform vec3 snow;
 uniform float accumulation;
 varying vec3 lightColor;
@@ -120,4 +121,7 @@ void main() {
   vec3 ice = snow * (.11 + .33 * surface.y + .23 * detail + .18 * cap);
   gl_FragColor = vec4(mix(lightColor * detail, ice, cap),1.);
   #include <colorspace_fragment>
+  // Encode the frontmost visible shoot depth only for picking. Alpha zero
+  // is reserved for transparent gaps in the actual needle texture.
+  if (depthSample) gl_FragColor.a = clamp(0.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
 }`

@@ -64,3 +64,65 @@
   left: -6%;
   top: -11%;
 }
+
+/* Only mounted ornaments have suspension hardware. Keep inventory and
+   reward artwork at full size. The entire assembly pivots at the branch. */
+.game :is(.view .hanging, .fir-sample) > .bauble {
+  display: block;
+  transform-origin: 50% 0;
+  --body: 0.86;
+}
+.game :is(.hanging, .fir-sample) > .bauble > img.bauble-glass {
+  scale: var(--body);
+  transform-origin: 50% 100%;
+}
+.game :is(.hanging, .fir-sample) > .bauble > img.bauble-face {
+  width: calc(var(--face) * var(--body));
+  height: calc(var(--face) * var(--body));
+  top: calc(100% - (100% - var(--middle-y)) * var(--body));
+}
+
+/* Reuse the gold wire at the left of the existing 216px hoop, cropped
+   around (19,124), and its fluted top for pieces without their own cap. */
+.game :is(.hanging, .fir-sample) > .bauble::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: max(3px, 9%);
+  height: 24%;
+  background: url(/hud/hanger.webp) 5.5% 58.6% / 1350% 620% no-repeat;
+}
+.game :is(.hanging, .fir-sample) > .bauble-bare {
+  --body: 0.78;
+}
+.game :is(.hanging, .fir-sample) > .bauble-bare::before {
+  height: 16%;
+}
+.game :is(.hanging, .fir-sample) > .bauble-bare::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  top: 10%;
+  width: 20%;
+  height: 19%;
+  background: url(/hud/hanger.webp) center top / 630% auto no-repeat;
+}
+.game :is(.hanging, .fir-sample) > .bauble-emote {
+  --body: 0.7;
+  --middle-y: 45%;
+}
+.game :is(.hanging, .fir-sample) > .bauble-emote::before {
+  height: 15%;
+}
+.game :is(.hanging, .fir-sample) > .bauble > img.bauble-ring {
+  width: 88%;
+  height: 88%;
+  left: 6%;
+  top: 12%;
+}
+.game .view .hanging:not(.preview) {
+  filter: drop-shadow(0 1px 1px #0c151fb3) drop-shadow(1px 3px 2px #041e32a6);
+}

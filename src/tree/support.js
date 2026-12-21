@@ -1,0 +1,82 @@
+// The depth map is an exact camera projection of the current fir. It includes
+// the bends, scale-to-fit transform, alpha cutouts and the terminal bud.
+export function depthAt(map, x, y) {
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return 0
+  return map.pixels[4 * (y * map.width + x) + 3]
+}
+
+// Ignore a lone needle above the crown. Centre the foot on the first
+// sturdy cluster around the leader, including the part inside the socket.
+export function leader(map) {
+  if (!map) return { x: 0.5, y: 0.127 }
+  const mid = map.width / 2
+  for (let y = 24; y < 83; y++) {
+    let count = 0,
+      total = 0
+    for (let row = y; row < y + 4; row++) {
+      for (let x = mid - 6; x <= mid + 6; x++) {
+        if (depthAt(map, x, row)) {
+          total += x + 0.5
+          count++
+        }
+      }
+    }
+    if (count >= 15) {
+      // Seat the ferrule below the tip where several needles meet rather
+      // than balancing it on a single projecting strand.
+      const centre = Math.floor(total / count)
+      for (let row = y + 23; row > y; row--) {
+        for (const offset of [0, -1, 1, -2, 2, -3, 3]) {
+          if (support(map, centre + offset, row))
+            return { x: (centre + offset + 0.5) / map.width, y: row / map.height }
+        }
+      }
+      return { x: total / count / map.width, y: (y + 3) / map.height }
+    }
+  }
+  return { x: 0.5, y: 0.127 }
+}
+
+function support(map, x, y) {
+  const centre = depthAt(map, x, y)
+  if (!centre) return false
+  let neighbours = 0
+  for (const [dx, dy] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ]) {
+    if (depthAt(map, x + dx, y + dy)) neighbours++
+  }
+  return neighbours >= 2
+}
+
+// Keep saved branches and multiplayer coordinates stable. Only bridge gaps
+// between theoretical perches and real needles, and never move onto a neighbour.
+export function attach(map, point, diameter, occupied) {
+  if (!map) return point
+  const side = diameter * 0.01 * map.width * (point.scale ?? 1)
+  const x = Math.floor(point.x * map.width)
+  const y = Math.floor(point.y * map.height - side / 2)
+  if (support(map, x, y)) return point
+  let best = Infinity,
+    match
+  const reach = Math.ceil(Math.max(8, side * 0.95))
+  const gap = diameter * 0.0084
+  for (let dy = -reach; dy <= reach; dy++) {
+    if (dy * dy >= best) continue
+    for (let dx = -reach; dx <= reach; dx++) {
+      const d = dx * dx + dy * dy
+      if (d >= best || d > reach * reach || !support(map, x + dx, y + dy)) continue
+      const u = (x + dx + 0.5) / map.width,
+        v = (y + dy + 0.5 + side / 2) / map.height
+      if (v < 0.162 || v > 0.89) continue
+      if (occupied.some((q) => q !== point && ((q.x - u) * 0.8) ** 2 + (q.y - v) ** 2 < gap * gap))
+        continue
+      best = d
+      match = { ...point, x: u, y: v }
+    }
+  }
+  return match ?? point
+}

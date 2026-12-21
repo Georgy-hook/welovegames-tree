@@ -34,10 +34,10 @@ function cascade(root, travel, origin) {
     )
   }
   play(
-    root.querySelector('.winter-star'),
+    root.querySelector('.winter-star .topper-art') ?? root.querySelector('.winter-star'),
     [
       { scale: 1, rotate: '0deg' },
-      { scale: 1.18, rotate: '-9deg', offset: 0.25 },
+      { scale: 1.095, rotate: '-9deg', offset: 0.25 },
       { scale: 0.96, rotate: '5deg', offset: 0.55 },
       { scale: 1.03, rotate: '-2deg', offset: 0.78 },
       { scale: 1, rotate: '0deg' },
@@ -54,11 +54,11 @@ export function catchOrnament(node, point) {
   play(
     node.querySelector('.bauble'),
     [
-      { translate: '0 0', scale: 1 },
-      { translate: '0 -27%', scale: 1.16, offset: 0.23 },
-      { translate: '0 5%', scale: '0.95 1.1', offset: 0.46 },
-      { translate: '0 -3%', scale: '1.04 0.97', offset: 0.7 },
-      { translate: '0 0', scale: 1 },
+      { scale: 1 },
+      { scale: 0.91, offset: 0.23 },
+      { scale: '0.95 1.1', offset: 0.46 },
+      { scale: '1.04 0.97', offset: 0.7 },
+      { scale: 1 },
     ],
     440,
   )

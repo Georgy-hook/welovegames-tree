@@ -13,8 +13,8 @@ export function Coins({ value }) {
     </span>
   )
 }
-export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest } }) {
-  const [selection, pick] = useState(null)
+export function Wardrobe({ initial, ctx: { t, me, open, act, notify, lang, shared, guest } }) {
+  const [selection, pick] = useState(() => toppers.find((item) => item.key === initial)?.key)
   const picked = selection || me.topper || 'gold'
   const [busy, wait] = useState(false)
   const wardrobe = useRef(null)
@@ -88,13 +88,15 @@ export function Wardrobe({ ctx: { t, me, open, act, notify, lang, shared, guest 
           </button>
         ))}
       </div>
+      {/* A live balance update must not turn a held Space on Earn into a purchase. */}
       {!owned && cost > 0 ? (
-        <button className="btn" onClick={() => open('games')}>
+        <button key="earn" className="btn" onClick={() => open('games')}>
           <Pic name="play" />
           {t('Не хватает', 'Earn')} <Coins value={cost} /> {t('· Играть', 'more in games')}
         </button>
       ) : (
         <button
+          key={(owned ? 'equip-' : 'buy-') + picked}
           className="btn"
           disabled={busy || equipped}
           onClick={wear}

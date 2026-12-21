@@ -133,6 +133,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', updateUrl)
   }, [guest?.id, shared])
   const [selected, select] = useState(null)
+  const [topperChoice, previewTopper] = useState(null)
   const [waiting, wait] = useState(false)
   const pendingTask = useRef(false)
   const [milestone, celebrate] = useState(null)
@@ -146,6 +147,7 @@ export default function App() {
     extra = modal.extra
   const { me, world, chat } = data || {}
   function changingScreen() {
+    previewTopper(null)
     generation.current++
     cancel()
   }
@@ -247,7 +249,7 @@ export default function App() {
       notify(t('Этой игрушки больше нет в рюкзаке', 'This ornament is no longer in your bag'))
     }
   }, [selected, activeItem])
-  usePanelHistory(!!kind || !!activeItem, !kind && !!activeItem, () => select(null))
+  usePanelHistory(!!kind || !!activeItem || !!topperChoice, !kind && !!activeItem, () => select(null))
   const loadingFailed = status === 'failed' || status === 'rate'
   if (!data)
     return (
@@ -333,6 +335,8 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    topperChoice,
+    previewTopper,
     status,
     paradeMode,
     setParadeMode,
@@ -442,7 +446,7 @@ export default function App() {
       <Scene ctx={{ ...ctx, screening, open, choose, selected: activeItem || null }} />
       <Parade
         mode={paradeMode}
-        blocked={Boolean(kind || valid || visiting || reduced || reconnect)}
+        blocked={Boolean(kind || valid || topperChoice || visiting || reduced || reconnect)}
         request={screening}
         t={t}
       />

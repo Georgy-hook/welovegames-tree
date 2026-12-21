@@ -34,11 +34,13 @@ function Face({ entry }) {
 export function Bauble({ entry, shape = 'classic', size }) {
   const style = shapes.includes(shape) ? shape : 'classic'
   const framed = style !== 'classic'
-  const ring = !framed && entry?.key?.startsWith('twitch_')
+  const ring = !framed && entry?.key?.startsWith('twitch_') && entry.image !== art('toy1')
+  // Gingerbread, candy cane and penguin have no eyelet in their artwork.
+  const bare = !framed && ['toy4', 'toy6', 'toy7'].includes(entry?.key)
   return (
     <span
       aria-hidden="true"
-      className={'bauble bauble-' + style}
+      className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
     >
       {framed && <img className="bauble-glass" draggable={false} alt="" src={glass(style)} />}

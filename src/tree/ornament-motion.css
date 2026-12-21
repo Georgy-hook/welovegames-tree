@@ -37,17 +37,14 @@
 
 @keyframes ornament-lift {
   from {
-    translate: 0 34%;
     scale: 0.6;
     rotate: -14deg;
   }
   56% {
-    translate: 0 -5%;
     scale: 1.06;
     rotate: 6deg;
   }
   to {
-    translate: 0 0;
     scale: 1;
     rotate: 0deg;
   }

@@ -242,7 +242,7 @@ function Share({ ctx: { t, shared, guest, shareUrl } }) {
 }
 export function Menu({ ctx }) {
   const { t, open, day, theme, lang, language, world } = ctx
-  const github = import.meta.env.VITE_GITHUB_URL
+  const github = import.meta.env.VITE_GITHUB_URL || 'https://github.com/Georgy-hook/welovegames-tree'
   return (
     <div className="stack menu-layout">
       <div className="menu-preferences">

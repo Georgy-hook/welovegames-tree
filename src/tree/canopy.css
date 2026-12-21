@@ -1,0 +1,97 @@
+.game :is(.view, .fir-portrait) .winter-star {
+  position: absolute;
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  translate: -50% 0;
+  transform-origin: 50% 100%;
+  line-height: 0;
+  filter: none;
+  scale: 1;
+  transition:
+    left 0.36s ease,
+    top 0.36s ease,
+    width 0.36s ease,
+    height 0.36s ease;
+}
+.game .winter-star .topper-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  transform-origin: 50% 99%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #190e2582) drop-shadow(0 0 7px var(--shine, #ffb731c2));
+}
+.winter-star[data-top='ice'] {
+  --shine: #84dfffdf;
+}
+.winter-star[data-top='ruby'],
+.winter-star[data-top='community'] {
+  --shine: #ff6b41d1;
+}
+.winter-star[data-top='aurora'] {
+  --shine: #a1fff1e0;
+}
+.winter-star[data-top='moon'] {
+  --shine: #ffe7a7bd;
+}
+.winter-star[data-top='community'] .topper-art {
+  translate: 0.8% 0;
+}
+.game :is(.hanging, .fir-sample, .winter-star) > canvas.needles-over {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+  z-index: 2;
+  max-width: none;
+}
+.game .winter-star > canvas.needles-over {
+  top: auto;
+  bottom: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .winter-star .topper-art {
+    animation:
+      topper-seat 0.48s cubic-bezier(0.18, 0.78, 0.26, 1),
+      topper-light 5.2s ease-in-out 0.55s infinite;
+  }
+  html:not([data-motion='off']) .winter-star[aria-expanded='true'] .topper-art {
+    animation:
+      topper-seat 0.42s ease-out,
+      topper-light 1.7s ease-in-out 0.4s infinite;
+  }
+  html:not([data-motion='off']) .winter-star.replace-star:is(:focus-visible, :hover) .topper-art {
+    filter: drop-shadow(0 0 9px var(--shine, #ffe179)) brightness(1.19);
+  }
+  .game:has(> .shade) .winter-star .topper-art {
+    animation-play-state: paused;
+  }
+}
+@keyframes topper-seat {
+  0% {
+    transform: perspective(450px) rotateY(-77deg) rotate(-8deg) scale(0.8);
+    opacity: 0.2;
+  }
+  60% {
+    transform: perspective(450px) rotateY(13deg) rotate(3deg) scale(1.025);
+  }
+  100% {
+    transform: perspective(450px) rotateY(0deg) rotate(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes topper-light {
+  0%,
+  64%,
+  100% {
+    filter: drop-shadow(0 1px 2px #190e2582) drop-shadow(0 0 6px var(--shine, #ffb731b2)) brightness(1);
+  }
+  80% {
+    filter: drop-shadow(0 1px 2px #190e2582) drop-shadow(0 0 11px var(--shine, #ffd14cd9))
+      brightness(1.22);
+  }
+}

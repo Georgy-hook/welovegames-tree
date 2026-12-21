@@ -22,7 +22,8 @@ function sleigh(s, x, y, width, tilt) {
 function flight(s) {
   const { p, id, prop, cue, w, h, size } = s
   const width = Math.min(size * 2.15, w * 0.45, h * 0.52)
-  const at = (t) => mix(-width * 0.55, w + width * 0.55, t)
+  const run = w + width * 1.1
+  const at = (t) => run * t - width * 0.55
   const height = (t) =>
     h * (0.21 + 0.068 * Math.sin(t * tau * 1.6)) + (id === 'santa-bells' ? 0.12 * h * arc(t) : 0)
   const x = at(p),
@@ -32,14 +33,15 @@ function flight(s) {
     const release = 0.34
     const fall = clamp((p - release) / 0.24)
     const thrown = at(release) - width * 0.215
-    const landing = s.stop + size * 0.1
+    // Keep the landing beside the lowest branches even when the tree fills a phone.
+    const landing = mix(w * 0.118, s.stop + size * 0.1, ease((w / h - 0.84) / 0.72))
     const gift = size * 0.49
-    const bounce = 0.44 * arc((p - 0.58) / 0.093) + 0.16 * arc((p - 0.673) / 0.065)
+    const bounce = 0.34 * arc((p - 0.58) / 0.093) + 0.12 * arc((p - 0.673) / 0.065)
     const opacity = ease((p - release) / 0.028) * ease((0.88 - p) / 0.13)
     prop(
       'box',
       'gift',
-      mix(thrown, landing, fall),
+      mix(thrown, landing, ease(fall)) + 0.12 * size * arc(fall),
       mix(height(release) + 0.09 * width, s.floor - gift * 0.44, fall * fall) - bounce * size,
       gift,
       fall * 360 - bounce * 35,
@@ -48,26 +50,26 @@ function flight(s) {
     cue('warm', 0.58)
   } else if (id === 'santa-bells') {
     for (let i = 0; i < 3; i++) {
-      const t = p - (i + 1) * 0.056
+      const t = p - ((i + 1) * 0.49 * size) / run
       prop(
         'chime' + i,
         'bell',
-        at(t) - 0.23 * width,
-        height(t) + width * 0.15,
+        at(t) - 0.38 * width,
+        height(t) + width * (0.15 + 0.032 * Math.sin(s.time * 6 - i)),
         size * 0.32,
-        29 * Math.sin(27 * s.time - i),
+        24 * Math.sin(9 * s.time - i),
         ease((1 - p) / 0.11),
       )
     }
     cue('bells', 0.53)
   } else {
     for (let i = 0; i < 6; i++) {
-      const t = p - (i + 1) * 0.038
+      const t = p - ((i + 1) * 0.34 * size) / run
       prop(
         'star' + i,
         'top-gold',
-        at(t) - 0.32 * width,
-        height(t) + width * 0.05,
+        at(t) - 0.415 * width,
+        height(t) + width * (0.05 + 0.027 * Math.sin(5 * s.time - i)),
         size * (0.3 - i * 0.033),
         -p * 310 + i * 30,
         (0.98 - i * 0.13) * ease((1 - p) / 0.12),
@@ -75,16 +77,26 @@ function flight(s) {
     }
     cue('star', 0.46)
   }
-  sleigh(s, x, y, width, -4 + 6 * Math.cos(p * tau * 1.6))
+  const slope = (height(p + 0.005) - height(p - 0.005)) / (0.01 * run)
+  sleigh(s, x, y, width, -3 + 10 * Math.tanh(2.5 * slope))
 }
 
 function bird(s) {
   const { p, id, w, h, size, time, model } = s
   const width = Math.min(size * 1.85, w * 0.4, h * 0.43)
+  const wide = ease((w / h - 0.9) / 0.7)
   if (id === 'flamingo-santa') {
-    const t = mix(-width, w + width * 1.98, p)
+    const t = mix(-width * 0.56, w + width * 1.86, p)
     const y = h * (0.25 + 0.095 * Math.sin(p * tau))
-    sleigh(s, t - width * 1.16, y + 0.085 * h, width * 1.16, -5 * Math.sin(11 * p))
+    // The sleigh follows the leader through the same bank a beat later.
+    const trail = p - (width * 1.12) / (w + width * 2.42)
+    sleigh(
+      s,
+      t - width * 1.12,
+      h * (0.32 + 0.085 * Math.sin(tau * trail)),
+      width * 1.16,
+      7 * Math.cos(tau * trail),
+    )
     model(
       t,
       y,
@@ -99,19 +111,33 @@ function bird(s) {
   }
   const x = mix(-width * 0.6, w + width * 0.6, p)
   if (id === 'flamingo-dive') {
-    const peak = 0.282
-    const depth = (t) => Math.exp(-((t - peak) ** 2) / 0.027)
-    const y = h * (0.199 + 0.34 * depth(p))
-    const roll = 0.45 * Math.sin(Math.max(-Math.PI, Math.min(Math.PI, (p - peak) * 14)))
-    const beak = (t) => mix(-width * 0.6, w + width * 0.6, t) + width * 0.37
-    const carry = clamp((p - peak) / 0.017)
+    // Place the pickup in clear sky, allowing for the neck ahead of the body.
+    const run = w + 1.2 * width
+    const peak = (mix(0.247, 0.3, wide) * w + 0.16 * width) / run
+    const depth = mix(0.205, 0.34, wide) * h
+    const delta = p - peak
+    const dip = depth * Math.exp((-delta * delta) / 0.027)
+    const y = h * 0.199 + dip
+    const roll = 0.55 * Math.tanh((2 * delta * dip) / (0.027 * run))
+    // The bill bobs with the 16/19 s wing cycle. The heart hangs vertically
+    // below that rotated point and stays still until the beak touches it.
+    const bob = (t) => 0.055 - 0.022 * Math.cos((t * tau * 19) / 16 + 0.3)
+    const reach = 0.44 * width
+    const down = bob(time) * width
+    const heart = size * 0.28
+    const caught = delta >= 0
+    const tipX = caught ? x + reach * Math.cos(roll) + down * Math.sin(roll) : run * peak - 0.16 * width
+    const tipY = caught
+      ? y + down * Math.cos(roll) - reach * Math.sin(roll)
+      : 0.199 * h + depth + width * bob((peak * s.duration) / 1000)
     s.prop(
       'heart',
       'heart-toy',
-      mix(beak(peak), x + width * 0.37 * Math.cos(roll), carry),
-      mix(h * 0.539, y, carry) + width * (0.138 - 0.37 * Math.sin(roll)),
-      size * 0.27,
-      17 * Math.sin(10 * time),
+      tipX,
+      tipY + heart * 0.39,
+      heart,
+      caught ? 18 * Math.sin((11 * delta * s.duration) / 1000) : 0,
+      ease(p / 0.07),
     )
     model(x, y, width, time, 0.12 * Math.sin(p * 9), 0, roll)
     s.cue('warm', peak)
@@ -125,7 +151,7 @@ function bird(s) {
     time,
     0.58 * bank,
     0.27 * Math.cos(8 * p),
-    0.18 * Math.cos(9 * p),
+    0.25 * Math.cos(tau * 1.5 * p),
   )
   s.cue('wave', 0.48)
 }
@@ -137,31 +163,36 @@ function plane(s) {
     const x = (t) => mix(-width, w + width, t)
     const y = (t) => h * (0.28 - 0.11 * Math.sin(t * tau))
     const q = clamp((p - 0.32) / 0.4)
+    const wide = ease((w / h - 0.9) / 0.7)
+    const landing = mix(w * 0.115, s.stop + size * 0.4, wide)
+    const flutter = Math.sin(4 * Math.PI * q) * (1 - q * q)
     s.prop(
       'envelope',
       'mail',
-      x(0.32) + size * (q * 0.58 + Math.sin(4 * Math.PI * q) * 0.48),
-      mix(y(0.32), s.floor - size * 0.17, q),
+      mix(x(0.32), landing, ease(q)) + size * flutter * mix(0.22, 0.52, wide),
+      mix(y(0.32), s.floor - size * 0.17, q - 0.08 * arc(q)),
       size * 0.44,
-      Math.cos(14 * q) * 32,
+      Math.cos(4 * Math.PI * q) * 32 * (1 - ease((q - 0.78) / 0.22)),
       ease((p - 0.32) / 0.028) * ease((0.89 - p) / 0.12),
     )
     model(x(p), y(p), width, time * 0.76, 0, 0.2 * Math.sin(11 * p), 0.18 * Math.cos(tau * p))
-    s.cue('warm', 0.71)
+    s.cue('warm', 0.72)
     return
   }
   // Match horizontal velocity and tangent at entry and exit of a vertical loop.
-  const narrow = w < 1.38 * h
-  const cx = narrow ? 0.199 * w : s.stop + 0.042 * w
+  const wide = ease((w / h - 1.12) / 0.55)
+  const cx = mix(0.199 * w, s.stop + 0.042 * w, wide)
   const radius = Math.min(0.118 * w, 0.225 * h)
   const length = w + 1.4 * width + tau * radius
   const dist = p * length - 0.7 * width - cx
-  const theta = clamp(dist / (radius * tau)) * tau
+  // Trade speed for height near the apex without changing the speed at either join.
+  const phase = clamp(dist / (radius * tau)) * tau
+  const theta = phase + 0.16 * Math.sin(phase) * (1 - Math.cos(phase))
+  const climb = mix(0.08, 0.23, wide) * h
+  const exit = clamp((dist - radius * tau) / (w - cx))
   const x = cx + Math.min(dist, 0) + Math.max(dist - radius * tau, 0) + radius * Math.sin(theta)
-  const y =
-    h * (narrow ? 0.245 : 0.4) +
-    radius * Math.cos(theta) -
-    h * (narrow ? 0.08 : 0.23) * ease((x - cx) / (w * 0.75))
+  const y = h * mix(0.245, 0.4, wide) + radius * Math.cos(theta) - climb * ease(exit)
+  const pitch = Math.atan2(6 * climb * exit * (1 - exit), w - cx)
   model(
     x,
     y,
@@ -169,7 +200,7 @@ function plane(s) {
     time * 0.73,
     0.18 * Math.sin(theta),
     0.15 * Math.sin(theta),
-    theta + 0.15 * ease((x - cx) / w),
+    theta + pitch,
   )
   s.cue('frost', (cx + 0.7 * width + Math.PI * radius) / length)
 }
