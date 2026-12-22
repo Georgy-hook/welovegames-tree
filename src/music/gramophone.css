@@ -1,0 +1,152 @@
+/* Keep the horn behind the tree and visiting actors. Only the button sits
+   above the transparent padding of the canopy canvas. */
+.gramophone-place {
+  position: absolute;
+  aspect-ratio: 1;
+  pointer-events: none;
+  width: 0;
+}
+.gramophone-body,
+.gramophone-body canvas,
+.gramophone-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.gramophone-body {
+  z-index: -1;
+}
+.gramophone-body::before {
+  content: '';
+  position: absolute;
+  bottom: 1%;
+  left: 17%;
+  width: 70%;
+  height: 12%;
+  box-shadow:
+    -2px 2px 9px 3px #332b724d,
+    6px 1px 5px #261d584d;
+  border-radius: 50%;
+  background: #23164973;
+  filter: blur(2px);
+}
+.day .gramophone-body::before {
+  box-shadow: -7px 2px 7px 2px #3c59994a;
+  background: #273f7278;
+}
+.gramophone-art {
+  object-fit: contain;
+  padding: 3%;
+}
+.gramophone-body[data-render='3d'] .gramophone-art,
+.gramophone-body[data-render='art'] canvas {
+  visibility: hidden;
+}
+.gramophone-place .gramophone {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 82%;
+  height: 94%;
+  border-radius: 34%;
+  pointer-events: auto;
+}
+.game > .view:is([data-detail], [data-placing]) ~ .gramophone-place {
+  display: none;
+}
+.gramophone-place:has(:focus-visible) .gramophone-body {
+  filter: brightness(1.13);
+}
+@media (hover: hover) {
+  .gramophone-place:has(.gramophone:hover) .gramophone-body {
+    filter: brightness(1.12) drop-shadow(0 0 5px #ffda7cbd);
+  }
+}
+.gramophone-sounds {
+  position: absolute;
+  top: var(--mouth-y, 25%);
+  left: var(--mouth-x, 27%);
+  width: clamp(14px, 23%, 33px);
+  aspect-ratio: 1;
+}
+.gramophone-sounds img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.gramophone-place[data-mode='loading'] .gramophone-sounds {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gramophone-place[data-mode='playing'] .gramophone-sounds {
+    --air: clamp(790ms, var(--jazz-pulse, 1125ms), 1280ms);
+  }
+  .gramophone-place[data-mode='playing'] .gramophone-sounds img {
+    animation: horn-phrase calc(3 * var(--air)) ease-out infinite;
+  }
+  .gramophone-place[data-mode='playing'] .gramophone-sounds img:nth-child(2) {
+    animation-delay: var(--air);
+    --drift: 12%;
+  }
+  .gramophone-place[data-mode='playing'] .gramophone-sounds img:nth-child(3) {
+    animation-delay: calc(2 * var(--air));
+    --drift: -95%;
+  }
+  .gramophone-place[data-mode='sleeping'] .gramophone-sounds img {
+    animation: horn-dream 17s ease-out 2.6s infinite;
+  }
+  .gramophone-place[data-mode='sleeping'] .gramophone-sounds img:nth-child(2) {
+    animation-delay: 3.17s;
+  }
+  .gramophone-place[data-mode='sleeping'] .gramophone-sounds img:nth-child(3) {
+    animation-delay: 3.74s;
+  }
+}
+@keyframes horn-phrase {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-24deg) scale(0.22);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-103%, -115%) rotate(-12deg) scale(0.92);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-128%, -202%) rotate(9deg) scale(1.02);
+  }
+  67% {
+    opacity: 0.92;
+    transform: translate(-75%, -282%) rotate(-8deg) scale(0.88);
+  }
+  91%,
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, -125%), -360%) rotate(17deg) scale(0.59);
+  }
+}
+@keyframes horn-dream {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -48%) rotate(-21deg) scale(0.25);
+  }
+  2% {
+    opacity: 1;
+    transform: translate(-105%, -118%) rotate(-13deg) scale(0.55);
+  }
+  9% {
+    opacity: 0.96;
+    transform: translate(-70%, -218%) rotate(8deg) scale(0.83);
+  }
+  15%,
+  100% {
+    opacity: 0;
+    transform: translate(-115%, -330%) rotate(-9deg) scale(1.05);
+  }
+}

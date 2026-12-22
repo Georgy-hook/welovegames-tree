@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { useMusic } from './useMusic'
 import { tracks, pulseMs } from './tracks'
 import './music.css'
 
@@ -168,8 +167,7 @@ function Library({ player, t, title, label, skip, album, close }) {
   )
 }
 
-export default function MusicButton({ t, notify }) {
-  const player = useMusic(t)
+export default function MusicButton({ player, t, notify }) {
   const { on, loading, toggle, error, track, next } = player
   const [open, show] = useState(false)
   const label = on ? t('Выключить музыку', 'Pause music') : t('Включить музыку', 'Play music')

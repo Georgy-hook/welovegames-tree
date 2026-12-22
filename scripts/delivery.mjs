@@ -14,7 +14,8 @@ try {
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
   for (const name of ['airmail', 'flamingo', 'georgy', 'keeper'])
     assert.ok(models.includes(name + '.glb'), name)
-  const paths = [...files.map((name) => 'assets/' + name), ...models.map((name) => 'parade/' + name)]
+  const modelPaths = [...models.map((name) => 'parade/' + name), 'music/gramophone.glb']
+  const paths = [...files.map((name) => 'assets/' + name), ...modelPaths]
   for (const name of paths) {
     const model = name.endsWith('.glb')
     const raw = await readFile('dist/' + name)
@@ -73,7 +74,7 @@ try {
     'Checked compression, cache, MIME and byte ranges for',
     files.length,
     'assets and',
-    models.length,
+    modelPaths.length,
     'models',
   )
 } finally {

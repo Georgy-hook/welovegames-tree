@@ -23,6 +23,8 @@ import './profile/studio.css'
 import { Hourly, LocalTime, RetryButton, ShopButton } from './Clock'
 import './winter.css'
 import MusicButton from './music/MusicButton'
+import Gramophone from './music/Gramophone'
+import { useMusic } from './music/useMusic'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { prefs } from './prefs'
@@ -53,6 +55,7 @@ export default function App() {
     [lighting, change] = usePreference('theme', ['night', 'day'])
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const day = lighting === 'day'
+  const music = useMusic(t)
   const [toast, say] = useState(''),
     timer = useRef()
   const [feedback, mark] = useState('')
@@ -446,6 +449,7 @@ export default function App() {
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">WELOVEYOLKI</h1>
       <Scene ctx={{ ...ctx, screening, open, choose, selected: activeItem || null }} />
+      <Gramophone player={music} t={t} day={day} reduced={reduced} />
       <Parade
         mode={paradeMode}
         blocked={Boolean(kind || valid || topperChoice || visiting || reduced || reconnect)}
@@ -460,7 +464,7 @@ export default function App() {
           <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
             <img alt="WELOVEGAMES" src="/welovegames.png" />
           </a>
-          <MusicButton t={t} notify={notify} />
+          <MusicButton player={music} t={t} notify={notify} />
         </div>
         <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>

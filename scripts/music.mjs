@@ -24,12 +24,17 @@ async function check(origin, phone) {
   page.on('pageerror', (err) => errors.push(err.message))
   page.setDefaultTimeout(7500)
   const requests = []
+  let blockedModel = false
   const delayed = Promise.withResolvers()
   let failure = null
   let broken, previousPath
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
+    if (phone && url.pathname === '/music/gramophone.glb') {
+      blockedModel = true
+      return route.fulfill({ status: 503, body: '' })
+    }
     if (url.pathname.startsWith('/music/') && url.pathname.endsWith('.mp3')) {
       requests.push(url.pathname)
       // A decoder may make several Range requests for one source.
@@ -42,6 +47,7 @@ async function check(origin, phone) {
     return route.continue()
   })
   await page.addInitScript((phone) => {
+    localStorage.setItem('paradeMode', 'off')
     if (phone) localStorage.setItem('lang', 'en')
     window.players = new Set()
     window.ends = 0
@@ -58,6 +64,8 @@ async function check(origin, phone) {
     }
   }, phone)
   const toggle = page.locator('.music-toggle')
+  const horn = page.locator('.gramophone')
+  const body = page.locator('.gramophone-body')
   const next = page.locator('.music-next')
   const library = page.locator('.music-library')
   const dialog = page.locator('dialog.music-dialog')
@@ -74,6 +82,7 @@ async function check(origin, phone) {
     await expect(toggle).toBeInViewport({ ratio: 0.99 })
     await expect(toggle).toBeEnabled()
     await expect(toggle).toHaveAttribute('aria-pressed', String(on))
+    await expect(horn).toHaveAttribute('aria-pressed', String(on))
     await expect(toggle).toHaveAccessibleName(labels[+on])
     await expect(library).toBeInViewport({ ratio: 0.99 })
     await expect(library).toHaveAccessibleName(/\S/)
@@ -355,6 +364,28 @@ async function check(origin, phone) {
   await page.reload()
   await silent()
   await selectSong()
+  await expect(body).toHaveAttribute('data-render', phone ? 'art' : '3d')
+  if (phone) expect(blockedModel).toBe(true)
+  await expect(body.locator('.gramophone-sounds')).toHaveCount(0)
+  const same = await playing()
+  await point(horn)
+  await paused()
+  await button(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(body.locator('img[src$="/sleep.webp"]')).toHaveCount(3)
+  await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'sleeping')
+  const held = await time()
+  if (phone) await horn.tap()
+  else await horn.press('Enter')
+  expect(await playing('', held)).toBe(same)
+  await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'playing')
+  await expect(body.locator('img[src$="/note.webp"]')).toHaveCount(2)
+  await expect(body.locator('img[src$="/sleep.webp"]')).toHaveCount(0)
+  await activate()
+  await paused()
+  await button(false)
+  await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'sleeping')
+  expect(await page.evaluate(() => players.size)).toBe(1)
   await page.close()
 }
 try {
@@ -365,7 +396,7 @@ try {
 
   expect(errors).toEqual([])
   console.log(
-    'Music passed on desktop and phone: library, selection, shuffle, real endings, skip, recovery, visibility and reload',
+    'Music passed on desktop and phone: gramophone, 3D and fallback, library, shuffle, real endings, skip, recovery, visibility and reload',
   )
 } finally {
   await browser.close()
