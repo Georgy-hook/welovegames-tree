@@ -22,6 +22,36 @@
 - **snake2** — `snake-head`, `snake-segment`, `snake-tail`, `card`, `target`, `snowball`, `game4`, `joystick`, `chest`.
 - **Фоны** — `ice` и `lab-scene`. Для оправы смайликов служит `hanger`, для окон — `panel`.
 
+## Снежная лотерея
+
+Встроенный Image Gen создал два исходника. Из прозрачного листа 2×2 вырезаны мешочек с монетами, билет, шар для розыгрыша и лисёнок. Для прилавка используется отдельная панорама. Сохранили исходные рисунки в WebP. Подписи, шансы и таймеры выводятся в игре на выбранном языке.
+
+| Файл в проекте | Где используется |
+| --- | --- |
+| `public/art/draw/pouch.webp` | Получение монет, главный приз |
+| `public/art/draw/ticket.webp` | Кнопка лотереи, открытие билета |
+| `public/art/draw/globe.webp` | До розыгрыша |
+| `public/art/draw/fox.webp` | Билет без приза |
+| `public/art/draw/stall.webp` | Фон прилавка |
+
+### Лист значков
+
+```text
+Use case: stylized-concept. A single square 2-by-2 transparent game UI sprite atlas. Create FOUR polished collectible Christmas objects for an original cozy multiplayer Christmas tree mobile game, on a genuinely transparent alpha background. Each illustration completely inside its own quadrant, centered at (25%,25%), (75%,25%), (25%,75%), (75%,75%) respectively. Leave wide clear margins on every side of each separate sprite including a fully empty center cross gutter. No surrounding boxes, zero separators, no lettering or numbers, no buttons, no unrelated extra objects.
+Style for all four: premium hand-painted 3D casual game icons, strong whimsical chunky silhouettes, charming dimensional sculpted cartoon volumes, crisp dark indigo outer line with lighter rim highlights, rich gradients painted by hand, jewel-like glossy enamel and polished luminous thick edged gold, strong warm top-left key, shadows within the object. High color saturation, graphic clean shapes that read at tiny size. No scene/background or cast shadows.
+TOP LEFT: one overflowing emerald-green velvet drawstring coin pouch tied with a small crimson bow and sprig of holly, a few very large thick shiny golden coins spilling out at its foot. Each coin face is stamped with ONE big raised yellow five pointed star. One coin tilted towards us in front. Readable gold dominant at small size.
+TOP RIGHT: one bold tilted horizontal warm red raffle ticket with a deep inset notch on either short end, ornate thick bright gold border and a very large white six-armed enamel snowflake in the center. A narrow stub indicated with a vertical perforation. Curved perspective, slight dynamic angle, two tiny flakes of resting snow. No text.
+BOTTOM LEFT: a delightful ornate magical raffle snow globe machine, clear round glass bubble with luminous blue swirls of magic and a few bright scarlet and gold paper raffle tickets with white snowflake symbol tumbling inside, on a squat rounded carved polished midnight blue enamel pedestal trimmed in gold, small gold turning crank with red knob on right, tiny layer of snow on top with a sprig of holly and red berries. Keep it a single object, near symmetrical front view. No numerals.
+BOTTOM RIGHT: a lovable original orange baby woodland fox with a cream fluffy tail and blue knit scarf, curled up sitting, eyes gently closed with a peaceful smile holding a small red raffle ticket with white snowflake close to chest in both paws. A simple sweet consolation mascot. No human.
+The objects have clean cutout silhouettes across transparent background, absolutely NO outer glow, NO confetti outside, no text, no floor, no borders. Make all four fit completely, leave 7% of each quadrant in transparent padding.
+```
+
+### Прилавок
+
+```text
+Use case: stylized-concept. A wide 2.5:1 horizontal, cinematic, fully painted environment backdrop for a cozy premium Christmas casual game dialog. NOT a user interface, no lettering. Looking out from an outdoor timber raffle stall over a beautiful snowy nocturnal alpine pine forest and a few small warmly glowing cottages, distant dark cobalt mountains, a very soft turquoise aurora on the LEFT horizon. We are behind a low rustic wooden counter seen nearly straight-on. Narrow richly painted wood countertop along bottom 15% only, its edges lined in puffy white fresh snow, center flat and empty where the game will place a prize. Framing along the TOP edge only, short lush Christmas fir boughs, dust of snow, a delicate drooping wire string of small warm golden fairy lights and a couple of red gold baubles at upper corners. The inside MIDDLE and RIGHT TWO THIRDS are very dark, uncluttered twilight sapphire/navy blue negative space, dim indistinct treelines and softly falling snow only so UI copy can overlay clearly later. A little warm window light from a cottage and soft forest silhouettes near FAR LEFT EDGE. No focal object in the middle, no characters, no ticket, no signboard, no products on counter. Clean clear foreground to place our own artwork in the game. Rich hand-painted 3D polished cartoon illustration, soft warm highlights on wood and snow, magical depth, rich jewel tones and indigo shadows, cool blue night, high craftsmanship, subtle depth of field, welcoming Nordic Christmas market. Fill the image edge to edge, no border, no UI elements, no logo, no text or numerals anywhere.
+```
+
 ## Запросы к Image Gen
 
 ### night

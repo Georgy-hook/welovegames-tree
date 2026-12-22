@@ -1,24 +1,20 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { HOURLY_COINS } from '../shared/draw.mjs'
 import { art, fallback } from './session'
-import { collectionIndex, frameShape, inventoryIndex, slotKey } from './collection'
+import { collectionIndex, frameShape, inventoryIndex, rarityName, slotKey } from './collection'
 import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
+import { Draw, ShopRewards } from './ShopRewards'
 import './collection.css'
 import './collection-motion.css'
 export { Coins }
 
-const tiers = {
-  common: ['Обычная', 'Common'],
-  rare: ['Редкая', 'Rare'],
-  epic: ['Эпическая', 'Epic'],
-  legendary: ['Легендарная', 'Legendary'],
-}
 function Rarity({ entry, t }) {
   return (
     <span className={'rarity ' + entry.rarity}>
-      {t(...tiers[entry.rarity])}
+      {rarityName(entry, t)}
       {entry.animated && <> · GIF</>}
     </span>
   )
@@ -259,6 +255,7 @@ export function Shop({ ctx, initial }) {
     [busy, wait] = useState(false)
   const shelf = useShelf(ctx, tab === 'toys', initial)
   const panel = useRef(null)
+  const returnToTicket = useRef(false)
   const [delivery, delivered] = useState(null)
   const full = me.items.length >= BAG_CAPACITY
   const supplies = [
@@ -291,6 +288,18 @@ export function Shop({ ctx, initial }) {
     if (busy) return
     if (me.coins < entry.price) {
       const missing = entry.price - me.coins
+      if (me.coinsAt <= Date.now() + ctx.clockOffset) {
+        const claim = panel.current.querySelector('[data-hourly-coins]')
+        claim?.focus({ preventScroll: true })
+        claim?.scrollIntoView({ block: 'nearest' })
+        notify(
+          t(
+            `Не хватает монет. В «Товарах» можно забрать ${HOURLY_COINS} бесплатно.`,
+            `Short on coins? Claim ${HOURLY_COINS} for free in Supplies.`,
+          ),
+        )
+        return
+      }
       notify(
         t(
           `Не хватает монет. Доберите ${missing} в мини-играх.`,
@@ -340,10 +349,24 @@ export function Shop({ ctx, initial }) {
     })
     return () => cancelAnimationFrame(frame)
   }, [initial])
+  useLayoutEffect(() => {
+    if (tab !== 'supplies' || !returnToTicket.current) return
+    returnToTicket.current = false
+    panel.current.closest('.dialog').scrollTop = 0
+    const trigger = panel.current.querySelector('[data-open-draw]')
+    trigger.focus({ preventScroll: true })
+    trigger.scrollIntoView({ block: 'nearest' })
+  }, [tab])
+  const backToShop = useCallback(() => {
+    returnToTicket.current = true
+    set('supplies')
+  }, [])
+  if (tab === 'draw') return <Draw ctx={ctx} back={backToShop} />
   return (
     <div
       className="stack collection"
       ref={panel}
+      data-supplies={tab === 'supplies' || undefined}
       onKeyDown={(e) => {
         if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.closest('button'))
           e.preventDefault()
@@ -364,6 +387,16 @@ export function Shop({ ctx, initial }) {
         }}
         shop
       />
+      {tab === 'supplies' && (
+        <ShopRewards
+          ctx={ctx}
+          busy={busy}
+          enter={() => {
+            delivered(null)
+            set('draw')
+          }}
+        />
+      )}
       {full && tab !== 'tops' && (
         <button className="textbtn" onClick={() => open('bag')}>
           <Pic name="bag" />

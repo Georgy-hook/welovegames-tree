@@ -1,5 +1,6 @@
 import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { branchPoint, findRoom } from './placement.mjs'
@@ -8,7 +9,6 @@ import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-const HOUR = 3600000
 const colors = ['green', 'blue', 'orange', 'violet']
 const species = ['fir', 'spruce', 'pine']
 const pick = (arr) => arr[randomInt(arr.length)]
@@ -26,8 +26,7 @@ function drawPool(entries) {
   return pools
 }
 
-function drawAvailable(entries) {
-  const pools = drawPool(entries)
+function drawAvailable(pools) {
   const total = pools.reduce((sum, pool, i) => sum + (pool.length ? weights[i] : 0), 0)
   let n = randomInt(total)
   for (const [i, pool] of pools.entries()) {
@@ -42,12 +41,17 @@ function createRewards(catalog, percent) {
   const channel = emotes.filter((c) => /^wlg/i.test(c.name))
   const twitch = drawPool(emotes)
   const local = drawPool(basic)
+  // Keep the original rarity weights, falling back to classic designs only for an empty pool.
+  const eligible = (entry) => entry.rarity !== 'common'
+  const rareEmotes = emotes.filter(eligible)
+  const prizes = drawPool(rareEmotes.length ? rareEmotes : basic.filter(eligible))
   function roll() {
     const n = percent()
     const tier = n < 60 ? 0 : n < 88 ? 1 : n < 98 ? 2 : 3
     return pick(twitch[tier].length && percent() < 95 ? twitch[tier] : local[tier]).key
   }
   const item = (key = roll()) => ({ id: uuid(), key, x: null, y: null, shared: false })
+  const lotteryGift = () => item(drawAvailable(prizes).key)
   function starter() {
     const items = []
     let available = emotes
@@ -55,14 +59,14 @@ function createRewards(catalog, percent) {
     while (items.length < 3) {
       // Static and animated versions of the same emote count as one design.
       const source = !items.length && channel.length ? channel : available.length ? available : fallback
-      const chosen = drawAvailable(source)
+      const chosen = drawAvailable(drawPool(source))
       items.push(item(chosen.key))
       if (available.length) available = available.filter((c) => c.name !== chosen.name)
       else fallback = fallback.filter((c) => c.key !== chosen.key)
     }
     return items
   }
-  return { item, starter }
+  return { item, starter, lotteryGift }
 }
 const basic = [
   'Алый шар',
@@ -84,6 +88,15 @@ const basic = [
 export class GameError extends Error {}
 export function check(condition, code = 'INVALID') {
   if (!condition) throw new GameError(code)
+}
+
+function drawKind(n) {
+  check(Number.isInteger(n) && n >= 0 && n < 100)
+  for (const [kind, { chance }] of Object.entries(DRAW)) {
+    if (n < chance) return kind
+    n -= chance
+  }
+  throw new GameError('INVALID')
 }
 
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
@@ -247,7 +260,7 @@ export function createStore(
         c.hidden = true
       }
   }
-  const { item, starter } = createRewards(catalog, percent)
+  const { item, starter, lotteryGift } = createRewards(catalog, percent)
   function unplace(i) {
     i.x = i.y = null
     delete i.placedHeight
@@ -306,7 +319,15 @@ export function createStore(
     if (!p) return
     const time = now()
     const pending = offers(id)
-    const view = { ...p, online: online(id), offers: pending.filter((o) => o.expires > time) }
+    // Missing deadlines are ready immediately, including for accounts created before the shop update.
+    const view = {
+      coinsAt: 0,
+      lotteryAt: 0,
+      lastDraw: null,
+      ...p,
+      online: online(id),
+      offers: pending.filter((o) => o.expires > time),
+    }
     // A snapshot can fall between a deadline and the next socket flush.
     for (const o of pending) if (o.expires <= time && o.from === id) view.syringes++
     if (p.giftsReset <= time) {
@@ -610,6 +631,27 @@ export function createStore(
           p.giftAt = time + HOUR
           result = add(p, item())
           break
+        case 'hourlyCoins':
+          check((p.coinsAt ?? 0) <= time, 'COOLDOWN')
+          p.coinsAt = time + HOUR
+          p.coins += HOURLY_COINS
+          result = { coins: HOURLY_COINS }
+          break
+        case 'lottery': {
+          check((p.lotteryAt ?? 0) <= time, 'COOLDOWN')
+          const kind = drawKind(percent())
+          result = { kind, coins: DRAW[kind].coins, at: time }
+          if (kind === 'gift' && p.items.length < BAG_CAPACITY) {
+            const { id, key } = add(p, lotteryGift())
+            result.coins = 0
+            // Record the win independently of later sales, placement or transfers.
+            result.item = { id, key }
+          }
+          p.coins += result.coins
+          p.lotteryAt = time + HOUR
+          p.lastDraw = result
+          break
+        }
         case 'buyTopper':
           check(topperPrices.has(a.key) && !p.toppers.includes(a.key), 'ITEM')
           pay(topperPrices.get(a.key))

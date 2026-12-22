@@ -13,7 +13,8 @@ export function Modal({ title, close, kind, t, children }) {
   function dismiss(event) {
     const el = box.current
     if (!el || el.querySelector(':is(.studio,.account-form)[aria-busy=true]')) return
-    if (leaving.current || !el.dispatchEvent(new Event('cancel', { cancelable: true }))) return
+    const request = new CustomEvent('cancel', { cancelable: true, detail: event?.type || 'escape' })
+    if (leaving.current || !el.dispatchEvent(request)) return
     // Navigation and keyboard dismissal are synchronous. A tap can finish the
     // return stroke, without keeping an extra copy of a live form or game.
     if (

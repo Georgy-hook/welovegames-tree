@@ -14,6 +14,8 @@
 | chat | text до 200 символов |
 | feed | Подкормить обе ёлки |
 | hourly | В result новая игрушка |
+| hourlyCoins | Без параметров. В result объект `{ coins: 50 }`. Следующая выдача в me.coinsAt |
+| lottery | Без параметров. В result последний билет, копия в me.lastDraw. Следующая попытка в me.lotteryAt |
 | buy | key из каталога либо food, syringe, box. Для украшений и коробки в result игрушка |
 | buyTopper, equipTopper | key из src/toppers.js. Покупка также надевает верхушку |
 | sell, remove, share | id игрушки |
@@ -23,7 +25,9 @@
 | offer | target и целая цена price от 0 до 9999 |
 | accept, decline | id предложения. Отправитель может отменить его через decline |
 
-Публичная карточка хранит id, name, avatar, twitch, twitchName, height в сантиметрах, votes, contribution, color, secondary, species, seed, topper, style, treeRevision и online. Когда растёт treeRevision, клиент с открытой гостевой ёлкой запрашивает её текущее состояние. Скрытая вкладка обновляет ёлку при возврате на экран. Только у владельца есть unlocked, toppers, coins, food, syringes, полный список items, giftAt, stealAt, giftsLeft, giftsReset, voted, offers и registered. Все времена в миллисекундах Unix.
+Публичная карточка хранит id, name, avatar, twitch, twitchName, height в сантиметрах, votes, contribution, color, secondary, species, seed, topper, style, treeRevision и online. Когда растёт treeRevision, клиент с открытой гостевой ёлкой запрашивает её текущее состояние. Скрытая вкладка обновляет ёлку при возврате на экран. Только у владельца есть unlocked, toppers, coins, food, syringes, полный список items, giftAt, coinsAt, lotteryAt, lastDraw, stealAt, giftsLeft, giftsReset, voted, offers и registered. Все времена в миллисекундах Unix.
+
+До первого розыгрыша `lastDraw` равен `null`. Затем сервер хранит последний результат `{ kind, coins, at, item? }`. Поле `kind` принимает значения `miss`, `coins`, `gift` или `jackpot`. Поле `at` хранит момент открытия, а `coins` показывает фактическое начисление. При выигрыше игрушки приходит `item: { id, key }` и ноль монет. При полном рюкзаке сохраняется `kind: 'gift'`, начисляются 100 монет, поля `item` нет. Каждая команда проверяет только свой срок. Преждевременная попытка с новым requestId возвращает `COOLDOWN`.
 
 У предмета есть id, key, shared, x и y. У снятого украшения x и y равны null. Для анимированных записей каталога animated=true, у staticImage есть неподвижная версия. У предложения есть id, from, to, price, color, species и expires.
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ExternalLink, Play, RefreshCw, Send, Square } from 'lucide-react'
 import { art } from './session'
+import { HOURLY_COINS } from '../shared/draw.mjs'
 import { prefs } from './prefs'
 import { motionAllowed } from './motion'
 import { StyledName } from './profile/Identity'
@@ -32,8 +33,8 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Заработайте монеты', 'Earn coins'),
       t(
-        'Сыграйте в мини-игру. Джойстик включает экранные кнопки управления. За монеты купите подкормку, игрушку или наряд для профиля.',
-        'Play a mini-game. The joystick toggles on-screen controls. Spend coins on food, ornaments or a new look for your profile.',
+        `Зарабатывайте монеты в мини-играх. Джойстик включает экранные кнопки. Раз в час в магазине можно забрать ${HOURLY_COINS} монет и бесплатно сыграть в лотерею.`,
+        `Earn coins in mini-games. Tap the joystick for on-screen controls. Every hour you can claim ${HOURLY_COINS} coins and play the lottery for free in the shop.`,
       ),
       'games',
     ],

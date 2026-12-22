@@ -3,7 +3,7 @@ import { hud, clock } from './session'
 
 // Timers are throttled in hidden tabs and suspended in the bfcache. Re-read
 // the clock on resume and schedule the next visible boundary, avoiding drift.
-function useClock(due) {
+export function useClock(due) {
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     let timer

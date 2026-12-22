@@ -65,7 +65,7 @@ try {
   await expect(b.locator('.hanging')).toHaveCount(1)
   await hit(b, 'Моя ёлка')
   await click(a, '.market')
-  await click(a, '.product:nth-of-type(5) button')
+  await click(a, '[data-buy=syringe]')
   await expect(a.locator('.purse')).toContainText('75')
   await close(a)
   await hit(a, 'Лидеры')

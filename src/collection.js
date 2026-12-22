@@ -1,6 +1,14 @@
 import { directory } from './social/directory.js'
 import { shapes } from '../shared/baubles.mjs'
 
+const tiers = {
+  common: ['Обычная', 'Common'],
+  rare: ['Редкая', 'Rare'],
+  epic: ['Эпическая', 'Epic'],
+  legendary: ['Легендарная', 'Legendary'],
+}
+export const rarityName = (entry, t) => t(...tiers[entry.rarity])
+
 export const frameShape = (item) =>
   item.shape !== 'classic' && shapes.includes(item.shape) ? item.shape : null
 
