@@ -211,6 +211,27 @@ try {
   await expect(fallback).toHaveAttribute('src', /fallback\/Cruise\//)
   const frame = await fallback.getAttribute('src')
   await expect.poll(() => fallback.getAttribute('src')).not.toBe(frame)
+  await page.keyboard.press('Escape')
+  await idle()
+  await page.setViewportSize({ width: 1100, height: 768 })
+  await find('.chat-button').click()
+  await open()
+  await scene('keeper-hello').click()
+  await active('keeper-hello')
+  // The right-hand stop would be behind chat. The keeper must walk into
+  // the other clearing, displaying one pose at a time from the 4 × 2 sheet.
+  await expect(parade).toHaveAttribute('data-side', 'left')
+  const keeper = parade.locator('img[data-actor=keeper]')
+  await expect(keeper).toHaveCSS('object-fit', 'none')
+  await expect
+    .poll(() => keeper.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
+    .toEqual([840, 420])
+  const cell = await keeper.evaluate((img) => img.style.objectPosition)
+  await expect.poll(() => keeper.evaluate((img) => img.style.objectPosition)).not.toBe(cell)
+  await find('.chat-dock .close').click()
+  await expect(parade).toHaveAttribute('data-side', 'left')
+  await page.keyboard.press('Escape')
+  await idle()
   expect(requests.slice(before).some((url) => url.endsWith('.glb'))).toBe(false)
   expect(issues).toEqual([])
   console.log(

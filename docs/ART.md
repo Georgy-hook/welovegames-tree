@@ -22,6 +22,22 @@
 - **snake2** — `snake-head`, `snake-segment`, `snake-tail`, `card`, `target`, `snowball`, `game4`, `joystick`, `chest`.
 - **Фоны** — `ice` и `lab-scene`. Для оправы смайликов служит `hanger`, для окон — `panel`.
 
+## Домик с часами
+
+Рамку для местного времени и даты сделал встроенный Image Gen. Оригинал лежит в `public/art/chalet.webp`, копия для игры в `public/hud/chalet.webp`. Время, день недели и дату выводит `LocalTime`. На узких экранах дату и время можно посмотреть в меню.
+
+<details>
+<summary>Запрос для Image Gen</summary>
+
+```text
+One gorgeous production-ready transparent cutout sprite, an empty winter village time and date display plaque for the lower left of a polished Christmas browser game. A very wide horizontal silhouette, overall width about 2.85 times its total height, fully visible in a wide landscape canvas, near frontal view. Entire sprite centered surrounded only by transparent alpha.
+On the LEFT end only, occupying the first 30 percent of its width, a miniature warmly glowing timber chalet tucked into a little snowdrift with its steep A-frame snow-covered roof rising slightly above the sign. Honey gold window light, cranberry red roof detail, short chimney, one small dark emerald snow-dusted fir poking up beside the cottage on its far left. Enchanting, sculpted toy-like shapes, crisp silhouette, a few bold warm details legible at thumbnail size.
+The cottage is attached to the LEFT edge of a wide, straight, deep midnight navy enamel nameplate, with a slim old gold beveled rim, gently rounded corners, and small pillows of dimensional white snow sitting along its upper OUTSIDE edge. Navy enamel, dark blue edges, a hint of reflected cool light. The right 68 percent of the silhouette must be a single absolutely BLANK, deep, calm navy face with generous uniform height all the way to its right edge, empty for two lines of live HTML type to be added later. No decorations in that area. Keep the snow on the edges. No perspective skew. No separate objects. The plaque is low and broad, rests on snow; no poles, feet or posts.
+Style is luxurious hand-painted 2.5D casual game HUD art, soft volume with crisp highlights and strong silhouettes, exquisite clean edge antialiasing and cobalt shadows, beautiful at 230 x 82 pixels. No hard black cartoon outlines. No writing or characters, no digits, no icons on the blue, no markings, no clock face, no moon, no stars, no sun, no sky, no clouds, no smoke, no surrounding scene, no lettering, no background, no cast shadow outside silhouette, no extra samples or sheets.
+```
+
+</details>
+
 ## Снежная лотерея
 
 Встроенный Image Gen создал два исходника. Из прозрачного листа 2×2 вырезаны мешочек с монетами, билет, шар для розыгрыша и лисёнок. Для прилавка используется отдельная панорама. Сохранили исходные рисунки в WebP. Подписи, шансы и таймеры выводятся в игре на выбранном языке.

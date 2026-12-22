@@ -28,6 +28,7 @@ try {
     [320, 480, 'ru', 'night'],
     [480, 320, 'ru', 'night'],
     [568, 320, 'en', 'day'],
+    [1041, 768, 'en', 'night'],
     [1366, 680, 'ru', 'day'],
     [1920, 1080, 'en', 'night'],
   ]) {
@@ -84,7 +85,31 @@ try {
     await click('.guide-actions .btn')
     await fit()
     await click('.guide-actions .btn')
+    // Measure the rendered tree, including translation inherited from the view.
+    const tree = get('.view > .plant')
+    const checkTree = async (before, action) => {
+      const after = await tree.boundingBox()
+      expect(after).not.toBeNull()
+      for (const key of ['x', 'y', 'width', 'height']) {
+        expect(
+          Math.abs(after[key] - before[key]),
+          `${action} at ${width}px changed tree ${key} from ${before[key]} to ${after[key]}`,
+        ).toBeLessThanOrEqual(1)
+      }
+    }
+    await expect(tree).toBeVisible()
+    const original = await tree.boundingBox()
+    const clock = get('time.date')
+    if (!phone) {
+      await expect(clock).toBeVisible()
+      await expect(clock.locator('b')).toHaveText(/^\d\d:\d\d$/)
+      await expect(clock).toHaveCSS('background-image', /chalet\.webp/)
+    }
     await click('.chat-button')
+    await expect(get(phone ? '.modal-chat' : '.chat-dock')).toBeVisible()
+    await checkTree(original, 'Opening chat')
+    if (!phone) await expect(clock).toBeInViewport({ ratio: 1 })
+    if (!phone) await get('.camera button').last().click({ trial: true })
     const field = get('.chat-form input')
     const send = get('.chat-form .btn')
     await field.fill('Hi friend!')
@@ -174,6 +199,27 @@ try {
       await expect(get('.chat-dot')).toHaveCount(0)
     }
     await fit()
+    await checkTree(original, 'Using chat')
+    await click(phone ? '.modal-chat .close' : '.chat-dock .close')
+    await expect(get('.chat-body')).toHaveCount(0)
+    await checkTree(original, 'Closing chat')
+    if (width === 1920) {
+      // A stream starts with the shared tree and Twitch already docked.
+      await p.goto(gameUrl + '/?stream=1')
+      await expect(get('.chat-dock .twitch-chat')).toBeVisible()
+      await expect(tree).toBeVisible()
+      const pinned = await tree.boundingBox()
+      await click('.chat-dock .close')
+      await expect(get('.chat-button')).toBeFocused()
+      await checkTree(pinned, 'Undocking stream chat')
+      await p.keyboard.press('Enter')
+      await expect(get('.chat-dock .twitch-chat')).toBeVisible()
+      await expect(get('.chat-dock .close')).toBeFocused()
+      await checkTree(pinned, 'Redocking stream chat')
+      await p.keyboard.press('Escape')
+      await expect(get('.chat-button')).toBeFocused()
+      await checkTree(pinned, 'Dismissing stream chat with Escape')
+    }
     await p.close()
     console.log('Passed', width, height, lang, theme)
   }

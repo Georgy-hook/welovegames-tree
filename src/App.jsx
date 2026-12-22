@@ -89,6 +89,17 @@ export default function App() {
   const [socialTitle, setSocialTitle] = useState('')
   const [stream] = useState(() => new URLSearchParams(location.search).get('stream') === '1')
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
+  const chatToggle = useRef(null)
+  const focusChatToggle = useRef(false)
+  function toggleDock(open) {
+    focusChatToggle.current = true
+    pin(open)
+  }
+  useLayoutEffect(() => {
+    if (!focusChatToggle.current) return
+    focusChatToggle.current = false
+    chatToggle.current?.focus({ preventScroll: true })
+  }, [pinned])
   // Dock and popup share one in-memory draft, even while a send is pending.
   const draft = useMemo(createDraft, [data?.me?.id])
   const [chatBusy, setChatBusy] = useState(false)
@@ -157,7 +168,7 @@ export default function App() {
     select(null)
     if (kind === 'social') setSocialTitle('')
     if (kind === 'chat' && window.innerWidth > 1040) {
-      pin(true)
+      toggleDock(true)
       show({})
       return
     }
@@ -513,14 +524,24 @@ export default function App() {
         notify={notify}
         t={t}
       />
-      <LocalTime lang={lang} day={day} />
+      <LocalTime lang={lang} />
       {pinned ? (
-        <aside className="dialog chat-dock" aria-label={t('Чат', 'Chat')}>
+        <aside
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && !e.repeat) {
+              e.preventDefault()
+              toggleDock(false)
+            }
+          }}
+          className="dialog chat-dock"
+          aria-label={t('Чат', 'Chat')}
+        >
           <header className="spread">
             <h2>{t('Чат', 'Chat')}</h2>
             <button
               className="close"
-              onClick={() => pin(false)}
+              ref={chatToggle}
+              onClick={() => toggleDock(false)}
               aria-label={t('Закрыть чат', 'Close chat')}
             >
               <img alt="" src={hud('close')} />
@@ -531,6 +552,7 @@ export default function App() {
       ) : (
         <button
           className="chat-button glass"
+          ref={chatToggle}
           aria-label={t('Чат', 'Chat') + ' ' + world.online}
           aria-description={
             unread

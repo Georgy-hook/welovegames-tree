@@ -348,49 +348,6 @@ details p {
 .chat-dock .stack {
   gap: 9px;
 }
-.with-chat .view,
-.with-chat .top {
-  margin-right: 14vw;
-}
-.with-chat .top {
-  right: var(--edge);
-  margin-right: 0;
-}
-.with-chat .plant {
-  max-width: 51vw;
-}
-.with-chat .tree-tabs,
-.with-chat .actions,
-.with-chat .growth,
-.with-chat .place-help {
-  left: 43%;
-}
-.with-chat .camera {
-  right: 31vw;
-}
-.game.with-chat .hourly {
-  top: calc(var(--head) + 77px);
-}
-@media (max-height: 880px) {
-  .game.with-chat .hourly {
-    right: calc(var(--edge) + min(27vw, 374px) + 8px);
-    top: 112px;
-  }
-}
-@media (max-width: 1250px) {
-  .chat-dock {
-    width: 29vw;
-  }
-  .with-chat .date {
-    display: none;
-  }
-  .game.with-chat .hourly {
-    right: calc(var(--edge) + 29vw + 8px);
-  }
-  .with-chat .tree-tabs {
-    left: 45%;
-  }
-}
 .chat-msg {
   padding: 5px 0;
   line-height: 1.4;

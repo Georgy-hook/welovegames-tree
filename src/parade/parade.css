@@ -64,6 +64,9 @@
 .parade .parade-cast img[hidden] {
   display: none;
 }
+.parade .parade-cast img[data-actor='keeper'] {
+  object-fit: none;
+}
 .parade-cast img[data-actor='santa'] {
   height: 113.077px;
 }

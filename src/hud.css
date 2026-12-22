@@ -1,12 +1,11 @@
-/* Reserve one rectangle for the scene, separate from the controls and chat. */
+/* The camera and tree tools share one fixed play area, even with chat open. */
 .game:not(.loading) {
   --side: clamp(10px, 2.4vw, 48px);
   --left-edge: calc(var(--safe-left, 0px) + var(--side));
   --right-edge: calc(var(--safe-right, 0px) + var(--side));
   --head: calc(var(--safe-top, 0px) + clamp(8px, 2.8dvh, 38px));
   --bottom: calc(var(--safe-bottom, 0px) + clamp(9px, 2.4dvh, 35px));
-  --dock: 0px;
-  --right-zone: calc(var(--right-edge) + var(--dock));
+  --right-zone: var(--right-edge);
   --middle: calc((100% + var(--left-edge) - var(--right-zone)) / 2);
   --lane: 106px;
   --sky: calc(var(--head) + 71px);
@@ -14,15 +13,15 @@
   --floor: calc(var(--bottom) + var(--action-h) + 52px);
 }
 .game.with-chat {
-  --chat-w: clamp(316px, 27vw, 374px);
-  --dock: calc(var(--chat-w) + 30px);
-  --right-edge: calc(var(--safe-right, 0px) + max(24px, var(--side)));
+  --chat-w: clamp(288px, calc(50vw - var(--right-edge) - max(280px, 39dvh - 74px)), min(27vw, 374px));
+  --chat-bottom: calc(var(--safe-bottom, 0px) + 23px);
+  --chat-top: calc(var(--sky) + 24px);
 }
 .game > .chat-dock {
-  right: var(--right-edge);
+  right: calc(var(--right-edge) + var(--lane) + 10px);
   width: var(--chat-w);
-  bottom: calc(var(--safe-bottom, 0px) + 23px);
-  max-height: calc(100% - var(--sky) - var(--safe-bottom, 0px) - 48px);
+  bottom: var(--chat-bottom);
+  max-height: calc(100% - var(--chat-top) - var(--chat-bottom));
   overscroll-behavior: contain;
 }
 .game > .chat-dock :is(.chat-log, .twitch-chat) {
@@ -177,6 +176,38 @@
   top: calc(var(--sky) + (100% - var(--sky) - var(--floor)) * 0.56);
   translate: 0 -50%;
 }
+/* Above the dock the camera stays beside the gift, including before opening.
+   Short windows instead leave a vertical strip for these controls. */
+@media (min-width: 1041px) and (min-height: 560px) {
+  .game .camera {
+    top: calc(var(--sky) + clamp(32px, 5dvh, 55px));
+    right: calc(var(--right-edge) + var(--lane) + 10px);
+    width: auto;
+    grid-auto-flow: column;
+  }
+  .game.with-chat {
+    --chat-top: calc(var(--sky) + clamp(90px, 9dvh + 40px, 135px));
+  }
+  .game > .chat-dock {
+    right: var(--right-edge);
+  }
+}
+@media (max-width: 1240px), (max-height: 559px) and (max-width: 1400px) {
+  .game.with-chat {
+    --chat-bottom: calc(var(--bottom) + var(--action-h) + 20px);
+  }
+}
+.game.with-chat:has(> .tree-pan) {
+  --chat-bottom: calc(var(--floor) + 10px);
+}
+/* On a nearly square desktop the lower boughs extend past the left edge
+   of the chat. Keep its bottom above them and let the history scroll. */
+@media (min-width: 1041px) and (max-aspect-ratio: 7/6) {
+  .game.with-chat {
+    --chat-room: calc(50vw - var(--right-edge) - var(--chat-w) - 16px);
+    --chat-bottom: max(var(--floor), calc(100dvh - var(--sky) - 2.45 * var(--chat-room)));
+  }
+}
 .game .offline,
 .game .toast {
   top: var(--sky);
@@ -191,8 +222,8 @@
   height: 44px;
   width: 44px;
 }
-@media (max-width: 1440px) {
-  .game.with-chat .date {
+@media (max-width: 999px), (max-height: 455px) {
+  .game .date {
     display: none;
   }
 }
@@ -208,8 +239,7 @@
   .game .btn.market {
     padding-inline: 3px;
   }
-  .game .btn.market span,
-  .game .date {
+  .game .btn.market span {
     display: none;
   }
   .game .tree-tabs button {
@@ -603,18 +633,17 @@
 
 .game .chat-dock:focus-within {
   bottom: max(
-    calc(var(--safe-bottom) + 23px),
+    var(--chat-bottom),
     calc(100dvh - var(--available-height) - var(--visible-top, 0px) + 15px)
   );
-  max-height: calc(var(--available-height) - var(--sky) - 48px);
+  max-height: min(
+    calc(100% - var(--chat-top) - var(--chat-bottom)),
+    calc(var(--available-height) - var(--chat-top) - 15px)
+  );
 }
-@media (max-height: 510px) {
-  .game > .chat-dock .blank img {
-    display: none;
-  }
-  .game > .chat-dock .blank {
-    gap: 2px;
-    min-height: fit-content;
+@media (max-height: 370px) {
+  .game.with-chat {
+    --chat-top: calc(var(--sky) + 12px);
   }
 }
 @media (max-width: 680px) and (max-height: 455px) {
@@ -711,6 +740,29 @@
 .game > .chat-dock .chat-history {
   min-height: 0;
   flex: 1;
+  container: dock-history / size;
+}
+/* A short chat also occurs on tall tablets or above an on-screen keyboard. */
+@container dock-history (height < 185px) {
+  .chat-dock .blank {
+    gap: 2px;
+  }
+  .chat-dock .blank img {
+    width: clamp(0px, 100cqh - 86px, 90px);
+  }
+}
+@container dock-history (height < 114px) {
+  .chat-dock .blank img {
+    display: none;
+  }
+}
+@container dock-history (height < 82px) {
+  .chat-dock .blank h3 {
+    display: none;
+  }
+  .chat-dock .chat-log:has(.blank) {
+    padding-block: 4px;
+  }
 }
 .game > .chat-dock .chat-history .chat-log {
   height: 100%;

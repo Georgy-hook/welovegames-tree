@@ -2,10 +2,19 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
-import { clearing } from '../src/parade/clearing.js'
+import { clearing, dockEntrance } from '../src/parade/clearing.js'
 import { snowTracks } from '../src/parade/snow.js'
 
 const panorama = (name) => fileURLToPath(new URL('../public/' + name + '.webp', import.meta.url))
+
+test('Docked chat leaves the wave, pass and jump in view while flights keep their direction', () => {
+  const stage = { w: 1280, stop: 409, size: 123 }
+  assert.equal(dockEntrance('keeper-hello', 'right', stage, 920), 'left')
+  assert.equal(dockEntrance('penguin-race', 'left', stage, 920), 'right')
+  assert.equal(dockEntrance('penguin-avalanche', 'left', stage, 920), 'right')
+  assert.equal(dockEntrance('flamingo-glide', 'right', stage, 920), 'right')
+  assert.equal(dockEntrance('keeper-hello', 'right', stage, 1024), 'right')
+})
 
 test('Day and night share the same unobstructed path and the same foreground silhouette', async () => {
   const mask = sharp(panorama('parade/clearing'))

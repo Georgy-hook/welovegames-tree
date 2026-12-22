@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createKeeperPose } from './keeperPose.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
@@ -127,6 +128,7 @@ export async function createActor(canvas, actor, signal) {
       }
     }
   }
+  const keeperPose = actor === 'keeper' ? createKeeperPose(body) : null
   const mixer = new THREE.AnimationMixer(body)
   const actions = new Map(resource.animations.map((clip) => [clip.name, mixer.clipAction(clip)]))
   const scene = new THREE.Scene()
@@ -190,6 +192,7 @@ export async function createActor(canvas, actor, signal) {
       const time = Math.max(0, timeSeconds)
       active.time = actor === 'flamingo' ? time % duration : Math.min(time, duration)
       mixer.update(0)
+      keeperPose?.(active.getClip().name, active.time)
     }
     if (waist) {
       waist.rotation.set(pitch, angle, roll, 'ZXY')

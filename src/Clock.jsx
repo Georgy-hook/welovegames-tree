@@ -134,16 +134,17 @@ export function Hourly({ due, gift, waiting, notify, t }) {
   )
 }
 
-export function LocalTime({ lang, day }) {
+export const LocalTime = React.memo(function LocalTime({ lang }) {
   const date = new Date(useClock())
+  const time = date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const today = date.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'long' })
+  const label = date.toLocaleDateString(lang, { dateStyle: 'full' }) + ', ' + time
   return (
-    <time className="date glass" dateTime={date.toISOString()}>
-      <img key={String(day)} src={hud(day ? 'sun' : 'moon')} alt="" />
+    <time className="date" dateTime={date.toISOString()} title={label} aria-label={label}>
       <span>
-        {date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+        <b>{time}</b>
+        {today[0].toLocaleUpperCase(lang) + today.slice(1)}
       </span>
-      <i />
-      {date.toLocaleDateString(lang, { day: 'numeric', month: 'short' })}
     </time>
   )
-}
+})

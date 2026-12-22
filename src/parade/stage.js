@@ -3,17 +3,14 @@ import { playCat, cat } from './cat.js'
 import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
 import { treeCue } from './treeEffects.js'
-import { clamp } from './math.js'
-import { clearing } from './clearing.js'
+import { clamp, mix } from './math.js'
+import { clearing, dockEntrance } from './clearing.js'
 import { snowTracks } from './snow.js'
 
 const counts = { cat: 12, santa: 6, rabbit: 4, elf: 4, penguin: 4, fox: 4 }
 const takes = {
   Cruise: [8, 16 / 19],
   Homeward: [6, 1 / 5.48],
-  Greet: [12, 13.6],
-  Tea: [12, 16.1],
-  Window: [10, 11.8],
   Toast: [25, 4],
   Look: [14, 2.12],
   Nod: [10, 1.2],
@@ -40,7 +37,7 @@ async function loadFrames(urls, signal) {
   )
 }
 
-async function performer(canvas, { actor, clip }, signal) {
+async function performer(canvas, { actor, clip, duration: length }, signal) {
   // Avoid fetching any GLB on devices that cannot display one.
   if (
     'WebGL2RenderingContext' in window &&
@@ -57,13 +54,35 @@ async function performer(canvas, { actor, clip }, signal) {
       console.warn('Using rendered frames for ' + actor, error)
     }
   }
+  if (actor === 'keeper') {
+    const offsets = (await import('./keeperFrames.json')).default[clip]
+    signal.throwIfAborted()
+    // Each 4 × 2 sheet contains the exact camera poses from keeper-frames.mjs.
+    // Interpolate the walk separately so the feet and shadow share one anchor.
+    const urls = frameList('fallback/' + clip, offsets.length / 8).map((url) => url + '?sheet=1')
+    const sheets = await loadFrames(urls, signal)
+    return {
+      frame(seconds) {
+        const t = clamp((seconds * 1000) / length) * (offsets.length - 1)
+        const i = Math.floor(t)
+        const frame = Math.round(t)
+        return {
+          src: sheets[Math.floor(frame / 8)].src,
+          cell: frame % 8,
+          dx: mix(offsets[i], offsets[i + 1] ?? offsets[i], t - i),
+        }
+      },
+    }
+  }
   const [count, duration] = takes[clip]
   const loop = clip === 'Cruise' || clip === 'Homeward'
   const frames = await loadFrames(frameList('fallback/' + clip, count), signal)
   return {
     frame(seconds) {
       const t = Math.max(0, seconds) / duration
-      return frames[loop ? Math.floor(t * count) % count : Math.round(clamp(t) * (count - 1))].src
+      return {
+        src: frames[loop ? Math.floor(t * count) % count : Math.round(clamp(t) * (count - 1))].src,
+      }
     },
   }
 }
@@ -126,7 +145,6 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     model,
     cue,
     signal,
-    fallback: Boolean(player?.frame),
     ground,
     foreground,
   }
@@ -223,6 +241,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     node.serial = serial
     if (el.hidden) el.hidden = false
     move(el, x, y, width, rotate, opacity, sign * facing, actor === 'santa' ? 336 / 624 : 1)
+    return el
   }
   function sprite(key, actor, frame, x, y, width = stage.size, rotate = 0, opacity = 1, facing = 1) {
     place(key, asset(actor, frame), actor, x, y, width, rotate, opacity, facing)
@@ -232,18 +251,22 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   }
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1) {
     if (player.frame) {
-      place(
+      const frame = player.frame(seconds)
+      const el = place(
         'model',
-        player.frame(seconds),
+        frame.src,
         scene.actor,
-        x,
+        x + (frame.dx ?? 0) * width,
         y,
         width,
         (-roll * 180) / Math.PI,
         opacity,
         1,
       )
-      return
+      if (frame.cell != null)
+        el.style.objectPosition =
+          -(frame.cell % 4) * 210 + 'px ' + -Math.floor(frame.cell / 4) * 210 + 'px'
+      return frame.dx == null ? undefined : frame
     }
     const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll)
     move(canvas, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
@@ -330,6 +353,11 @@ export async function runScene(layer, view, scene, side, signal) {
     const [frames, player] = await Promise.race([ready, cancelled])
     local.signal.throwIfAborted()
     clearTimeout(timeout)
+    // Pick an entrance once. A docked chat can occupy the right-hand mark,
+    // but toggling it mid-walk must never flip a visitor or move the tree.
+    const dock = layer.parentElement.querySelector(':scope > .chat-dock')
+    if (dock)
+      side = dockEntrance(scene.id, side, measure(layer.parentElement, view, side), dock.offsetLeft)
     if (player?.pose) canvas.dataset.model = scene.actor
     projectionFrame = projection(layer, view, scene, side, player, frames, play, local.signal)
     layer.dataset.side = side

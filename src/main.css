@@ -451,7 +451,6 @@ small {
   font-size: 15px;
   text-align: center;
 }
-.game .date,
 .chat-button {
   bottom: calc(var(--bottom) + 5px);
   height: 44px;
@@ -460,7 +459,6 @@ small {
   gap: 9px;
   font-size: 15px;
 }
-.date i,
 .growth i {
   background: #c9e6ff55;
   width: 1px;
@@ -717,7 +715,6 @@ small {
     width: 48px;
     height: 48px;
   }
-  .game .date,
   .chat-button {
     font-size: 14px;
   }
@@ -796,16 +793,12 @@ small {
     min-width: 19px;
     right: 0;
   }
-  .game .date,
   .chat-button {
     bottom: calc(var(--bottom) + 68px);
     font-size: 13px;
     height: 34px;
     padding: 0 10px;
     gap: 6px;
-  }
-  .game .date {
-    display: none;
   }
   .chat-button {
     bottom: calc(var(--bottom) + 110px);
@@ -949,9 +942,6 @@ small {
     font-size: 12px;
     padding: 3px 6px;
   }
-  .game .date {
-    display: none;
-  }
   .avatar,
   .square {
     width: 40px;
@@ -996,11 +986,6 @@ small {
   }
   .chat-button {
     bottom: 100px;
-  }
-}
-@media (max-width: 905px) {
-  .game .date {
-    display: none;
   }
 }
 @media (max-height: 385px) {

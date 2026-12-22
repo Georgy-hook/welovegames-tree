@@ -249,11 +249,11 @@ export function Menu({ ctx }) {
       <div className="menu-preferences">
         <div className="switch" role="group" aria-label={t('Тема', 'Theme')}>
           <button aria-pressed={!day} onClick={() => theme(false)}>
-            <img src={art('moon')} alt="" />
+            <img src={hud('moon')} alt="" />
             {t('Ночь', 'Night')}
           </button>
           <button aria-pressed={day} onClick={() => theme(true)}>
-            <img src={art('sun')} alt="" />
+            <img src={hud('sun')} alt="" />
             {t('День', 'Day')}
           </button>
         </div>

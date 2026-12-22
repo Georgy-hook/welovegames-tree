@@ -32,7 +32,7 @@ const widths = {
   green: 540,
   'top-gold': 216,
   blue: 472,
-  cloud: 470,
+  chalet: 768,
   hanger: 216,
 }
 await mkdir('public/hud', { recursive: true })

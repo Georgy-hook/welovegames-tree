@@ -1,5 +1,22 @@
 import { ease, mix } from './math.js'
 
+// These routes play on both sides. The penguin's overtake and the big
+// jump, in contrast, take place on the side opposite the entrance.
+const crossings = new Set([
+  'rabbit-hurdles',
+  'penguin-bells',
+  'cat-chase',
+  'fox-lantern',
+  'flamingo-glide',
+  'flamingo-santa',
+  'santa-bells',
+  'santa-star',
+])
+export function dockEntrance(id, side, { w, stop, size }, left) {
+  if (w - stop + size * 0.88 <= left || crossings.has(id)) return side
+  return id === 'penguin-avalanche' || id === 'penguin-race' ? 'right' : 'left'
+}
+
 // The path is part of the village panorama, painted at 1672×941. Below
 // 2:3 the HUD uses a separate 628×941 crop with an unobstructed snowfield.
 // Match background-size: cover on the full game, even with a pinned chat.

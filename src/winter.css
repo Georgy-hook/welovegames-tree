@@ -1,7 +1,6 @@
 /* Hand-painted HUD. The frame artwork contains no type. */
 .brand,
 .square.glass,
-.glass.date,
 .glass.chat-button,
 .actions .gamebtn,
 .dialog .close {
@@ -65,29 +64,29 @@ button.replace-star:hover {
   filter: drop-shadow(0 3px 2px #0f235666);
 }
 .game .date {
-  background-image: url(/hud/cloud.webp);
-  height: 76px;
-  min-width: 209px;
-  bottom: calc(var(--bottom) - 13px);
-  padding: 4px 27px 0 32px;
-  gap: 6px;
-  color: #213662;
-  text-shadow: none;
+  background-image: url(/hud/chalet.webp);
+  width: clamp(214px, 20vw, 270px);
+  height: clamp(76px, 6.7vw, 92px);
+  color: #ffe4a3;
+  font-size: clamp(13px, 1.12vw, 15px);
+  line-height: 1.05;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.date i {
-  background: #a2b3cc;
-  height: 15px;
-}
+/* The chalet occupies the left third. Centre both lines on the blue enamel. */
 .date span {
-  font-size: 17px;
-}
-.date img {
   position: absolute;
-  width: 44px;
-  height: 44px;
-  left: -4px;
-  top: -2px;
-  rotate: -20deg;
+  top: 63.5%;
+  left: 65.5%;
+  translate: -50% -50%;
+}
+.date b {
+  display: block;
+  color: #fff;
+  font-size: 1.6em;
+  font-weight: 900;
+  letter-spacing: 0.035em;
 }
 .game .chat-button {
   background-image: url(/hud/bubble.webp);
@@ -419,16 +418,6 @@ button.replace-star:hover {
 .chat-form .btn {
   padding: 8px 12px;
 }
-@media (min-width: 1041px) and (max-width: 1160px) {
-  .game .date {
-    min-width: 177px;
-    padding: 4px 17px 0 23px;
-  }
-  .date img {
-    width: 36px;
-    height: 36px;
-  }
-}
 @media (max-width: 1040px) {
   .actions .gamebtn {
     padding: 6px 18px 0 12px;
@@ -440,16 +429,6 @@ button.replace-star:hover {
   }
   .actions {
     bottom: calc(var(--bottom) - 3px);
-  }
-  .game .date {
-    min-width: 176px;
-    height: 66px;
-    padding: 2px 18px 0;
-  }
-  .date img {
-    width: 34px;
-    height: 34px;
-    left: -7px;
   }
   .game .chat-button {
     min-width: 130px;

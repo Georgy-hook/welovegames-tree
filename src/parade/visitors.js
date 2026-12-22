@@ -9,53 +9,12 @@ export const visitors = {
   'georgy-nod': ['heart-toy'],
 }
 
-// Sparse pre-rendered takes contain no complete walking cycle. Let the
-// keeper approach in depth and cut on planted poses. Sole rows are measured
-// from the centre of each 224px frame, including the heel lifts in Window.
-const soles = {
-  Greet: [96, 96, 99, 96, 96, 96, 96, 96, 94, 95, 95, 95],
-  Tea: [96, 94, 96, 96, 96, 96, 96, 96, 95, 94, 95, 95],
-  Window: [96, 93, 97, 95, 97, 95, 96, 95, 96, 96],
-}
-
-function keeperFrames(s, width) {
-  const { p, clip, floor, stop, duration } = s
-  const rows = soles[clip]
-  const windowWalk = clip === 'Window'
-  const come = ease(p / (windowWalk ? 0.39 : 0.23))
-  const go = ease((p - (windowWalk ? 0.64 : 0.76)) / (windowWalk ? 0.36 : 0.24))
-  const depth = 1 - come + go
-  const size = width * (1 - 0.18 * depth)
-  const feet = floor - width * 0.09 * depth
-  const alpha = ease(p / 0.14) * ease((1 - p) / 0.15)
-  const x = windowWalk ? stop + size * (0.12 * go - 0.105 * (1 - come)) : stop
-  // Hold the feet while he waves twice, using the three poses where
-  // only his free arm and face change. Cut back to the original pivot.
-  let frame = Math.round(p * (rows.length - 1))
-  if (clip === 'Greet' && p >= 0.317 && p < 0.59) {
-    frame = 5 - Math.round(Math.cos(((p - 0.317) / 0.273) * Math.PI * 5))
-  }
-  const row = rows[frame]
-  s.model(
-    x,
-    feet - size * (row / 224),
-    size,
-    (frame * duration) / (1000 * (rows.length - 1)),
-    0,
-    0,
-    0,
-    alpha,
-  )
-  s.ground?.('model', x, feet, size * 0.31, 0, alpha)
-}
-
 function keeper(s) {
   const { id, time, duration, floor, stop, size } = s
   const inspect = id === 'keeper-window'
   const tea = id === 'keeper-tea'
   const width = Math.min(256, size * 1.65, stop * 2.3)
   s.cue(inspect ? 'wave' : tea ? 'warm' : 'bells', inspect ? 0.51 : tea ? 0.39 : 0.357)
-  if (s.fallback) return keeperFrames(s, width)
 
   const end = duration / 1000
   let t,
