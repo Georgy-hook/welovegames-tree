@@ -176,13 +176,16 @@
 /* The lifted bow needs clearance below the account and its sign-in label.
    The whole button stays in place during the animation. */
 @media (min-width: 541px) {
+  .game {
+    --gift-gap: clamp(7px, 1.35dvh, 15px);
+  }
   .game .shortcut.hourly {
-    margin-top: clamp(7px, 1.35dvh, 15px);
+    margin-top: var(--gift-gap);
   }
 }
 @media (min-height: 651px) and (min-width: 781px) {
-  .game .top:has(.signin) ~ .shortcut.hourly {
-    margin-top: clamp(18px, 2.8dvh, 30px);
+  .game:has(> .top .signin) {
+    --gift-gap: clamp(18px, 2.8dvh, 30px);
   }
 }
 /* Above the dock the camera stays beside the gift, including before opening.
@@ -195,7 +198,8 @@
     grid-auto-flow: column;
   }
   .game.with-chat {
-    --chat-top: calc(var(--sky) + clamp(90px, 9dvh + 40px, 135px));
+    /* Leave room for the label, its shadow and the dock's raised corners. */
+    --chat-top: calc(var(--sky) + var(--gift-gap) + clamp(63px, 9dvh, 94px) + 47px);
   }
   .game > .chat-dock {
     right: var(--right-edge);
@@ -254,6 +258,11 @@
   .game .tree-tabs button {
     padding-inline: 10px;
     font-size: 15px;
+  }
+}
+@media (min-width: 1041px) and (min-height: 560px) and (max-height: 700px) {
+  .game.with-chat {
+    --chat-top: calc(var(--sky) + var(--gift-gap) + clamp(45px, 7.8dvh, 76px) + 43px);
   }
 }
 @media (max-width: 1040px), (max-height: 700px) {

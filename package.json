@@ -17,6 +17,7 @@
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "node --test tests/*.test.mjs",
     "load": "node scripts/load.mjs",
+    "load:world": "node scripts/load.mjs --world 200 && node scripts/load.mjs --world 300",
     "smoke": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs",
     "format": "prettier --write src server scripts tests index.html vite.config.js",
     "test:responsive": "npm run build && node scripts/responsive.mjs",

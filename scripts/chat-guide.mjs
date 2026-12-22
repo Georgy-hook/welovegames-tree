@@ -108,6 +108,11 @@ try {
     await click('.chat-button')
     await expect(get(phone ? '.modal-chat' : '.chat-dock')).toBeVisible()
     await checkTree(original, 'Opening chat')
+    if (!phone && height >= 560) {
+      const gift = await get('.hourly').boundingBox()
+      const dock = await get('.chat-dock').boundingBox()
+      expect(dock.y - gift.y - gift.height, 'Chat frame covers the gift label').toBeGreaterThan(12)
+    }
     if (!phone) await expect(clock).toBeInViewport({ ratio: 1 })
     if (!phone) await get('.camera button').last().click({ trial: true })
     const field = get('.chat-form input')

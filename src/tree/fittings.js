@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { motionAllowed } from '../motion.js'
-import { createDecals, decalFrame } from './decal.js'
+import { createDecals, decalFrame, printMaterial } from './decal.js'
 import { insertion, mounting, seatY, topperHeight, motif, detailLibrary, followMount } from './mounts.js'
 import { createContact } from './contact.js'
 import { createPrints } from './prints.js'
@@ -149,7 +149,80 @@ const red = new THREE.Color(0xff2354)
 const blue = new THREE.Color(0x349dff)
 const neutral = new THREE.Color(0xffffff)
 
-export function createFittings(renderer, scene, fir, root, schedule) {
+// Three links at compile(), but the first uniform lookup still has to query
+// the driver synchronously. Finish one ready program per idle slot. Some
+// browsers and renderers expose no idle callback or program diagnostics.
+function warmUniforms(renderer, first) {
+  if (first == null || !globalThis.requestIdleCallback) return
+  const pending = renderer.info.programs.slice(first)
+  const deadline = performance.now() + 1000
+  let idle = requestIdleCallback(prepare)
+  let checkTexture = true
+  function prepare() {
+    try {
+      if (checkTexture) {
+        checkTexture = false
+        renderer.capabilities.getMaxAnisotropy()
+      } else {
+        const program = pending.shift()
+        if (renderer.info.programs?.includes(program) && program.isReady) {
+          if (program.isReady()) program.getUniforms?.()
+          else pending.push(program)
+        }
+      }
+      if (pending.length && performance.now() < deadline) idle = requestIdleCallback(prepare)
+    } catch (error) {
+      console.warn('Ornament shader warmup unavailable', error)
+    }
+  }
+  return () => cancelIdleCallback(idle)
+}
+
+// Both detail levels use the same three shader variants: tinted glass,
+// ordinary glass and gold wire. Link them and the curved print together,
+// before the first main-pass draw can block on synchronous shader queries.
+function prepareGlass(renderer, scene, camera, contact) {
+  // Compilation only needs the attribute layout. Do not fetch a GLB before
+  // we know the required detail level or upload any geometry to the GPU.
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([], 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
+  const samples = new THREE.Group()
+  const glass = new THREE.MeshStandardMaterial({ vertexColors: true })
+  const tinted = new THREE.InstancedMesh(geometry, glass.clone(), 1)
+  tinted.setColorAt(0, neutral)
+  samples.add(
+    tinted,
+    new THREE.InstancedMesh(geometry, glass, 1),
+    new THREE.InstancedMesh(geometry, flexWire(glass), 1),
+    new THREE.InstancedMesh(geometry, printMaterial(null), 1),
+  )
+  const casters = new THREE.Group()
+  casters.add(tinted.clone(), samples.children[1].clone())
+  const first = renderer.info?.programs?.length
+  let cancel
+  try {
+    renderer.compile(samples, camera, scene)
+    contact.prepare(casters)
+    cancel = warmUniforms(renderer, first)
+  } catch (error) {
+    // Precompilation is optional. Leave the regular first draw intact.
+    console.warn('Ornament shader warmup unavailable', error)
+  } finally {
+    for (const mesh of casters.children) mesh.dispose()
+  }
+  return () => {
+    cancel?.()
+    for (const mesh of samples.children) {
+      mesh.dispose()
+      mesh.material.map?.dispose()
+      mesh.material.dispose()
+    }
+    geometry.dispose()
+  }
+}
+
+export function createFittings(renderer, scene, fir, root, schedule, camera) {
   const group = new THREE.Group()
   const solids = new THREE.Group()
   const contact = createContact(renderer, scene, fir)
@@ -178,6 +251,7 @@ export function createFittings(renderer, scene, fir, root, schedule) {
     top,
     button,
     seated
+  let releasePrograms
   function request(kind) {
     if (kind in assets || failed[kind] === visit) return
     const started = visit
@@ -247,6 +321,8 @@ export function createFittings(renderer, scene, fir, root, schedule) {
 
   function sync(now) {
     dirty = false
+    if (config?.treeKey === 'world' && config.surface && !releasePrograms)
+      releasePrograms = prepareGlass(renderer, scene, camera, contact)
     setTop(now)
     const nodes = new Map(
       Array.from(root.querySelectorAll('[data-ornament]'), (node) => [node.dataset.ornament, node]),
@@ -443,6 +519,7 @@ export function createFittings(renderer, scene, fir, root, schedule) {
         bulb.removeAttribute('data-covered')
       for (const batch of batches.values()) batch.dispose()
       for (const top of tops.values()) release(top)
+      releasePrograms?.()
       prints.dispose()
       decals.dispose()
       contact.dispose()

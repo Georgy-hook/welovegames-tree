@@ -497,7 +497,14 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   // and a newer model always starts from the last committed geometry.
   const plant = canvas.closest('.plant')
   const portrait = !!canvas.closest('.fir-portrait')
-  const fittings = createFittings(renderer, scene, fir, canvas.parentElement.parentElement, schedule)
+  const fittings = createFittings(
+    renderer,
+    scene,
+    fir,
+    canvas.parentElement.parentElement,
+    schedule,
+    camera,
+  )
   const presents = createPresentStage(scene, plant, schedule, onPresents)
   let dayMode,
     transition,

@@ -7,11 +7,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
 import { shapes } from '../shared/baubles.mjs'
+import { updatePlayers } from '../shared/live-tree.mjs'
+import { listenWorld } from '../src/session.js'
 import { treeLimit } from '../shared/ornaments.mjs'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 
-const count = 300
+const testWorld = process.argv[2] === '--world'
+const mixed = !testWorld || process.argv.includes('--mixed')
+const count = testWorld ? Number(process.argv[3] ?? 300) : 300
+if (![200, 300].includes(count)) throw Error('Expected --world 200 or --world 300')
 const now = () => performance.now()
 const round = (value) => Math.round(value * 100) / 100
 const stats = (values) => {
@@ -134,10 +139,11 @@ async function benchmark(url, clients) {
       signal: AbortSignal.timeout(15000),
     })
     if (!response.ok) throw Error('HTTP ' + response.status)
-    const { me } = await response.json()
+    const { me, world } = await response.json()
     sessions.push(now() - start)
+    const liveTree = !mixed || i % 10 !== 0
     const socket = io(url, {
-      auth: { worldStats: i % 10 !== 0 }, // retain a legacy client in each group of ten
+      auth: { liveTree, worldStats: liveTree, playerId: me.id },
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
@@ -147,15 +153,13 @@ async function benchmark(url, clients) {
     })
     const c = { id: me.id, item: me.items[0].id, socket, chat: [], players: new Map(), states: 0 }
     clients[i] = c
-    const update = (players) => {
-      for (const p of players) c.players.set(p.id, p)
-    }
+    const update = (players) => updatePlayers(c.players, players)
     socket.on('players', update).on('updates', update)
-    socket.on('world', (world) => {
-      c.world = world
+    listenWorld(socket, world, (next) => {
+      c.world = next
     })
-    socket.on('worldStats', (stats) => {
-      c.world = { ...c.world, ...stats }
+    socket.onAnyOutgoing((event) => {
+      if (event === 'syncWorld') throw Error('Gap in shared tree updates')
     })
     socket.on('state', ({ me }) => {
       c.me = me
@@ -177,20 +181,31 @@ async function benchmark(url, clients) {
 
   const start = now()
   for (let base = 0; base < count; base += 30) {
-    const batch = await Promise.allSettled(Array.from({ length: 30 }, (_, j) => connect(base + j)))
+    const batch = await Promise.allSettled(
+      Array.from({ length: Math.min(30, count - base) }, (_, j) => connect(base + j)),
+    )
     const failed = batch.find((b) => b.status === 'rejected')
     if (failed) throw failed.reason
   }
-  const online = () => clients.filter((c) => c.socket.connected && c.world?.online === count).length
+  const online = () =>
+    clients.filter((c) => c.socket.connected && c.states > 0 && c.world?.online === count).length
   for (let i = 0; i < 100 && online() !== count; i++) await sleep(50)
   console.log({
     sessionsMs: stats(sessions),
     socketMs: stats(connects),
     readyMs: round(now() - start),
     online: online(),
+    mixed,
   })
   if (online() !== count || new Set(clients.map((c) => c.id)).size !== count)
     throw Error('Incomplete lobby')
+
+  if (testWorld) {
+    const { worldRush } = await import('./world-rush.mjs')
+    await worldRush({ url, clients, stats })
+    if (disconnects || online() !== count) throw Error('Unexpected disconnect')
+    return
+  }
 
   // Send exactly the hook that the browser preview would select. Record the
   // result before the next feed changes the shape and height of the canopy.

@@ -191,6 +191,39 @@ test('guest persistence and Twitch identity survive restart without saved OAuth 
   s.close()
 })
 
+test('a reconnect cannot carry a buffered feed into another account', { timeout: 5000 }, async (t) => {
+  const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+  t.after(() => app.close())
+  app.server.listen(0, '127.0.0.1')
+  await once(app.server, 'listening')
+  const url = 'http://127.0.0.1:' + app.server.address().port
+  async function login() {
+    const res = await fetch(url + '/api/session', { method: 'POST' })
+    const { me } = await res.json()
+    return { me, cookie: res.headers.get('set-cookie').split(';')[0] }
+  }
+  const a = await login()
+  const b = await login()
+  const socket = io(url, {
+    transports: ['websocket'],
+    auth: { playerId: a.me.id, worldStats: true },
+    extraHeaders: { Cookie: a.cookie },
+    reconnection: false,
+  })
+  t.after(() => socket.close())
+  assert.equal((await once(socket, 'state'))[0].me.id, a.me.id)
+  socket.disconnect()
+  socket.emit('act', { type: 'feed', requestId: 'buffered' })
+  socket.io.opts.extraHeaders.Cookie = b.cookie
+  const result = Promise.race([
+    once(socket, 'connect_error').then(([error]) => error.message),
+    once(socket, 'connect').then(() => 'connected'),
+  ])
+  socket.connect()
+  assert.equal(await result, 'SESSION')
+  assert.equal(app.store.me(b.me.id).food, b.me.food)
+})
+
 test(
   'real HTTP and socket clients, private updates, race, avatar, logout',
   { timeout: 10000 },

@@ -1,5 +1,47 @@
 import { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
+import { applyWorldDelta, updatePlayers } from '../shared/live-tree.mjs'
+
+function sameItems(current, previous) {
+  return (
+    current === previous ||
+    (current &&
+      previous &&
+      current.length === previous.length &&
+      current.every((item, i) => {
+        const keys = Object.keys(item)
+        return (
+          keys.length === Object.keys(previous[i]).length &&
+          keys.every((k) => item[k] === previous[i][k])
+        )
+      }))
+  )
+}
+
+// Track ordered packets independently of React's queued renders. A snapshot
+// is authoritative on every connection and after a gap in the stream.
+export function listenWorld(socket, initial, render) {
+  let current = initial,
+    syncing = false
+  function show(world) {
+    if (world === current) return
+    current = world
+    render(world)
+  }
+  socket.on('world', (world) => {
+    syncing = false
+    show(sameItems(world.items, current.items) ? { ...world, items: current.items } : world)
+  })
+  socket.on('worldDelta', (delta) => {
+    if (syncing) return
+    const world = applyWorldDelta(current, delta)
+    if (world) return show(world)
+    syncing = true
+    socket.emit('syncWorld')
+  })
+  // Servers predating worldDelta can still answer this client.
+  socket.on('worldStats', (stats) => show({ ...current, ...stats }))
+}
 
 const errors = {
   INVALID: ['Проверьте введённые данные', 'Check the details and try again'],
@@ -44,6 +86,7 @@ export function useSession(t, notify) {
   const [retryAt, setRetryAt] = useState(0)
   const retry = useRef(null)
   const socket = useRef(null)
+  const readySocketId = useRef(null)
   const onNotice = useRef(null)
   onNotice.current = (kind) => {
     const messages = {
@@ -75,24 +118,9 @@ export function useSession(t, notify) {
     const patch = (changes) =>
       set((old) => {
         const next = { ...old, ...changes }
-        // A new connection count or a vote can repeat hundreds of identical toys.
-        for (const key of ['world', 'me']) {
-          const previous = old?.[key]?.items
-          const current = changes[key]?.items
-          if (
-            current &&
-            previous &&
-            current.length === previous.length &&
-            current.every((item, i) => {
-              const keys = Object.keys(item)
-              return (
-                keys.length === Object.keys(previous[i]).length &&
-                keys.every((k) => item[k] === previous[i][k])
-              )
-            })
-          )
-            next[key] = { ...next[key], items: previous }
-        }
+        // A vote can repeat hundreds of identical toys.
+        if (changes.me && sameItems(changes.me.items, old?.me?.items))
+          next.me = { ...changes.me, items: old.me.items }
         return next
       })
     function resume() {
@@ -141,11 +169,10 @@ export function useSession(t, notify) {
           clockOffset: initial.serverTime ? initial.serverTime - (early?.received ?? Date.now()) : 0,
         })
         const s = (socket.current = io({
-          auth: { worldStats: true },
+          auth: { liveTree: true, worldStats: true, playerId: initial.me.id },
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))
-        s.on('connect', () => connect('online'))
         s.on('connect_error', (e) =>
           connect(
             e.message === 'SESSION'
@@ -157,23 +184,28 @@ export function useSession(t, notify) {
                   : 'failed',
           ),
         )
-        s.on('disconnect', (reason) =>
-          connect(reason === 'io server disconnect' ? 'expired' : 'offline'),
-        )
+        s.on('disconnect', (reason) => {
+          readySocketId.current = null
+          connect(reason === 'io server disconnect' ? 'expired' : 'offline')
+        })
         s.on('state', (changes) => {
           if (changes.serverTime) baseline = Date.now() - performance.now()
           patch(
             changes.serverTime ? { ...changes, clockOffset: changes.serverTime - Date.now() } : changes,
           )
+          // The initial state follows the world and roster on every connection.
+          if (changes.serverTime && readySocketId.current !== s.id) {
+            readySocketId.current = s.id
+            connect('online')
+          }
         })
         s.on('notice', (kind) => onNotice.current(kind))
-        s.on('world', (world) => patch({ world }))
-        s.on('worldStats', (stats) => set((old) => ({ ...old, world: { ...old.world, ...stats } })))
+        listenWorld(s, initial.world, (world) => patch({ world }))
         s.on('players', (players) => patch({ players }))
         s.on('updates', (updates) =>
           set((old) => {
             const all = new Map(old.players.map((p) => [p.id, p]))
-            updates.forEach((p) => all.set(p.id, p))
+            updatePlayers(all, updates)
             return { ...old, players: [...all.values()] }
           }),
         )
@@ -206,7 +238,7 @@ export function useSession(t, notify) {
   async function act(payload) {
     try {
       const connection = socket.current
-      if (!connection?.connected) throw Error('OFFLINE')
+      if (!connection?.connected || readySocketId.current !== connection.id) throw Error('OFFLINE')
       const message = { ...payload, requestId: actionId() }
       const session = connection.id
       // Only retry a lost acknowledgement on the same connection. The server

@@ -340,7 +340,8 @@ export function createStore(
     refreshCaches()
     if (!sharedTree) {
       const { items, ...stats } = get('world', { height: 110, contribution: 0, items: [] })
-      sharedTree = { stats, items, encoded: items.map((item) => JSON.stringify(item)) }
+      // Cache the contents between the array brackets so feeds never rejoin the list.
+      sharedTree = { stats, items, encoded: JSON.stringify(items).slice(1, -1) }
     }
     return sharedTree
   }
@@ -574,12 +575,12 @@ export function createStore(
           }
           events.worldItems = true
           items = [...items, copy]
-          encoded = [...encoded, JSON.stringify(copy)]
+          encoded += (encoded ? ',' : '') + JSON.stringify(copy)
         } else stats.height += 10
         stats.contribution++
         p.contribution++
         const prefix = JSON.stringify(stats).slice(0, -1)
-        setJSON('world', prefix + ',"items":[' + encoded.join(',') + ']}')
+        setJSON('world', prefix + ',"items":[' + encoded + ']}')
         events.world = true
         events.nextWorld = { stats, items, encoded }
         events.worldSnapshot = snapshot(events.nextWorld)

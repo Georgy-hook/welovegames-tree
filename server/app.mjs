@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
+import { growthCard, worldDelta } from '../shared/live-tree.mjs'
 
 const cookie = 'wlgtree'
 const token = (req) => /(?:^|;\s*)wlgtree=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie)?.[1]
@@ -77,16 +78,43 @@ export function createGameServer({
   const profileQueue = new Map()
   const store = createStore(dbPath, extras, (id) => connected.has(id))
   const allow = limiter()
-  const dirty = new Set()
+  // A profile, presence or inventory change anywhere in this batch takes
+  // precedence over sending just the fields changed by feed/share.
+  const dirty = new Map()
+  function mark(id, growthOnly = false) {
+    dirty.set(id, growthOnly && dirty.get(id) !== false)
+  }
   let worldDirty = false,
+    legacyDirty = false,
     ornamentsDirty = false
   const statsRoom = 'world:stats'
   const legacy = 'world:full'
+  const liveRoom = 'world:delta'
   const world = () => ({ ...store.world(), online: connected.size })
+  let published = store.world().items.length
+  let queued = 0,
+    afterRush
+  function broadcastWorld(current) {
+    if (io.sockets.adapter.rooms.has(liveRoom)) {
+      if (published > current.items.length) io.to(liveRoom).emit('world', current)
+      else io.to(liveRoom).emit('worldDelta', worldDelta(current, published))
+    }
+    published = current.items.length
+    queued = 0
+    worldDirty = false
+  }
+  function sendWorld(s, current, reset = false) {
+    // Socket.IO delivers these reliable packets in order. A tab can be ahead
+    // of the last room broadcast when it has just joined or contributed.
+    const from = Math.max(published, s.data.cursor ?? 0)
+    if (!s.data.live || reset || from > current.items.length) s.emit('world', current)
+    else s.emit('worldDelta', worldDelta(current, from))
+    s.data.cursor = current.items.length
+  }
   function publish(events, ackId) {
     let self
-    for (const id of events.publicIds) dirty.add(id)
-    worldDirty ||= events.world
+    for (const id of events.publicIds) mark(id, events.world)
+    if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
     if (events.message) io.emit('chat', events.message)
     for (const id of events.ids) {
@@ -97,8 +125,25 @@ export function createGameServer({
     }
     // The contributor can open the shared tree immediately after the ack.
     // Keep room-wide broadcasts batched even during bursts of contributions.
-    if (ackId && events.worldSnapshot)
-      io.to(ackId).emit('world', { ...events.worldSnapshot, online: connected.size })
+    if (ackId && events.worldSnapshot) {
+      const current = { ...events.worldSnapshot, online: connected.size }
+      // Bound the unsent suffix even when a rush fills the tree in one turn
+      // of the event loop. Share one encoded packet across the whole room.
+      const broadcast = current.items.length - published >= 24
+      if (broadcast) broadcastWorld(current)
+      // The timer can fire halfway through a large input queue. Flush its
+      // tail as soon as the poll phase ends instead of adding another tick.
+      else if (++queued >= 16 && !afterRush) {
+        afterRush = setImmediate(() => {
+          afterRush = undefined
+          flushWorld(true)
+        })
+      }
+      for (const socketId of io.sockets.adapter.rooms.get(ackId) ?? []) {
+        const socket = io.sockets.sockets.get(socketId)
+        if (!broadcast || !socket.data.live) sendWorld(socket, current)
+      }
+    }
     return self
   }
   // A transient SQLite write failure must not terminate all games from a timer callback.
@@ -111,23 +156,49 @@ export function createGameServer({
       }
     }, interval)
   }
+  // Keep the old 500 ms interval for clients needing full snapshots, but let
+  // them catch up with the current room as soon as a large burst drains.
+  function flushLegacy(snapshot) {
+    if (!legacyDirty) return
+    const rooms = io.sockets.adapter.rooms
+    if (rooms.has(legacy) || rooms.has(statsRoom)) {
+      const current = snapshot ?? world()
+      if (rooms.has(legacy)) io.to(legacy).emit('world', current)
+      if (rooms.has(statsRoom)) {
+        if (ornamentsDirty) io.to(statsRoom).emit('world', current)
+        else {
+          const { items, ...stats } = current
+          io.to(statsRoom).emit('worldStats', stats)
+        }
+      }
+    }
+    legacyDirty = ornamentsDirty = false
+  }
+  function flushWorld(rush = false) {
+    try {
+      const current = worldDirty ? world() : null
+      if (current) broadcastWorld(current)
+      if (rush) flushLegacy(current)
+    } catch (error) {
+      console.error('World update failed', error.message)
+    }
+  }
+  const worldTimer = setInterval(flushWorld, 160)
   const flush = maintenance(() => {
     const due = store.settle()
     if (due) publish(due)
-    if (dirty.size) io.emit('updates', Array.from(dirty, store.player))
-    dirty.clear()
-    if (worldDirty) {
-      // A feed or a viewer joining changes only counters. One full snapshot on
-      // any ornament change also covers a burst of simultaneous shares.
-      const current = world()
-      if (ornamentsDirty) io.emit('world', current)
-      else {
-        const { items, ...stats } = current
-        io.to(statsRoom).emit('worldStats', stats)
-        if (io.sockets.adapter.rooms.has(legacy)) io.to(legacy).emit('world', current)
-      }
+    flushLegacy()
+    if (!dirty.size) return
+    const rooms = io.sockets.adapter.rooms
+    const cards = Array.from(dirty.keys(), store.player)
+    if (rooms.has(liveRoom)) {
+      io.to(liveRoom).emit(
+        'updates',
+        cards.map((card) => (dirty.get(card.id) ? growthCard(card) : card)),
+      )
     }
-    worldDirty = ornamentsDirty = false
+    if (rooms.has(legacy) || rooms.has(statsRoom)) io.to([legacy, statsRoom]).emit('updates', cards)
+    dirty.clear()
   }, 500)
   const sweep = maintenance(() => {
     allow.prune()
@@ -264,7 +335,9 @@ export function createGameServer({
 
   io.use((socket, next) => {
     const id = store.session(token(socket.request))
-    if (!id) return next(new Error('SESSION'))
+    // A sleeping tab can reconnect after another tab has switched accounts.
+    const expected = socket.handshake.auth?.playerId
+    if (!id || (expected !== undefined && expected !== id)) return next(new Error('SESSION'))
     if ((connected.get(id) ?? 0) >= 8) return next(new Error('LIMIT'))
     socket.data.playerId = id
     next()
@@ -273,14 +346,15 @@ export function createGameServer({
     const id = s.data.playerId
     const sid = token(s.request)
     const wantsStats = s.handshake.auth?.worldStats === true
-    s.join([id, 'session:' + sid, wantsStats ? statsRoom : legacy])
+    s.data.live = s.handshake.auth?.liveTree === true
+    s.join([id, 'session:' + sid, s.data.live ? liveRoom : wantsStats ? statsRoom : legacy])
     connected.set(id, (connected.get(id) ?? 0) + 1)
     if (connected.get(id) === 1) {
-      dirty.add(id)
-      worldDirty = true
+      mark(id)
+      worldDirty = legacyDirty = true
     }
     // Always replace the snapshot on reconnect, including any missed shares.
-    if (wantsStats || connected.get(id) > 1) s.emit('world', world())
+    if (s.data.live || wantsStats || connected.get(id) > 1) sendWorld(s, world(), true)
     s.emit('players', store.players())
     s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
     s.on('disconnect', () => {
@@ -288,14 +362,15 @@ export function createGameServer({
       if (count) connected.set(id, count)
       else {
         connected.delete(id)
-        dirty.add(id)
-        worldDirty = true
+        mark(id)
+        worldDirty = legacyDirty = true
       }
     })
     s.use((packet, next) => {
       if (!allow('events:' + id, 100, 2.5)) return s.disconnect(true)
       next()
     })
+    if (s.data.live) s.on('syncWorld', () => sendWorld(s, world(), true))
     s.on('act', async (a, callback) => {
       const ack = typeof callback === 'function' ? callback : () => {}
       let turn
@@ -333,7 +408,7 @@ export function createGameServer({
         // A stale picker needs the winning layout before it can suggest another hook.
         if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY')
           s.emit('state', { me: store.me(id) })
-        if (e.message === 'WORLD_FULL') s.emit('world', world())
+        if (e.message === 'WORLD_FULL') sendWorld(s, world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
       } finally {
         if (turn) {
@@ -350,6 +425,8 @@ export function createGameServer({
     async close() {
       lifetime.abort()
       clearInterval(flush)
+      clearInterval(worldTimer)
+      clearImmediate(afterRush)
       clearInterval(sweep)
       await io.close()
       store.close()

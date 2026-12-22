@@ -50,7 +50,7 @@ function project(template, shape, aspect) {
   return pieces
 }
 
-function printMaterial(image) {
+export function printMaterial(image) {
   const map = new Texture(image)
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 4

@@ -1,0 +1,96 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Scene, OrthographicCamera, Vector4 } from 'three'
+import { createFittings } from '../src/tree/fittings.js'
+
+test('only a measured shared tree prepares glass, once per view, without drawing sample objects', (t) => {
+  const idle = new Set()
+  globalThis.requestIdleCallback = (callback) => {
+    idle.add(callback)
+    return callback
+  }
+  globalThis.cancelIdleCallback = (callback) => idle.delete(callback)
+  t.after(() => {
+    delete globalThis.requestIdleCallback
+    delete globalThis.cancelIdleCallback
+  })
+  function runIdle() {
+    assert.equal(idle.size, 1)
+    const [callback] = idle
+    idle.delete(callback)
+    callback()
+  }
+  const scene = new Scene()
+  const main = new OrthographicCamera()
+  const initial = {}
+  let target = initial
+  const passes = []
+  const live = new Set()
+  const warmed = []
+  const renderer = {
+    info: { programs: [] },
+    capabilities: { getMaxAnisotropy: () => warmed.push('texture') },
+    getRenderTarget: () => target,
+    setRenderTarget(next) {
+      target = next
+    },
+    compile(group, camera, environment) {
+      passes.push({ group, camera, environment, target })
+      renderer.info.programs.push({
+        isReady: () => camera === main,
+        getUniforms: () => warmed.push(camera),
+      })
+      for (const { material } of group.children) {
+        live.add(material)
+        material.addEventListener('dispose', () => live.delete(material))
+      }
+    },
+  }
+  const root = {
+    clientHeight: 640,
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector() {
+      return null
+    },
+    querySelectorAll() {
+      return []
+    },
+  }
+  const fir = { leavesMesh: { material: {} } }
+  const view = createFittings(renderer, scene, fir, root, () => {}, main)
+  function show(treeKey, surface) {
+    view.decorate({ treeKey, surface, items: [] })
+    view.update(0, { wave: {}, touchPoint: {}, socket: { value: new Vector4() } }, true)
+  }
+  show('my', {})
+  show('world', null)
+  assert.equal(passes.length, 0)
+  show('world', {})
+  show('world', {})
+  show('my', {})
+  show('world', {})
+  assert.equal(passes.length, 2)
+  const [glass, shadow] = passes
+  assert.equal(glass.camera, main)
+  assert.equal(glass.environment, scene)
+  assert.equal(glass.group.children.length, 4)
+  assert.equal(shadow.group.children.length, 2)
+  assert.notEqual(shadow.target, initial)
+  assert.equal(target, initial)
+  for (const { group } of passes) {
+    assert.equal(group.parent, null)
+    assert.equal(group.children.filter((mesh) => mesh.instanceColor).length, 1)
+  }
+  assert.equal(live.size, 5)
+  assert.deepEqual(warmed, [])
+  runIdle()
+  runIdle()
+  runIdle()
+  assert.deepEqual(warmed, ['texture', main])
+  assert.equal(idle.size, 1)
+  view.dispose()
+  assert.equal(idle.size, 0)
+  assert.equal(live.size, 0)
+  assert.equal(scene.children.length, 0)
+})

@@ -3,7 +3,25 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { findRoom } from '../server/placement.mjs'
 import { createStore } from '../server/store.mjs'
+import { WORLD_TREE } from '../shared/ornaments.mjs'
+import { growth } from '../src/tree/growth.js'
+import { arrange } from '../src/tree/layout.js'
+
+test('shared hook matches fresh geometry across feeds and independent worlds', () => {
+  const items = []
+  for (const height of [3960, 3960, 3970, 3980, 3990, 3990, 4000, 4000]) {
+    const model = growth({ ...WORLD_TREE, height })
+    const { x, y } = arrange(items, height, { id: 'copy' }, model).suggest()
+    const world = { height, items: Object.freeze([...items]) }
+    assert.deepEqual(findRoom(world), { x, y })
+    assert.deepEqual(findRoom(world), { x, y })
+    items.push(Object.freeze({ id: String(items.length), x, y, placedHeight: height }))
+    const first = arrange([], height, { id: 'copy' }, model).suggest()
+    assert.deepEqual(findRoom({ height, items: [] }), { x: first.x, y: first.y })
+  }
+})
 
 test('public snapshots stay isolated and reflect presence, sharing and transfers', (t) => {
   const connected = new Set()
@@ -82,10 +100,20 @@ test('world and public ornaments see other commits and survive reopening', () =>
       assert.equal(reader.tree(a).items[0].shared, true)
       assert.equal(reader.world().items.length, 1)
       assert.equal(reader.world().items[0].authorId, a)
+      const b = reader.login().result.id
+      reader.act(b, { type: 'profile', name: 'Снег "❄" \\ ]},' })
+      reader.act(b, { type: 'feed' })
+      const next = reader.me(b).items[0].id
+      reader.act(b, { type: 'share', id: next })
+      assert.equal(reader.world().items.length, 2)
+      assert.deepEqual(writer.world(), reader.world())
     } finally {
       reader.close()
     }
     writer.act(a, { type: 'feed' })
+    const c = writer.login().result.id
+    writer.act(c, { type: 'share', id: writer.me(c).items[0].id })
+    assert.equal(writer.world().items.length, 3)
     for (let i = 0; i < 55; i++) writer.act(a, { type: 'chat', text: '❄ " \\ ]}, ' + i })
     const reopened = createStore(path)
     try {

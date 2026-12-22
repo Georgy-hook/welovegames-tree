@@ -14,10 +14,14 @@ export function branchPoint(tree, item, point) {
   return { x, y, repairs: layout.start ? layout.repairs : [] }
 }
 
+// Reuse geometry and its WeakMap projections only at the exact same height.
+// Packing still runs against the live items on every share.
+let worldModel
+
 // Copies use the least crowded real hook, regardless of the contributor's
 // private tree height, species or saved coordinates. Never retire a neighbour.
 export function findRoom({ items, height }) {
-  const model = growth({ ...WORLD_TREE, height })
-  const { x, y } = arrange(items, height, { id: 'copy' }, model).suggest()
+  if (!worldModel || worldModel.height !== height) worldModel = growth({ ...WORLD_TREE, height })
+  const { x, y } = arrange(items, height, { id: 'copy' }, worldModel).suggest()
   return { x, y }
 }

@@ -26,6 +26,23 @@ export function createContact(renderer, scene, fir) {
     depthOnly?.dispose()
   }
 
+  // The unlit contact pass compiles different variants from the main camera.
+  // Match its linear target without allocating a full depth map for an empty tree.
+  function prepare(casters) {
+    if (disabled) return
+    const previous = renderer.getRenderTarget()
+    const sample = new WebGLRenderTarget(1, 1, { depthBuffer: false })
+    try {
+      depthOnly ??= new MeshBasicMaterial({ colorWrite: false })
+      for (const mesh of casters.children) mesh.material = depthOnly
+      renderer.setRenderTarget(sample)
+      renderer.compile(casters, camera)
+    } finally {
+      renderer.setRenderTarget(previous)
+      sample.dispose()
+    }
+  }
+
   function update(group) {
     const material = fir.leavesMesh.material
     if (disabled || !material.uniforms) return
@@ -76,5 +93,5 @@ export function createContact(renderer, scene, fir) {
       for (const node of hidden) node.visible = true
     }
   }
-  return { update, dispose }
+  return { prepare, update, dispose }
 }
