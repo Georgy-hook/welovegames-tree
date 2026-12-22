@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createKeeperContacts } from './keeperContacts.js'
 import { createKeeperPose } from './keeperPose.js'
 import { createGeorgyPose } from './georgyPose.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -141,6 +142,7 @@ export async function createActor(canvas, actor, signal) {
   pivot.add(body)
   const framing = cast[actor]
   let { side, y } = framing
+  const keeperContacts = keeperPose && createKeeperContacts(body, side)
   let waist, riderPose
   if (actor === 'georgy') {
     // Resolve the complete skeleton before measuring the sleeve and glass.
@@ -238,7 +240,7 @@ export async function createActor(canvas, actor, signal) {
       point.copy(tip).applyMatrix4(bill.matrixWorld)
       return { x: (point.x * scene.scale.x) / side, y: -point.y / side }
     }
-    if (actor === 'keeper') return { dx }
+    if (keeperContacts) return { dx, contacts: keeperContacts(clip, scene.scale.x) }
   }
   function dispose() {
     if (disposed) return

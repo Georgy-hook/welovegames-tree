@@ -9,6 +9,7 @@ import { clamp, mix } from './math.js'
 import { clearing, dockEntrance } from './clearing.js'
 import { visitorStop } from './visitorStop.js'
 import { snowTracks } from './snow.js'
+import { createSnowSeat, snowPatch } from '../snowSeat.js'
 
 const counts = { cat: 12, santa: 6, rabbit: 4, elf: 4, penguin: 4, fox: 4 }
 const takes = {
@@ -58,7 +59,13 @@ async function performer(canvas, { actor, clip, duration: length }, signal) {
     }
   }
   if (actor === 'keeper' || actor === 'georgy') {
-    const offsets = actor === 'keeper' ? (await import('./keeperFrames.json')).default[clip] : null
+    const [offsets, contacts] =
+      actor === 'keeper'
+        ? await Promise.all([
+            import('./keeperFrames.json').then((data) => data.default[clip]),
+            import('./keeperContacts.json').then((data) => data.default[clip]),
+          ])
+        : []
     const pages = offsets ? offsets.length / 8 : cloudSheets[clip]
     signal.throwIfAborted()
     // Both visitors use 4 × 2 WebP sheets. Only the walk needs a separate
@@ -75,6 +82,7 @@ async function performer(canvas, { actor, clip, duration: length }, signal) {
         return {
           src: sheets[Math.floor(frame / 8)].src,
           cell: frame % 8,
+          contacts: contacts?.[frame],
           dx: offsets ? mix(offsets[i], offsets[i + 1] ?? offsets[i], t - i) : 0,
         }
       },
@@ -106,6 +114,8 @@ function measure(game, view, side, id) {
   const treeWidth = Math.min(plant?.width ?? h * 0.77, box.width)
   const controls = sideControls ? rail.right - origin.left : 0
   const layout = {
+    mapWidth: origin.width,
+    mapHeight: origin.height,
     w,
     h,
     top,
@@ -159,6 +169,8 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   const screenX = (x) => (sign === 1 ? x : stage.w - x)
   const offset = (x) => (aerial || front ? 0 : stage.slope(x))
   const pieces = new Map()
+  const supports = new Map()
+  const liveModel = { el: canvas }
   const tracks = snowTracks()
   const decoded = new Map(frames.map((img) => [img.getAttribute('src'), img]))
   let serial = 0,
@@ -189,6 +201,8 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
     const changed =
+      layout.mapWidth !== stage.mapWidth ||
+      layout.mapHeight !== stage.mapHeight ||
       layout.w !== stage.w ||
       layout.h !== stage.h ||
       layout.rail !== stage.rail ||
@@ -205,36 +219,47 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     // opening even if the 30 Hz clock skips this frame during rotation.
     if (changed && serial && layer.isConnected && !document.hidden) paint()
   }
-  function ground(key, x, feetY, width, lift = 0, opacity = 1) {
-    // Two scales of contact: soft ambient shadow and a narrow, darker core.
-    // A leap separates the actor from its footprint, diffusing it in place.
-    const id = 'shadow:' + key
-    let node = pieces.get(id)
-    if (!node) {
-      const el = document.createElement('span')
-      el.className = 'snow-contact'
-      cast.append(el)
-      node = { el }
-      pieces.set(id, node)
+  function ground(key, x, feetY, width, lift = 0, opacity = 1, originX = x) {
+    let support = supports.get(key)
+    if (!support) {
+      support = { seat: createSnowSeat(cast, key), owner: key.split('-')[0] }
+      supports.set(key, support)
     }
-    node.serial = serial
-    const { el } = node
-    if (el.hidden) el.hidden = false
-    const depth = Math.max(0, lift) / Math.max(1, width)
-    const spread = 1 + (0.48 * depth) / (1 + depth)
+    // Both feet follow the slope at the actor's centre. Leave the footprint
+    // in panorama coordinates, even when the actor turns or lifts a foot.
     const left = screenX(x)
-    el.style.transform =
-      'translate3d(' +
-      left +
-      'px,' +
-      (stage.top + feetY + offset(left)) +
-      'px,0) scale(' +
-      (width * spread) / 100 +
-      ')'
-    el.style.opacity = clamp(opacity / (1 + 1.8 * depth))
-    tracks.touch(key, stage.time, x, feetY, width, lift, opacity)
+    const y = stage.top + feetY + offset(screenX(originX))
+    support.serial = serial
+    support.point = {
+      x: left,
+      y,
+      width,
+      lift,
+      opacity,
+      mapWidth: stage.mapWidth,
+      mapHeight: stage.mapHeight,
+      impact: key === 'cloud' ? 0 : tracks.touch(key, stage.time, left, y, width, lift, opacity),
+    }
   }
-  function move(el, x, y, width, rotate, opacity, facing, ratio = 1) {
+  function settle() {
+    for (const [key, { seat, point, owner, serial: touched }] of supports) {
+      if (touched !== serial) {
+        seat.hide()
+        continue
+      }
+      // The bank covers the toes of this actor only. Keep the next runner,
+      // the snowman and props closer to the camera in front of this bank.
+      const body = owner === 'model' && player?.pose ? liveModel : pieces.get(owner)
+      if (body && (owner === key || key === 'model-left')) {
+        point.bodyX = body.center
+        point.bodyWidth = body.width * (owner === 'model' ? 0.34 : body.el.dataset.actor ? 0.54 : 0.68)
+      }
+      point.order = (body?.order || 0) + 1
+      seat.update(point)
+    }
+  }
+  function move(body, x, y, width, rotate, opacity, facing, ratio = 1) {
+    const { el } = body
     const center = screenX(x)
     const left = center - 105
     const top = stage.top + y + offset(center) - 105 * ratio
@@ -252,7 +277,11 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       k +
       ')'
     el.style.opacity = clamp(opacity)
-    el.style.zIndex = ++order
+    order += 2
+    body.center = center
+    body.width = width
+    body.order = order
+    el.style.zIndex = order
   }
   function place(key, src, actor, x, y, width, rotate, opacity, facing) {
     let node = pieces.get(key)
@@ -273,7 +302,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     }
     node.serial = serial
     if (el.hidden) el.hidden = false
-    move(el, x, y, width, rotate, opacity, sign * facing, actor === 'santa' ? 336 / 624 : 1)
+    move(node, x, y, width, rotate, opacity, sign * facing, actor === 'santa' ? 336 / 624 : 1)
     return el
   }
   function sprite(key, actor, frame, x, y, width = stage.size, rotate = 0, opacity = 1, facing = 1) {
@@ -281,6 +310,31 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   }
   function prop(key, art, x, y, width, rotate = 0, opacity = 1) {
     place(key, asset(art), null, x, y, width, rotate, opacity, art === 'box' ? sign : 1)
+    if (art !== 'packed-snow') return
+    // The snow grains turn with the ball but the village light stays
+    // above it. Sample a small patch at its base so that the ball won't
+    // reflect a nearby fence or the bushes in the foreground.
+    const id = 'light:' + key
+    let reflection = pieces.get(id)
+    if (!reflection) {
+      reflection = snowPatch(cast, 'snow-light', key, 7)
+      pieces.set(id, reflection)
+    }
+    reflection.serial = serial
+    const left = screenX(x)
+    const top = stage.top + y + offset(left)
+    reflection.place(
+      left,
+      top,
+      width,
+      width,
+      opacity * 0.55,
+      order,
+      left,
+      top + width * 0.39,
+      stage.mapWidth,
+      stage.mapHeight,
+    )
   }
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1, bank = 0) {
     if (player.frame) {
@@ -302,7 +356,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       return frame.dx == null ? undefined : frame
     }
     const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll, stage.time, bank)
-    move(canvas, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
+    move(liveModel, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
     return anchor
   }
   function cue(type, at) {
@@ -311,8 +365,27 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     treeCue(game, type, side, signal, scene.id)
   }
   function snow(key, texture, x, y, width, opacity, facing) {
-    place(key, '/parade/' + texture + '.webp', null, x, y, width, 0, opacity, facing)
-    if (texture === 'hollow') pieces.get(key).el.style.zIndex = '0'
+    const hollow = texture === 'hollow'
+    let patch = pieces.get(key)
+    if (!patch) {
+      patch = snowPatch(cast, hollow ? 'snow-print' : 'snow-spray', key)
+      pieces.set(key, patch)
+    }
+    patch.serial = serial
+    patch.el.toggleAttribute('data-reverse', facing < 0)
+    const height = width * (hollow ? 62 / 192 : 91 / 160)
+    patch.place(
+      x,
+      y,
+      width,
+      height,
+      opacity,
+      hollow ? 0 : order + 2,
+      x,
+      y,
+      stage.mapWidth,
+      stage.mapHeight,
+    )
   }
   function paint() {
     serial++
@@ -321,6 +394,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       play(stage)
       tracks.paint(stage.time, snow)
     } else if (player?.pose) canvas.style.opacity = '0'
+    settle()
     for (const piece of pieces.values()) {
       if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
     }
@@ -359,8 +433,12 @@ export async function runScene(layer, view, scene, side, signal) {
   const urls = [scene.actor, ...group[scene.id]].flatMap((name) =>
     counts[name] ? frameList(name, counts[name]) : name === scene.actor ? [] : [asset(name)],
   )
-  if ((group !== sky && scene.actor !== 'georgy') || scene.id === 'santa-gift')
-    urls.push('/parade/powder.webp', '/parade/hollow.webp')
+  if (
+    (group !== sky && scene.actor !== 'georgy') ||
+    scene.id === 'santa-gift' ||
+    scene.id === 'airmail-letter'
+  )
+    urls.push('/parade/powder.webp')
   const local = new AbortController()
   let projectionFrame
   const stop = () => {

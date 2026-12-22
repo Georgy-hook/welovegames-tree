@@ -104,7 +104,11 @@ try {
   const kitten = parade.locator('img[data-actor=cat]')
   await expect(kitten).toBeInViewport()
   await expect(parade).toHaveAttribute('data-front')
-  await expect(parade.locator('.snow-contact')).toHaveCount(1)
+  await expect(parade.locator('.snow-contact[data-support="kitten"]')).toHaveCount(1)
+  const paw = parade.locator('.snow-rim[data-support="kitten"]')
+  await expect(paw).toBeVisible()
+  await expect(paw).toHaveCSS('background-image', /hud\/night\.webp/)
+  await expect(paw).toHaveCSS('mask-image', /hollow\.webp/)
   await expect(parade).toHaveCSS('mask-image', 'none')
   await expect.poll(() => kitten.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
   await page.waitForFunction(
@@ -161,6 +165,7 @@ try {
     expect(requests).toContain(url + '/parade/cloud.glb')
     expect(requests).toContain(url + '/parade/georgy.glb')
     await expect(parade.locator('img[data-actor=georgy]')).toHaveCount(0)
+    await expect(parade.locator('.snow-rim, .snow-spray, .snow-print')).toHaveCount(0)
   }
   await expect(canvas).toBeInViewport()
   // Sample a live frame before the browser clears the transparent WebGL buffer.
@@ -188,9 +193,13 @@ try {
   await page.setViewportSize({ width: 844, height: 390 })
   await expect(parade).toHaveCSS('mask-image', /clearing\.webp/)
   await expect(parade).toHaveCSS('mask-size', 'cover')
+  const boot = parade.locator('.snow-rim[data-support="hero"]')
+  await expect(boot).toBeVisible()
+  await expect(boot).toHaveCSS('background-image', /hud\/night-wide\.webp/)
   await active('elf-juggle')
   await page.setViewportSize({ width: 320, height: 568 })
   await expect(parade).toHaveCSS('mask-image', 'none')
+  await expect(boot).toHaveCSS('background-image', /hud\/night\.webp/)
   await stop.tap()
   await idle()
 
@@ -232,6 +241,11 @@ try {
   await expect(snowman).toHaveJSProperty('src', friend)
   await expect.poll(() => snowman.evaluate((img) => img.naturalWidth)).toBe(320)
   await expect(parade.locator('img[data-actor=fox]')).toHaveCount(1)
+  const snowBase = parade.locator('.snow-rim[data-support="snowman"]')
+  await expect(snowBase).toBeVisible()
+  expect(Number(await snowBase.evaluate((el) => el.style.zIndex))).toBeGreaterThan(
+    Number(await snowman.evaluate((el) => el.style.zIndex)),
+  )
   await page.keyboard.press('Escape')
   await idle()
   await open()
@@ -266,6 +280,8 @@ try {
   await expect(parade).toHaveAttribute('data-side', 'left')
   const keeper = parade.locator('img[data-actor=keeper]')
   await expect(keeper).toHaveCSS('object-fit', 'none')
+  await expect(parade.locator('.snow-contact[data-support^="model-"]')).toHaveCount(3)
+  await expect(parade.locator('.snow-rim[data-support^="model-"]:visible').first()).toBeVisible()
   await expect
     .poll(() => keeper.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
     .toEqual([840, 420])

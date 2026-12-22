@@ -7,6 +7,7 @@
   width: 0;
 }
 .gramophone-body,
+.gramophone-snow,
 .gramophone-body canvas,
 .gramophone-art {
   position: absolute;
@@ -17,23 +18,10 @@
 .gramophone-body {
   z-index: -1;
 }
-.gramophone-body::before {
-  content: '';
-  position: absolute;
-  bottom: 1%;
-  left: 17%;
-  width: 70%;
-  height: 12%;
-  box-shadow:
-    -2px 2px 9px 3px #332b724d,
-    6px 1px 5px #261d584d;
-  border-radius: 50%;
-  background: #23164973;
-  filter: blur(2px);
-}
-.day .gramophone-body::before {
-  box-shadow: -7px 2px 7px 2px #3c59994a;
-  background: #273f7278;
+.gramophone-body canvas,
+.gramophone-art,
+.gramophone-sounds {
+  z-index: 1;
 }
 .gramophone-art {
   object-fit: contain;
@@ -58,11 +46,11 @@
 .game > .view:is([data-detail], [data-placing]) ~ .gramophone-place {
   display: none;
 }
-.gramophone-place:has(:focus-visible) .gramophone-body {
+.gramophone-place:has(:focus-visible) :is(.gramophone-art, canvas) {
   filter: brightness(1.13);
 }
 @media (hover: hover) {
-  .gramophone-place:has(.gramophone:hover) .gramophone-body {
+  .gramophone-place:has(.gramophone:hover) :is(.gramophone-art, canvas) {
     filter: brightness(1.12) drop-shadow(0 0 5px #ffda7cbd);
   }
 }

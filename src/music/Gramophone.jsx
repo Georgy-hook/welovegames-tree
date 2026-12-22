@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createSnowSeat } from '../snowSeat'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
@@ -9,6 +10,7 @@ function onSnow(game, rail, tree) {
   const portrait = width * 3 <= height * 2
   const scale = Math.max(width / (portrait ? 628 : 1672), height / 941)
   const lamp = width / 2 - 397 * scale
+  const lampEdge = lamp + 33 * scale
   const controls = rail.getBoundingClientRect()
   const horizontal = controls.width > width * 0.45
   const bank = horizontal ? 0 : controls.right
@@ -16,40 +18,92 @@ function onSnow(game, rail, tree) {
   let size = Math.min(163, height * 0.155, width * 0.17)
   let x, depth
   if (horizontal) {
-    // Tall phones have a narrow, fence-free path on either side.
+    // Short, nearly square windows still use the phone toolbar but
+    // expose the lamppost on the wide panorama. Clear its whole base.
     x = Math.max(size * 0.68, Math.min(width * 0.141, branches - size * 0.39))
+    if (!portrait) x = Math.max(x, lampEdge + size * 0.46)
     depth = portrait ? 70 : 85
   } else if (lamp - bank >= size + 42 * scale) {
     x = bank + 0.58 * (lamp - bank)
     depth = 151
+    // On ultrawide displays the bottom controls bring the snow line
+    // back to the steps. Slide into the gap between the steps and lamp.
+    const shortfall = Math.max(0, depth * scale - (height / 2 - 64))
+    const gap = lamp - 78 * scale
+    x += Math.min(1, shortfall / (30 * scale)) * Math.max(0, gap - x)
   } else {
-    const start = Math.max(bank + 5, lamp + 26 * scale)
+    const start = Math.max(bank + 5, lampEdge)
     size = Math.min(size, Math.max(46, branches - start))
     x = Math.max(start + size * 0.46, (start + branches) / 2)
     depth = 83
   }
   const y = Math.min(height - 64, height / 2 + depth * scale)
-  return { x, y, size: Math.max(45, size) }
+  return { x, y, size: Math.max(45, size), mapWidth: width, mapHeight: height }
 }
 
-function useGround(ref) {
+// Projected foot centres and soles as fractions of the square. The
+// orthographic GLB view exposes the left side of the cabinet, while the
+// front-facing illustration has wider feet and 3% padding on all sides.
+const supports = {
+  model: [
+    ['phonograph', 0.508, 0.926, 0.708],
+    ['foot', 0.24, 0.833, 0.078, 0],
+    ['foot', 0.708, 0.797, 0.078, 0],
+    ['foot', 0.303, 0.965, 0.078, 2],
+    ['foot', 0.771, 0.929, 0.078, 2],
+  ],
+  art: [
+    ['phonograph', 0.51, 0.957, 0.752],
+    ['foot', 0.228, 0.967, 0.113, 2],
+    ['foot', 0.792, 0.966, 0.113, 2],
+  ],
+}
+
+function useGround(ref, ready) {
   useLayoutEffect(() => {
-    const spot = ref.current
+    const ground = ref.current
+    const spot = ground.closest('.gramophone-place')
     const game = spot.closest('.game')
     const rail = game.querySelector('.rail')
     const tree = game.querySelector('.plant')
     if (!rail || !tree) return
+    const seats = (ready ? supports.model : supports.art).map(([key, x, y, width, order]) => ({
+      seat: createSnowSeat(ground, key),
+      x,
+      y,
+      width,
+      order,
+    }))
     const place = () => {
-      const { x, y, size } = onSnow(game, rail, tree)
+      const { x, y, size, mapWidth, mapHeight } = onSnow(game, rail, tree)
+      const left = x - size / 2
+      const top = y - size * 0.931
       spot.style.width = size + 'px'
-      spot.style.left = x - size / 2 + 'px'
-      spot.style.top = y - size * 0.931 + 'px'
+      spot.style.left = left + 'px'
+      spot.style.top = top + 'px'
+      for (const support of seats) {
+        const px = size * support.x
+        const py = size * support.y
+        support.seat.update({
+          x: px,
+          y: py,
+          width: size * support.width,
+          order: support.order,
+          mapX: left + px,
+          mapY: top + py,
+          mapWidth,
+          mapHeight,
+        })
+      }
     }
     const observer = new ResizeObserver(place)
     for (const el of [game, rail, tree]) observer.observe(el)
     place()
-    return () => observer.disconnect()
-  }, [ref])
+    return () => {
+      observer.disconnect()
+      for (const { seat } of seats) seat.remove()
+    }
+  }, [ref, ready])
 }
 
 // First paint uses the illustrated instrument. Keep it as a working control on
@@ -59,6 +113,8 @@ function Instrument({ playing, day, reduced }) {
   const display = useRef(null)
   const renderer = useRef(null)
   const [ready, setReady] = useState(false)
+  const ground = useRef(null)
+  useGround(ground, ready)
   const [visible, setVisible] = useState(true)
   const settings = useRef(null)
   useEffect(() => {
@@ -82,7 +138,13 @@ function Instrument({ playing, day, reduced }) {
             display.current.style.setProperty('--mouth-y', y + '%')
           },
           onReady: () => setReady(true),
-          onFail: () => setReady(false),
+          onFail() {
+            // A lost context switches both the feet and the horn back to
+            // the front-facing illustration until WebGL recovers.
+            display.current.style.removeProperty('--mouth-x')
+            display.current.style.removeProperty('--mouth-y')
+            setReady(false)
+          },
         })
         renderer.current.update(settings.current)
       } catch {
@@ -104,6 +166,7 @@ function Instrument({ playing, day, reduced }) {
 
   return (
     <div className="gramophone-body" ref={display} data-render={ready ? '3d' : 'art'} aria-hidden="true">
+      <div className="gramophone-snow" ref={ground} />
       <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" />
       <canvas ref={canvas} />
       {!reduced && (
@@ -118,8 +181,6 @@ function Instrument({ playing, day, reduced }) {
 }
 
 export default function Gramophone({ player, t, day, reduced }) {
-  const spot = useRef(null)
-  useGround(spot)
   const { on, loading, toggle, track } = player
   const playing = on && !loading
   const label = on
@@ -128,7 +189,6 @@ export default function Gramophone({ player, t, day, reduced }) {
   return (
     <div
       className="gramophone-place"
-      ref={spot}
       data-mode={playing ? 'playing' : loading ? 'loading' : 'sleeping'}
       style={track ? { '--jazz-pulse': pulseMs(track) + 'ms' } : undefined}
     >

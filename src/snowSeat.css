@@ -1,0 +1,108 @@
+/* Use the existing illustrated snow textures for their silhouettes and
+   relief. The local light, colour and grain come from the village itself. */
+.snow-contact,
+.snow-shade,
+.snow-light,
+.snow-rim,
+.snow-print,
+.snow-spray {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  translate: -50% -50%;
+  --relief: url('/art/hollow.webp');
+}
+.snow-contact,
+.snow-shade {
+  z-index: 0;
+  width: 100px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+.snow-shade::before {
+  content: '';
+  position: absolute;
+  inset: -10%;
+  background: var(--relief) center / 100% 100% no-repeat;
+  filter: brightness(0.23) saturate(1.7) blur(8px);
+  opacity: 0.42;
+}
+.day .snow-shade::before {
+  translate: -9% 1%;
+}
+.snow-contact::before,
+.snow-contact::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--relief) center / 100% 100% no-repeat;
+  filter: brightness(0.25) saturate(1.5) blur(4px);
+  opacity: 0.38;
+}
+.snow-contact::after {
+  transform: translate(-4%, 0) scale(1.42, 1.54);
+  filter: brightness(0.39) saturate(1.7) blur(8px);
+  opacity: 0.22;
+}
+.snow-contact[data-support='phonograph'] {
+  height: 43px;
+}
+.snow-contact[data-support='phonograph']::before {
+  opacity: 0.3;
+}
+.snow-contact[data-support='phonograph']::after {
+  opacity: 0.2;
+}
+.snow-light,
+.snow-rim,
+.snow-spray,
+.snow-print {
+  background-image: var(--village);
+  background-repeat: no-repeat;
+  mask: var(--relief) center / 100% 100% no-repeat;
+  isolation: isolate;
+}
+.snow-spray {
+  --relief: url('/parade/powder.webp');
+}
+.snow-spray[data-reverse] {
+  scale: -1 1;
+}
+@supports (mask-composite: intersect) {
+  /* Keep the uneven crest. Feather the lower edge into the shadow that
+     is already on the ground, especially under a wide, seated animal. */
+  .snow-rim:not([data-support='model-cane'], [data-support='foot']) {
+    mask-image: var(--relief), linear-gradient(#000 60%, transparent 76%);
+    mask-composite: intersect;
+  }
+}
+.snow-rim {
+  filter: brightness(0.82);
+}
+.snow-rim[data-support='foot'] {
+  filter: brightness(0.85);
+}
+.snow-light {
+  --relief: url('/art/packed-snow.webp');
+}
+.snow-light::after,
+.snow-rim::after,
+.snow-spray::after,
+.snow-print::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--relief) center / 100% 100% no-repeat;
+  filter: grayscale(1) brightness(0.61) contrast(2.6);
+  mix-blend-mode: soft-light;
+}
+.snow-rim::after {
+  opacity: 0.57;
+}
+.snow-light::after {
+  filter: grayscale(1) brightness(0.65) contrast(3.2);
+}
+.snow-print {
+  filter: brightness(0.84);
+}

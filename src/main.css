@@ -134,10 +134,12 @@ small {
   overflow: hidden;
   overflow: clip;
   color: var(--ink);
-  background: #19295a url(/hud/night-wide.webp) center center/cover no-repeat;
+  --village: url(/hud/night-wide.webp);
+  --village-aspect: calc(1672 / 941);
+  background: #19295a var(--village) center center/cover no-repeat;
 }
 .game.day {
-  background-image: url(/hud/day-wide.webp);
+  --village: url(/hud/day-wide.webp);
   --ink: #172e50;
   --muted: #496388;
   --panel: #f5fbff;
@@ -147,11 +149,14 @@ small {
   --gold: #a45000;
 }
 @media (max-aspect-ratio: 2/3) {
+  .game {
+    --village-aspect: calc(628 / 941);
+  }
   .game.night {
-    background-image: url(/hud/night.webp);
+    --village: url(/hud/night.webp);
   }
   .game.day {
-    background-image: url(/hud/day.webp);
+    --village: url(/hud/day.webp);
   }
 }
 .loading {

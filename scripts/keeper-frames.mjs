@@ -13,6 +13,7 @@ const out = path.join(target, 'public/parade')
 const data = path.join(target, 'src/parade')
 
 const offsets = {}
+const contacts = {}
 const tile = 210
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 try {
@@ -41,6 +42,7 @@ try {
     const folder = path.join(out, 'fallback', clip)
     await mkdir(folder, { recursive: true })
     const slots = (offsets[clip] = [])
+    const supports = (contacts[clip] = [])
     const pages = Math.max(1, Math.round(duration / 800))
     for (let sheet = 0; sheet < pages; sheet++) {
       const poses = await page.evaluate(
@@ -48,14 +50,14 @@ try {
           const canvas = document.querySelector('canvas')
           return Array.from({ length: 8 }, (_, i) => {
             const seconds = (duration * (sheet * 8 + i)) / (1000 * (pages * 8 - 1))
-            const { dx } = window.keeper.pose(clip, seconds)
-            return { dx, pixels: canvas.toDataURL().split(',')[1] }
+            const { dx, contacts } = window.keeper.pose(clip, seconds)
+            return { dx, contacts, pixels: canvas.toDataURL().split(',')[1] }
           })
         },
         { clip, duration, sheet, pages },
       )
       const cells = []
-      for (const [i, { dx, pixels }] of poses.entries()) {
+      for (const [i, { dx, contacts, pixels }] of poses.entries()) {
         const input = Buffer.from(pixels, 'base64')
         const { data: alpha, info } = await sharp(input)
           .extractChannel('alpha')
@@ -72,6 +74,7 @@ try {
         )
           throw Error('Empty or clipped frame ' + clip + ' ' + sheet + '/' + i)
         slots.push(Number(dx.toFixed(5)))
+        supports.push(contacts.map((point) => point.map((n) => Number(n.toFixed(5)))))
         cells.push({ input, left: (i % 4) * tile, top: Math.floor(i / 4) * tile })
       }
       await sharp({ create: { width: tile * 4, height: tile * 2, channels: 4, background: '#0000' } })
@@ -91,6 +94,13 @@ try {
     path.join(data, 'keeperFrames.json'),
     await format(JSON.stringify(offsets), {
       ...(await resolveConfig('src/parade/keeperFrames.json')),
+      parser: 'json',
+    }),
+  )
+  await writeFile(
+    path.join(data, 'keeperContacts.json'),
+    await format(JSON.stringify(contacts), {
+      ...(await resolveConfig('src/parade/keeperContacts.json')),
       parser: 'json',
     }),
   )

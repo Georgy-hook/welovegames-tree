@@ -99,3 +99,21 @@ test('Powder appears at impact, stays on the snow, fades, and resets on rotation
   track.clear()
   assert.deepEqual(show(2.5), [])
 })
+
+test('A planted boot settles once. A lifted boot and cane cannot repeat its footprint', () => {
+  const track = snowTracks()
+  const touch = (key, t, lift) => track.touch(key, t, 80, 207, 18, lift, 1)
+  for (const t of [0, 0.1, 0.2, 0.3]) {
+    assert.equal(touch('model-left', t, 4), 0)
+    assert.equal(touch('model-right', t, 0), 0)
+    assert.equal(touch('model-cane', t, 3), 0)
+  }
+  const peak = touch('model-left', 0.34, 0)
+  assert.ok(peak > 0)
+  assert.equal(touch('model-cane', 0.34, 0), 0)
+  assert.ok(touch('model-left', 0.46, 0) < peak)
+  assert.equal(touch('model-left', 0.6, 0), 0)
+  const marks = []
+  track.paint(0.6, (_, texture) => marks.push(texture))
+  assert.deepEqual(marks, ['powder', 'hollow'])
+})

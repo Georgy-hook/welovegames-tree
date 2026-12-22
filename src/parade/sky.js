@@ -27,6 +27,103 @@ function sleigh(s, x, y, width, tilt) {
 const landing = ({ w, h, stop, sideControls }) =>
   sideControls ? stop : Math.min(stop, Math.max(0.073 * w, 0.5 * w - 0.43 * h))
 
+// Support points measured at the visible corners, lid and bow. The
+// letter uses the long side of its 284 x 227 image as object-fit scale.
+// Its wax ribbons touch down before the corners of the envelope.
+const parcels = {
+  gift: [
+    314,
+    314,
+    [
+      [164, 306],
+      [115, 295],
+      [43, 270],
+      [21, 180],
+      [22, 133],
+      [49, 70],
+      [80, 39],
+      [99, 34],
+      [220, 32],
+      [244, 40],
+      [275, 88],
+      [291, 128],
+      [285, 170],
+      [270, 255],
+      [210, 291],
+    ],
+  ],
+  box: [
+    418,
+    418,
+    [
+      [210, 390],
+      [136, 369],
+      [60, 335],
+      [34, 194],
+      [37, 147],
+      [70, 64],
+      [104, 23],
+      [130, 14],
+      [290, 13],
+      [316, 26],
+      [350, 69],
+      [377, 144],
+      [374, 194],
+      [354, 333],
+      [286, 367],
+    ],
+  ],
+  mail: [
+    284,
+    227,
+    [
+      [160, 226],
+      [194, 221],
+      [274, 184],
+      [284, 173],
+      [260, 8],
+      [248, 0],
+      [15, 25],
+      [1, 39],
+      [20, 205],
+      [30, 213],
+      [106, 224],
+    ],
+  ],
+}
+
+export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = opacity) {
+  const [w, h, points] = parcels[art]
+  const rad = angle / degrees
+  const sin = Math.sin(rad)
+  const cos = Math.cos(rad)
+  const projected = points.map(([u, v]) => [
+    ((u - w / 2) * cos - (v - h / 2) * sin) / w,
+    ((u - w / 2) * sin + (v - h / 2) * cos) / w,
+  ])
+  const bottom = Math.max(...projected.map((point) => point[1]))
+  // Transfer the load continuously between corners as the parcel tumbles.
+  let mass = 0,
+    center = 0,
+    spread = 0
+  for (const [dx, dy] of projected) {
+    const load = ease(1 - (bottom - dy) / 0.05)
+    mass += load
+    center += load * dx
+    spread += load * dx * dx
+  }
+  center /= mass
+  const span =
+    (art === 'mail' ? 0.12 : 0.19) + 2.2 * Math.sqrt(Math.max(0, spread / mass - center * center))
+  // Keep the flight centre intact. During the last half-width of travel
+  // match the nominal ground clearance to the currently lowest corner.
+  const base = art === 'mail' ? 0.4 : art === 'box' ? 0.43 : 0.47
+  const gap = Math.max(0, s.floor - y - width * base)
+  const lift = gap + width * (base - bottom) * ease(gap / (0.5 * width))
+  s.ground?.(key, x + width * center, s.floor, width * span, lift, pressure, x)
+  s.prop(key, art, x, s.floor - width * bottom - lift, width, angle, opacity)
+}
+
 function delivery(s, release, x, y, paper) {
   const { p, size, floor } = s
   const stop = landing(s)
@@ -43,7 +140,7 @@ function delivery(s, release, x, y, paper) {
     const sway = Math.min(0.38 * size, 0.32 * stop)
     center = mix(x, stop, ease(t)) + sway * Math.sin(2 * tau * t) * (1 - t * t)
     angle = 6 + 33 * Math.cos(2 * tau * t) * (1 - ease((t - 0.75) / 0.25))
-    lift = (floor - y - 0.38 * width) * (1 - t + 0.36 * t * (1 - t))
+    lift = (floor - y - 0.4 * width) * (1 - t + 0.36 * t * (1 - t))
   } else {
     // One tumble, then carry residual horizontal speed through two impacts.
     // A rebound of duration d has height g*d²/8 at its apex.
@@ -57,12 +154,12 @@ function delivery(s, release, x, y, paper) {
     lift = (floor - y - 0.47 * width) * (1 - t * t + bounce)
     angle = -360 * (1 - t) + bounce * 170
   }
-  s.ground?.(key, center, floor, width * 0.86, lift, opacity)
-  s.prop(
+  parcel(
+    s,
     key,
     paper ? 'mail' : 'gift',
     center,
-    floor - width * (paper ? 0.38 : 0.47) - lift,
+    floor - width * (paper ? 0.4 : 0.47) - lift,
     width,
     angle,
     opacity,

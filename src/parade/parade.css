@@ -36,28 +36,6 @@
 .game.night .parade :is(canvas, img:not([data-glow])) {
   filter: brightness(0.94) saturate(0.93);
 }
-.parade .snow-contact {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-  top: -6px;
-  left: -50px;
-  width: 100px;
-  height: 12px;
-  border-radius: 50%;
-  background: #23276099;
-  box-shadow:
-    0 0 8px 3px #30376d63,
-    -5px 1px 14px 5px #312c734a;
-  filter: blur(2px);
-  will-change: transform, opacity;
-}
-.game.day .parade .snow-contact {
-  background: #24386085;
-  box-shadow:
-    0 0 9px 3px #35458448,
-    -12px 3px 13px 6px #35579942;
-}
 .parade canvas:not([data-model]) {
   visibility: hidden;
 }

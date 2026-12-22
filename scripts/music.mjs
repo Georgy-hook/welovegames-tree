@@ -365,6 +365,18 @@ async function check(origin, phone) {
   await silent()
   await selectSong()
   await expect(body).toHaveAttribute('data-render', phone ? 'art' : '3d')
+  const rims = body.locator('.snow-rim[data-support="foot"]')
+  await expect(rims).toHaveCount(phone ? 2 : 4)
+  await expect(rims.last()).toBeVisible()
+  await expect(rims.last()).toHaveCSS('pointer-events', 'none')
+  await expect(rims.last()).toHaveCSS('mask-image', /hollow\.webp/)
+  // The brass feet and the scene must sample the same panorama, including
+  // when the model cannot load and the padded illustration takes its place.
+  await expect(rims.last()).toHaveCSS(
+    'background-image',
+    await page.locator('.game').evaluate((game) => getComputedStyle(game).backgroundImage),
+  )
+  expect(await rims.last().evaluate((el) => getComputedStyle(el).backgroundSize)).not.toBe('auto')
   if (phone) expect(blockedModel).toBe(true)
   await expect(body.locator('.gramophone-sounds')).toHaveCount(0)
   const same = await playing()

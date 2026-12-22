@@ -10,6 +10,8 @@ export const visitors = {
   'georgy-nod': ['heart-toy'],
 }
 
+const supports = ['model-left', 'model-right', 'model-cane']
+
 function keeper(s) {
   const { id, time, duration, floor, stop, size } = s
   const inspect = id === 'keeper-window'
@@ -35,9 +37,25 @@ function keeper(s) {
     else t = turn + 3.81 * ((time - actionEnd) / 4.45)
   }
   const alpha = ease(time / 1.3) * ease((end - time) / (inspect ? 2.35 : 1.5))
-  const anchor = s.model(x, floor - width * 0.426, width, t, 0, 0, 0, alpha)
+  const y = floor - width * 0.426
+  const anchor = s.model(x, y, width, t, 0, 0, 0, alpha)
   const feet = x + (anchor?.dx ?? 0) * width
-  s.ground?.('model', feet, floor, width * (inspect ? 0.29 : 0.32), 0, alpha)
+  if (!anchor?.contacts) {
+    s.ground?.('model', feet, floor, width * (inspect ? 0.29 : 0.32), 0, alpha)
+    return
+  }
+  // Take the slope at the same origin as the model, even on a wide stride.
+  anchor.contacts.forEach(([dx, dy, span, lift], index) => {
+    s.ground?.(
+      supports[index],
+      feet + dx * width,
+      y + dy * width,
+      span * width,
+      lift * width,
+      alpha,
+      feet,
+    )
+  })
 }
 
 function georgy(s) {

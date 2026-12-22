@@ -1,3 +1,4 @@
+import { packedSnow } from './forest.js'
 import { findToy, touchToy } from './treeEffects.js'
 import { ease, mix, arc, clamp } from './math.js'
 
@@ -7,11 +8,45 @@ const feet = 139 / 320
 const reach = 115 / 320
 const height = feet + 97 / 320
 
+// Grounded spans in each frame. The first running pose stretches a paw
+// almost to the nose but only the back foot is down. In two poses the
+// front and rear paws leave separate marks.
+const paws = [
+  [72, 34],
+  [219, 58],
+  [167, 60],
+  [119, 66],
+  [198, 54, 118, 49],
+  [164, 151],
+  [162, 151],
+  [199, 101, 83, 42],
+  [157, 134],
+  [162, 89],
+  [168, 76],
+  [109, 41],
+]
+
 function kitten(s, x, pose, lift = 0, facing = 1, angle = 0) {
   const { floor, size } = s
-  const stance = pose === 1 ? 0.09 : pose === 3 ? -0.08 : 0
-  s.ground?.('kitten', x + stance * size * facing, floor, size * (pose === 10 ? 0.32 : 0.52), lift)
-  s.sprite('kitten', 'cat', pose, x, floor - size * feet - lift, size, angle, 1, facing)
+  const [paw, span, rear, rearSpan] = paws[pose]
+  const scale = size / 320
+  const rad = (angle * Math.PI) / 180
+  const bottom = pose === 1 ? 138 : pose === 9 ? 140 : 139
+  const dx = (paw - 160) * facing
+  const footX = x + scale * (dx * Math.cos(rad) - bottom * Math.sin(rad))
+  const footY = scale * (dx * Math.sin(rad) + bottom * Math.cos(rad))
+  s.ground?.('kitten', footX, floor, span * scale, lift, 1, x)
+  if (rear)
+    s.ground?.(
+      'kitten-other',
+      x + (rear - 160) * scale * facing,
+      floor,
+      rearSpan * scale,
+      lift + scale,
+      1,
+      x,
+    )
+  s.sprite('kitten', 'cat', pose, x, floor - footY - lift, size, angle, 1, facing)
 }
 
 // One cycle per stride, with the stretched frame in flight and the two
@@ -23,18 +58,33 @@ function gallop(s, x, cycles, facing = 1, strength = 1) {
 }
 
 // The glass is centred 25 px below the centre of the 314px artwork.
-// Rotate around the glass so the loop doesn't make the ball wobble.
+// Rotate around the glass, accounting for the loop only at contact.
 function bauble(s, x, lift, travel) {
   const width = s.size * 0.31
   const radius = (width * 117) / 314
   const offset = (width * 25) / 314
   const angle = travel / radius
-  s.ground?.('ball', x, s.floor, 1.65 * radius, lift)
+  const cx = x + offset * Math.sin(angle)
+  // When the hanging loop rolls under the glass it is the first point
+  // to touch the snow. Let the ball rock over it instead of clipping it.
+  const loop = (width * 152) / 314
+  const rise = Math.max(0, -loop * Math.cos(angle) + (width * 17) / 314 - radius)
+  const weight = ease(rise / (0.04 * width))
+  const clearance = lift - rise * ease(lift / (0.4 * width))
+  s.ground?.(
+    'ball',
+    x + loop * Math.sin(angle) * weight,
+    s.floor,
+    width * mix(0.32, 0.11, weight),
+    clearance,
+    1,
+    cx,
+  )
   s.prop(
     'ball',
     'toy1',
-    x + offset * Math.sin(angle),
-    s.floor - radius - lift - offset * Math.cos(angle),
+    cx,
+    s.floor - radius - rise - clearance - offset * Math.cos(angle),
     width,
     (angle * 180) / Math.PI,
   )
@@ -156,13 +206,12 @@ function chase(s) {
 }
 
 function ambush(s) {
-  const { p, w, floor, size, stop } = s
+  const { p, w, size, stop } = s
   const crossing = stop + size * 0.08
   const radius = size * 0.215
   const bx = mix(w + size * 0.3, crossing, p / 0.57)
   const roll = bx / radius
-  s.ground?.('snow', bx, floor, radius * 1.6)
-  s.prop('snow', 'packed-snow', bx, floor - radius * 0.96, radius * 2, (roll * 180) / Math.PI)
+  packedSnow(s, 'snow', bx, radius * 2, (roll * 180) / Math.PI)
   const rest = crossing - size * 0.28
   if (p < 0.29) {
     const run = 1 - (1 - p / 0.29) ** 1.5

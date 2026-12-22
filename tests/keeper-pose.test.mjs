@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { AnimationMixer, Box3, Vector3 } from 'three'
+import { AnimationMixer, Box3, Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { scenes } from '../src/parade/catalog.js'
+import { createKeeperContacts } from '../src/parade/keeperContacts.js'
+import { playVisitors } from '../src/parade/visitors.js'
 import { createKeeperPose } from '../src/parade/keeperPose.js'
 
 const bytes = await readFile(new URL('../public/parade/keeper.glb', import.meta.url))
@@ -21,15 +23,37 @@ test('Keeper fallback sheets contain eight camera poses and their matching walk 
   const tracks = JSON.parse(
     await readFile(new URL('../src/parade/keeperFrames.json', import.meta.url), 'utf8'),
   )
+  const contacts = JSON.parse(
+    await readFile(new URL('../src/parade/keeperContacts.json', import.meta.url), 'utf8'),
+  )
   for (const clip of Object.keys(grips)) {
+    assert.equal(contacts[clip].length, tracks[clip].length)
     const path = tracks[clip]
     const { duration } = scenes.find((s) => s.actor === 'keeper' && s.clip === clip)
     assert.equal(path.length, 8 * Math.round(duration / 800))
     assert.ok(path.every(Number.isFinite))
     for (let sheet = 0; sheet < path.length / 8; sheet++) {
       const file = new URL(`../public/parade/fallback/${clip}/${sheet}.webp`, import.meta.url)
-      const image = await sharp(await readFile(file)).metadata()
+      const cells = sharp(await readFile(file))
+      const image = await cells.metadata()
       assert.deepEqual([image.width, image.height, image.hasAlpha], [840, 420, true])
+      const alpha = await cells.extractChannel('alpha').raw().toBuffer()
+      for (let cell = 0; cell < 8; cell++) {
+        const points = contacts[clip][sheet * 8 + cell]
+        assert.equal(points.length, clip === 'Greet' ? 3 : 2)
+        assert.ok(points[0][3] === 0 || points[1][3] === 0)
+        // The end of the shaft extends 0.8 px below the rubber cane tip.
+        // Allow one more pixel for multisampling the visible edge of a cell.
+        const edge = 105 + 210 * Math.max(...points.map(([, y, , lift]) => y - lift))
+        const start = (cell % 4) * 210 + Math.floor(cell / 4) * 210 * 840
+        let bottom = 210
+        while (bottom > 0) {
+          const row = start + (bottom - 1) * 840
+          if (alpha.subarray(row, row + 210).some((value) => value > 100)) break
+          bottom--
+        }
+        assert.ok(Math.abs(bottom - edge) < 1.8, [clip, sheet, cell].join(' '))
+      }
     }
   }
 })
@@ -169,4 +193,82 @@ test('Keeper supports each step on a planted sole, clears the cane and carries m
     }
     for (const f of feet) delete f.previous
   }
+})
+
+test('Keeper snow anchors follow the posed soles and use stage-local coordinates in either direction', () => {
+  const body = scene.clone()
+  const pose = createKeeperPose(body, animations)
+  const mixer = new AnimationMixer(body)
+  const measure = createKeeperContacts(body, 2.07)
+  const soles = ['Lug_sole', 'Lug_sole001', 'Non_slip_foot'].map((name) => body.getObjectByName(name))
+  const stage = new Group().add(body)
+  const bounds = new Box3()
+  for (const clip of animations) {
+    mixer.stopAllAction()
+    const action = mixer.clipAction(clip).play()
+    const moving = new Set()
+    for (let frame = 0; frame < clip.duration * 10; frame++) {
+      action.time = frame / 10
+      mixer.update(0)
+      pose(clip.name, action.time)
+      stage.scale.x = 1
+      stage.updateMatrixWorld(true)
+      const points = measure(clip.name, 1)
+      assert.equal(points.length, clip.name === 'Greet' ? 3 : 2)
+      points.forEach(([x, y, width, lift], index) => {
+        bounds.setFromObject(soles[index], true)
+        assert.ok(Math.abs(width * 2.07 - (bounds.max.x - bounds.min.x)) < 1e-6)
+        assert.ok(Math.abs(x * 2.07 - (bounds.min.x + bounds.max.x) / 2) < 1e-6)
+        assert.ok(Math.abs((y - lift) * 2.07 + bounds.min.y) < 1e-6)
+        assert.ok(Math.abs(lift * 2.07 - Math.max(0, bounds.min.y)) < 0.0001)
+        if (lift > 0.01) moving.add(index)
+      })
+      stage.scale.x = -1
+      stage.updateMatrixWorld(true)
+      assert.deepEqual(measure(clip.name, -1), points)
+    }
+    assert.equal(moving.size, clip.name === 'Greet' ? 3 : 2)
+  }
+})
+
+test('Keeper grounds each support against the same slope as the translated canvas', () => {
+  const calls = []
+  const s = {
+    ...scenes.find((scene) => scene.clip === 'Greet'),
+    time: 4,
+    stop: 200,
+    floor: 300,
+    size: 130,
+    cue() {},
+    ground: (...args) => calls.push(args),
+  }
+  let model
+  const contacts = [
+    [-0.1, 0.43, 0.15, 0.02],
+    [0.09, 0.42, 0.12, 0],
+    [0.16, 0.41, 0.02, 0],
+  ]
+  s.model = (...args) => {
+    model = args
+    return { dx: -0.07, contacts }
+  }
+  playVisitors(s)
+  const [x, y, width] = model
+  const origin = x - 0.07 * width
+  assert.deepEqual(
+    calls,
+    contacts.map(([dx, dy, span, lift], index) => [
+      ['model-left', 'model-right', 'model-cane'][index],
+      origin + dx * width,
+      y + dy * width,
+      span * width,
+      lift * width,
+      model[7],
+      origin,
+    ]),
+  )
+  calls.length = 0
+  s.model = () => undefined
+  playVisitors(s)
+  assert.deepEqual(calls, [['model', x, s.floor, width * 0.32, 0, model[7]]])
 })

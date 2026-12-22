@@ -1,4 +1,5 @@
 import { arc, clamp, ease, mix } from './math.js'
+import { parcel } from './sky.js'
 
 export const forest = {
   'rabbit-hurdles': ['packed-snow'],
@@ -19,51 +20,77 @@ const cycle = (n) => n - Math.floor(n)
 const beat = (p, start, end) => clamp((p - start) / (end - start))
 const fade = (p) => ease(p / 0.075) * ease((1 - p) / 0.075)
 
-// The four frames share a 320px canvas and a 300px baseline. The contact
-// point moves between frames. Left/right are the two ends of the sole (or blade).
+// Visible sole spans in the bottom six pixels of each 320px pose.
+// Keep a gap between widely separated boots; the trailing boot may lift
+// clear of the snow while the leading one still carries the weight.
 const soles = {
   elf: [
-    [79, 231],
-    [150, 178],
-    [206, 224],
-    [128, 147],
+    [
+      [66, 98, 300],
+      [225, 244, 299],
+    ],
+    [[136, 193, 300]],
+    [[198, 236, 300]],
+    [[120, 156, 300]],
   ],
   fox: [
-    [114, 215],
-    [147, 185],
-    [114, 215],
-    [141, 169],
+    [
+      [101, 141, 298],
+      [204, 229, 300],
+    ],
+    [[134, 208, 300]],
+    [
+      [99, 138, 298],
+      [202, 226, 300],
+    ],
+    [[128, 181, 300]],
   ],
   penguin: [
-    [121, 197],
-    [116, 189],
-    [104, 201],
-    [124, 184],
+    [
+      [116, 202, 300],
+      [25, 40, 290],
+    ],
+    [[111, 194, 300]],
+    [[98, 206, 300]],
+    [[120, 189, 300]],
   ],
-  rabbit: [
-    [126, 198],
-    [105, 123],
-    [43, 55],
-    [131, 196],
-  ],
+  rabbit: [[[109, 221, 300]], [[100, 147, 300]], [[39, 65, 300]], [[122, 207, 301]]],
 }
 
 function pose(s, key, actor, frame, x, width, angle, lift = 0, ground = s.floor, face = 1) {
-  const [left, right] = soles[actor][frame]
-  const pivot = ((mix(left, right, clamp(0.5 + (face * angle) / 3)) - 160) * face) / 320
   const rad = (angle * turn) / 360
   const sin = Math.sin(rad),
     cos = Math.cos(rad)
-  const feet = actor === 'rabbit' && frame === 3 ? 141 / 320 : 140 / 320
-  const cx = x + width * (pivot * (1 - cos) + feet * sin)
-  const cy = ground - lift - width * (feet * cos + pivot * sin)
-  s.ground?.(
-    key,
-    x + (width * (left + right - 320) * face) / 640,
-    ground,
-    width * (actor === 'penguin' ? 0.39 : 0.49),
-    lift,
-  )
+  const scale = width / 320
+  const supports = soles[actor][frame].map(([left, right, bottom]) => {
+    const half = (right - left) / 2
+    const u = face * (left + half - 160)
+    const v = bottom - 160
+    // A rounded sole bears more weight at the toe as the foot rolls.
+    const roll = clamp(Math.abs(sin) * 4)
+    return {
+      x: (u + Math.sign(sin) * half * roll) * cos - v * sin,
+      y: u * sin + v * cos + half * Math.abs(sin) * roll * 0.5,
+      width: 2 * half * scale * (1 - 0.38 * roll),
+    }
+  })
+  const low = Math.max(...supports.map((foot) => foot.y))
+  const cx = x + scale * 140 * sin
+  const cy = ground - lift - scale * low
+  // Use the loaded foot as the track origin. A separate footprint for the
+  // light foot stays attached to this sprite even on the sloping banks.
+  if (supports[1]?.y > supports[0].y) supports.reverse()
+  supports.forEach((foot, i) => {
+    s.ground?.(
+      i ? key + '-other' : key,
+      cx + scale * foot.x,
+      ground,
+      foot.width,
+      lift + scale * (low - foot.y),
+      1,
+      cx,
+    )
+  })
   s.sprite(key, actor, frame, cx, cy, width, angle, 1, face)
   // Attachment points in the source image, including pitch around the foot.
   return (u, v) => {
@@ -119,8 +146,19 @@ function track(s) {
   return mix(s.p, ease(beat(s.p, 0.36, 0.64)), 0.36 * hidden)
 }
 
+// The packed snow has a flattened shoulder and one raised ridge. They
+// come round once per turn, shifting the centre without lifting the snow.
+export function packedSnow(s, key, x, d, angle, opacity = 1) {
+  const phase = cycle(angle / 360) * 360
+  const ridge = ease(1 - Math.abs(phase - 162) / 22)
+  const shoulder = ease(1 - Math.abs(phase - 232) / 54)
+  const radius = 0.48 + 0.016 * ridge - 0.029 * shoulder
+  s.ground?.(key, x, s.floor, d * (0.32 - 0.14 * ridge), 0, opacity)
+  s.prop(key, 'packed-snow', x, s.floor - d * radius, d, angle, opacity)
+}
+
 function hurdles(s) {
-  const { w, size, floor, stop } = s
+  const { w, size, stop } = s
   const p = track(s)
   // Two fixed obstacles in the clearings. Include the same run-up and
   // landing distance at each end, even on a very narrow track.
@@ -143,8 +181,7 @@ function hurdles(s) {
     const d = size * (i ? 0.37 : 0.26)
     const kick = beat((x - at) / size, 0.22, 0.85)
     const nudge = 0.15 * d * ease(kick)
-    s.ground?.('drift' + i, at + nudge, floor, d * 0.74, 0, fade(p))
-    s.prop('drift' + i, 'packed-snow', at + nudge, floor - d * 0.48, d, 17 * ease(kick), fade(p))
+    packedSnow(s, 'drift' + i, at + nudge, d, 17 * ease(kick), fade(p))
   }
   if (p < entry) hop(s, mix(-size * 0.6, start, p / entry), cycle((extra * p) / entry), 0.29)
   else if (p > 1 - entry) {
@@ -276,8 +313,7 @@ function tower(s) {
       size * (0.07 * arc(settle) + 0.15 * arc(fall) + 0.058 * arc(hop))
     const skid = beat(roll, 0.49, 1)
     const angle = tilt * 7 + 270 * fall + 90 * hop + 6 * Math.sin(skid * turn * 2) * (1 - skid)
-    s.ground?.(key, x, floor, d * 0.76, Math.max(0, floor - y - bottom), i ? ease(fall) : drop)
-    if (drop > 0) s.prop(key, i === 1 ? 'box' : 'gift', x, y, d, angle)
+    if (drop > 0) parcel(s, key, i === 1 ? 'box' : 'gift', x, y, d, angle, 1, i ? ease(fall) : drop)
     // Allow the next box to seat on the lid, covering only the ribbon.
     base = rest - d * (i === 1 ? 0.325 : 0.263)
   }
@@ -309,8 +345,19 @@ function bells(s) {
       const ground = floor - (front ? 0 : 0.31 * size)
       const key = 'bell' + i
       const angle = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
-      s.ground?.(key, at, ground, 0.67 * d, bounce, fade(p))
-      s.prop(key, 'bell', at, ground - 0.49 * d - bounce, d, angle, fade(p))
+      // The bell rolls along its curved lip while the clapper stays above it.
+      const tilt = Math.sin((angle * turn) / 360)
+      const depth = 0.494 + 0.07 * Math.abs(tilt)
+      s.ground?.(
+        key,
+        at + d * (0.008 + 0.11 * tilt),
+        ground,
+        d * (0.41 - 0.35 * Math.abs(tilt)),
+        bounce,
+        fade(p),
+        at,
+      )
+      s.prop(key, 'bell', at, ground - depth * d - bounce, d, angle, fade(p))
     }
   }
   for (const [i, at] of markers.entries()) {
@@ -353,7 +400,7 @@ function race(s) {
 }
 
 function avalanche(s) {
-  const { size, stop, floor, w } = s
+  const { size, stop, w } = s
   const p = track(s)
   const path = w + 1.26 * size
   const x = mix(-size * 0.63, w + 0.63 * size, p)
@@ -370,8 +417,7 @@ function avalanche(s) {
     (Math.max(0, p - growth) * path + extra) / (Math.PI * d)
   const lift = size * 1.03 * arc(over)
   skate(s, x, cycle(x / (1.44 * size)), { lift, lean: arc(over) * (-18 + 36 * over) })
-  s.ground?.('drift', bx, floor, 0.74 * d)
-  s.prop('drift', 'packed-snow', bx, floor - d * 0.48, d, 360 * turns)
+  packedSnow(s, 'drift', bx, d, 360 * turns)
   if (p >= at) s.cue('frost', 0)
 }
 
@@ -428,7 +474,7 @@ function hide(s) {
   const rad = (angle * turn) / 360
   const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
   const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
-  s.ground?.('snowman', stop, floor, 0.678 * width, 0, alpha)
+  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, cx)
   s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha)
   s.cue('warm', 0.374)
 }

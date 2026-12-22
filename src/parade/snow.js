@@ -9,20 +9,22 @@ export function snowTracks() {
   let next = 0
 
   function touch(key, time, x, y, width, lift, opacity) {
-    if (opacity < 0.3 || width < 7) return
+    // Thin cane tips and tiny distant props press the surface but do not
+    // kick up a separate plume. A footprint belongs to one foot, not both.
+    if (opacity < 0.3 || width < 5 || key === 'model-cane') return 0
     const foot = feet.get(key)
     if (!foot || time < foot.time || time - foot.time > 0.25) {
-      feet.set(key, { time, x, high: lift, last: time, start: x })
-      return
+      feet.set(key, { time, x, high: lift, last: time, start: x, strength: 0 })
+      return 0
     }
     const distance = x - foot.start
-    const landed = foot.high > width * 0.11 && lift < width * 0.035
+    const landed = foot.high > width * 0.08 && lift < width * 0.035
     const stepped =
       lift < 0.5 &&
-      Math.abs(distance) > width * 0.85 &&
+      Math.abs(distance) > width * 0.95 &&
       ['skater', 'hero', 'model', 'kitten', 'drift', 'snow'].includes(key)
     if ((landed || stepped) && time - foot.last > 0.21) {
-      const strength = landed ? 0.63 + 0.37 * clamp(foot.high / width) : key === 'skater' ? 0.59 : 0.36
+      const strength = landed ? 0.45 + 0.55 * clamp(foot.high / width) : key === 'skater' ? 0.49 : 0.36
       marks[next] = {
         x,
         y,
@@ -33,11 +35,13 @@ export function snowTracks() {
       }
       next = (next + 1) % 4
       foot.last = time
+      foot.strength = strength
       foot.start = x
     }
     foot.x = x
     foot.time = time
-    foot.high = lift <= 0.5 ? 0 : Math.max(foot.high, lift)
+    foot.high = lift < width * 0.035 ? 0 : Math.max(foot.high, lift)
+    return foot.strength * (1 - ease((time - foot.last) / 0.24))
   }
 
   function paint(time, draw) {
@@ -53,11 +57,11 @@ export function snowTracks() {
           x - direction * d * (0.32 + t * 0.23),
           y - d * (0.19 + 0.16 * arc(t)),
           d,
-          strength * (1 - ease(t)),
+          strength * 0.84 * (1 - ease(t)),
           direction,
         )
       }
-      draw('mark' + i, 'hollow', x, y, width * 0.91, strength * 0.6 * (1 - ease(age / 0.89)), direction)
+      draw('mark' + i, 'hollow', x, y, width * 1.07, strength * (1 - ease(age / 0.89)), direction)
     })
   }
   function clear() {
