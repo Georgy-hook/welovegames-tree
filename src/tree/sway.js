@@ -47,6 +47,13 @@ export function nudge(element, velocity = 1.35) {
   }
   const motion = target.animate(frames, { duration: 1800, easing: 'linear' })
   active.set(target, { motion, angles })
+  // Both renderers use one pendulum clock, including reversals and cancellations.
+  element.dispatchEvent?.(
+    new CustomEvent('fir-swing', {
+      bubbles: true,
+      detail: { id: element.dataset.ornament, motion, angles },
+    }),
+  )
   motion.onfinish = motion.oncancel = () => {
     if (active.get(target)?.motion === motion) active.delete(target)
   }

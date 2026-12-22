@@ -275,7 +275,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   function cue(type, at) {
     if (fired || stage.p < at) return
     fired = true
-    treeCue(game, type, side, signal)
+    treeCue(game, type, side, signal, scene.id)
   }
   function snow(key, texture, x, y, width, opacity, facing) {
     place(key, '/parade/' + texture + '.webp', null, x, y, width, 0, opacity, facing)

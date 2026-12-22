@@ -3,16 +3,59 @@ import { nudge } from '../tree/sway.js'
 
 const nextCue = new WeakMap()
 const nextTouch = new WeakMap()
+const emitted = new WeakSet()
+
+// Points on the receiving boughs, measured from the entrance side.
+// The two races finish on the far bank. A loose ball only reflects light;
+// an actual paw strike instead uses the projected ornament below.
+const accents = {
+  'cat-paw': ['shine', 0.23, 0.83, 0.21, 0xffac76],
+  'cat-chase': ['shine', 0.22, 0.82, 0.26, 0xff8765],
+  'cat-ambush': ['snow', 0.23, 0.84, 0.4, 0xc4edff],
+  'rabbit-hurdles': ['snow', 0.22, 0.82, 0.33, 0xdaefff],
+  'rabbit-leaf': ['gust', 0.26, 0.67, 0.54, 0xffd68c],
+  'penguin-bells': ['gust', 0.23, 0.76, 0.46, 0xffda73],
+  'penguin-race': ['snow', 0.76, 0.78, 0.48, 0xa2e7ff],
+  'penguin-avalanche': ['snow', 0.78, 0.84, 0.88, 0xace5ff],
+  'elf-juggle': ['shine', 0.31, 0.56, 0.34, 0xff9675],
+  'elf-mail': ['gust', 0.3, 0.59, 0.29, 0xffe6bd],
+  'elf-gifts': ['snow', 0.25, 0.79, 0.37, 0xe9f9ff],
+  'fox-star': ['shine', 0.5, 0.1, 0.78, 0xffdd72],
+  'fox-hide': ['shine', 0.27, 0.73, 0.19, 0xffbb7a],
+  'fox-lantern': ['shine', 0.24, 0.74, 0.66, 0xff9638],
+  'santa-gift': ['snow', 0.22, 0.84, 0.58, 0xffe8bd],
+  'santa-bells': ['gust', 0.38, 0.32, 0.61, 0xffd671],
+  'santa-star': ['shine', 0.5, 0.1, 0.94, 0xffec94],
+  'flamingo-glide': ['gust', 0.4, 0.26, 0.42, 0xffbbcf],
+  'flamingo-dive': ['shine', 0.32, 0.48, 0.54, 0xff819c],
+  'flamingo-santa': ['gust', 0.39, 0.27, 0.71, 0xffd6ab],
+  'airmail-loop': ['gust', 0.39, 0.25, 0.83, 0xb7eaff],
+  'airmail-letter': ['shine', 0.25, 0.81, 0.23, 0xffd39b],
+  'georgy-toast': ['shine', 0.3, 0.58, 0.44, 0xffbc51],
+  'georgy-look': ['shine', 0.47, 0.17, 0.67, 0xffefb9],
+  'georgy-nod': ['shine', 0.3, 0.61, 0.27, 0xff88a2],
+  'keeper-hello': ['shine', 0.28, 0.63, 0.28, 0xffda81],
+  'keeper-window': ['shine', 0.34, 0.48, 0.55, 0xffe88c],
+  'keeper-tea': ['shine', 0.29, 0.67, 0.24, 0xffa660],
+}
+
+function react(root, signal, kind, x, y, power, color) {
+  // A resize can change a paw scene into the loose-ball variant after impact.
+  // Never send both impulses or dispatch a stale one to the replacement tree.
+  if (!root.dispatchEvent || signal?.aborted || emitted.has(signal)) return
+  if (signal) emitted.add(signal)
+  root.dispatchEvent(new CustomEvent('fir-cue', { detail: { kind, x, y, power, color, signal } }))
+}
 
 function scene(game) {
-  if (!game?.isConnected || !motionAllowed()) return null
+  if (!game?.isConnected || !motionAllowed() || game.matches?.(':has(> .shade)')) return null
   const root = game.querySelector(':scope > .view:not([inert],[data-detail],[data-placing]) > .plant')
   return root && !root.querySelector('.winter-fir[data-waiting]') ? root : null
 }
 
 // Use the actual projection, including chat, safe areas and the current growth
 // frame. Guest and shared ornaments are spans with pointer-events: none.
-function lowerToys(root, side) {
+function visibleToys(root, side, upper = false) {
   const box = root.getBoundingClientRect()
   const clip = root.parentElement.getBoundingClientRect()
   const candidates = []
@@ -20,7 +63,8 @@ function lowerToys(root, side) {
     const r = element.getBoundingClientRect()
     const x = r.left + r.width / 2
     const y = r.bottom
-    if (!r.width || !r.height || r.top + r.height / 2 < box.top + box.height * 0.6) continue
+    const high = r.top + r.height / 2 < box.top + box.height * 0.6
+    if (!r.width || !r.height || high !== upper) continue
     if (r.left < clip.left || r.right > clip.right || r.top < clip.top || y > clip.bottom) continue
     if (element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false)
       continue
@@ -31,7 +75,14 @@ function lowerToys(root, side) {
     const glass =
       element.dataset.shape === 'round' ? 0.19 : image.classList?.contains('bauble-glass') ? 0.11 : 0
     const score = across + height * 1.4 - glass
-    candidates.push({ x, y, element, score })
+    candidates.push({
+      x,
+      y,
+      element,
+      score,
+      across,
+      level: (r.top + r.height / 2 - box.top) / box.height,
+    })
   }
   return candidates.sort((a, b) => a.score - b.score)
 }
@@ -45,7 +96,7 @@ function exposed(root, point) {
 export function findToy(game, side, reachable = () => true) {
   const root = scene(game)
   if (!root) return null
-  const toy = lowerToys(root, side).find((point) => reachable(point) && exposed(root, point))
+  const toy = visibleToys(root, side).find((point) => reachable(point) && exposed(root, point))
   return toy ? { x: toy.x, y: toy.y, element: toy.element } : null
 }
 
@@ -92,16 +143,22 @@ function pulse(track, node, tint, duration, delay, echo = false) {
 }
 
 export function touchToy(element, side, signal) {
-  if (signal?.aborted) return
+  if (signal?.aborted || emitted.has(signal)) return
   const root = scene(element?.closest('.game'))
   if (!root || !root.contains(element) || !element.matches('.hanging[data-ornament]:not(.preview)'))
     return
   if (nextTouch.get(root) > performance.now()) return
+  const rect = element.getBoundingClientRect()
+  const box = root.getBoundingClientRect()
+  const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, element }
+  if (!rect.width || !rect.height || !box.width || !box.height || !exposed(root, center)) return
+  const x = (center.x - box.left) / box.width
+  const y = (center.y - box.top) / box.height
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return
   const track = burst(signal, nextTouch, root)
   // A positive CSS rotation sends the bottom of a pendant to the left.
   track(nudge(element, side === 'right' ? 1.35 : -1.35))
-  const x = parseFloat(element.style.left) / 100
-  const y = parseFloat(element.style.top) / 100
+  react(root, signal, 'paw', x, y, 0.76, 0xffc45b)
   const distance = (p) => Math.hypot((p.x - x) * 0.8, p.y - y)
   const nearby = lights(root)
     .filter((p) => distance(p) < 0.19)
@@ -109,17 +166,38 @@ export function touchToy(element, side, signal) {
   for (const p of nearby.slice(0, 5)) pulse(track, p.node, gold, 520, distance(p) * 1300)
 }
 
-export function treeCue(game, kind, side, signal) {
-  if (signal?.aborted) return
+export function treeCue(game, kind, side, signal, id) {
+  if (signal?.aborted || emitted.has(signal)) return
   const root = scene(game)
   if (!root || !['wave', 'star', 'bells', 'frost', 'warm'].includes(kind)) return
   if (nextCue.get(root) > performance.now()) return
   const track = burst(signal, nextCue, root)
   const direction = side === 'right' ? -1 : 1
   let bulbs = lights(root)
-  if (kind === 'bells') {
+  const accent = Object.hasOwn(accents, id) ? accents[id] : null
+  if (accent) {
+    const [effect, across, y, power, color] = accent
+    const x = direction === 1 ? across : 1 - across
+    react(root, signal, effect, x, y, power, color)
+    // Keep the reflected light local. Full sweeps belong to the inspection
+    // and star trail, where the light itself is the subject of the scene.
+    if (id !== 'keeper-window' && id !== 'santa-star') {
+      const distance = (p) => Math.hypot((p.x - x) * 0.8, p.y - y)
+      bulbs = bulbs
+        .filter((p) => distance(p) < 0.17 + power * 0.27)
+        .sort((a, b) => distance(a) - distance(b))
+        .slice(0, Math.round(4 + power * 12))
+      const tint = effect === 'snow' ? ice : kind === 'wave' ? shine : gold
+      for (const p of bulbs)
+        pulse(track, p.node, tint, 510 + power * 340, distance(p) * 950, kind === 'bells')
+      bulbs = []
+    }
+  }
+  if (kind === 'bells' && (!accent || accent[0] === 'gust')) {
     let count = 0
-    for (const toy of lowerToys(root, side)) {
+    for (const toy of visibleToys(root, side, id === 'santa-bells')) {
+      // Do not tug pendants on the opposite bank when the near one is bare.
+      if (accent && Math.hypot((toy.across - accent[1]) * 0.8, toy.level - accent[2]) > 0.235) continue
       if (!exposed(root, toy)) continue
       track(nudge(toy.element, direction * (count % 2 ? 0.62 : -0.8)))
       if (++count === 4) break

@@ -1,6 +1,10 @@
 .game :is(.view, .fir-portrait) .winter-star {
   position: absolute;
   display: block;
+  top: var(--anchor-top);
+  left: var(--anchor-x);
+  width: var(--anchor-width);
+  height: var(--anchor-height);
   min-height: 0;
   min-width: 0;
   padding: 0;
@@ -40,18 +44,41 @@
 .winter-star[data-top='community'] .topper-art {
   translate: 0.8% 0;
 }
-.game :is(.hanging, .fir-sample, .winter-star) > canvas.needles-over {
-  position: absolute;
-  top: 0;
+
+/* Preserve the real button, its focus ring and its full touch target. Once
+   the GLB is mounted, the canvas owns the visuals and hardware. */
+.game :is(.view, .fir-portrait) .winter-star[data-solid] {
   left: 50%;
-  translate: -50% 0;
-  pointer-events: none;
-  z-index: 2;
-  max-width: none;
+  top: var(--socket-top);
+  height: var(--socket-height);
+  width: var(--socket-width);
+  transition: none;
 }
-.game .winter-star > canvas.needles-over {
-  top: auto;
-  bottom: 0;
+.game .winter-star[data-solid] > *,
+.game [data-solid] > .bauble > :is(.bauble-glass, .bauble-ring),
+.game .winter-bulb[data-covered] {
+  visibility: hidden;
+}
+.game [data-solid] > .bauble::before,
+.game [data-solid] > .bauble::after {
+  display: none;
+}
+.game [data-solid][data-projected] > .bauble {
+  opacity: 0;
+}
+.game :is(.hanging, .fir-sample)[data-solid] > .bauble > img.bauble-face {
+  width: var(--print-size);
+  height: var(--print-size);
+  top: var(--print-y);
+  transform: none;
+}
+.game :is(.view, .fir-portrait) .winter-star[data-solid] .topper-art {
+  animation: none;
+}
+.game .view .hanging.preview[data-solid] {
+  outline: 2px dashed #fff8cc;
+  outline-offset: 3px;
+  border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='off']) .winter-star .topper-art {

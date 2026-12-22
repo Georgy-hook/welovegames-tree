@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { chromium, expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { scenes } from '../src/parade/catalog.js'
+import { probeTree } from './tree-probe.mjs'
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--mute-audio'] })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
@@ -35,6 +36,7 @@ try {
   })
   page.on('pageerror', (err) => issues.push(err.message))
   page.setDefaultTimeout(6000)
+  await page.addInitScript(probeTree)
   await page.context().addCookies([{ name: 'wlgtree', value: token, url }])
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === url ? r.continue() : r.abort()))
   const find = (selector) => page.locator(selector)
@@ -94,6 +96,8 @@ try {
   await find('.scene-showcase select').selectOption('cat')
   expect(await ids()).toEqual(scenes.filter((s) => s.actor === 'cat').map((s) => s.id))
   // Autoplay off must still allow explicit previews. Check the actual pendulum reaction.
+  await expect(find('.view .hanging[data-solid="round"][data-projected]')).toHaveCount(2)
+  await page.evaluate(() => (window.firFrames.wave.length = 0))
   await scene('cat-paw').tap()
   await expect(find('.view[data-detail]')).toHaveCount(0)
   await active('cat-paw')
@@ -113,8 +117,16 @@ try {
     null,
     { timeout: 7500 },
   )
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.firFrames.wave.some(([, light, flex, mode]) => mode === 2 && light > 0 && flex > 0),
+      ),
+    )
+    .toBe(true)
   await page.keyboard.press('Escape')
   await idle()
+  await expect.poll(() => page.evaluate(() => window.firFrames.wave.at(-1)?.[3])).toBe(0)
   await expect
     .poll(() =>
       find('.hanging .bauble').evaluateAll((nodes) => nodes.flatMap((n) => n.getAnimations()).length),

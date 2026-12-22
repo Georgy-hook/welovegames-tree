@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { growthScale } from './stages.js'
 
 export const limit = (v, min, max) => Math.max(min, Math.min(max, v))
 
@@ -27,9 +28,8 @@ export function useCamera(view, height, key, screening) {
     move(0)
     pan(0)
   }, [key, screening])
-  const natural = 0.855 + 0.115 * Math.log2(Math.max(110, height) / 110)
-  const fit = Math.min(0.965, natural, (ratio * 0.99) / 0.8)
-  const size = zoomed ? Math.min(1.68, Math.max(1.18, fit * 1.68)) : fit
+  const fit = Math.min(0.965, (ratio * 0.99) / 0.8)
+  const size = zoomed ? Math.min(1.68, Math.max(1.18, fit * 1.68)) : fit * growthScale(height)
   const travel = Math.max(0, 0.5 - ratio / (1.6 * size))
   const offset = limit(shift, -travel, travel)
   const side = zoomed ? offset : 0
@@ -50,7 +50,7 @@ export function useCamera(view, height, key, screening) {
     '--size': size,
     '--page': zoomed ? page : 0,
     '--pan': -side * 100 + '%',
-    '--raised': zoomed ? '1.7%' : Math.max(1.7, (1 - size) * 29) + '%',
+    '--raised': zoomed ? '1.7%' : 1.7 + 4 * (0.965 - size) + '%',
   }
   return { page, move, detail: zoomed, size, reveal, edge, side, travel, toggle, panTo, style }
 }

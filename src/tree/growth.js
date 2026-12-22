@@ -13,8 +13,8 @@ export function continuousTiers(height) {
 export const tiers = (height) => Math.floor(continuousTiers(height))
 
 const speciesProfiles = {
-  fir: { count: 15, slope: 0.31, spread: 1, needles: 1, fan: 37 },
-  spruce: { count: 16, slope: 0.44, spread: 0.92, needles: 0.85, fan: 26 },
+  fir: { count: 15, slope: 0.31, spread: 1, needles: 1, fan: 41 },
+  spruce: { count: 16, slope: 0.44, spread: 0.92, needles: 0.85, fan: 34 },
   pine: { count: 12, slope: 0.18, spread: 1.01, needles: 1.14, fan: 46 },
 }
 
@@ -73,6 +73,10 @@ export function growth({ seed = 1, species, height, color, secondary }) {
   const branches = [],
     bulbs = []
   const maturity = 1 - initial / clampedHeight(height)
+  // Young whorls are nine units apart. Interleave their shoots vertically
+  // until the lower branches have enough neighbours to close those gaps.
+  const gap = 65 / (levels - 1)
+  const stagger = Math.max(0, gap - 3.5)
   for (let i = 0; i < n; ++i) {
     const rand = stream(seed ^ Math.imul(i + 1, 0x9e3779b9))
     const spin = rand() * Math.PI * 2
@@ -93,12 +97,31 @@ export function growth({ seed = 1, species, height, color, secondary }) {
     for (let j = 0; j < profile.count; j++) {
       const yaw = spin + ((j + rand() * 0.55) * 2 * Math.PI) / profile.count
       const pitch = Math.PI / 2 + slope + (rand() - 0.5) * 0.17
-      const length = (extent * (0.9 + 0.18 * rand())) / Math.sin(pitch)
-      branches.push({ i, yaw, pitch, length, needles, tint, origin: y + (rand() - 0.5) * 2.8 })
+      // Longer rear fans fill the gaps at the silhouette. Front-facing
+      // limbs keep their exact length and needle rows for saved ornaments.
+      const back = Math.cos(yaw) < 0
+      const spread = back ? 1 + 0.22 * fullness * (1 - 0.4 * maturity) : 1
+      const length = (extent * (0.9 + 0.18 * rand()) * spread) / Math.sin(pitch)
+      // Seven is coprime with all three branch counts. Adjacent shoots
+      // alternate high/low without changing the saved azimuth or hook x.
+      const level = ((j * 7 + i) % profile.count) / (profile.count - 1) - 0.5
+      const origin = y + (rand() - 0.5) * 2.8 + stagger * level
+      branches.push({ i, yaw, pitch, length, needles: back ? needles * 1.12 : needles, tint, origin })
     }
 
     lightWhorl(branches, start, bulbs, rand, i)
-    branches.push({ i, yaw: spin, pitch: 0.025, origin: y - 5, length: 6, needles: 7, tint })
+    // A compact upright tuft hides bare wood between the lateral fans.
+    // Its upper end stays inside the crown, clear of the terminal shoot.
+    const tuft = 6 + stagger * 0.6
+    branches.push({
+      i,
+      yaw: spin,
+      pitch: 0.14,
+      origin: y + 1 - tuft,
+      length: tuft,
+      needles: 8.3 + 2.6 * weight,
+      tint,
+    })
   }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
   return { branches, bulbs, profile, height, seed, species }

@@ -76,6 +76,7 @@ function Tree({
   model: supplied,
   snow = 0.62,
   onSurface,
+  decorations,
 }) {
   preload(pine, { as: 'image', fetchPriority: 'high', crossOrigin: 'anonymous' })
   const canvas = useRef(null)
@@ -144,6 +145,9 @@ function Tree({
   useEffect(() => {
     view?.render(model.seed ?? seed, model, day, snow)
   }, [seed, model, day, view, snow])
+  useEffect(() => {
+    view?.decorate(decorations)
+  }, [decorations, view])
   const revealed = ready || (view === null && fallbackReady)
   useEffect(() => {
     // Let the garland follow the same wave, after React has mounted its bulbs.
@@ -176,6 +180,7 @@ export default React.memo(
   Tree,
   (previous, next) =>
     previous.model === next.model &&
+    previous.decorations === next.decorations &&
     previous.snow === next.snow &&
     previous.day === next.day &&
     appearance.every((key) => previous.tree[key] === next.tree[key]),

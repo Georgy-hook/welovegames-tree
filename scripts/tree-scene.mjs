@@ -2,9 +2,11 @@
 import { chromium, expect } from '@playwright/test'
 import { once } from 'node:events'
 import { createGameServer } from '../server/app.mjs'
+import { probeTree } from './tree-probe.mjs'
+import { seatY } from '../src/tree/mounts.js'
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
-const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const { store } = app
 const portrait = { width: 390, height: 844 }
 const landscape = { width: 844, height: 390 }
@@ -21,6 +23,7 @@ try {
     reducedMotion: 'reduce',
   })
   page.setDefaultTimeout(6000)
+  await page.addInitScript(probeTree)
   page.on('pageerror', (err) => errors.push(err.message))
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
@@ -65,18 +68,21 @@ try {
   await page.goto(url)
   await fullTree('my')
   const cap = view.locator('.winter-star')
-  await expect(cap.locator('canvas.needles-over')).toHaveCount(1)
+  await expect(cap).toHaveAttribute('data-solid', 'gold')
+  await expect(cap.locator('.topper-art')).toBeHidden()
   await expect(cap).toHaveAttribute('aria-expanded', 'false')
   await cap.tap()
   await expect(cap).toHaveAttribute('aria-expanded', 'true')
   await press('ArrowRight')
   await expect(cap).toHaveAttribute('data-top', 'ice')
+  await expect(cap).toHaveAttribute('data-solid', 'ice')
   await press('Escape')
   await expect(cap).toHaveAttribute('data-top', 'gold')
   await expect(cap).toBeFocused()
   const snow = find('.fir-snow input')
   await find('.growth').tap()
   await expect(find('.fir-goal progress')).toHaveAttribute('max', '40')
+  await expect(find('.fir-portrait .winter-star')).toHaveAttribute('data-solid', 'gold')
   await expect(snow).toHaveValue('62')
   for (const height of [150, 220, 440, 880, 1760]) {
     await button('Следующая стадия').tap()
@@ -106,6 +112,7 @@ try {
   expect(placed()).toHaveLength(0)
   await find('.shape-toggle').tap()
   await find('.shape-picker [data-shape=round]').tap()
+  await expect(toy).toHaveAttribute('data-solid', 'round')
   await button('Приблизить').tap()
   await expect(branch).toBeFocused()
   await expect.poll(async () => (await plant.boundingBox()).height).toBeGreaterThan(initial.height)
@@ -128,6 +135,9 @@ try {
   await expect(branch).toHaveCount(0)
   await expect(toy).toBeFocused()
   await expect(toy).toHaveAttribute('data-shape', 'round')
+  await expect(toy).toHaveAttribute('data-solid', 'round')
+  await expect(toy.locator('.bauble-glass')).toBeHidden()
+  await expect(toy).toHaveAttribute('data-projected')
   await expectPoint(preview)
   await expect
     .poll(() => toy.locator('.bauble-glass').evaluate((img) => img.naturalWidth))
@@ -240,7 +250,9 @@ try {
   await fullTree('world')
   await expect(cap.locator('img.topper-art')).toHaveAttribute('src', '/art/top-community.webp')
   await expect(cap).toHaveAttribute('data-top', 'community')
-  await expect(toy.locator('canvas.needles-over')).toHaveCount(1)
+  await expect(cap).toHaveAttribute('data-solid', 'community')
+  await expect(toy).toHaveAttribute('data-solid', 'round')
+  await expect(view.locator('canvas')).toHaveCount(1)
   await expect(toy).toHaveAttribute('data-shape', 'round')
   await expect(find('button.hanging, button.replace-star')).toHaveCount(0)
   await button('Приблизить').tap()
@@ -268,6 +280,7 @@ try {
   expect(placed()).toEqual([{ ...moved, shared: true }])
   await find('.growth').tap()
   await expect(find('.fir-goal progress')).toHaveAttribute('max', '70')
+  await expect(find('.fir-portrait .fir-sample')).toHaveAttribute('data-solid', 'round')
   await expect(snow).toHaveValue('0')
   await press('Escape')
 
@@ -318,6 +331,16 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   // Wait for the media query event to reach React before dispatching pointerenter.
   await expect(find('html')).toHaveAttribute('data-motion', 'on')
+  await cap.click()
+  await page.evaluate(() => (window.firFrames.socket.length = 0))
+  await press('ArrowRight')
+  await expect(cap).toHaveAttribute('data-solid', 'ice')
+  await expect.poll(() => page.evaluate(() => window.firFrames.socket.at(-1)?.[1])).toBeCloseTo(seatY, 3)
+  expect(
+    await page.evaluate(() => Math.max(...window.firFrames.socket.map((p) => p[1]))),
+  ).toBeGreaterThan(88)
+  await press('Escape')
+  await expect(cap).toHaveAttribute('data-solid', 'gold')
   await toy.hover()
   await expect.poll(moving).toBeGreaterThan(0)
   await expect.poll(moving).toBe(0)
@@ -325,10 +348,28 @@ try {
   await expect(canvas).toBeVisible()
   await canvas.evaluate((el) => el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
   await expect(find('.view .winter-trunk')).toBeVisible()
+  await expect(toy).not.toHaveAttribute('data-solid')
+  await expect(toy.locator('.bauble-glass')).toBeVisible()
+  await expect(cap.locator('.topper-art')).toBeVisible()
   await expectPoint(grown)
   await expect(toy).toHaveAttribute('data-shape', 'round')
   expect(errors).toEqual([])
-  console.log('Tree scene passed: keyboard, touch, growth, zoom, sharing, guest and reload')
+  // Missing optional models must keep both the WebGL pine and the controls.
+  await page.route('**/tree/*.glb', (r) => r.abort())
+  await page.reload()
+  await fullTree('my')
+  await expect(canvas).toBeVisible()
+  await expect(cap.locator('.topper-art')).toBeVisible()
+  await expect(toy.locator('.bauble-glass')).toBeVisible()
+  await cap.click()
+  await expect(cap).toHaveAttribute('aria-expanded', 'true')
+  await press('Escape')
+  await toy.click()
+  await expect(button('Перевесить')).toBeVisible()
+  expect(errors).toEqual([])
+  console.log(
+    'Tree scene passed: 3D seating, keyboard, touch, growth, zoom, sharing, guest and fallbacks',
+  )
 } finally {
   await browser.close()
   await app.close()

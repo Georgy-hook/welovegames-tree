@@ -3,11 +3,11 @@ import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { art } from '../session'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
-import { Topper, Overhang, useCanopy } from './Canopy'
+import { Topper, useCanopy } from './Canopy'
 import { Bauble } from './Bauble'
 import { growth } from './growth'
 import { arrange } from './layout'
-import { crownFor, stageFor, stages } from './stages'
+import { crownFor, growthScale, stageFor, stages } from './stages'
 import { snowAmount } from './needles'
 import { useStageMotion } from './ornament-motion'
 import './info.css'
@@ -40,17 +40,40 @@ export default function TreeInfo({ ctx }) {
     [tree.items, shown, model],
   )
   const { surface, capture, mounted } = useCanopy(model, positions, diameter)
+  const topper = ctx.shared && !ctx.guest ? 'community' : tree.topper || 'gold'
+  const decorations = useMemo(
+    () => ({
+      topper,
+      items: mounted.map(({ item, point }) => ({
+        id: item.id,
+        shape: item.shape || 'classic',
+        entry: lookup(item),
+        point,
+      })),
+      diameter,
+      surface,
+    }),
+    [topper, mounted, lookup, diameter, surface],
+  )
   const cm = t(' см', ' cm')
   const percent = Math.round(snowAmount(snow) * 100)
   const reset = t('Вернуть стандартное количество снега', 'Restore default snow cover')
   return (
     <div ref={host} className="fir-info">
       <div className="fir-portrait" aria-hidden="true">
-        <div>
-          <Tree tree={tree} model={model} day={day} snow={snow} onSurface={capture} />
+        <div style={{ width: `calc(min(100cqw, 74cqh) * ${growthScale(shown)})` }}>
+          <Tree
+            tree={tree}
+            model={model}
+            day={day}
+            snow={snow}
+            onSurface={capture}
+            decorations={decorations}
+          />
           {mounted.map(({ item, point: p }) => (
             <span
               className="fir-sample"
+              data-ornament={item.id}
               key={item.id}
               style={{
                 left: p.x * 100 + '%',
@@ -59,7 +82,6 @@ export default function TreeInfo({ ctx }) {
               }}
             >
               <Bauble entry={lookup(item)} shape={item.shape} />
-              <Overhang surface={surface} point={p} diameter={diameter} />
             </span>
           ))}
           <Topper

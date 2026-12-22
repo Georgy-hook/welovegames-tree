@@ -62,7 +62,13 @@ export function catchOrnament(node, point) {
     ],
     440,
   )
-  cascade(node.closest('.plant'), 700, point)
+  const plant = node.closest('.plant')
+  plant.dispatchEvent(
+    new CustomEvent('fir-cue', {
+      detail: { kind: 'hang', x: point.x, y: point.y, power: 0.82, color: 0xffd675 },
+    }),
+  )
+  cascade(plant, 700, point)
 }
 
 export function useTreeMotion(ref, key, model, topper) {

@@ -1,3 +1,5 @@
+import { seatY } from './mounts.js'
+
 // Estimate interception by the surrounding boughs above each shoot tip.
 // The perpendicular distance to the upper branch tests its whole span,
 // including the case where a short bough grows directly under a long one.
@@ -64,8 +66,13 @@ uniform vec3 shade;
 uniform vec4 wave;
 uniform vec3 glint;
 uniform vec2 touchPoint;
+uniform bool depthSample;
+uniform vec4 socket;
+uniform mat4 contactProjection;
+uniform float contactRange;
+varying vec3 contactPoint;
 varying vec3 lightColor;
-varying vec2 surface;
+varying vec3 surface;
 varying vec2 texcoord;
 void main() {
   vec4 p = shoot * vec4(position,1.);
@@ -76,13 +83,22 @@ void main() {
   float sky = .72 + .28 * tint.w;
   float light = max(.035, reach * reach * .91 + above * .69 + .09);
   lightColor = tint.rgb * light * sun * sky + shade;
-  surface = vec2(above * .75 + .38 * reach + .34 * tint.w, sun * sky);
-  if (wave.y > 0.) {
+  surface = vec3(above * .75 + .38 * reach + .34 * tint.w, sun * sky, 0.);
+  texcoord = uv;
+  contactPoint = vec3(0.);
+  // Picking drives the socket fit itself. Never feed an already bent
+  // leader (or a moving tip during an impact) back into that measurement.
+  if (depthSample) {
+    gl_Position = projectionMatrix * modelViewMatrix * p;
+    return;
+  }
+  if (wave.y > 0. || (wave.w == 2. && wave.z != 0.)) {
     vec3 root = shoot[3].xyz;
+    vec2 offset = (modelMatrix * vec4(root,1.)).xy - touchPoint;
     // Successive tiers lead the tips, and snow catches the light on the
     // exposed upper faces. A tap instead sends a ripple across nearby shoots.
     float distanceToFront = wave.w > 0.
-      ? length((modelMatrix * vec4(root,1.)).xy - touchPoint)
+      ? length(offset)
       : .68 * bough.x + .32 * root.y + .31 * length(root.xz) + .16 * root.x;
     float phase = (distanceToFront - wave.x) / (wave.w > 0. ? 10. : 17.);
     float crest = 1. - smoothstep(.0, 1., abs(phase));
@@ -92,15 +108,61 @@ void main() {
     surface.y += 1.9 * shine;
     // Rotate each pair rigidly around its attachment, in the vertical
     // plane of its bough. A smaller return stroke lets the tips settle.
-    vec2 radial = root.xz / max(.001, length(root.xz));
     float angle = wave.z * (crest - .36 * echo);
     vec3 d = p.xyz - root;
-    float along = dot(d.xz,radial);
-    float c = cos(angle), s = sin(angle);
-    p.xz += radial * ((c - 1.) * along - s * d.y);
-    p.y += s * along + (c - 1.) * d.y;
+    if (wave.w == 2.) {
+      // The centre yields into the tree; neighbouring tips fan out from
+      // the contact in screen space. Both crossed cards turn as one rigid
+      // shoot about their common base (Cayley rotation, half-angle vector).
+      vec3 push = normalize(vec3(offset, -3.));
+      angle *= 1. - smoothstep(5., 35., distanceToFront);
+      vec3 turn = .5 * angle * cross(normalize(shoot[1].xyz), push);
+      p.xyz += 2. * cross(turn, d + cross(turn,d)) / (1. + dot(turn,turn));
+    } else {
+      vec2 radial = root.xz / max(.001, length(root.xz));
+      float along = dot(d.xz,radial);
+      float c = cos(angle), s = sin(angle);
+      p.xz += radial * ((c - 1.) * along - s * d.y);
+      p.y += s * along + (c - 1.) * d.y;
+    }
   }
-  texcoord = uv;
+  // fitCanopy applies axis-aligned scale and lift. Reject lower tiers
+  // before the full world transform and all contact calculations.
+  if (socket.w > 0. && modelMatrix[1].y * p.y + modelMatrix[3].y > socket.y - 2. * socket.w) {
+    vec4 world = modelMatrix * p;
+    vec3 q = (world.xyz - socket.xyz) / socket.w;
+    float seat = 1. - smoothstep(${seatY}, ${seatY} + 2.3 * socket.w, socket.y);
+    float pressure = mix(seat, 1., smoothstep(-.25, .65, q.y));
+    if (pressure > 0.) {
+      // Fold lateral sprays beneath the lip. The leader enters the
+      // tapered bore instead. Start slowing before contact, so even long
+      // terminal needles stop inside the ferrule without a hard cut.
+      vec3 base = (modelMatrix * shoot[3]).xyz - socket.xyz;
+      float fringe = smoothstep(.23, .68, length(base.xz) / socket.w);
+      float rise = max(0., q.y + .38);
+      float room = mix(1.09, .95, fringe);
+      vec3 squeezed = q;
+      squeezed.y -= rise * rise / (rise + room);
+      float throat = smoothstep(-1.68 + .7 * fringe, .06, squeezed.y);
+      float radius = mix(.43, 1.75, fringe) - .22 * max(squeezed.y, 0.);
+      float squeeze = radius * inversesqrt(radius * radius + dot(q.xz,q.xz));
+      squeezed.xz *= mix(1., squeeze, throat);
+      q = mix(q, squeezed, pressure);
+      world.xyz = socket.xyz + socket.w * q;
+      // Shade the packed centre, with a warm bounce on exposed tips just
+      // below the gold lip. Keep the snow line fixed on the moving needles.
+      float spread = length(q.xz);
+      float occlusion = seat * smoothstep(-1.66, -.03, q.y)
+                       * (1. - smoothstep(.35, 1.3, spread));
+      surface.z = seat * (1. - smoothstep(.0, 1.15, length(vec2(spread - .66, q.y + .18))));
+      lightColor *= 1. - .51 * occlusion;
+      surface.y *= 1. - .67 * occlusion;
+      if (contactRange > 0.) contactPoint = (contactProjection * world).xyz;
+      gl_Position = projectionMatrix * viewMatrix * world;
+      return;
+    }
+  }
+  if (contactRange > 0.) contactPoint = (contactProjection * (modelMatrix * p)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * p;
 }`
 
@@ -109,9 +171,17 @@ uniform sampler2D pineMap;
 uniform bool depthSample;
 uniform vec3 snow;
 uniform float accumulation;
+uniform highp sampler2D contactDepth;
+uniform float contactRange;
+varying vec3 contactPoint;
 varying vec3 lightColor;
-varying vec2 surface;
+varying vec3 surface;
 varying vec2 texcoord;
+float contact(vec2 delta) {
+  float caster = texture2D(contactDepth, contactPoint.xy + delta).r;
+  float gap = (contactPoint.z - caster) * contactRange;
+  return smoothstep(.08, .68, gap) * (1. - smoothstep(4., 9., gap));
+}
 void main() {
   vec4 needle = texture2D(pineMap, texcoord);
   if (needle.a < .26) discard;
@@ -119,7 +189,19 @@ void main() {
   float level = surface.x + .72 * accumulation;
   float cap = smoothstep(1.14,1.46,level) * min(1., accumulation * 4.);
   vec3 ice = snow * (.11 + .33 * surface.y + .23 * detail + .18 * cap);
-  gl_FragColor = vec4(mix(lightColor * detail, ice, cap),1.);
+  vec3 bounce = vec3(.135,.082,.01) * surface.z;
+  gl_FragColor = vec4(mix(lightColor * detail, ice, cap) + bounce,1.);
+  #ifdef ORNAMENT_CONTACT
+  if (contactRange > 0. && !depthSample) {
+    // Four rotated taps, each with its own depth falloff. Never blur raw
+    // depth against empty space or project a solid spot deep into the tree.
+    vec2 texel = 1. / vec2(textureSize(contactDepth, 0));
+    vec2 a = vec2(1.25, .5) * texel;
+    vec2 b = vec2(-.5, 1.25) * texel;
+    float shadow = .25 * (contact(a) + contact(-a) + contact(b) + contact(-b));
+    gl_FragColor.rgb *= 1. - vec3(.51, .45, .35) * shadow;
+  }
+  #endif
   #include <colorspace_fragment>
   // Encode the frontmost visible shoot depth only for picking. Alpha zero
   // is reserved for transparent gaps in the actual needle texture.

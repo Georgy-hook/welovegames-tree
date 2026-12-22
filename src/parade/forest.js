@@ -210,7 +210,8 @@ function juggle(s) {
       visible,
     )
   })
-  s.cue('bells', 0.41)
+  // Second ball meets the hand at the end of its first flight.
+  s.cue('bells', 0.22 + (0.47 * (1 / 3 + 0.93)) / 3)
 }
 
 function mail(s) {
@@ -272,7 +273,7 @@ function tower(s) {
     // Allow the next box to seat on the lid, covering only the ribbon.
     base = rest - d * (i === 1 ? 0.325 : 0.263)
   }
-  s.cue('bells', 0.54)
+  s.cue('bells', 0.224 + 2 * 0.105) // The last parcel lands.
 }
 
 function skate(s, x, phase, { ground = s.floor, width = s.size, lean = 0, lift = 0 } = {}) {
@@ -409,7 +410,7 @@ function hide(s) {
   const d = 1.22 * width
   s.ground?.('snowman', stop, floor, 0.655 * width, 0, alpha)
   s.prop('snowman', 'snow-friend', stop - 0.017 * d * peek, floor - 0.468 * d, d, -2 * peek, alpha)
-  s.cue('warm', 0.52)
+  s.cue('warm', (0.263 + 0.485) / 2) // First peek towards the tree.
 }
 
 function lantern(s) {

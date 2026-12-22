@@ -213,7 +213,8 @@ export function createGameServer({
   app.get('/healthz', (req, res) => res.json({ ok: true }))
   const immutable = { immutable: true, maxAge: '1y' }
   const publicCache = { maxAge: '15m' }
-  const precompressed = /^\/(assets\/[\w.-]+\.(?:js|css)|parade\/[\w.-]+\.glb|music\/gramophone\.glb)$/
+  const precompressed =
+    /^\/(assets\/[\w.-]+\.(?:js|css)|parade\/[\w.-]+\.glb|music\/gramophone\.glb|tree\/(?:baubles(?:-small)?|toppers)\.glb)$/
   app.get(precompressed, (req, res, next) => {
     res.vary('Accept-Encoding')
     if (req.headers.range) return next()

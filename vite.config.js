@@ -25,7 +25,12 @@ export default defineConfig(({ mode }) => {
           for (const name of await readdir(join(dir, 'parade'))) {
             if (/^[\w.-]+\.glb$/.test(name)) files.push(join('parade', name))
           }
-          files.push(join('music', 'gramophone.glb'))
+          files.push(
+            join('music', 'gramophone.glb'),
+            join('tree', 'baubles.glb'),
+            join('tree', 'baubles-small.glb'),
+            join('tree', 'toppers.glb'),
+          )
           await Promise.all(
             files.map(async (name) => {
               const path = join(dir, name)

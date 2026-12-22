@@ -1,0 +1,80 @@
+import { DepthTexture, Matrix4, MeshBasicMaterial, OrthographicCamera, WebGLRenderTarget } from 'three'
+
+// Cache the depth of the glass, not a picture of the tree. Moving shoots
+// sample it at their current positions, without rerendering the casters.
+export function createContact(renderer, scene, fir) {
+  const camera = new OrthographicCamera(-50, 50, 62.5, -62.5, 1, 201)
+  camera.position.set(-25, 90, 100)
+  camera.lookAt(0, 50, 0)
+  camera.updateMatrixWorld()
+  const projection = new Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5)
+  projection.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse)
+  const uniforms = {
+    contactProjection: { value: projection },
+    contactRange: { value: 0 },
+    contactDepth: { value: null },
+  }
+  let target,
+    depthOnly,
+    disabled = false
+
+  function dispose() {
+    disabled = true
+    uniforms.contactRange.value = 0
+    uniforms.contactDepth.value = null
+    target?.dispose()
+    depthOnly?.dispose()
+  }
+
+  function update(group) {
+    const material = fir.leavesMesh.material
+    if (disabled || !material.uniforms) return
+    if (material.uniforms.contactDepth !== uniforms.contactDepth) {
+      Object.assign(material.uniforms, uniforms)
+      // The tree may already have drawn its first frame before the depth
+      // sample arrives. Request a program with the new uniform bindings.
+      material.defines.ORNAMENT_CONTACT = 1
+      material.needsUpdate = true
+    }
+    uniforms.contactRange.value = 0
+    if (!group?.visible) return
+    let casts = false
+    group.traverseVisible((mesh) => {
+      if (mesh.isInstancedMesh && mesh.count > 0) casts = true
+    })
+    if (!casts) return
+
+    const hidden = []
+    const previous = renderer.getRenderTarget()
+    const override = scene.overrideMaterial
+    try {
+      // Isolate only this group, including when nested in a decorations
+      // group. Preserve hidden decals, pick proxies and other scene state.
+      for (let node = group; node !== scene; node = node.parent) {
+        if (!node.parent || !node.visible) return
+        for (const sibling of node.parent.children) {
+          if (sibling === node || !sibling.visible) continue
+          sibling.visible = false
+          hidden.push(sibling)
+        }
+      }
+      target ??= new WebGLRenderTarget(400, 500, { depthTexture: new DepthTexture(400, 500) })
+      depthOnly ??= new MeshBasicMaterial({ colorWrite: false })
+      scene.overrideMaterial = depthOnly
+      renderer.setRenderTarget(target)
+      if (!renderer.autoClear || !renderer.autoClearDepth) renderer.clearDepth()
+      renderer.render(scene, camera)
+      uniforms.contactDepth.value = target.depthTexture
+      uniforms.contactRange.value = camera.far - camera.near
+    } catch (error) {
+      // Failed optional depth rendering must not take down the tree.
+      dispose()
+      console.warn('Ornament shadows unavailable', error)
+    } finally {
+      renderer.setRenderTarget(previous)
+      scene.overrideMaterial = override
+      for (const node of hidden) node.visible = true
+    }
+  }
+  return { update, dispose }
+}

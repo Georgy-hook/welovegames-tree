@@ -1,0 +1,82 @@
+import { depthAt, hookPixel } from './support.js'
+
+// World units in the same 80 x 100 orthographic frame as the fir.
+// The open end of the sleeve nests just below the snowy ring of side shoots.
+export const seatY = 83.35
+export const topperHeight = (name) => (name === 'community' ? 15.1 : 13.95)
+
+// The shop icons already include their own wire and cap. Use the original
+// motifs on the actual glass so a red bauble doesn't contain a second ball.
+const motifs = new Map([
+  ['toy1', '/art/snow.webp'],
+  ['toy2', '/tree/star.webp'],
+  ['toy3', '/art/bell.webp'],
+  ['toy8', '/art/moon.webp'],
+])
+export const motif = (entry) => motifs.get(entry?.key) ?? entry?.image
+
+// Keep the full metalwork in close-up. Hysteresis prevents fetching or
+// swapping back and forth when a feed moves the zoom boundary by one pixel.
+export function detailLibrary(config, cssHeight, previous) {
+  if (!config?.items.length) return null
+  const diameter = cssHeight * config.diameter * 0.008
+  return config.items.length >= 60 && diameter && diameter < (previous === 'baubles-small' ? 21 : 18)
+    ? 'baubles-small'
+    : 'baubles'
+}
+
+export function followMount(toy, now) {
+  if (!toy.from) return toy.mount
+  const t = Math.max(0, (now - toy.start) / 480)
+  if (t === 0) return toy.from
+  if (t >= 1) {
+    toy.from = null
+    return toy.mount
+  }
+  const a = toy.from,
+    b = toy.mount
+  const mix = (k) => b[k] + (a[k] - b[k]) * (1 - t) ** 2
+  return { x: mix('x'), y: mix('y'), z: mix('z'), pin: mix('pin'), size: mix('size') }
+}
+
+// The alpha channel of the picking pass stores world Z. A single foreground
+// needle can be many units in front of the supporting branch. Sample a disc
+// around the belly to clear the foliage without pulling the eye off its twig.
+export function mounting(map, point, diameter) {
+  const size = diameter * 0.8 * (point.scale ?? 1)
+  const x = (point.x - 0.5) * 80
+  const y = (1 - point.y) * 100 + size / 2
+  const { x: u, y: v, side: step } = hookPixel(map, point, diameter)
+  const hook = depthAt(map, u, v)
+  const front = []
+  for (let j = -4; j <= 4; j++) {
+    for (let i = -4; i <= 4; i++) {
+      if (i * i + j * j > 17) continue
+      const d = depthAt(map, u + Math.round(step * i * 0.09), v + Math.round(step * (0.56 + j * 0.09)))
+      if (d) front.push(d)
+    }
+  }
+  front.sort((a, b) => a - b)
+  const skin = front[Math.floor(front.length * 0.9)] ?? hook
+  const depth = (byte) => (byte ? (byte / 255 - 0.5) * 88 : 0)
+  const pin = depth(hook || skin)
+  const z = Math.max(pin - 0.045 * size, depth(skin) - size * 0.065)
+  return { x, y, z, pin, size }
+}
+
+// Only the first part of the movement lowers the sleeve. The short, damped
+// return swings around the seated socket, never around the star's centre.
+export function insertion(elapsed, name) {
+  const h = topperHeight(name)
+  const t = Math.min(1, Math.max(0, elapsed / 640))
+  const down = Math.max(0, 1 - t / 0.62)
+  const lift = 5.85 * down * down * (3 - 2 * down)
+  const bounce = Math.sin(t * Math.PI * 3) * (1 - t) ** 2
+  return {
+    height: h - lift * 0.98,
+    y: seatY + lift,
+    twist: -0.75 * down * down + 0.52 * bounce,
+    lean: 0.095 * bounce,
+    moving: t < 1,
+  }
+}

@@ -6,7 +6,7 @@ import { anchor, reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
 import { hud, meter } from './session'
 import TopperPicker from './tree/TopperPicker'
-import { Topper, Overhang, useCanopy } from './tree/Canopy'
+import { Topper, useCanopy } from './tree/Canopy'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
@@ -97,6 +97,29 @@ function Scene({ ctx }) {
   const choosing = own && !selected && !!topperChoice
   const topper = (choosing ? topperChoice : tree.topper) || 'gold'
   const { surface, capture, mounted, locate } = useCanopy(model, positions, diameter)
+  const fitted = useMemo(
+    () =>
+      mounted.map(({ item, point }) => ({
+        id: item.id,
+        shape: item.shape || 'classic',
+        entry: lookup(item),
+        point,
+      })),
+    [mounted, lookup],
+  )
+  const ghost = useMemo(
+    () => preview && { id: 'preview', point: locate(preview), shape, entry: lookup(selected) },
+    [preview?.x, preview?.y, preview?.scale, locate, shape, lookup, selected],
+  )
+  const decorations = useMemo(
+    () => ({
+      topper: shared && !guest ? 'community' : topper,
+      items: ghost ? [...fitted, ghost] : fitted,
+      diameter,
+      surface,
+    }),
+    [shared, guest, topper, fitted, ghost, diameter, surface],
+  )
   const ornaments = useMemo(
     () =>
       mounted.map(({ item: i, point }) => {
@@ -111,12 +134,7 @@ function Scene({ ctx }) {
             if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
           },
         }
-        const bauble = (
-          <>
-            <Bauble entry={e} shape={i.shape} />
-            <Overhang surface={surface} point={point} diameter={diameter} />
-          </>
-        )
+        const bauble = <Bauble entry={e} shape={i.shape} />
         return own && !selected ? (
           <button
             {...attrs}
@@ -136,7 +154,7 @@ function Scene({ ctx }) {
           </span>
         )
       }),
-    [mounted, surface, lookup, diameter, own, !!selected],
+    [mounted, lookup, diameter, own, !!selected],
   )
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
@@ -294,7 +312,14 @@ function Scene({ ctx }) {
       >
         <div className="plant" {...touch} ref={ref} onClick={pickNearby} style={style}>
           <div className="ground" />
-          <Tree tree={tree} day={day} model={model} snow={snow} onSurface={capture} />
+          <Tree
+            tree={tree}
+            day={day}
+            model={model}
+            snow={snow}
+            onSurface={capture}
+            decorations={decorations}
+          />
           <Topper
             surface={surface}
             shared={shared && !guest}
@@ -335,8 +360,9 @@ function Scene({ ctx }) {
               />
               <div
                 className="hanging preview"
+                data-ornament="preview"
                 data-shape={shape}
-                style={styleFor(locate(preview), diameter)}
+                style={styleFor(ghost.point, diameter)}
               >
                 <Bauble key={shape} entry={lookup(selected)} shape={shape} />
               </div>

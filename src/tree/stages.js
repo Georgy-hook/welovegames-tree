@@ -7,6 +7,15 @@ export const stages = [
   { from: 1760, ru: 'До небес', en: 'Sky high' },
 ]
 
+// Grow in log-height space. Scale the fitted viewport itself so a narrow
+// phone and the preview panel show the same six sizes as the main camera.
+export function growthScale(height) {
+  const start = stages[0].from
+  const stop = stages.at(-1).from
+  const u = Math.log(Math.min(stop, Math.max(start, height || start)) / start) / Math.log(stop / start)
+  return 0.68 + 0.32 * u * (1.42 - 0.42 * u)
+}
+
 export function stageFor(height) {
   const index = Math.max(
     0,

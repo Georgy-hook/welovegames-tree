@@ -52,13 +52,18 @@ function support(map, x, y) {
   return neighbours >= 2
 }
 
+// Use the very same rounding for the search and the final eyelet. Converting
+// to world Y and back can round a pixel on a needle down into empty space.
+export function hookPixel(map, point, diameter) {
+  const side = diameter * 0.01 * map.width * (point.scale ?? 1)
+  return { side, x: Math.floor(point.x * map.width), y: Math.floor(point.y * map.height - side / 2) }
+}
+
 // Keep saved branches and multiplayer coordinates stable. Only bridge gaps
 // between theoretical perches and real needles, and never move onto a neighbour.
 export function attach(map, point, diameter, occupied) {
   if (!map) return point
-  const side = diameter * 0.01 * map.width * (point.scale ?? 1)
-  const x = Math.floor(point.x * map.width)
-  const y = Math.floor(point.y * map.height - side / 2)
+  const { side, x, y } = hookPixel(map, point, diameter)
   if (support(map, x, y)) return point
   let best = Infinity,
     match

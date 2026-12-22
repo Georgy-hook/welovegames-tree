@@ -2,6 +2,7 @@ import { motionAllowed } from '../motion.js'
 import { branchCapacity as capacity, growthFrame } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
+import { createFittings } from './fittings.js'
 import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
@@ -212,6 +213,7 @@ export class WinterFir extends Tree {
           // Each canvas owns a GPU texture but shares the decoded image.
           pineMap: { value: getLeafTexture()?.clone() },
           wave: { value: new THREE.Vector4(0, 0, 0, 0) },
+          socket: { value: new THREE.Vector4() },
           glint: { value: new THREE.Color() },
           touchPoint: { value: new THREE.Vector2() },
           depthSample: { value: false },
@@ -379,9 +381,11 @@ export function createView(canvas, context, onError, onReady, onSurface) {
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
   camera.position.z = 120
   const fir = new WinterFir()
-  const sunlight = new THREE.DirectionalLight(0xffdec3, 2.4)
+  const sunlight = new THREE.DirectionalLight(0xffe6cb, 3.2)
   sunlight.position.set(-5, 6, 4)
-  scene.add(fir, sunlight, new THREE.AmbientLight(0xffeeff, 1))
+  const rim = new THREE.DirectionalLight(0xccdbff, 3.3)
+  rim.position.set(1, 2, -3)
+  scene.add(fir, sunlight, rim, new THREE.HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
   let frame,
     lastHeight,
     disposed = false
@@ -408,6 +412,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       uniforms.depthSample.value = true
       uniforms.wave.value.setScalar(0)
       fir.branchesMesh.visible = false
+      fittings.group.visible = false
       renderer.render(scene, pickingCamera)
       renderer
         .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
@@ -420,6 +425,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
         })
     } finally {
       fir.branchesMesh.visible = true
+      fittings.group.visible = true
       uniforms.depthSample.value = false
       uniforms.wave.value.copy(wave)
       renderer.setRenderTarget(null)
@@ -437,6 +443,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
   // and a newer model always starts from the last committed geometry.
   const plant = canvas.closest('.plant')
   const portrait = !!canvas.closest('.fir-portrait')
+  const fittings = createFittings(renderer, scene, fir, canvas.parentElement.parentElement, schedule)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -448,12 +455,14 @@ export function createView(canvas, context, onError, onReady, onSurface) {
   }
 
   function schedule() {
-    cancelAnimationFrame(frame)
-    if (!disposed && !document.hidden) frame = requestAnimationFrame(step)
+    if (loaded && !disposed && !document.hidden && !frame) frame = requestAnimationFrame(step)
   }
 
+  let lastPose = -Infinity,
+    animating = false
   function step(now) {
-    if (disposed || document.hidden) return
+    frame = null
+    if (disposed || document.hidden || !loaded || (!pending && !fir.prior)) return
     try {
       if (pending) {
         const ongoing = transition
@@ -461,7 +470,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
         const previous = fir.prior
         const [seed, model, day] = pending
         fir.build(...pending)
-        needsSurface = !!onSurface
+        needsSurface ||= !!onSurface && model !== previous
         pending = null
         const changed = !previous || previous.seed !== seed || previous.profile !== model.profile
         const heightChange = changed ? 0 : model.height - previous.height
@@ -495,7 +504,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       if (effect) {
         effect.start ??= now
         const elapsed = now - effect.start
-        if (elapsed >= effect.duration || !motionAllowed()) {
+        if (elapsed >= effect.duration || !motionAllowed() || effect.signal?.aborted) {
           settle()
         } else {
           // Limit the full-resolution pass, particularly on high-DPI phones.
@@ -513,11 +522,22 @@ export function createView(canvas, context, onError, onReady, onSurface) {
           const { wave, glint } = fir.leavesMesh.material.uniforms
           glint.value.setHex(effect.color)
           const strength = Math.min(1, (1 - t) * (effect.tap ? 1.5 : 6))
-          const front = effect.tap ? t * 38 : (effect.reverse ? 1 - t : t) * 124 - 10
-          wave.value.set(front, strength * effect.power, strength * effect.flex, effect.tap ? 1 : 0)
+          const front = effect.tap ? t * (effect.cue ? 51 : 38) : (effect.reverse ? 1 - t : t) * 124 - 10
+          wave.value.set(
+            front,
+            strength * effect.power,
+            strength * effect.flex,
+            effect.cue ? 2 : effect.tap ? 1 : 0,
+          )
           frame = requestAnimationFrame(step)
         }
+      } else if (animating && now - lastPose < 1000 / 30 - 1) {
+        schedule()
+        return
       }
+      lastPose = now
+      animating = fittings.update(now, fir.leavesMesh.material.uniforms, dayMode)
+      if (animating) schedule()
       const first = !lastHeight
       redraw(true)
       if (needsSurface && !effect?.grow) readSurface()
@@ -554,24 +574,54 @@ export function createView(canvas, context, onError, onReady, onSurface) {
     schedule()
   }
 
+  function reactToScene(event) {
+    const cue = event.detail
+    if (!cue || cue.signal?.aborted || !motionAllowed() || !fir.prior || pending || transition?.grow)
+      return
+    const { x, y, power, kind, color, signal } = cue
+    if (![x, y, power].every(Number.isFinite)) return
+    fir.leavesMesh.material.uniforms.touchPoint.value.set((x - 0.5) * 80, (1 - y) * 100)
+    const impulse = { paw: 0.28, snow: 0.23, gust: 0.32, shine: 0.055 }
+    transition = {
+      tap: true,
+      cue: true,
+      signal,
+      duration: kind === 'paw' ? 630 : 840,
+      power: power * (kind === 'shine' ? 1.15 : 0.74),
+      flex: (impulse[kind] ?? 0.15) * power,
+      color,
+    }
+    schedule()
+  }
+
   function visibility() {
     cancelAnimationFrame(frame)
+    frame = null
     if (document.hidden) {
       // No offscreen draws. Settle on the first visible frame.
       if (transition) transition.duration = 0
       clearTimeout(resizeTimer)
-    } else if (loaded && (transition || pending)) schedule()
-    else if (fir.prior) redraw(false)
+    } else if (loaded && (transition || pending || fir.prior)) {
+      fittings.detail(canvas.clientHeight)
+      resizeTimer = setTimeout(() => {
+        if (!disposed && !document.hidden && fir.prior) redraw(false)
+      }, 100)
+      schedule()
+    }
   }
   document.addEventListener('visibilitychange', visibility)
   plant?.addEventListener('click', ripple)
+  plant?.addEventListener('fir-cue', reactToScene)
   // CSS animates the camera over multiple frames. Let the existing texture
   // scale during the transition and reallocate the GL buffer once it settles.
   let resizeTimer
   const observer = new ResizeObserver(() => {
     clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
-      if (!disposed && !document.hidden) redraw(false)
+      if (!disposed && !document.hidden) {
+        fittings.detail(canvas.clientHeight)
+        redraw(false)
+      }
     }, 100)
   })
   function redraw(force) {
@@ -586,6 +636,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
   }
 
   return {
+    decorate: fittings.decorate,
     render(seed, model, day, amount) {
       pending = [seed, model, day, amount]
       if (loaded) schedule()
@@ -594,6 +645,8 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', visibility)
       plant?.removeEventListener('click', ripple)
+      plant?.removeEventListener('fir-cue', reactToScene)
+      fittings.dispose()
       observer.disconnect()
       clearTimeout(resizeTimer)
       disposed = true

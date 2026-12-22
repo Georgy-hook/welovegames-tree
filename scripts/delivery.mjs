@@ -14,7 +14,13 @@ try {
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
   for (const name of ['airmail', 'flamingo', 'georgy', 'keeper'])
     assert.ok(models.includes(name + '.glb'), name)
-  const modelPaths = [...models.map((name) => 'parade/' + name), 'music/gramophone.glb']
+  const modelPaths = [
+    ...models.map((name) => 'parade/' + name),
+    'music/gramophone.glb',
+    'tree/baubles.glb',
+    'tree/baubles-small.glb',
+    'tree/toppers.glb',
+  ]
   const paths = [...files.map((name) => 'assets/' + name), ...modelPaths]
   for (const name of paths) {
     const model = name.endsWith('.glb')
