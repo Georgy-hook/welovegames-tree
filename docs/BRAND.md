@@ -1,4 +1,8 @@
-# Логотип WELOVEGAMES
+# WELOVEYOLKI
+
+Название игры одинаковое на русском и английском языках. Во всех интерфейсах оно пишется прописными буквами — WELOVEYOLKI.
+
+## Логотип канала WELOVEGAMES
 
 На [канале WELOVEGAMES в Twitch](https://www.twitch.tv/welovegames) аватар изображает белое сердце на красном фоне. Его образуют рука и геймпад с крестовиной и четырьмя кнопками. [Исходный PNG на CDN Twitch](https://static-cdn.jtvnw.net/jtv_user_pictures/welovegames-profile_image-15afef2e74a108da-300x300.png) имеет размер 300 × 300 пикселей. Для шапки игры выбран этот вариант без перерисовки и перекрашивания.
 

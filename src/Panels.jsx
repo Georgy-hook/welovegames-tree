@@ -330,7 +330,7 @@ export function About({ ctx: { t, open } }) {
       </button>
       <h3 className="row">
         <img alt="" src="/welovegames.png" width="36" height="36" />
-        <span>{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</span>
+        <span>WELOVEYOLKI</span>
       </h3>
       <p>
         {t(

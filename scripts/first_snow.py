@@ -336,7 +336,7 @@ def finish():
     run([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-loglevel', 'error',
          '-f', 'f32le', '-ar', str(RATE), '-ac', '2', '-i', 'pipe:0', '-c:a', 'libmp3lame',
          '-b:a', '128k', '-metadata', 'title=Первый снег / First Snow',
-         '-metadata', 'album=Ёлки чата · WELOVEGAMES', '-y', str(output)],
+         '-metadata', 'album=WELOVEYOLKI · WELOVEGAMES', '-y', str(output)],
         input=mix.T.tobytes(), check=True)
 
 

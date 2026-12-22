@@ -199,7 +199,6 @@ export default function App() {
   }
   useEffect(() => {
     document.documentElement.lang = lang
-    document.title = t('Ёлки чата', 'Chat Trees') + ' · WELOVEGAMES'
   }, [lang])
   useEffect(() => {
     const key = (e) => {
@@ -265,7 +264,7 @@ export default function App() {
       <main className={'game loading ' + lighting}>
         <div className="loading-panel">
           <img alt="" src={hud('fir-icon')} />
-          <h1>{t('Ёлки чата', 'Chat Trees')}</h1>
+          <h1>WELOVEYOLKI</h1>
           <p role={status === 'failed' || status === 'rate' ? 'alert' : 'status'}>{message}</p>
           {status !== 'loading' && <RetryButton due={retryAt} retry={retry} t={t} />}
         </div>
@@ -434,7 +433,7 @@ export default function App() {
       <Scenery day={day} />
       {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
-      <h1 className="sr-only">{t('Ёлки чата', 'Chat Trees')} · WELOVEGAMES</h1>
+      <h1 className="sr-only">WELOVEYOLKI</h1>
       <Scene ctx={{ ...ctx, screening, open, choose, selected: activeItem || null }} />
       <Parade
         mode={paradeMode}

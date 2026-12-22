@@ -13,7 +13,7 @@ const extras = await Promise.race([
 ]).finally(() => clearTimeout(timer))
 const game = createGameServer({ dbPath: process.env.DB_PATH, extras })
 game.server.listen(port, process.env.HOST || '127.0.0.1', () =>
-  console.log('WELOVEGAMES http://localhost:' + game.server.address().port),
+  console.log('WELOVEYOLKI http://localhost:' + game.server.address().port),
 )
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, async () => {
