@@ -14,6 +14,14 @@
   .game .menulist button svg {
     color: ButtonText;
   }
+  .game .shop-reward-badge {
+    forced-color-adjust: none;
+    color: Canvas;
+    background: CanvasText;
+    border-color: Canvas;
+    box-shadow: none;
+    text-shadow: none;
+  }
   .game :is(.wg-pad-switch, .motion-switch) i::after {
     forced-color-adjust: none;
     background: ButtonText;

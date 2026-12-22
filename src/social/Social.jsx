@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect, useCallback, memo } from 'react'
 import { ArrowLeft, ChevronRight, Check } from 'lucide-react'
-import { Art, Avatar, Genes, Lookup, Timer, Mini, useServerTime } from './Common'
+import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
+import { useServerTime } from '../Clock'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
 import { stacks, priority, frameShape } from '../collection'

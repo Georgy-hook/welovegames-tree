@@ -1,33 +1,105 @@
 import React, { useEffect, useState } from 'react'
+import { HOURLY_COINS } from '../shared/draw.mjs'
 import { hud, clock } from './session'
 
-// Timers are throttled in hidden tabs and suspended in the bfcache. Re-read
-// the clock on resume and schedule the next visible boundary, avoiding drift.
+// A hidden tab or a page in the back-forward cache can miss a whole hour.
+// On resume, read the current time and only schedule the next visible change.
+function watchClock(update) {
+  let timer
+  function sync() {
+    clearTimeout(timer)
+    if (document.hidden) return
+    const delay = update(Date.now())
+    if (delay > 0) timer = setTimeout(sync, delay)
+  }
+  sync()
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('pageshow', sync)
+  window.addEventListener('focus', sync)
+  return () => {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', sync)
+    window.removeEventListener('pageshow', sync)
+    window.removeEventListener('focus', sync)
+  }
+}
+
 export function useClock(due) {
   const [now, tick] = useState(Date.now)
-  useEffect(() => {
-    let timer
-    function sync() {
-      clearTimeout(timer)
-      if (document.hidden) return
-      const time = Date.now()
-      tick(time)
-      if (due === undefined) timer = setTimeout(sync, 60000 - (time % 60000) + 5)
-      else if (due > time) timer = setTimeout(sync, ((due - time - 1) % 1000) + 2)
-    }
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    window.addEventListener('pageshow', sync)
-    window.addEventListener('focus', sync)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', sync)
-      window.removeEventListener('pageshow', sync)
-      window.removeEventListener('focus', sync)
-    }
-  }, [due])
+  useEffect(
+    () =>
+      watchClock((time) => {
+        tick(time)
+        if (due === undefined) return 60000 - (time % 60000) + 5
+        if (due > time) return ((due - time - 1) % 1000) + 2
+      }),
+    [due],
+  )
   return now
 }
+
+// Only visible countdowns need a tick every second. A badge can sleep until
+// the first deadline, then pick the next one from the latest server state.
+export function useServerTime(offset = 0, deadlines) {
+  const [, wake] = useState(0)
+  const now = Date.now() + offset
+  const next = Math.min(...deadlines.filter((time) => time > now))
+  useEffect(() => {
+    if (!Number.isFinite(next)) return
+    return watchClock((time) => {
+      const left = next - offset - time
+      if (left > 0) return left + 1
+      wake((n) => n + 1)
+    })
+  }, [next, offset])
+  return now
+}
+
+export function ShopButton({ ctx, preload }) {
+  const { me, clockOffset, status, t, open } = ctx
+  const { coinsAt = 0, lotteryAt = 0 } = me
+  const now = useServerTime(clockOffset, [coinsAt, lotteryAt])
+  const coins = status === 'online' && coinsAt <= now
+  const ticket = status === 'online' && lotteryAt <= now
+  const count = Number(coins) + Number(ticket)
+  const hint =
+    coins && ticket
+      ? t(
+          `Заберите ${HOURLY_COINS} монет и откройте бесплатный лотерейный билет`,
+          `Claim ${HOURLY_COINS} coins and open a free lottery ticket`,
+        )
+      : coins
+        ? t(`Заберите ${HOURLY_COINS} монет бесплатно`, `Claim ${HOURLY_COINS} free coins`)
+        : ticket
+          ? t('Откройте бесплатный лотерейный билет', 'Open a free lottery ticket')
+          : undefined
+  const label = t('Магазин', 'Shop')
+  return (
+    <button
+      className="btn market"
+      onPointerEnter={preload}
+      onFocus={preload}
+      onClick={() => open('shop')}
+      aria-label={label}
+      aria-description={hint}
+      title={hint}
+    >
+      <img alt="" src={hud('shop')} />
+      <span>{label}</span>
+      {count > 0 && (
+        <b
+          key={count}
+          className="shop-reward-badge"
+          data-ready={coins && ticket ? 'both' : coins ? 'coins' : 'lottery'}
+          aria-hidden="true"
+        >
+          {count}
+        </b>
+      )}
+    </button>
+  )
+}
+
 export function RetryButton({ due, retry, t }) {
   const now = useClock(due)
   return (

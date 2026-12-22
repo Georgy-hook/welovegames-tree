@@ -74,20 +74,6 @@ export function Genes({ tree, t }) {
   )
 }
 
-// Use the same server clock as the hourly reward. Only the visible countdown
-// needs one update per second. Parent views wake at the next state transition.
-export function useServerTime(offset, deadlines) {
-  const [, wake] = useState(0)
-  const now = Date.now() + offset
-  const next = Math.min(...deadlines.filter((time) => time > now))
-  useEffect(() => {
-    if (!Number.isFinite(next)) return
-    const id = setTimeout(() => wake((n) => n + 1), Math.max(1, next - offset - Date.now()))
-    return () => clearTimeout(id)
-  }, [next, offset])
-  return now
-}
-
 export function Timer({ until, offset }) {
   const [, wake] = useState(0)
   const left = Math.max(0, Math.ceil((until - Date.now() - offset) / 1000))

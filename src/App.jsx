@@ -20,7 +20,7 @@ import TreeInfo from './tree/TreeInfo'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
-import { Hourly, LocalTime, RetryButton } from './Clock'
+import { Hourly, LocalTime, RetryButton, ShopButton } from './Clock'
 import './winter.css'
 import MusicButton from './music/MusicButton'
 import { useVirtualPad } from './games/PadSwitch'
@@ -474,16 +474,7 @@ export default function App() {
             <Coins value={me.coins} />
             <Plus size={19} />
           </button>
-          <button
-            className="btn market"
-            onPointerEnter={Shop.preload}
-            onFocus={Shop.preload}
-            onClick={() => open('shop')}
-            aria-label={t('Магазин', 'Shop')}
-          >
-            <img alt="" src={hud('shop')} />
-            <span>{t('Магазин', 'Shop')}</span>
-          </button>
+          <ShopButton ctx={ctx} preload={Shop.preload} />
           <button
             className="glass avatar"
             aria-label={

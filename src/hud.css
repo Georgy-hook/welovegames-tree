@@ -289,7 +289,7 @@
   }
   .game .btn.market {
     min-height: 39px;
-    padding: 0 2px;
+    padding-left: 2px;
   }
   .game .market img {
     width: 37px;
