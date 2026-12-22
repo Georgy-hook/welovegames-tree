@@ -64,7 +64,7 @@
 .parade .parade-cast img[hidden] {
   display: none;
 }
-.parade .parade-cast img[data-actor='keeper'] {
+.parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy']) {
   object-fit: none;
 }
 .parade-cast img[data-actor='santa'] {

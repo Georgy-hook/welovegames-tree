@@ -12,7 +12,7 @@ try {
   const files = (await readdir('dist/assets')).filter((name) => /\.(js|css)$/.test(name))
   assert.ok(files.some((name) => name.endsWith('.js')) && files.some((name) => name.endsWith('.css')))
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
-  for (const name of ['airmail', 'flamingo', 'georgy', 'keeper'])
+  for (const name of ['airmail', 'flamingo', 'georgy', 'keeper', 'cloud'])
     assert.ok(models.includes(name + '.glb'), name)
   const modelPaths = [
     ...models.map((name) => 'parade/' + name),

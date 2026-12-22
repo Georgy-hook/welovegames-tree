@@ -10,6 +10,17 @@ const sprite = (id, actor, duration, ru, en, extra) => ({
 })
 const model = (id, actor, clip, duration, ru, en) => ({ id, actor, kind: '3d', clip, duration, ru, en })
 
+// Keep the gallery and the animation on the same revision even if the
+// previous snowman is still in the browser's static asset cache.
+export const snowFriend = '/art/snow-friend.webp?v=2'
+
+export function sceneCover({ id, kind, actor }) {
+  if (id === 'fox-hide') return snowFriend
+  if (kind !== '3d') return '/parade/' + actor + '/0.webp'
+  const updated = actor === 'keeper' || actor === 'georgy'
+  return '/parade/' + actor + '.webp' + (updated ? '?v=2' : '')
+}
+
 export const scenes = [
   sprite('santa-gift', 'santa', 8600, 'Подарок с неба', 'A gift from the sky'),
   sprite('cat-paw', 'cat', 8100, 'Котёнок и шарик', 'Kitten and bauble', { toy: true }),

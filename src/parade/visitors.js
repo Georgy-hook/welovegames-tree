@@ -1,4 +1,5 @@
-import { clamp, ease, mix, arc } from './math.js'
+import { ease, mix, arc } from './math.js'
+import { cloudFlight, georgyPoseAt } from './cloudFlight.js'
 
 export const visitors = {
   'keeper-hello': [],
@@ -40,29 +41,20 @@ function keeper(s) {
 }
 
 function georgy(s) {
-  const { id, p, time, floor, stop, prop, model } = s
-  const toast = id === 'georgy-toast'
-  const lookout = id === 'georgy-look'
-  const size = Math.min(294, s.size * 1.87, stop * 2.75, floor * 0.76)
-  const x = stop
-  const y = floor - size * 0.453
-  const alpha = ease(p / 0.135) * ease((1 - p) / 0.16)
-  const breath = Math.sin(time * 2.13)
-  s.ground?.('model', x - size * 0.01, floor, size * 0.285, 0, alpha)
-  if (toast) {
-    const t = clamp((p - 0.113) / 0.764)
-    const raise = ease(t / 0.34) * ease((1 - t) / 0.29)
-    model(x, y, size, t * 4, -0.18 * raise, 0.012 * breath - 0.045 * raise, 0, alpha)
+  const { clip, time, floor, prop } = s
+  const { x, y, width, altitude, opacity } = cloudFlight(s)
+  const { clipTime, yaw, pitch, roll, bank } = georgyPoseAt(clip, time)
+  const lift = Math.max(width * 0.13, floor - y - width * 0.455)
+  s.ground?.('cloud', x, floor, width * 0.49, lift, opacity * 0.57)
+  s.model(x, y, width, clipTime, yaw, pitch, roll, opacity, bank)
+  if (clip === 'Toast') {
     s.cue('warm', 0.412)
-  } else if (lookout) {
-    // Keep the head of the comet above the hat. Trail samples follow the
-    // exact same parabola, slowing into the apex before falling behind the fir.
-    const fly = (p - 0.11) / 0.61
-    const span = Math.min(1.48 * size, x + 0.44 * size)
-    const trail = (size * 0.134) / (2 * span)
-    const glance = clamp((fly - 0.015) / 0.96)
-    const turn = 0.28 * arc(glance * 2 - 1) - 0.125 * arc(glance * 2)
-    model(x, y, size, glance * 2.12, turn, -0.072 * arc(glance), 0, alpha)
+  } else if (clip === 'Look') {
+    // All four sparks fly along the same arc in the sky, including when
+    // the rider changes altitude. The eyes follow the brightest one.
+    const fly = (time - 1.05) / 5.5
+    const span = Math.min(1.11 * width, s.w * 0.244)
+    const trail = (width * 0.129) / (2 * span)
     for (let i = 3; i >= 0; i--) {
       const q = fly - trail * i
       if (q <= 0 || q >= 1) continue
@@ -70,27 +62,27 @@ function georgy(s) {
         'comet' + i,
         'top-gold',
         mix(x - span, x + span, q),
-        floor - size * (0.99 + 0.213 * arc(q)),
-        size * (0.147 - i * 0.036),
+        altitude - width * (0.372 + 0.287 * arc(q)),
+        width * (0.136 - i * 0.033),
         215 * q,
         ease(q / 0.12) * ease((1 - q) / 0.17) * (1 - i * 0.22),
       )
     }
     s.cue('star', 0.46)
   } else {
-    // Two replies to chat, each with a small delayed recoil at the waist.
-    const beat = p < 0.5 ? (p - 0.12) / 0.32 : (p - 0.51) / 0.292
-    const bow = arc((beat - 0.06) / 0.67)
-    model(x, y, size, clamp(beat) * 1.2, 0.08 * bow, 0.089 * bow + 0.012 * breath, 0, alpha)
+    // Release one heart at each nod. Let it rise independently as the
+    // cloud coasts beneath it, clear of the glass, hand and hat.
     for (let i = 0; i < 2; i++) {
-      const q = (p - 0.241 - 0.367 * i) / 0.32
+      const start = i === 0 ? 1.714 : 4.26
+      const q = (time - start) / 1.78
       if (q <= 0 || q >= 1) continue
+      const origin = cloudFlight(s, start)
       prop(
         'thanks' + i,
         'heart-toy',
-        x + size * (0.205 + 0.111 * q + 0.036 * Math.sin(q * 6)),
-        y - size * (0.04 + 0.59 * q * (1.36 - 0.36 * q)),
-        size * (0.13 + 0.023 * i) * ease(q / 0.17),
+        origin.x + width * (0.175 + 0.117 * q + 0.044 * Math.sin(q * 6)),
+        origin.y - width * (0.11 + 0.512 * q * (1.36 - 0.36 * q)),
+        width * (0.126 + 0.019 * i) * ease(q / 0.17),
         15 * Math.sin(q * 7),
         ease((1 - q) / 0.315),
       )

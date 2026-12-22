@@ -1,6 +1,6 @@
 // Run from the project root after changing the keeper rig. Capture the existing
 // model through the same camera, shaders, mixer and hand poses as the game.
-// Eight 210px poses share a sheet so a smoother wave costs no extra requests.
+// Each sheet holds eight 210px poses, sampled at about ten poses per second.
 import { chromium } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -11,7 +11,7 @@ import { scenes } from '../src/parade/catalog.js'
 const target = process.argv[2] || '.'
 const out = path.join(target, 'public/parade')
 const data = path.join(target, 'src/parade')
-const counts = { Greet: 12, Tea: 12, Window: 10 }
+
 const offsets = {}
 const tile = 210
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
@@ -41,7 +41,7 @@ try {
     const folder = path.join(out, 'fallback', clip)
     await mkdir(folder, { recursive: true })
     const slots = (offsets[clip] = [])
-    const pages = counts[clip]
+    const pages = Math.max(1, Math.round(duration / 800))
     for (let sheet = 0; sheet < pages; sheet++) {
       const poses = await page.evaluate(
         ({ clip, duration, sheet, pages }) => {

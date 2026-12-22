@@ -157,6 +157,11 @@ try {
   }
   const canvas = parade.locator('canvas')
   await expect(canvas).toHaveAttribute('data-model', scenes[firstModel].actor)
+  if (scenes[firstModel].actor === 'georgy') {
+    expect(requests).toContain(url + '/parade/cloud.glb')
+    expect(requests).toContain(url + '/parade/georgy.glb')
+    await expect(parade.locator('img[data-actor=georgy]')).toHaveCount(0)
+  }
   await expect(canvas).toBeInViewport()
   // Sample a live frame before the browser clears the transparent WebGL buffer.
   await page.waitForFunction(() => {
@@ -217,6 +222,19 @@ try {
     canvas.getContext = () => null
   })
   const before = requests.length
+  const friend = await scene('fox-hide')
+    .locator('img')
+    .evaluate((img) => img.src)
+  expect(friend).toMatch(/snow-friend\.webp/)
+  await scene('fox-hide').click()
+  await active('fox-hide')
+  const snowman = parade.locator('img[src*="snow-friend"]')
+  await expect(snowman).toHaveJSProperty('src', friend)
+  await expect.poll(() => snowman.evaluate((img) => img.naturalWidth)).toBe(320)
+  await expect(parade.locator('img[data-actor=fox]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await idle()
+  await open()
   await scene('flamingo-glide').click()
   await active('flamingo-glide')
   const fallback = parade.locator('img[data-actor=flamingo]')
@@ -226,6 +244,19 @@ try {
   await page.keyboard.press('Escape')
   await idle()
   await page.setViewportSize({ width: 1100, height: 768 })
+  await open()
+  await scene('georgy-nod').click()
+  await active('georgy-nod')
+  const rider = parade.locator('img[data-actor=georgy]')
+  await expect(rider).toHaveCSS('object-fit', 'none')
+  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=3/)
+  await expect
+    .poll(() => rider.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
+    .toEqual([840, 420])
+  const startCell = await rider.evaluate((img) => img.style.objectPosition)
+  await expect.poll(() => rider.evaluate((img) => img.style.objectPosition)).not.toBe(startCell)
+  await page.keyboard.press('Escape')
+  await idle()
   await find('.chat-button').click()
   await open()
   await scene('keeper-hello').click()

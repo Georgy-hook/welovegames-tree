@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { arc, ease } from './math.js'
+import { keeperWalk } from './keeperWalk.js'
 
 // The GLB keys all three segments independently in Miro space. The sleeve
 // meshes run along +Y, and the palm centre sits 32 mm beyond the cuff.
@@ -14,6 +15,7 @@ function sleeve(part, end, axis, inset = 0) {
 
 function armFor(body, side) {
   const name = side > 0 ? 'R' : 'L'
+  const foot = body.getObjectByName('Ankle' + name)
   const upper = body.getObjectByName('Bicep' + name)
   const lower = body.getObjectByName('Forearm' + name)
   const hand = body.getObjectByName('Hand' + name)
@@ -36,7 +38,9 @@ function armFor(body, side) {
   function free(lift) {
     // Follow the authored counter-swing and the beat of the greeting.
     // Share the wave between elbow and wrist instead of stretching the arm.
-    const swing = (target.position.z - 0.131) * 2.45 * (1 - lift)
+    // As the trailing foot leaves the snow its arm is still coming forward.
+    // Blend in that lag from the take rather than forcing identical arcs.
+    const swing = ((target.position.z - 0.131) * 1.06 - foot.position.z * 1.03) * (1 - lift)
     const wave = (target.position.x - 0.56) * 8 * lift
     const bend = arc(lift)
     axis.set(side * (0.405 + 0.51 * lift), -0.91 + 1.18 * lift, swing - 0.13 + 0.42 * lift)
@@ -60,11 +64,12 @@ function armFor(body, side) {
     })
   }
 
-  function grip(cane) {
+  function grip(cane, shift) {
     // The target follows the actual handle, including kettle tilt and the
     // stick's roll through the pivot. Solve the elbow on the outward side
     // of the shoulder-to-grip line, keeping it low while he drinks.
     hand.position.copy(target.position)
+    if (shift) hand.position.add(shift)
     reach.subVectors(hand.position, upper.position)
     const distance = reach.length()
     reach.normalize()
@@ -86,20 +91,21 @@ function armFor(body, side) {
     })
   }
 
-  return (clip, lift) => {
-    if (clip === 'Tea' || (clip === 'Greet' && side < 0)) grip(clip === 'Greet')
+  return (clip, lift, shift) => {
+    if (clip === 'Tea' || (clip === 'Greet' && side < 0)) grip(clip === 'Greet', shift)
     else free(lift)
     sleeve(upper, lower.position, axis)
     sleeve(lower, hand.position, axis, palmOffset)
   }
 }
 
-export function createKeeperPose(body) {
+export function createKeeperPose(body, animations) {
+  const walk = animations && keeperWalk(body, animations)
   const left = armFor(body, -1)
   const right = armFor(body, 1)
   return (clip, time) => {
     const lift = clip === 'Greet' ? ease((time - 3.91) / 0.98) * ease((8.36 - time) / 0.92) : 0
-    left(clip, 0)
+    left(clip, 0, walk?.(clip, time))
     right(clip, lift)
   }
 }

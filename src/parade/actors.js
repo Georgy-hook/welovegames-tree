@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createKeeperPose } from './keeperPose.js'
+import { createGeorgyPose } from './georgyPose.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
@@ -63,7 +64,7 @@ function costume(material, mail) {
 }
 
 async function modelFor(actor, signal) {
-  if (!Object.hasOwn(cast, actor)) throw new Error('Unknown parade actor')
+  if (actor !== 'cloud' && !Object.hasOwn(cast, actor)) throw new Error('Unknown parade actor')
   if (models.has(actor)) return models.get(actor)
   const response = await fetch('/parade/' + actor + '.glb', { signal })
   if (!response.ok) throw new Error('Cannot load ' + actor + ' (' + response.status + ')')
@@ -72,7 +73,7 @@ async function modelFor(actor, signal) {
   const { scene, animations } = await new GLTFLoader().parseAsync(bytes, '')
   signal?.throwIfAborted()
   if (models.has(actor)) return models.get(actor)
-  if (actor !== 'georgy') {
+  if (actor !== 'georgy' && actor !== 'cloud') {
     const wardrobe = new Map()
     scene.traverse((node) => {
       if (!node.isMesh) return
@@ -81,7 +82,7 @@ async function modelFor(actor, signal) {
       node.material = wardrobe.get(m)
     })
   }
-  // At most the four bundled GLBs. Never retain the parser or request.
+  // Only keep the bundled GLBs. Never retain the parser or request.
   models.set(actor, { scene, animations })
   return models.get(actor)
 }
@@ -106,7 +107,10 @@ export async function createActor(canvas, actor, signal) {
   signal?.throwIfAborted()
   const ticket = {}
   requests.set(canvas, ticket)
-  const resource = await modelFor(actor, signal)
+  const [resource, mount] = await Promise.all([
+    modelFor(actor, signal),
+    actor === 'georgy' ? modelFor('cloud', signal) : null,
+  ])
   if (requests.get(canvas) !== ticket) throw new DOMException('Actor superseded', 'AbortError')
   signal?.throwIfAborted()
   // Clone transforms only. Geometry, shaders and animation data stay shared.
@@ -128,7 +132,7 @@ export async function createActor(canvas, actor, signal) {
       }
     }
   }
-  const keeperPose = actor === 'keeper' ? createKeeperPose(body) : null
+  const keeperPose = actor === 'keeper' ? createKeeperPose(body, resource.animations) : null
   const mixer = new THREE.AnimationMixer(body)
   const actions = new Map(resource.animations.map((clip) => [clip.name, mixer.clipAction(clip)]))
   const scene = new THREE.Scene()
@@ -137,14 +141,20 @@ export async function createActor(canvas, actor, signal) {
   pivot.add(body)
   const framing = cast[actor]
   let { side, y } = framing
-  let waist
+  let waist, riderPose
   if (actor === 'georgy') {
     // Resolve the complete skeleton before measuring the sleeve and glass.
     body.updateMatrixWorld(true)
     const bounds = new THREE.Box3().setFromObject(body, true)
     const size = bounds.getSize(new THREE.Vector3())
-    side = Math.max(size.x, size.y, size.z) * 1.12
-    y = (bounds.min.y + bounds.max.y) / 2
+    // Both feet stay in the recesses of the same mesh as it banks. The
+    // Blender origin is the sole plane, with one unit across the cloud.
+    side = size.y * 1.36
+    y = bounds.min.y + size.y * 0.38
+    const cloud = clone(mount.scene)
+    cloud.scale.setScalar(size.y * 0.97)
+    cloud.position.y = bounds.min.y - y
+    pivot.add(cloud)
     // Head, skinned jacket and glass are separate animated roots. Give
     // them a common pivot at the hip without changing any local keyframes.
     waist = new THREE.Group()
@@ -156,6 +166,7 @@ export async function createActor(canvas, actor, signal) {
     }
     waist.add(upper)
     body.add(waist)
+    riderPose = createGeorgyPose(body)
     const key = new THREE.DirectionalLight(0xffead0, 3.2)
     key.position.set(-4, 7, 5)
     const rim = new THREE.DirectionalLight(0x9bdcff, 3.75)
@@ -177,7 +188,16 @@ export async function createActor(canvas, actor, signal) {
   )
   if (canvas.width !== pixels || canvas.height !== pixels) renderer.setSize(pixels, pixels, false)
 
-  function pose(clip, timeSeconds = 0, facing = 1, angle = 0, pitch = 0, roll = 0) {
+  function pose(
+    clip,
+    timeSeconds = 0,
+    facing = 1,
+    angle = 0,
+    pitch = 0,
+    roll = 0,
+    seconds = timeSeconds,
+    bank = 0,
+  ) {
     if (disposed) return
     const action = actions.get(clip) || actions.values().next().value
     if (action) {
@@ -196,6 +216,7 @@ export async function createActor(canvas, actor, signal) {
     }
     if (waist) {
       waist.rotation.set(pitch, angle, roll, 'ZXY')
+      riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll)
       angle = pitch = roll = 0
     }
     const windowWalk = actor === 'keeper' && clip === 'Window'
@@ -210,7 +231,7 @@ export async function createActor(canvas, actor, signal) {
       dx = ((windowWalk ? miro.position.x * Math.cos(yaw) : 0) + miro.position.z * Math.sin(yaw)) / side
     }
     body.position.y = -y
-    pivot.rotation.set(framing.pitch + pitch, yaw, roll, 'ZXY')
+    pivot.rotation.set(framing.pitch + pitch, yaw, roll + bank, 'ZXY')
     scene.scale.x = facing < 0 ? -1 : 1
     renderer.render(scene, camera)
     if (bill) {

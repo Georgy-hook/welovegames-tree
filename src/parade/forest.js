@@ -83,14 +83,22 @@ function cross(s, mark, pause, depart) {
   return mix(mix(-0.55 * s.size, mark, arrive), s.w + 0.65 * s.size, exit)
 }
 
-function walk(s, x, mark, lean = 0, face = 1, width = s.size) {
-  const stride = Math.max(width * (s.actor === 'elf' ? 0.9 : 0.69), s.w / 18)
+function walk(
+  s,
+  x,
+  mark,
+  lean = 0,
+  face = 1,
+  width = s.size,
+  ground = s.floor,
+  stride = Math.max(width * (s.actor === 'elf' ? 0.9 : 0.69), s.w / 18),
+) {
   const step = cycle((face * (x - mark)) / stride + 0.375)
   const frame = Math.floor(4 * step)
   // Both passing frames are planted. Let the leg extension carry the
   // shoulders instead of vertically translating the feet off the snow.
   const rock = 2.7 * Math.sin(turn * 2 * (step - 0.375))
-  return pose(s, 'hero', s.actor, frame, x, width, lean + face * rock, 0, s.floor, face)
+  return pose(s, 'hero', s.actor, frame, x, width, lean + face * rock, 0, ground, face)
 }
 
 function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0) {
@@ -398,19 +406,31 @@ function star(s) {
 function hide(s) {
   const { p, size, stop, floor } = s
   const width = Math.min(size, stop * 1.38)
-  const fox = width * 0.79
-  const approach = ease(p / 0.246) * (1 - ease(beat(p, 0.716, 1)))
-  const peek = arc(beat(p, 0.263, 0.485)) - arc(beat(p, 0.512, 0.71))
-  const travel = Math.min(stop - fox * 0.425, fox * 0.55)
-  const x = mix(-fox * 0.61, stop, approach) + travel * ease(Math.abs(peek)) * Math.sign(peek)
+  const fox = width * 0.69
+  const approach = ease(p / 0.231) * (1 - ease(beat(p, 0.742, 1)))
+  // Hold long enough to make eye contact on each side. The turn happens
+  // out of sight, with both boots tucked behind the snowman's broad base.
   const face = p < 0.5 ? 1 : -1
-  walk(s, x, stop, peek * 7, face, fox)
-  // Rock around the base as the fox peeks out, keeping the snow bank fixed.
+  const peek = (t) => ease((t - 0.265) / 0.092) * ease((0.477 - t) / 0.072)
+  const reveal = peek(p) - peek(p - 0.24)
+  const travel = Math.min(stop - fox * 0.46, width * 0.424)
+  const x = mix(-fox * 0.61, stop, approach) + travel * reveal
+  const ground = floor - width * 0.042 * approach
+  const lean = 6 * reveal + 1.65 * Math.sin(s.time * 6.8) * Math.abs(reveal)
+  // Exactly one short stride out and back, so the fox stops with both
+  // boots together even if the screen is resized during the peek.
+  walk(s, x, stop, lean, face, fox, ground, approach === 1 ? travel : undefined)
+  // Turn about the contact patch (157,314) in the 320px sprite. A small
+  // delayed tip away from the fox reveals the lantern beside the scarf.
   const alpha = fade(p)
-  const d = 1.22 * width
-  s.ground?.('snowman', stop, floor, 0.655 * width, 0, alpha)
-  s.prop('snowman', 'snow-friend', stop - 0.017 * d * peek, floor - 0.468 * d, d, -2 * peek, alpha)
-  s.cue('warm', (0.263 + 0.485) / 2) // First peek towards the tree.
+  const d = 1.23 * width
+  const angle = -3.1 * (peek(p - 0.017) - peek(p - 0.257))
+  const rad = (angle * turn) / 360
+  const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
+  const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
+  s.ground?.('snowman', stop, floor, 0.678 * width, 0, alpha)
+  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha)
+  s.cue('warm', 0.374)
 }
 
 function lantern(s) {

@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { AnimationMixer, Vector3 } from 'three'
+import { AnimationMixer, Box3, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { scenes } from '../src/parade/catalog.js'
 import { createKeeperPose } from '../src/parade/keeperPose.js'
 
 const bytes = await readFile(new URL('../public/parade/keeper.glb', import.meta.url))
@@ -22,7 +23,8 @@ test('Keeper fallback sheets contain eight camera poses and their matching walk 
   )
   for (const clip of Object.keys(grips)) {
     const path = tracks[clip]
-    assert.ok(path.length >= 8 && path.length % 8 === 0)
+    const { duration } = scenes.find((s) => s.actor === 'keeper' && s.clip === clip)
+    assert.equal(path.length, 8 * Math.round(duration / 800))
     assert.ok(path.every(Number.isFinite))
     for (let sheet = 0; sheet < path.length / 8; sheet++) {
       const file = new URL(`../public/parade/fallback/${clip}/${sheet}.webp`, import.meta.url)
@@ -44,7 +46,7 @@ for (const [clip, props] of Object.entries(grips)) {
       palm: node('Hand' + side),
       prop: props[side] && node(props[side]),
     }))
-    const pose = createKeeperPose(body)
+    const pose = createKeeperPose(body, animations)
     const mixer = new AnimationMixer(body)
     const action = mixer.clipAction(animations.find((a) => a.name === clip)).play()
     function seek(time) {
@@ -108,3 +110,63 @@ for (const [clip, props] of Object.entries(grips)) {
     }
   })
 }
+
+test('Keeper supports each step on a planted sole, clears the cane and carries momentum through turns', () => {
+  const body = scene.clone()
+  const node = (name) => body.getObjectByName(name)
+  const pose = createKeeperPose(body, animations)
+  const mixer = new AnimationMixer(body)
+  const root = node('Miro')
+  const stick = node('Walking_stick')
+  const feet = ['L', 'R'].map((side) => {
+    const foot = node('Ankle' + side)
+    return {
+      foot,
+      sole: foot.children.find((child) => child.name.startsWith('Lug_sole')),
+      knee: node('Thigh' + side),
+      shin: node('Shin' + side),
+    }
+  })
+  const bounds = new Box3()
+  const clearance = new Box3(new Vector3(-0.097, -0.096, -0.107), new Vector3(0.105, 0.058, 0.203))
+  const point = new Vector3()
+  for (const clip of animations) {
+    mixer.stopAllAction()
+    const action = mixer.clipAction(clip).play()
+    let last, velocity
+    for (let frame = 0; frame < clip.duration * 60; frame++) {
+      action.time = frame / 60
+      mixer.update(0)
+      pose(clip.name, action.time)
+      body.updateMatrixWorld(true)
+      const at = clip.name + ' at ' + action.time
+      const floor = Math.min(
+        ...feet.map(({ foot, sole, knee, shin }) => {
+          assert.ok(foot.position.distanceTo(shin.position) < 1e-6, 'ankle gap ' + at)
+          for (const limb of [knee, shin])
+            assert.ok(Math.abs(limb.scale.y - 0.259) < 0.006, 'leg stretch ' + at)
+          if (clip.name === 'Greet') {
+            foot.worldToLocal(stick.getWorldPosition(point))
+            assert.ok(clearance.distanceToPoint(point) > 0.025, 'cane in boot ' + at)
+          }
+          return bounds.setFromObject(sole, true).min.y
+        }),
+      )
+      assert.ok(Math.abs(floor) < 1e-4, 'lost ground ' + at)
+      assert.ok(feet[0].knee.position.distanceTo(feet[1].knee.position) > 0.225, 'crossed knees ' + at)
+      for (const f of feet) {
+        const position = f.foot.getWorldPosition(new Vector3())
+        if (position.y < 0.09601 && f.previous?.y < 0.09601)
+          assert.ok(position.distanceTo(f.previous) < 0.0001, 'sliding foot ' + at)
+        f.previous = position
+      }
+      if (last) {
+        const delta = root.position.clone().sub(last)
+        if (velocity) assert.ok(delta.distanceTo(velocity) * 3600 < 6, 'jerky root ' + at)
+        velocity = delta
+      }
+      last = root.position.clone()
+    }
+    for (const f of feet) delete f.previous
+  }
+})

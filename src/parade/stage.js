@@ -1,19 +1,19 @@
 import { playForest, forest } from './forest.js'
+import { snowFriend } from './catalog.js'
 import { playCat, cat } from './cat.js'
 import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
+import { cloudSheets } from './cloudFlight.js'
 import { treeCue } from './treeEffects.js'
 import { clamp, mix } from './math.js'
 import { clearing, dockEntrance } from './clearing.js'
+import { visitorStop } from './visitorStop.js'
 import { snowTracks } from './snow.js'
 
 const counts = { cat: 12, santa: 6, rabbit: 4, elf: 4, penguin: 4, fox: 4 }
 const takes = {
   Cruise: [8, 16 / 19],
   Homeward: [6, 1 / 5.48],
-  Toast: [25, 4],
-  Look: [14, 2.12],
-  Nod: [10, 1.2],
 }
 const groups = [
   [forest, playForest],
@@ -21,7 +21,10 @@ const groups = [
   [sky, playSky],
   [visitors, playVisitors],
 ]
-const asset = (name, i) => (i == null ? '/art/' + name + '.webp' : '/parade/' + name + '/' + i + '.webp')
+function asset(name, i) {
+  if (i != null) return '/parade/' + name + '/' + i + '.webp'
+  return name === 'snow-friend' ? snowFriend : '/art/' + name + '.webp'
+}
 const frameList = (name, n) => Array.from({ length: n }, (_, i) => asset(name, i))
 
 async function loadFrames(urls, signal) {
@@ -54,34 +57,36 @@ async function performer(canvas, { actor, clip, duration: length }, signal) {
       console.warn('Using rendered frames for ' + actor, error)
     }
   }
-  if (actor === 'keeper') {
-    const offsets = (await import('./keeperFrames.json')).default[clip]
+  if (actor === 'keeper' || actor === 'georgy') {
+    const offsets = actor === 'keeper' ? (await import('./keeperFrames.json')).default[clip] : null
+    const pages = offsets ? offsets.length / 8 : cloudSheets[clip]
     signal.throwIfAborted()
-    // Each 4 × 2 sheet contains the exact camera poses from keeper-frames.mjs.
-    // Interpolate the walk separately so the feet and shadow share one anchor.
-    const urls = frameList('fallback/' + clip, offsets.length / 8).map((url) => url + '?sheet=1')
+    // Both visitors use 4 × 2 WebP sheets. Only the walk needs a separate
+    // horizontal track. The rider's bank was captured in scene time.
+    const urls = frameList('fallback/' + clip, pages).map(
+      (url) => url + (offsets ? '?sheet=2' : '?sheet=3'),
+    )
     const sheets = await loadFrames(urls, signal)
     return {
       frame(seconds) {
-        const t = clamp((seconds * 1000) / length) * (offsets.length - 1)
+        const t = clamp((seconds * 1000) / length) * (pages * 8 - 1)
         const i = Math.floor(t)
         const frame = Math.round(t)
         return {
           src: sheets[Math.floor(frame / 8)].src,
           cell: frame % 8,
-          dx: mix(offsets[i], offsets[i + 1] ?? offsets[i], t - i),
+          dx: offsets ? mix(offsets[i], offsets[i + 1] ?? offsets[i], t - i) : 0,
         }
       },
     }
   }
   const [count, duration] = takes[clip]
-  const loop = clip === 'Cruise' || clip === 'Homeward'
   const frames = await loadFrames(frameList('fallback/' + clip, count), signal)
   return {
     frame(seconds) {
       const t = Math.max(0, seconds) / duration
       return {
-        src: frames[loop ? Math.floor(t * count) % count : Math.round(clamp(t) * (count - 1))].src,
+        src: frames[Math.floor(t * count) % count].src,
       }
     },
   }
@@ -89,7 +94,7 @@ async function performer(canvas, { actor, clip, duration: length }, signal) {
 
 // Coordinates are measured once per layout change. All paths run from
 // near to far, so a right-hand entrance mirrors props and timing together.
-function measure(game, view, side) {
+function measure(game, view, side, id) {
   const box = view.getBoundingClientRect()
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
@@ -98,10 +103,14 @@ function measure(game, view, side) {
   const rail = game.querySelector(':scope > .rail')?.getBoundingClientRect()
   const sideControls = Boolean(rail && rail.bottom > box.top)
   const plant = view.querySelector('.plant')?.getBoundingClientRect()
-  return {
+  const treeWidth = Math.min(plant?.width ?? h * 0.77, box.width)
+  const controls = sideControls ? rail.right - origin.left : 0
+  const layout = {
     w,
     h,
     top,
+    treeWidth,
+    rail: controls,
     sideControls,
     ...clearing({
       w,
@@ -109,8 +118,8 @@ function measure(game, view, side) {
       top,
       width: origin.width,
       height: origin.height,
-      treeWidth: Math.min(plant?.width ?? h * 0.77, box.width),
-      rail: sideControls ? rail.right - origin.left : 0,
+      treeWidth,
+      rail: controls,
       portrait: matchMedia('(max-aspect-ratio: 2/3)').matches,
     }),
     local(point) {
@@ -118,6 +127,27 @@ function measure(game, view, side) {
       return { x: side === 'left' ? x : w - x, y: point.y - box.top }
     },
   }
+  if (side === 'left' && id?.startsWith('georgy-')) {
+    const horn = game.querySelector('.gramophone-place')?.getBoundingClientRect()
+    if (horn?.width) layout.skyRoom = Math.max(h * 0.28, horn.top - box.top - Math.min(14, h * 0.028))
+  } else if (id?.startsWith('keeper-') || id?.startsWith('fox-')) {
+    const box = game.querySelector('.gramophone-place')?.getBoundingClientRect()
+    Object.assign(
+      layout,
+      visitorStop(id, side, layout, {
+        rail: controls,
+        treeWidth,
+        gramophone: box && {
+          left: box.left - origin.left,
+          right: box.right - origin.left,
+          top: box.top - origin.top,
+          bottom: box.bottom - origin.top,
+        },
+        dock: game.querySelector(':scope > .chat-dock')?.offsetLeft,
+      }),
+    )
+  }
+  return layout
 }
 
 function projection(layer, view, scene, side, player, frames, play, signal) {
@@ -125,7 +155,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   const canvas = layer.firstElementChild
   const cast = layer.lastElementChild
   const sign = side === 'left' ? 1 : -1
-  const aerial = Object.hasOwn(sky, scene.id)
+  const aerial = Object.hasOwn(sky, scene.id) || scene.actor === 'georgy'
   const screenX = (x) => (sign === 1 ? x : stage.w - x)
   const offset = (x) => (aerial || front ? 0 : stage.slope(x))
   const pieces = new Map()
@@ -155,12 +185,15 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   }
   function resize() {
     if (signal.aborted) return
-    const layout = measure(game, view, side)
+    const layout = measure(game, view, side, scene.id)
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
     const changed =
       layout.w !== stage.w ||
       layout.h !== stage.h ||
+      layout.rail !== stage.rail ||
+      layout.treeWidth !== stage.treeWidth ||
+      layout.skyRoom !== stage.skyRoom ||
       layout.size !== stage.size ||
       layout.top !== stage.top ||
       layout.stop !== stage.stop ||
@@ -249,9 +282,9 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   function prop(key, art, x, y, width, rotate = 0, opacity = 1) {
     place(key, asset(art), null, x, y, width, rotate, opacity, art === 'box' ? sign : 1)
   }
-  function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1) {
+  function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1, bank = 0) {
     if (player.frame) {
-      const frame = player.frame(seconds)
+      const frame = player.frame(scene.actor === 'georgy' ? stage.time : seconds)
       const el = place(
         'model',
         frame.src,
@@ -259,7 +292,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
         x + (frame.dx ?? 0) * width,
         y,
         width,
-        (-roll * 180) / Math.PI,
+        scene.actor === 'georgy' ? 0 : (-roll * 180) / Math.PI,
         opacity,
         1,
       )
@@ -268,7 +301,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
           -(frame.cell % 4) * 210 + 'px ' + -Math.floor(frame.cell / 4) * 210 + 'px'
       return frame.dx == null ? undefined : frame
     }
-    const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll)
+    const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll, stage.time, bank)
     move(canvas, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
     return anchor
   }
@@ -298,6 +331,9 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   observer.observe(game)
   const plant = view.querySelector('.plant')
   if (plant) observer.observe(plant)
+  const instrument = game.querySelector('.gramophone-place')
+  if (instrument && (scene.actor === 'keeper' || scene.actor === 'fox' || scene.actor === 'georgy'))
+    observer.observe(instrument)
   return {
     render(ms) {
       stage.p = clamp(ms / scene.duration)
@@ -323,7 +359,8 @@ export async function runScene(layer, view, scene, side, signal) {
   const urls = [scene.actor, ...group[scene.id]].flatMap((name) =>
     counts[name] ? frameList(name, counts[name]) : name === scene.actor ? [] : [asset(name)],
   )
-  if (group !== sky || scene.id === 'santa-gift') urls.push('/parade/powder.webp', '/parade/hollow.webp')
+  if ((group !== sky && scene.actor !== 'georgy') || scene.id === 'santa-gift')
+    urls.push('/parade/powder.webp', '/parade/hollow.webp')
   const local = new AbortController()
   let projectionFrame
   const stop = () => {

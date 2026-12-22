@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { ArrowLeft, Play, Shuffle } from 'lucide-react'
-import { scenes } from './catalog.js'
+import { sceneCover, scenes } from './catalog.js'
 import './showcase.css'
 
 const actors = [...new Set(scenes.map((scene) => scene.actor))]
@@ -140,7 +140,7 @@ export default function Showcase({ ctx }) {
               alt=""
               loading="lazy"
               decoding="async"
-              src={'/parade/' + scene.actor + (scene.kind === '3d' ? '.webp' : '/0.webp')}
+              src={sceneCover(scene)}
               onError={(e) => {
                 if (e.currentTarget.getAttribute('src') !== '/art/snow.webp')
                   e.currentTarget.src = '/art/snow.webp'
