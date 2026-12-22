@@ -155,8 +155,8 @@ export default function Showcase({ ctx }) {
               {scene.toy && (
                 <small>
                   {t(
-                    'Нет игрушки на нижней ветке? Котёнок принесёт свой шарик.',
-                    'If the lower branch is bare, the kitten brings a spare bauble.',
+                    'Повесьте шарик с краю на нижней ветке. Если котёнок не дотянется, он поиграет со своим.',
+                    'Hang a bauble at the tip of a low branch. If it’s out of reach, the kitten will play with its own.',
                   )}
                 </small>
               )}

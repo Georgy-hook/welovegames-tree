@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findToy, touchToy, treeCue } from '../src/parade/treeEffects.js'
+import { nudge } from '../src/tree/sway.js'
 
 // A translated 400 x 500 tree. Record only animations of the existing artwork.
 function fixture(t) {
@@ -24,8 +25,17 @@ function fixture(t) {
       style: { left: left + '%', top: top + '%' },
       effects: [],
       animate(frames, options) {
-        this.effects.push({ frames, options })
-        return { cancel() {} }
+        const motion = {
+          frames,
+          options,
+          cancelled: false,
+          cancel() {
+            this.cancelled = true
+            this.oncancel?.()
+          },
+        }
+        this.effects.push(motion)
+        return motion
       },
     }
   }
@@ -115,6 +125,23 @@ test('Light waves reverse, the star gathers upper light and bells only sway lowe
     else if (kind === 'bells') assert.equal(high.effects.length, 0)
     else assert.equal(high.effects[0].options.delay < low.effects[0].options.delay, kind !== 'warm')
   }
+})
+
+test('Skipping cancels pending light waves and the paw, retaining a later player nudge', (t) => {
+  const { game, toy, star, light } = fixture(t)
+  const hit = toy(23, 73)
+  const high = light(60, 28)
+  const controller = new AbortController()
+  treeCue(game, 'star', 'left', controller.signal)
+  touchToy(hit, 'left', controller.signal)
+  const manual = nudge(hit)
+  controller.abort()
+  assert.ok(star.effects[0].cancelled)
+  assert.ok(high.effects[0].cancelled)
+  assert.ok(hit.face.effects[0].cancelled)
+  assert.equal(manual.cancelled, false)
+  treeCue(game, 'star', 'right')
+  assert.equal(star.effects.length, 2)
 })
 
 test('Hidden, blocked and reduced scenes stay quiet and bursts have a bounded budget', (t) => {

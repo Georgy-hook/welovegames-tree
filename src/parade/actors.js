@@ -7,8 +7,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 const cast = {
   flamingo: { side: 3.69, y: 0, yaw: -0.045, pitch: 0 },
   airmail: { side: 3.15, y: 0.1, yaw: -0.02, pitch: 0 },
-  keeper: { side: 2.07, y: 0.875, yaw: -0.29, pitch: 0.135 },
-  georgy: { yaw: -0.37, pitch: 0.08 },
+  keeper: { side: 2.07, y: 0.875, yaw: 0.68, pitch: 0.061 },
+  georgy: { yaw: -0.13, pitch: 0.08 },
 }
 const models = new Map()
 const stages = new WeakMap()
@@ -110,6 +110,23 @@ export async function createActor(canvas, actor, signal) {
   signal?.throwIfAborted()
   // Clone transforms only. Geometry, shaders and animation data stay shared.
   const body = clone(resource.scene)
+  // Bind the ornament to the lowest point on the curved bill in its
+  // rest pose. Keep that vertex through every bank and neck movement.
+  const bill = body.getObjectByName('Curved_bill_2')
+  const tip = new THREE.Vector3()
+  const point = new THREE.Vector3()
+  if (bill) {
+    bill.updateWorldMatrix(true, false)
+    const vertices = bill.geometry.attributes.position
+    let low = Infinity
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(bill.matrixWorld)
+      if (point.y < low) {
+        low = point.y
+        tip.fromBufferAttribute(vertices, i)
+      }
+    }
+  }
   const mixer = new THREE.AnimationMixer(body)
   const actions = new Map(resource.animations.map((clip) => [clip.name, mixer.clipAction(clip)]))
   const scene = new THREE.Scene()
@@ -118,6 +135,7 @@ export async function createActor(canvas, actor, signal) {
   pivot.add(body)
   const framing = cast[actor]
   let { side, y } = framing
+  let waist
   if (actor === 'georgy') {
     // Resolve the complete skeleton before measuring the sleeve and glass.
     body.updateMatrixWorld(true)
@@ -125,6 +143,17 @@ export async function createActor(canvas, actor, signal) {
     const size = bounds.getSize(new THREE.Vector3())
     side = Math.max(size.x, size.y, size.z) * 1.12
     y = (bounds.min.y + bounds.max.y) / 2
+    // Head, skinned jacket and glass are separate animated roots. Give
+    // them a common pivot at the hip without changing any local keyframes.
+    waist = new THREE.Group()
+    waist.position.y = body.getObjectByName('Hip').position.y
+    const upper = new THREE.Group()
+    upper.position.y = -waist.position.y
+    for (const part of [...body.children]) {
+      if (part.name !== 'Legs') upper.add(part)
+    }
+    waist.add(upper)
+    body.add(waist)
     const key = new THREE.DirectionalLight(0xffead0, 3.2)
     key.position.set(-4, 7, 5)
     const rim = new THREE.DirectionalLight(0x9bdcff, 3.75)
@@ -162,17 +191,30 @@ export async function createActor(canvas, actor, signal) {
       active.time = actor === 'flamingo' ? time % duration : Math.min(time, duration)
       mixer.update(0)
     }
+    if (waist) {
+      waist.rotation.set(pitch, angle, roll, 'ZXY')
+      angle = pitch = roll = 0
+    }
     const windowWalk = actor === 'keeper' && clip === 'Window'
+    let dx = 0
+    const yaw = (windowWalk ? -0.09 : framing.yaw) + angle
     if (actor === 'keeper') {
-      // The path outside this canvas owns travel; leave the gait and turns.
+      // Split out the exact ground-plane translation keyed in the GLB.
+      // Keep side-to-side weight shifts and the heel pivot in the canvas.
       const miro = body.children[0]
       body.position.x = windowWalk ? -miro.position.x : 0
-      body.position.z = -miro.position.z - 0.08
+      body.position.z = -miro.position.z
+      dx = ((windowWalk ? miro.position.x * Math.cos(yaw) : 0) + miro.position.z * Math.sin(yaw)) / side
     }
     body.position.y = -y
-    pivot.rotation.set(framing.pitch + pitch, (windowWalk ? -0.09 : framing.yaw) + angle, roll, 'ZXY')
+    pivot.rotation.set(framing.pitch + pitch, yaw, roll, 'ZXY')
     scene.scale.x = facing < 0 ? -1 : 1
     renderer.render(scene, camera)
+    if (bill) {
+      point.copy(tip).applyMatrix4(bill.matrixWorld)
+      return { x: (point.x * scene.scale.x) / side, y: -point.y / side }
+    }
+    if (actor === 'keeper') return { dx }
   }
   function dispose() {
     if (disposed) return

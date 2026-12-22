@@ -1,296 +1,445 @@
 import { arc, clamp, ease, mix } from './math.js'
 
 export const forest = {
-  'rabbit-hurdles': ['snowball'],
+  'rabbit-hurdles': ['packed-snow'],
   'rabbit-leaf': ['leaf'],
   'elf-juggle': ['toy1', 'toy2', 'toy3'],
   'elf-mail': ['mail'],
   'elf-gifts': ['gift', 'box'],
   'penguin-bells': ['bell'],
   'penguin-race': ['rabbit'],
-  'penguin-avalanche': ['snowball'],
+  'penguin-avalanche': ['packed-snow'],
   'fox-star': ['top-gold'],
-  'fox-hide': ['snowman'],
+  'fox-hide': ['snow-friend'],
   'fox-lantern': ['top-gold'],
 }
 
 const turn = Math.PI * 2
 const cycle = (n) => n - Math.floor(n)
 const beat = (p, start, end) => clamp((p - start) / (end - start))
-const fade = (p) => ease(p / 0.09) * ease((1 - p) / 0.09)
-const span = (s, p = s.p) => mix(-s.size, s.w + s.size, p)
-// The feet land at pixel 300 of each 320px frame. Keep the point of contact
-// fixed even when switching to the rabbit's lower, stretched midair pose.
-const feet = 140 / 320
+const fade = (p) => ease(p / 0.075) * ease((1 - p) / 0.075)
 
-function cross(s, pause, depart) {
-  // Enter already at speed, brake at the mark and accelerate out of the shot.
-  const approach = clamp(s.p / pause)
-  const exit = beat(s.p, depart, 1)
-  const arrive = approach * (2 - approach)
-  const leave = exit * exit * (2 - exit)
-  return mix(mix(-0.65 * s.size, s.stop, arrive), s.w + 0.65 * s.size, leave)
+// The four frames share a 320px canvas and a 300px baseline. The contact
+// point moves between frames. Left/right are the two ends of the sole (or blade).
+const soles = {
+  elf: [
+    [79, 231],
+    [150, 178],
+    [206, 224],
+    [128, 147],
+  ],
+  fox: [
+    [114, 215],
+    [147, 185],
+    [114, 215],
+    [141, 169],
+  ],
+  penguin: [
+    [121, 197],
+    [116, 189],
+    [104, 201],
+    [124, 184],
+  ],
+  rabbit: [
+    [126, 198],
+    [105, 123],
+    [43, 55],
+    [131, 196],
+  ],
 }
 
-// Index the gait by distance, with a ceiling on cadence for very wide stages.
-function walk(s, x, { lean = 0, lift = 0, face = 1 } = {}) {
-  const { actor, size, floor, sprite } = s
-  const stride = Math.max(size * (actor === 'elf' ? 1.32 : 0.91), s.w / (actor === 'elf' ? 7 : 9))
-  const step = cycle((face * (x - s.stop)) / stride + 0.375)
-  const bob = 0.038 * Math.sin(turn * (step - 0.375)) ** 2
-  sprite('hero', actor, Math.floor(step * 4), x, floor - size * (feet + bob + lift), size, lean, 1, face)
+function pose(s, key, actor, frame, x, width, angle, lift = 0, ground = s.floor, face = 1) {
+  const [left, right] = soles[actor][frame]
+  const pivot = ((mix(left, right, clamp(0.5 + (face * angle) / 3)) - 160) * face) / 320
+  const rad = (angle * turn) / 360
+  const sin = Math.sin(rad),
+    cos = Math.cos(rad)
+  const feet = actor === 'rabbit' && frame === 3 ? 141 / 320 : 140 / 320
+  const cx = x + width * (pivot * (1 - cos) + feet * sin)
+  const cy = ground - lift - width * (feet * cos + pivot * sin)
+  s.ground?.(
+    key,
+    x + (width * (left + right - 320) * face) / 640,
+    ground,
+    width * (actor === 'penguin' ? 0.39 : 0.49),
+    lift,
+  )
+  s.sprite(key, actor, frame, cx, cy, width, angle, 1, face)
+  // Attachment points in the source image, including pitch around the foot.
+  return (u, v) => {
+    const dx = (face * (u - 160)) / 320,
+      dy = (v - 160) / 320
+    return [cx + width * (dx * cos - dy * sin), cy + width * (dx * sin + dy * cos)]
+  }
 }
 
-function hop(s, x, phase, height, size = s.size, ground = s.floor) {
-  const air = beat(phase, 0.065, 0.94)
-  const pose = phase < 0.075 ? 0 : phase < 0.34 ? 1 : phase < 0.83 ? 2 : 3
-  const pitch = (air - 0.5) * 24 * Math.sin(Math.PI * air)
-  s.sprite('bunny', 'rabbit', pose, x, ground - size * (feet + height * arc(air)), size, pitch)
+function cross(s, mark, pause, depart) {
+  const t = beat(s.p, 0, pause),
+    u = beat(s.p, depart, 1)
+  // Brake only in the final part of the approach. Spend less of the exit
+  // hidden by the tree, and give the last few strides room to slow down.
+  const arrive = t * (1 + t - t * t)
+  const exit = 0.35 * u * u * (2 - u) + 0.65 * ease(beat(u, 0.06, 0.85))
+  return mix(mix(-0.55 * s.size, mark, arrive), s.w + 0.65 * s.size, exit)
+}
+
+function walk(s, x, mark, lean = 0, face = 1, width = s.size) {
+  const stride = Math.max(width * (s.actor === 'elf' ? 0.9 : 0.69), s.w / 18)
+  const step = cycle((face * (x - mark)) / stride + 0.375)
+  const frame = Math.floor(4 * step)
+  // Both passing frames are planted. Let the leg extension carry the
+  // shoulders instead of vertically translating the feet off the snow.
+  const rock = 2.7 * Math.sin(turn * 2 * (step - 0.375))
+  return pose(s, 'hero', s.actor, frame, x, width, lean + face * rock, 0, s.floor, face)
+}
+
+function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0) {
+  const air = beat(t, 0.055, 0.93)
+  const frame = t < 0.055 ? 0 : t < 0.3 ? 1 : t < 0.78 ? 2 : 3
+  const pitch =
+    lean +
+    (air - 0.5) * 27 * Math.sin(Math.PI * air) +
+    4 * arc(beat(t, 0.93, 1)) -
+    3 * arc(beat(t, 0, 0.055))
+  return pose(s, 'bunny', 'rabbit', frame, x, width, pitch, width * height * arc(air), ground)
+}
+
+// In portrait the two clearings are separated by a broad area of foliage.
+// Speed up the hidden transit. Drive the cues from the same clock as the props.
+function track(s) {
+  const hidden = clamp((0.235 - s.stop / s.w) / 0.145)
+  return mix(s.p, ease(beat(s.p, 0.36, 0.64)), 0.36 * hidden)
 }
 
 function hurdles(s) {
-  const { w, size, floor, prop, p } = s
-  const x = span(s)
-  // Place the peaks of the jumps over the snow, even on a narrow phone.
-  const count = w > 8 * size ? 6 : 4
-  const stride = w / count
-  for (let i = 0; i < count; i++) {
-    if (count === 6 && (i === 2 || i === 3)) continue
-    const at = stride * (i + 0.5)
-    const d = size * (i % 2 ? 0.36 : 0.24)
-    const rock = arc((x - at) / size)
-    prop('drift' + i, 'snowball', at + rock * d * 0.18, floor - d / 2, d, rock * 20, fade(p))
+  const { w, size, floor, stop } = s
+  const p = track(s)
+  // Two fixed obstacles in the clearings. Include the same run-up and
+  // landing distance at each end, even on a very narrow track.
+  const stride = Math.min(1.75 * size, (w - 2 * stop) / 2)
+  const start = stop - stride / 2
+  const end = w - start
+  const extra = Math.max(1, Math.round((start / size + 0.6) / 1.3))
+  const entry = Math.max(0.045, Math.min(0.275, (start + size * 0.6) / (w + size * 1.2)))
+  const run = beat(p, entry, 1 - entry)
+  const middle = Math.max(1, Math.round((end - start) / stride) - 2)
+  const steps = middle + 2
+  const lane = run * steps
+  const x =
+    lane < 1
+      ? start + stride * lane
+      : lane > steps - 1
+        ? end - stride * (steps - lane)
+        : mix(start + stride, end - stride, (lane - 1) / middle)
+  for (const [i, at] of [stop, w - stop].entries()) {
+    const d = size * (i ? 0.37 : 0.26)
+    const kick = beat((x - at) / size, 0.22, 0.85)
+    const nudge = 0.15 * d * ease(kick)
+    s.ground?.('drift' + i, at + nudge, floor, d * 0.74, 0, fade(p))
+    s.prop('drift' + i, 'packed-snow', at + nudge, floor - d * 0.48, d, 17 * ease(kick), fade(p))
   }
-  const jump = Math.floor(x / stride)
-  hop(s, x, cycle(x / stride), jump % 2 ? 0.86 : 0.59)
-  s.cue('frost', (0.5 * stride + size) / (w + 2 * size))
+  if (p < entry) hop(s, mix(-size * 0.6, start, p / entry), cycle((extra * p) / entry), 0.29)
+  else if (p > 1 - entry) {
+    const exit = beat(p, 1 - entry, 1)
+    hop(s, mix(end, w + size * 0.6, exit), cycle(extra * exit), 0.29)
+  } else hop(s, x, cycle(lane), lane < 1 ? 0.68 : lane >= steps - 1 ? 0.89 : 0.36)
+  if (lane >= 0.5) s.cue('frost', 0)
 }
 
 function leaf(s) {
-  const { p, stop, size, floor, prop } = s
-  const approach = clamp(p / 0.34)
-  const launch = beat(p, 0.39, 0.61)
-  const run = beat(p, 0.66, 1)
-  const x = mix(mix(-size, stop, approach), s.w + size, run)
-  if (p < 0.34) hop(s, x, cycle(approach * 2), 0.38)
-  else if (p < 0.66) hop(s, x, launch, 0.53)
-  else hop(s, x, cycle(run * 5), 0.44)
-  // A leaf drifts onto the rabbit's nose. A sneeze sends it back into the wind.
-  const fall = beat(p, 0.04, 0.5)
-  const sneeze = beat(p, 0.525, 0.68)
-  const wind = beat(p, 0.525, 1)
-  const sway = Math.sin(fall * turn * 1.6) * (1 - fall)
-  const lx = mix(stop + 0.426 * size, s.w + size, wind) + size * (sway + 0.26 * arc(sneeze))
+  const { p, stop, size, floor } = s
+  const mark = stop - 0.12 * size
+  const arrive = beat(p, 0, 0.31)
+  const run = beat(p, 0.63, 1)
+  const launch = beat(p, 0.49, 0.63)
+  const x = mix(mix(-0.58 * size, mark, arrive), s.w + 0.6 * size, run)
+  const hops = Math.max(1, Math.round((mark / size + 0.58) / 1.3))
+  const recoil = -8 * arc(beat(p, 0.44, 0.49))
+  if (p < 0.31) hop(s, x, cycle(arrive * hops), 0.34)
+  else if (p >= 0.63) hop(s, x, cycle(run * Math.max(3, Math.round((s.w - mark) / size / 1.26))), 0.39)
+  else hop(s, x, launch, 0.42, size, floor, recoil)
+  // The stem rests on pixel (264,194) of the seated rabbit's nose.
+  const fall = beat(p, 0.01, 0.42),
+    wind = beat(p, 0.49, 1)
+  const flutter = Math.sin(turn * fall * 2) * (1 - fall)
+  const sneeze = beat(wind, 0, 0.3)
+  const lift = arc(sneeze)
+  const lx =
+    mix(mark + 0.438 * size, s.w + 0.6 * size, wind * wind) +
+    size * (0.52 * flutter + 0.47 * ease(sneeze) + (0.055 * recoil) / 8)
   const ly =
-    mix(0.12 * s.h, floor - 0.98 * size, fall) -
-    size * (0.72 * arc(sneeze) + 0.23 * Math.sin(wind * turn * 2))
-  prop('leaf', 'leaf', lx, ly, 0.32 * size, 75 * sway + 360 * sneeze, ease(p / 0.08))
-  s.cue('wave', 0.52)
+    mix(floor - 2.23 * size, floor - 0.45 * size, ease(fall)) -
+    size * (0.18 * flutter + 0.96 * ease(sneeze) + 0.38 * lift + 0.14 * Math.sin(turn * wind * 2))
+  s.prop(
+    'leaf',
+    'leaf',
+    lx,
+    ly,
+    0.265 * size,
+    60 * flutter + 360 * ease(sneeze) + 26 * Math.sin(turn * wind * 3),
+    ease(p / 0.07),
+  )
+  s.cue('wave', 0.49)
 }
 
 function juggle(s) {
-  const { p, size, floor, prop } = s
-  const x = cross(s, 0.21, 0.72)
-  const toss = beat(p, 0.2, 0.72) * 3
-  const bustle = Math.sin(toss * turn * 3)
-  walk(s, x, { lean: -7 * bustle, lift: 0.045 * (1 + bustle) })
-  // Three offset throws. Each returns to the bow of the parcel in his arms.
+  const { p, size, stop } = s
+  const mark = stop - 0.16 * size
+  const x = cross(s, mark, 0.205, 0.696)
+  const toss = beat(p, 0.22, 0.69) * 3
+  const catchBeat = cycle(toss * 3)
+  const lean = 4 * arc(beat(catchBeat, 0, 0.52)) - 2.8 * arc(beat(catchBeat, 0.52, 1))
+  const point = walk(s, x, mark, lean)
+  const [bx, by] = point(253, 114)
+  // Stagger the throws by a third of a flight. A rising toy passes
+  // outside a falling one. Each catches on the bow before its next throw.
   forest[s.id].forEach((art, i) => {
-    const flight = cycle(toss - i / 3)
-    const visible = ease((toss - i / 3) * 8) * ease((2 + i / 3 - toss) * 8)
-    if (!visible) return
-    const side = i === 1 ? -1 : 1
-    prop(
+    const time = toss - i / 3
+    if (time <= 0 || time >= 2) return
+    const flight = cycle(time)
+    const air = beat(flight, 0.045, 0.93)
+    const up = arc(air)
+    const visible = ease(time * 9) * ease((2 - time) * 9)
+    s.prop(
       'toss' + i,
       art,
-      x + size * (0.35 + 0.43 * side * Math.sin(turn * flight) * arc(flight)),
-      floor - size * (0.54 + arc(flight) * (1.08 + 0.18 * i)),
-      size * 0.26,
-      side * 360 * flight,
+      mix(bx, mark + 0.386 * size, up) + size * 0.21 * Math.sin(turn * air),
+      mix(by, s.floor - size * (1.55 + i * 0.145), up) - 0.091 * size,
+      size * 0.22,
+      360 * air,
       visible,
     )
   })
-  s.cue('bells', 0.46)
+  s.cue('bells', 0.41)
 }
 
 function mail(s) {
-  const { p, prop, size, floor, w } = s
-  const x = cross(s, 0.25, 0.49)
-  const caught = arc(beat(p, 0.33, 0.41))
-  walk(s, x, { lean: -9 * caught, lift: 0.11 * caught })
-  // The headwind flips a sealed letter onto the parcel, then carries it
-  // across the tree to the far bank before the courier catches up.
-  const land = beat(p, 0, 0.37)
-  const fly = beat(p, 0.45, 0.83)
-  const carried = x + 0.39 * size
-  const lx = mix(mix(-size, carried, ease(land)), w + size, fly)
-  const ly = floor - size * (0.61 + 0.78 * (1 - land) + 0.47 * arc(land) + 1.4 * arc(fly) + 0.1 * caught)
-  prop('letter', 'mail', lx, ly, 0.29 * size, -9 + 42 * Math.sin(turn * land) + 360 * fly)
-  s.cue('wave', 0.62)
+  const { p, size, stop, w, floor } = s
+  const mark = stop - 0.19 * size
+  const x = cross(s, mark, 0.235, 0.51)
+  const catchLean = 6 * arc(beat(p, 0.34, 0.394)) - 3 * arc(beat(p, 0.394, 0.46))
+  const [bx, by] = walk(s, x, mark, catchLean)(274, 117)
+  const land = beat(p, 0.025, 0.34)
+  const fly = beat(p, 0.46, 0.91)
+  const curl = Math.sin(turn * land * 1.6) * (1 - land)
+  const lx = mix(mix(mark + size * 0.56, bx, ease(land)), w + size, ease(fly)) + size * 0.38 * curl
+  const ly =
+    mix(mix(floor - 2.2 * size, by - 0.105 * size, land * land), floor - 1.08 * size, fly) -
+    size * (0.15 * curl + 0.87 * arc(fly))
+  s.prop(
+    'letter',
+    'mail',
+    lx,
+    ly,
+    0.28 * size,
+    -6 + 56 * curl + 360 * ease(fly) + catchLean,
+    ease(p / 0.065),
+  )
+  s.cue('wave', 0.46)
 }
 
 function tower(s) {
-  const { p, prop, size, floor, stop, w } = s
-  const stack = stop + 0.66 * size
-  const topple = beat(p, 0.425, 0.61)
-  const recoil = arc(topple)
-  walk(s, cross(s, 0.22, 0.65) - 0.23 * size * recoil, { lean: -11 * recoil })
+  const { p, floor, stop, w } = s
+  const size = Math.min(s.size, stop * 1.39)
+  const mark = stop - size * 0.26
+  const stack = mark + 0.684 * size
+  const wobble = beat(p, 0.435, 0.565)
+  const recoil = arc(beat(p, 0.48, 0.625))
+  walk(s, cross(s, mark, 0.215, 0.665), mark, -8 * recoil, 1, size)
+  // First compress on impact, then tip the top parcel away. Launch in
+  // reverse order so that the base never passes through a falling box.
+  let base = floor
   for (let i = 0; i < 3; i++) {
-    const drop = beat(p, 0.08 + i * 0.105, 0.25 + i * 0.105)
-    const bounce = arc(beat(p, 0.25 + i * 0.105, 0.32 + i * 0.105))
-    const roll = beat(p, 0.6 - i * 0.035, 0.93 - i * 0.04)
-    const fall = beat(roll, 0, 0.25)
-    const d = size * (0.48 - i * 0.045)
+    const key = 'parcel' + i
+    const d = size * (0.46 - i * 0.04)
+    const at = 0.224 + 0.105 * i
+    const drop = beat(p, at - 0.18, at)
+    const settle = beat(p, at, at + 0.08)
+    const roll = beat(p, 0.626 - i * 0.057, 0.856 - i * 0.057)
+    const fall = beat(roll, 0, 0.32)
+    const hop = beat(roll, 0.32, 0.49)
+    const tilt = i * Math.sin(turn * wobble) * arc(wobble)
+    const bottom = d * (i === 1 ? 0.43 : 0.47)
+    const x = mix(stack, w + size, roll) + size * 0.046 * tilt
+    const rest = base - bottom
     const y =
-      floor -
-      d * 0.47 -
-      size *
-        (i * 0.36 * (1 - fall * fall) +
-          0.12 * bounce +
-          0.22 * arc(fall) +
-          0.13 * arc(beat(roll, 0.25, 0.45)))
-    const wobble = i * Math.sin(3 * Math.PI * topple) * recoil * (1 - fall)
-    prop(
-      'parcel' + i,
-      i === 1 ? 'box' : 'gift',
-      mix(stack, w + size, roll) + size * 0.055 * wobble,
-      mix(-d, y, drop * drop),
-      d,
-      8 * wobble + 360 * roll,
-    )
+      mix(-d, mix(rest, floor - bottom, fall * fall), drop * drop) -
+      size * (0.07 * arc(settle) + 0.15 * arc(fall) + 0.058 * arc(hop))
+    const skid = beat(roll, 0.49, 1)
+    const angle = tilt * 7 + 270 * fall + 90 * hop + 6 * Math.sin(skid * turn * 2) * (1 - skid)
+    s.ground?.(key, x, floor, d * 0.76, Math.max(0, floor - y - bottom), i ? ease(fall) : drop)
+    if (drop > 0) s.prop(key, i === 1 ? 'box' : 'gift', x, y, d, angle)
+    // Allow the next box to seat on the lid, covering only the ribbon.
+    base = rest - d * (i === 1 ? 0.325 : 0.263)
   }
-  s.cue('bells', 0.535)
+  s.cue('bells', 0.54)
 }
 
 function skate(s, x, phase, { ground = s.floor, width = s.size, lean = 0, lift = 0 } = {}) {
-  const pose = phase < 0.2 ? 0 : phase < 0.52 ? 1 : phase < 0.72 ? 2 : 3
-  s.sprite('skater', 'penguin', pose, x, ground - width * feet - lift, width, lean)
+  const frame = lift > 0 ? 2 : phase < 0.21 ? 2 : phase < 0.46 ? 0 : phase < 0.76 ? 1 : 3
+  pose(s, 'skater', 'penguin', frame, x, width, lean, lift, ground)
 }
 
 function bells(s) {
-  const { p, prop, size, floor, w } = s
-  const x = span(s)
-  const count = w > 8 * size ? 6 : 4
-  const stride = w / count
-  const lane = x / stride
-  const weave = Math.sin(Math.PI * lane)
-  function markers(front) {
-    for (let i = front ? 0 : 1; i < count; i += 2) {
-      const offset = lane - i - 0.5
-      const ring = beat(offset, 0, 0.83)
-      prop(
-        'bell' + i,
-        'bell',
-        stride * (i + 0.5),
-        floor - size * ((front ? 0.17 : 0.41) + 0.12 * arc(ring)),
-        size * 0.34,
-        42 * Math.sin(ring * turn * 2) * (1 - ring),
-        fade(p),
-      )
+  const { stop, floor, size, w } = s
+  const p = track(s)
+  const x = mix(-size * 0.63, w + size * 0.63, p)
+  const markers =
+    stop > size * 1.64
+      ? [stop - 0.63 * size, stop + 0.63 * size, w - stop - 0.63 * size, w - stop + 0.63 * size]
+      : [stop, w - stop]
+  let weave = 0
+  function bellsOnLane(front) {
+    for (const [i, at] of markers.entries()) {
+      const ahead = i % 2 === 0
+      if (ahead !== front) continue
+      const dx = (x - at) / size
+      const ring = beat(dx, -0.07, 1.14)
+      const bounce = 0.096 * size * arc(beat(ring, 0.15, 0.52))
+      const d = 0.29 * size
+      const ground = floor - (front ? 0 : 0.31 * size)
+      const key = 'bell' + i
+      const angle = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
+      s.ground?.(key, at, ground, 0.67 * d, bounce, fade(p))
+      s.prop(key, 'bell', at, ground - 0.49 * d - bounce, d, angle, fade(p))
     }
   }
-  markers(false)
-  skate(s, x, cycle(lane), {
-    width: size * (0.91 - 0.09 * weave),
-    ground: floor - size * 0.15 * (1 + weave),
-    lean: weave * 11,
+  for (const [i, at] of markers.entries()) {
+    weave += (i % 2 === 0 ? 1 : -1) * ease(1 - Math.abs(x - at) / (0.96 * size))
+  }
+  bellsOnLane(false)
+  skate(s, x, cycle((x - stop) / (1.46 * size)), {
+    width: size * (0.92 - 0.075 * weave),
+    ground: floor - 0.176 * size * (1 + weave),
+    lean: weave * 8,
   })
-  markers(true)
-  s.cue('bells', (0.5 * stride + size) / (w + 2 * size))
+  bellsOnLane(true)
+  if (x >= markers[0]) s.cue('bells', 0)
 }
 
 function race(s) {
-  const { p, size, floor } = s
-  // Keep the contestants apart behind the trunk. The rabbit takes a lead,
-  // then the skater makes a late pass in the open on the opposite side.
-  const lead = 0.124 * Math.sin(Math.PI * beat(p, 0.12, 0.82)) ** 2
-  const finish = 0.043 * ease(beat(p, 0.68, 0.91))
-  const runner = clamp(p + lead - 0.015 * Math.sin(Math.PI * p))
-  const skater = clamp(p - lead + finish)
-  const x = span(s, runner)
-  hop(s, x, cycle(runner * 8), 0.54, size * 0.76, floor - 0.57 * size)
-  skate(s, span(s, skater), cycle(skater * 5), { lean: 7 * Math.sin(turn * skater * 5) })
-  s.cue('frost', 0.78)
+  const { w, size, stop, floor } = s
+  const p = track(s)
+  // Offset starts and finishes. Hold the lead until the last clearing.
+  // The pass is a leapfrog so both runners can use the same snow line.
+  const x = mix(-size * 1.11, w + size * 1.11, p)
+  const at = (w - stop + size * 1.11) / (w + size * 2.22)
+  const duration = (1.92 * size) / (w + size * 2.22)
+  const pass = beat(p, at - duration / 2, at + duration / 2)
+  const lead = size * mix(0.57, -0.57, ease(pass))
+  const runner = x + lead
+  const before = at - duration / 2,
+    after = at + duration / 2
+  const phase =
+    p < before
+      ? cycle((p / before) * Math.max(2, Math.round((before * (w / size + 2)) / 1.2)))
+      : p > after
+        ? beat(p, after, 1)
+        : pass
+  hop(s, runner, phase, p < before || p > after ? 0.44 : 1.28, size * 0.8, floor - 0.085 * size)
+  skate(s, x - lead, cycle((x - lead) / size / 1.48), {
+    lean: 8 * arc(pass) + 3 * Math.sin((turn * x) / size / 1.48),
+  })
+  if (p >= at) s.cue('frost', 0)
 }
 
 function avalanche(s) {
-  const { p, prop, size, floor, w } = s
-  const x = span(s)
-  // Snow accumulates over the first part of the track. Integrating distance /
-  // circumference preserves the angle when the ball stops growing and overtakes.
-  const path = w + 2 * size
-  const growth = 0.6
-  const d = size * mix(0.36, 0.88, clamp(p / growth))
-  const growingTurns = (path * growth * Math.log(d / (0.36 * size))) / (Math.PI * 0.52 * size)
-  const over = beat(p, growth, 0.78)
-  const bx = x + size * mix(-1.04, 1.08, ease(over))
-  const lift = size * 1.09 * arc(over)
-  skate(s, x, over > 0 && over < 1 ? 0.6 : cycle(p * 6), { lift, lean: arc(over) * (-17 + 34 * over) })
-  const rollingTurns = (Math.max(0, p - growth) * path + 2.12 * size * ease(over)) / (Math.PI * d)
-  prop('drift', 'snowball', bx, floor - d / 2, d, 360 * (growingTurns + rollingTurns))
-  s.cue('frost', 0.69)
+  const { size, stop, floor, w } = s
+  const p = track(s)
+  const path = w + 1.26 * size
+  const x = mix(-size * 0.63, w + 0.63 * size, p)
+  // Roll by distance / circumference, integrating while the ball grows.
+  const at = (w - stop + 0.63 * size) / path
+  const half = Math.min(0.115, (1.03 * size) / path)
+  const growth = at - half
+  const over = beat(p, growth, at + half)
+  const d = size * mix(0.34, 0.81, clamp(p / growth))
+  const extra = 2.04 * size * ease(over)
+  const bx = x - 1.02 * size + extra
+  const turns =
+    (path * growth * Math.log(d / (0.34 * size))) / (Math.PI * 0.47 * size) +
+    (Math.max(0, p - growth) * path + extra) / (Math.PI * d)
+  const lift = size * 1.03 * arc(over)
+  skate(s, x, cycle(x / (1.44 * size)), { lift, lean: arc(over) * (-18 + 36 * over) })
+  s.ground?.('drift', bx, floor, 0.74 * d)
+  s.prop('drift', 'packed-snow', bx, floor - d * 0.48, d, 360 * turns)
+  if (p >= at) s.cue('frost', 0)
 }
 
 function star(s) {
-  const { p, size, prop, floor, w, h } = s
-  const x = cross(s, 0.28, 0.62)
-  const reach = arc(beat(p, 0.35, 0.51))
-  const salute = arc(beat(p, 0.53, 0.67))
-  walk(s, x, { lift: 0.32 * reach, lean: -9 * reach + 6 * salute })
-  const drop = beat(p, 0, 0.43)
-  const rise = beat(p, 0.56, 0.81)
-  const lamp = x + 0.365 * size
-  const sx = mix(mix(0.78 * w, lamp, drop), 0.5 * w, ease(rise)) + size * 0.1 * arc(rise)
-  const sy = mix(mix(-size * 0.3, floor - size * (0.34 + 0.32 * reach), drop * drop), h * 0.09, rise)
-  prop(
+  const { p, size, stop, floor } = s
+  const mark = stop - 0.19 * size
+  const x = cross(s, mark, 0.265, 0.61)
+  const reach = arc(beat(p, 0.312, 0.462))
+  const salute = arc(beat(p, 0.49, 0.59))
+  const [lx, ly] =
+    p >= 0.265 && p <= 0.61
+      ? pose(s, 'hero', 'fox', 1, x, size, -7 * reach + 5 * salute, 0.24 * size * reach)(281, 176)
+      : walk(s, x, mark)(281, 176)
+  const drop = beat(p, 0, 0.388)
+  const rise = beat(p, 0.54, 0.79)
+  // Fall onto the lantern, ride it through the landing, then spiral up.
+  const swirl = Math.sin(turn * rise) * arc(rise)
+  const sx = mix(mix(stop + 0.45 * size, lx, ease(drop)), stop, ease(rise)) + 0.33 * size * swirl
+  const sy = mix(mix(-0.23 * size, ly, drop * drop), floor - 2.42 * size, ease(rise))
+  s.prop(
     'star',
     'top-gold',
     sx,
     sy,
-    size * (0.28 + 0.12 * salute),
+    size * (0.192 + 0.068 * salute + 0.1 * arc(rise)),
     360 * (drop + rise),
-    1 - ease(beat(p, 0.78, 0.85)),
+    1 - ease(beat(p, 0.704, 0.79)),
   )
-  s.cue('star', 0.78)
+  s.cue('star', 0.72)
 }
 
 function hide(s) {
-  const { p, size, stop, prop, floor } = s
-  const hiding = ease(p / 0.27) * (1 - ease(beat(p, 0.7, 1)))
-  const peek = ease(arc(beat(p, 0.32, 0.49))) - ease(arc(beat(p, 0.51, 0.68)))
-  const x = mix(-size, stop, hiding) + size * 0.55 * peek
-  walk(s, x, { face: p < 0.5 ? 1 : -1, lean: peek * 10, lift: 0.1 * Math.abs(peek) })
-  const look = ease(p / 0.2) * (1 - ease(beat(p, 0.82, 1)))
-  prop('snowman', 'snowman', stop, floor + size * (0.68 - 1.19 * look), size * 1.25, -9 * peek, look)
+  const { p, size, stop, floor } = s
+  const width = Math.min(size, stop * 1.38)
+  const fox = width * 0.79
+  const approach = ease(p / 0.246) * (1 - ease(beat(p, 0.716, 1)))
+  const peek = arc(beat(p, 0.263, 0.485)) - arc(beat(p, 0.512, 0.71))
+  const travel = Math.min(stop - fox * 0.425, fox * 0.55)
+  const x = mix(-fox * 0.61, stop, approach) + travel * ease(Math.abs(peek)) * Math.sign(peek)
+  const face = p < 0.5 ? 1 : -1
+  walk(s, x, stop, peek * 7, face, fox)
+  // Rock around the base as the fox peeks out, keeping the snow bank fixed.
+  const alpha = fade(p)
+  const d = 1.22 * width
+  s.ground?.('snowman', stop, floor, 0.655 * width, 0, alpha)
+  s.prop('snowman', 'snow-friend', stop - 0.017 * d * peek, floor - 0.468 * d, d, -2 * peek, alpha)
   s.cue('warm', 0.52)
 }
 
 function lantern(s) {
-  const { p, size, floor, w, prop } = s
-  const x = span(s)
-  const lights = w > size * 8 ? 7 : 5
-  const lane = ((x + 0.34 * size) / w) * lights
-  // Each spark starts at the little lamp, then lifts out of the walking lane.
-  for (let i = 0; i < lights; i++) {
-    const lit = beat(lane - i - 0.5, 0, 0.86)
-    if (!lit) continue
-    const sx = ((i + 0.5) * w) / lights
-    const glow = 0.5 + 0.5 * Math.sin(turn * s.time * 1.8 + i)
-    const sy =
-      floor - size * (0.32 + ease(lit) * (1.02 + 0.18 * (i % 2)) + 0.18 * arc(lit) + 0.05 * lit * glow)
-    prop(
-      'spark' + i,
-      'top-gold',
-      sx,
-      sy,
-      size * (0.16 + 0.1 * arc(lit) + 0.035 * glow),
-      360 * lit,
-      ease(lit * 6) * (1 - ease(beat(p, 0.86, 1))),
-    )
+  const { size, stop, w } = s
+  const p = track(s)
+  const x = mix(-0.67 * size, w + 0.84 * size, p)
+  const spacing = Math.min(0.68 * size, 0.52 * stop)
+  // Anchor each release to the lantern at the instant of passage. Once
+  // airborne the sparks drift behind the walker, clear of the face.
+  for (const [i, bank] of [stop, w - stop].entries()) {
+    for (let j = -1; j <= 1; j++) {
+      const sx = bank + j * spacing
+      const age = (x + 0.299 * size - sx) / size
+      if (age <= 0) continue
+      const lit = beat(age, 0, 0.95)
+      const glow = 0.5 + 0.5 * Math.sin(turn * s.time * 1.3 + i + j)
+      const sy = s.floor - size * (0.27 + (1 - (1 - lit) ** 3) * (1.02 + 0.14 * j) + 0.063 * lit * glow)
+      s.prop(
+        'spark' + i + j,
+        'top-gold',
+        sx + size * (0.45 * arc(lit) + 0.13 * (1 - lit)),
+        sy,
+        size * (0.141 + 0.071 * arc(lit) + 0.025 * glow),
+        360 * ease(lit),
+        ease(lit * 6) * (1 - ease(beat(p, 0.924, 1))),
+      )
+    }
   }
-  // Draw the walker last so a spark never masks the fox’s face.
-  walk(s, x, { lean: 4 * Math.cos(lane * turn) })
-  s.cue('warm', 0.4)
+  walk(s, x, stop, 2 * Math.cos((x * turn) / size))
+  if (x + 0.299 * size >= stop) s.cue('warm', 0)
 }
 
 const acts = {

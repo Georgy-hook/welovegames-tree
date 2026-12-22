@@ -15,6 +15,9 @@ export function program(random = Math.random) {
     direction = 0,
     streak = 0
   return {
+    get first() {
+      return !last
+    },
     next(id) {
       if (!deck.length) deck = [...scenes]
       const fresh = deck.filter((s) => s.actor !== last?.actor)
@@ -28,5 +31,73 @@ export function program(random = Math.random) {
       direction = sign
       return { scene, side: sign > 0 ? 'left' : 'right' }
     },
+  }
+}
+
+// One alarm per screening: either a pause, a pending skip or a watchdog.
+// Abort releases the stage immediately, even while a dynamic import is pending.
+export function screening({ picker, mode, ready, render, showIndex }) {
+  let timer,
+    controller,
+    cursor = -1
+  function cancel() {
+    clearTimeout(timer)
+    controller?.abort()
+    controller = null
+  }
+  function stop() {
+    cancel()
+    cursor = -1
+    showIndex(cursor)
+    if (!ready()) return
+    const wait = delay(mode, picker.first)
+    if (wait !== null) timer = setTimeout(() => play(), wait)
+  }
+  function select(index, wait) {
+    if (index >= scenes.length || !ready()) return stop()
+    cancel()
+    cursor = index
+    showIndex(cursor)
+    if (wait) timer = setTimeout(() => play(scenes[index].id), wait)
+    else play(scenes[index].id)
+  }
+  function finish() {
+    if (cursor < 0 || cursor + 1 >= scenes.length || !ready()) return stop()
+    cancel()
+    // Keep the previous title during the gap. Next still means the upcoming scene.
+    timer = setTimeout(() => select(cursor + 1, 0), 900)
+  }
+  async function play(id) {
+    if (!ready()) return stop()
+    controller = new AbortController()
+    const { signal } = controller
+    const { scene, side } = picker.next(id)
+    // Allow the stage its own 15 s loading budget plus time to fetch the module.
+    timer = setTimeout(finish, scene.duration + 20000)
+    try {
+      await render(scene, side, signal)
+    } catch (error) {
+      if (!signal.aborted) console.warn('Winter scene skipped', scene.id, error)
+    }
+    if (!signal.aborted) finish()
+  }
+  return {
+    start(id) {
+      if (!id) return stop()
+      if (id === 'playlist') return select(0, 0)
+      cancel()
+      cursor = -1
+      showIndex(cursor)
+      play(id)
+    },
+    next() {
+      // Update the remote immediately, coalesce rapid taps before loading models.
+      if (cursor >= 0) select(cursor + 1, 80)
+    },
+    get active() {
+      return cursor >= 0 || !!controller
+    },
+    stop,
+    cancel,
   }
 }

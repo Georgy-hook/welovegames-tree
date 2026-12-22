@@ -100,6 +100,7 @@ test('Every path is finite in portrait and landscape, including a tree with no o
         for (const x of xs) assert.ok(Number.isFinite(x), scene.id)
       }
       let models = 0
+      let contacts = 0
       const state = {
         ...scene,
         w,
@@ -111,6 +112,14 @@ test('Every path is finite in portrait and landscape, including a tree with no o
         local: (point) => point,
         layer: { dataset: {} },
         cue() {},
+        foreground(front) {
+          assert.equal(front, false, 'An undecorated tree must stay in front')
+        },
+        ground(key, x, y, width, lift = 0, opacity = 1) {
+          numbers(x, y, width, lift, opacity)
+          assert.ok(width > 0 && lift >= -1e-8 && opacity >= 0 && opacity <= 1, scene.id + '/' + key)
+          contacts++
+        },
         model(...xs) {
           numbers(...xs)
           models++
@@ -132,6 +141,9 @@ test('Every path is finite in portrait and landscape, including a tree with no o
         play(state)
       }
       assert.equal(models, scene.kind === '3d' ? 121 : 0)
+      if (!sky[scene.id] || ['santa-gift', 'airmail-letter'].includes(scene.id)) {
+        assert.ok(contacts > 0, scene.id + ' should cast ground shadows')
+      }
     }
   }
   for (const asset of used) assert.ok(existsSync(file(asset)), asset)

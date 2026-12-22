@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { SkipForward, X } from 'lucide-react'
 import { motionAllowed } from '../motion.js'
 import { scenes } from './catalog.js'
-import { delay, program } from './program.js'
+import { program, screening } from './program.js'
 import './parade.css'
 
 export default function Parade({ mode, blocked, request, t }) {
@@ -10,76 +10,61 @@ export default function Parade({ mode, blocked, request, t }) {
   const commands = useRef(null)
   const consumed = useRef(null)
   const deck = useRef(null)
-  const first = useRef(true)
   const [index, setIndex] = useState(-1)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const manual = request && request !== consumed.current ? request.id : null
     consumed.current = request
     setIndex(-1)
     if (blocked || (!manual && mode === 'off')) return
     const layer = host.current
     const view = layer.parentElement.querySelector(':scope > .view')
-    const picker = (deck.current ??= program())
-    let timer,
-      controller,
-      cursor = -1
-    const ready = () => !view.hasAttribute('data-detail') && motionAllowed()
-
-    function cancel() {
-      clearTimeout(timer)
-      controller?.abort()
-      controller = null
-    }
-    function auto() {
-      cancel()
-      cursor = -1
-      setIndex(-1)
-      const wait = delay(mode, first.current)
-      if (wait !== null && ready()) timer = setTimeout(() => play(), wait)
-    }
-    function next(now = true) {
-      cancel()
-      if (++cursor >= scenes.length || !ready()) return auto()
-      setIndex(cursor)
-      timer = setTimeout(() => play(scenes[cursor].id), now ? 0 : 550)
-    }
-    async function play(id) {
-      if (!ready()) return auto()
-      first.current = false
-      controller = new AbortController()
-      const { signal } = controller
-      const { scene, side } = picker.next(id)
-      try {
+    const player = screening({
+      picker: (deck.current ??= program()),
+      mode,
+      ready: () => !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
+      showIndex: setIndex,
+      async render(scene, side, signal) {
         const { runScene } = await import('./stage.js')
         if (!signal.aborted) await runScene(layer, view, scene, side, signal)
-      } catch (error) {
-        if (!signal.aborted) console.warn('Winter scene skipped', scene.id, error)
-      }
-      if (!signal.aborted) {
-        if (cursor >= 0) next(false)
-        else auto()
-      }
-    }
+      },
+    })
     function key(e) {
-      if (e.defaultPrevented || e.target.closest?.('input,textarea,[contenteditable]')) return
-      if (e.key === 'Escape' && (cursor >= 0 || controller)) auto()
-      if (cursor >= 0 && e.key === 'ArrowRight' && !e.repeat) next()
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.target.closest?.('input,textarea,select,[contenteditable],[role="slider"]')
+      )
+        return
+      if (e.key === 'Escape' && player.active) player.stop()
+      if (e.key === 'ArrowRight') player.next()
     }
-    commands.current = { next, stop: auto }
-    if (manual === 'playlist') next()
-    else if (manual) play(manual)
-    else auto()
-
-    const camera = new MutationObserver(auto)
-    camera.observe(view, { attributes: true, attributeFilter: ['data-detail', 'data-view'] })
-    document.addEventListener('visibilitychange', auto)
+    function restore(event) {
+      if (event.persisted) player.stop()
+    }
+    commands.current = player
+    const camera = new MutationObserver(player.stop)
+    camera.observe(view, {
+      attributes: true,
+      attributeFilter: ['data-detail', 'data-view', 'data-placing', 'inert'],
+    })
+    camera.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
+    document.addEventListener('visibilitychange', player.stop)
+    window.addEventListener('pagehide', player.cancel)
+    window.addEventListener('pageshow', restore)
     window.addEventListener('keydown', key)
+    player.start(manual)
     return () => {
-      cancel()
+      player.cancel()
       commands.current = null
       camera.disconnect()
-      document.removeEventListener('visibilitychange', auto)
+      document.removeEventListener('visibilitychange', player.stop)
+      window.removeEventListener('pagehide', player.cancel)
+      window.removeEventListener('pageshow', restore)
       window.removeEventListener('keydown', key)
     }
   }, [blocked, mode, request])

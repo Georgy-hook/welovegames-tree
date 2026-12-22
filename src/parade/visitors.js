@@ -4,158 +4,139 @@ export const visitors = {
   'keeper-hello': [],
   'keeper-tea': [],
   'keeper-window': [],
-  'georgy-toast': ['cloud'],
-  'georgy-look': ['cloud', 'top-gold'],
-  'georgy-nod': ['cloud', 'heart-toy'],
+  'georgy-toast': [],
+  'georgy-look': ['top-gold'],
+  'georgy-nod': ['heart-toy'],
 }
 
-// Greet and Tea share the six foot contacts in the original GLB. The
-// pelvis travels half a stride on the first and last steps. Leave the
-// planted intervals stationary, even if the screen is very wide.
-function stride(t) {
-  let distance = 0
-  for (let i = 0; i < 6; i++) {
-    const lift = 1.335 + i * 0.415
-    distance += (i === 0 || i === 5 ? 0.1 : 0.2) * ease((t - lift) / 0.36)
+// Sparse pre-rendered takes contain no complete walking cycle. Let the
+// keeper approach in depth and cut on planted poses. Sole rows are measured
+// from the centre of each 224px frame, including the heel lifts in Window.
+const soles = {
+  Greet: [96, 96, 99, 96, 96, 96, 96, 96, 94, 95, 95, 95],
+  Tea: [96, 94, 96, 96, 96, 96, 96, 96, 95, 94, 95, 95],
+  Window: [96, 93, 97, 95, 97, 95, 96, 95, 96, 96],
+}
+
+function keeperFrames(s, width) {
+  const { p, clip, floor, stop, duration } = s
+  const rows = soles[clip]
+  const windowWalk = clip === 'Window'
+  const come = ease(p / (windowWalk ? 0.39 : 0.23))
+  const go = ease((p - (windowWalk ? 0.64 : 0.76)) / (windowWalk ? 0.36 : 0.24))
+  const depth = 1 - come + go
+  const size = width * (1 - 0.18 * depth)
+  const feet = floor - width * 0.09 * depth
+  const alpha = ease(p / 0.14) * ease((1 - p) / 0.15)
+  const x = windowWalk ? stop + size * (0.12 * go - 0.105 * (1 - come)) : stop
+  // Hold the feet while he waves twice, using the three poses where
+  // only his free arm and face change. Cut back to the original pivot.
+  let frame = Math.round(p * (rows.length - 1))
+  if (clip === 'Greet' && p >= 0.317 && p < 0.59) {
+    frame = 5 - Math.round(Math.cos(((p - 0.317) / 0.273) * Math.PI * 5))
   }
-  return distance
-}
-
-// Repeat only an authored left/right pair with matching foot contacts.
-// Absolute time keeps pauses, resizes and dropped frames deterministic.
-function strideTime(t, start, period, cycles) {
-  const repeats = Math.min(cycles, Math.max(0, Math.floor((t - start) / period)))
-  return t - repeats * period
-}
-
-function inspect(s, size) {
-  const { time, floor, w, stop, model } = s
-  // Window has a short inward shuffle between two distinct walks. Let
-  // him stop, turn and inspect the garland before stepping closer.
-  const t = 0.72 + time * 0.842
-  const exit = clamp((t - 7.41) / 3.2)
-  const pose = t < 7.41 ? t : strideTime(7.41 + exit * (3.2 + 1.84), 8.79, 0.92, 2)
-  const pause = Math.min(stop, Math.max(w * 0.16, size * 0.85))
-  const approach = ease((t - 0.72) / 2.29)
-  const closer =
-    0.2 * ease((t - 4.38) / 0.41) + 0.46 * ease((t - 4.84) / 0.41) + 0.34 * ease((t - 5.3) / 0.41)
-  const depart = clamp((exit - 0.06) / 0.94)
-  const step = Math.min(size * 0.29, w * 0.093)
-  const x = mix(-size * 0.24, pause, approach) + step * closer
-  // Continue towards the tree. On wide displays the far bank hides him
-  // behind the fir instead of making him skate across the entire screen.
-  const cross = w <= size * 2.6
-  const end = cross ? w + size * 0.23 : w * 0.5
-  const progress = depart * (0.72 + 0.28 * depart)
-  const height = size * (1 - (cross ? 0 : 0.21) * progress)
-  const y = floor - (cross ? 0 : 0.18) * size * progress
-  const opacity = cross ? 1 : 1 - ease((depart - 0.79) / 0.195)
-  model(
-    mix(x, end, progress),
-    y - height * 0.43,
-    height,
-    pose,
-    0.18 * arc((t - 2.7) / 4.7),
+  const row = rows[frame]
+  s.model(
+    x,
+    feet - size * (row / 224),
+    size,
+    (frame * duration) / (1000 * (rows.length - 1)),
     0,
     0,
-    opacity,
+    0,
+    alpha,
   )
-  s.cue('wave', 0.36)
+  s.ground?.('model', x, feet, size * 0.31, 0, alpha)
 }
 
 function keeper(s) {
-  const { id, time, w, h, floor, stop, model, duration } = s
-  const size = Math.min(290, h * 0.52, w * 0.46)
-  if (id === 'keeper-window') return inspect(s, size)
+  const { id, time, duration, floor, stop, size } = s
+  const inspect = id === 'keeper-window'
   const tea = id === 'keeper-tea'
-  const turn = tea ? 11.38 : 8.38
-  // Trim the still frames originally spent waiting behind a door. Keep
-  // the complete pouring, swallowing, waving and three-step pivot.
-  const cycles = w > size * 3.2 ? 1 : 0
-  const pair = 0.83 * cycles
-  const entering = time < 3.82
-  const raw = entering
-    ? mix(1.33, 3.82 + pair, time / 3.82)
-    : ((time - turn) * (3.81 + pair)) / (duration / 1000 - turn)
-  const phase = strideTime(raw, entering ? 1.72 : 2.13, 0.83, cycles)
-  const progress = (stride(phase) + ((raw - phase) * 0.4) / 0.83) / (1 + 0.4 * cycles)
-  const t = entering ? phase : time < turn ? time : turn + phase
-  const walk = entering ? progress : 1 - progress
-  const tall = size * (0.81 + 0.19 * walk)
-  const x = mix(-size * 0.23, stop, walk)
-  const y = floor - size * 0.155 * (1 - walk) - tall * 0.43
-  const toward = 1.43 * (1 - ease((time - 2.63) / 1.14)) + 1.45 * ease((t - turn - 0.9) / 1.18)
-  model(x, y, tall, t, toward)
-  s.cue(tea ? 'warm' : 'bells', tea ? 0.39 : 0.357)
+  const width = Math.min(256, size * 1.65, stop * 2.3)
+  s.cue(inspect ? 'wave' : tea ? 'warm' : 'bells', inspect ? 0.51 : tea ? 0.39 : 0.357)
+  if (s.fallback) return keeperFrames(s, width)
+
+  const end = duration / 1000
+  let t,
+    x = stop
+  if (inspect) {
+    // The Window clip already has the shuffle, the turn towards the lights
+    // and a second walk. Centre the inspection, allowing for its root offset.
+    t = mix(0.73, 11.07, s.p)
+    x -= 0.05 * width
+  } else {
+    // Keep the entire walk continuous. Even when two strides have
+    // identical foot contacts, the hand, cane and teapot poses differ.
+    const turn = tea ? 11.38 : 8.38
+    const actionEnd = end - 4.45
+    if (time < 3.2) t = mix(1.33, 3.82, time / 3.2)
+    else if (time < actionEnd) t = mix(3.82, turn, (time - 3.2) / (actionEnd - 3.2))
+    else t = turn + 3.81 * ((time - actionEnd) / 4.45)
+  }
+  const alpha = ease(time / 1.3) * ease((end - time) / (inspect ? 2.35 : 1.5))
+  const anchor = s.model(x, floor - width * 0.426, width, t, 0, 0, 0, alpha)
+  const feet = x + (anchor?.dx ?? 0) * width
+  s.ground?.('model', feet, floor, width * (inspect ? 0.29 : 0.32), 0, alpha)
 }
 
 function georgy(s) {
-  const { id, p, time, w, h, stop, prop, model } = s
+  const { id, p, time, floor, stop, prop, model } = s
   const toast = id === 'georgy-toast'
   const lookout = id === 'georgy-look'
-  const tall = Math.min(340, w * 0.54, h * (lookout ? 0.55 : 0.62))
-  const arrive = ease(p / 0.235)
-  const leave = ease((p - 0.744) / 0.256)
-  const distance = arrive - leave
-  const seat = Math.max(stop, tall * 0.43)
-  const x = mix(mix(-tall * 0.48, seat, arrive), w + tall * 0.49, leave)
-  // Soft braking on arrival and a small rise into the toast. Feet
-  // and cloud share the same centre of mass, including in fallback.
-  const settle = arc((p - 0.18) / 0.12)
-  const salute = toast ? arc((time - 2.1) / 3.75) : 0
-  const size = tall * (0.69 + 0.31 * distance + 0.045 * salute)
-  const y =
-    mix(h * 0.295, h * (lookout ? 0.578 : 0.527), distance) +
-    size * (0.013 * Math.sin(time * 2.35) + 0.035 * settle - 0.021 * salute)
-  const tilt = 0.025 * Math.cos(time * 2.35) + 0.055 * arc((p - 0.77) / 0.22) - 0.035 * arc(p / 0.21)
-  const turn = 0.08 * distance + 0.026 * Math.sin(time * 1.6) - 0.18 * salute
-  const rock = tilt * 0.48
-  prop('ride', 'cloud', x, y + size * 0.562, size * 0.705, (tilt * 180) / Math.PI)
+  const size = Math.min(294, s.size * 1.87, stop * 2.75, floor * 0.76)
+  const x = stop
+  const y = floor - size * 0.453
+  const alpha = ease(p / 0.135) * ease((1 - p) / 0.16)
+  const breath = Math.sin(time * 2.13)
+  s.ground?.('model', x - size * 0.01, floor, size * 0.285, 0, alpha)
   if (toast) {
-    model(x, y, size, time - 1.96, turn, 0.03 * salute, -rock)
-    s.cue('warm', 0.448)
+    const t = clamp((p - 0.113) / 0.764)
+    const raise = ease(t / 0.34) * ease((1 - t) / 0.29)
+    model(x, y, size, t * 4, -0.18 * raise, 0.012 * breath - 0.045 * raise, 0, alpha)
+    s.cue('warm', 0.412)
   } else if (lookout) {
-    const fly = (p - 0.206) / 0.52
-    for (let i = 0; i < 5; i++) {
-      const q = fly - 0.029 * i
-      const shine = ease(q / 0.13) * ease((1 - q) / 0.16)
+    // Keep the head of the comet above the hat. Trail samples follow the
+    // exact same parabola, slowing into the apex before falling behind the fir.
+    const fly = (p - 0.11) / 0.61
+    const span = Math.min(1.48 * size, x + 0.44 * size)
+    const trail = (size * 0.134) / (2 * span)
+    const glance = clamp((fly - 0.015) / 0.96)
+    const turn = 0.28 * arc(glance * 2 - 1) - 0.125 * arc(glance * 2)
+    model(x, y, size, glance * 2.12, turn, -0.072 * arc(glance), 0, alpha)
+    for (let i = 3; i >= 0; i--) {
+      const q = fly - trail * i
+      if (q <= 0 || q >= 1) continue
       prop(
         'comet' + i,
         'top-gold',
-        mix(-size * 0.2, w + size * 0.2, q),
-        h * (0.258 - 0.153 * arc(q)),
-        size * (0.32 - i * 0.052),
-        285 * q,
-        shine * (1 - i * 0.17),
+        mix(x - span, x + span, q),
+        floor - size * (0.99 + 0.213 * arc(q)),
+        size * (0.147 - i * 0.036),
+        215 * q,
+        ease(q / 0.12) * ease((1 - q) / 0.17) * (1 - i * 0.22),
       )
     }
-    const glance = clamp((fly - 0.008) / 0.88)
-    model(
-      x,
-      y,
-      size,
-      glance * 2.12,
-      turn - 0.19 * arc(glance * 2) + 0.18 * arc(glance * 2 - 1),
-      -0.085 * arc(glance),
-      -rock,
-    )
     s.cue('star', 0.46)
   } else {
-    model(x, y, size, time - 1.95, turn, 0, -rock)
-    for (let i = 0; i < 3; i++) {
-      const q = (p - 0.314 - 0.073 * i) / 0.32
-      const dx = size * (0.246 + 0.121 * Math.sin(q * 4 + i))
+    // Two replies to chat, each with a small delayed recoil at the waist.
+    const beat = p < 0.5 ? (p - 0.12) / 0.32 : (p - 0.51) / 0.292
+    const bow = arc((beat - 0.06) / 0.67)
+    model(x, y, size, clamp(beat) * 1.2, 0.08 * bow, 0.089 * bow + 0.012 * breath, 0, alpha)
+    for (let i = 0; i < 2; i++) {
+      const q = (p - 0.241 - 0.367 * i) / 0.32
+      if (q <= 0 || q >= 1) continue
       prop(
         'thanks' + i,
         'heart-toy',
-        x + dx,
-        y + size * (0.02 - 0.62 * q),
-        size * (0.19 + 0.014 * i),
-        20 * Math.sin(q * 5),
-        arc(q),
+        x + size * (0.205 + 0.111 * q + 0.036 * Math.sin(q * 6)),
+        y - size * (0.04 + 0.59 * q * (1.36 - 0.36 * q)),
+        size * (0.13 + 0.023 * i) * ease(q / 0.17),
+        15 * Math.sin(q * 7),
+        ease((1 - q) / 0.315),
       )
     }
-    s.cue('wave', 0.352)
+    s.cue('wave', 0.262)
   }
 }
 

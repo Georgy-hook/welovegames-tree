@@ -1,0 +1,123 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { scenes } from '../src/parade/catalog.js'
+import { program, screening } from '../src/parade/program.js'
+
+function setup(t, mode = 'off') {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const runs = []
+  const state = { ready: true }
+  const player = screening({
+    mode,
+    picker: program(() => 0),
+    ready: () => state.ready,
+    showIndex: (i) => (state.index = i),
+    render(scene, side, signal) {
+      const { promise, resolve } = Promise.withResolvers()
+      runs.push({ scene, signal, resolve })
+      return promise
+    },
+  })
+  return { player, runs, state, tick: (ms) => t.mock.timers.tick(ms) }
+}
+
+test('Rapid skips cancel immediately, and stale loads cannot advance the new scene', async (t) => {
+  const { player, runs, state, tick } = setup(t)
+  player.start('playlist')
+  player.next()
+  assert.ok(runs[0].signal.aborted)
+  player.next()
+  player.next()
+  assert.equal(state.index, 3)
+  tick(80)
+  runs[0].resolve()
+  await Promise.resolve()
+  tick(3000)
+  assert.deepEqual(
+    runs.map((r) => r.scene),
+    [scenes[0], scenes[3]],
+  )
+  assert.equal(runs[1].signal.aborted, false)
+  player.next()
+  player.stop()
+  tick(120000)
+  assert.equal(runs.length, 2)
+  assert.equal(state.index, -1)
+})
+
+test('Next during the gap plays the upcoming scene and the playlist ends once', async (t) => {
+  const { player, runs, state, tick } = setup(t)
+  player.start('playlist')
+  for (const [i, scene] of scenes.entries()) {
+    assert.equal(runs[i].scene, scene)
+    runs[i].resolve()
+    await Promise.resolve()
+    if (!i) {
+      tick(700)
+      assert.equal(state.index, 0)
+      player.next()
+      tick(80)
+    } else tick(900)
+  }
+  tick(120000)
+  assert.equal(runs.length, scenes.length)
+  assert.equal(player.active, false)
+  assert.equal(state.index, -1)
+})
+
+test('Hidden tab suspends autoplay, returning starts a full pause and cleanup prevents replay', async (t) => {
+  const { player, runs, state, tick } = setup(t, 'often')
+  player.start()
+  tick(8000)
+  assert.equal(runs.length, 1)
+  state.ready = false
+  player.stop()
+  assert.ok(runs[0].signal.aborted)
+  tick(120000)
+  state.ready = true
+  player.stop()
+  tick(7999)
+  assert.equal(runs.length, 1)
+  tick(9001)
+  assert.equal(runs.length, 2)
+  player.cancel()
+  runs[1].resolve()
+  await Promise.resolve()
+  tick(120000)
+  assert.equal(runs.length, 2)
+})
+
+test('A stalled load releases the stage and advances only once', async (t) => {
+  const { player, runs, tick } = setup(t)
+  player.start('playlist')
+  tick(scenes[0].duration + 20000)
+  assert.ok(runs[0].signal.aborted)
+  tick(900)
+  runs[0].resolve()
+  await Promise.resolve()
+  tick(900)
+  assert.equal(runs.length, 2)
+  assert.equal(runs[1].scene, scenes[1])
+  player.cancel()
+})
+
+test('Manual requests replace pending autoplay and never inherit the old playlist', async (t) => {
+  const { player, runs, state, tick } = setup(t, 'normal')
+  player.start()
+  tick(3900)
+  player.start('playlist')
+  player.start('cat-paw')
+  assert.ok(runs[0].signal.aborted)
+  assert.equal(state.index, -1)
+  assert.equal(runs[1].scene.id, 'cat-paw')
+  tick(8000)
+  assert.equal(runs.length, 2)
+  runs[1].resolve()
+  await Promise.resolve()
+  tick(23999)
+  assert.equal(runs.length, 2)
+  tick(22001)
+  assert.equal(runs.length, 3)
+  assert.notEqual(runs[2].scene.actor, 'cat')
+  player.cancel()
+})

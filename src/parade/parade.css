@@ -10,6 +10,13 @@
 .parade[data-scene] {
   visibility: visible;
 }
+/* The transparent cutout follows the two snow-laden bushes in the wide
+   panorama. The portrait background has neither bush. */
+@media (aspect-ratio > 2/3) {
+  .parade[data-scene] {
+    mask: url(/parade/clearing.webp) center center / cover no-repeat;
+  }
+}
 .parade[data-front] {
   z-index: auto;
 }
@@ -25,7 +32,31 @@
   object-fit: contain;
   transform-origin: 50% 50%;
   will-change: transform;
-  filter: drop-shadow(0 4px 3px #12255452);
+}
+.game.night .parade :is(canvas, img:not([data-glow])) {
+  filter: brightness(0.94) saturate(0.93);
+}
+.parade .snow-contact {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  top: -6px;
+  left: -50px;
+  width: 100px;
+  height: 12px;
+  border-radius: 50%;
+  background: #23276099;
+  box-shadow:
+    0 0 8px 3px #30376d63,
+    -5px 1px 14px 5px #312c734a;
+  filter: blur(2px);
+  will-change: transform, opacity;
+}
+.game.day .parade .snow-contact {
+  background: #24386085;
+  box-shadow:
+    0 0 9px 3px #35458448,
+    -12px 3px 13px 6px #35579942;
 }
 .parade canvas:not([data-model]) {
   visibility: hidden;
@@ -37,7 +68,8 @@
   height: 113.077px;
 }
 .parade-cast img[data-glow] {
-  filter: drop-shadow(0 0 6px #ffcf5ac9) drop-shadow(0 0 14px #ffa25485);
+  mask-image: radial-gradient(closest-side, #000 73%, transparent);
+  filter: brightness(1.13) drop-shadow(0 0 7px #ffcf5ac9);
 }
 .game:has(> .parade-remote) > .growth {
   visibility: hidden;

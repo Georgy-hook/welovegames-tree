@@ -4,6 +4,8 @@ import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
 import { treeCue } from './treeEffects.js'
 import { clamp } from './math.js'
+import { clearing } from './clearing.js'
+import { snowTracks } from './snow.js'
 
 const counts = { cat: 12, santa: 6, rabbit: 4, elf: 4, penguin: 4, fox: 4 }
 const takes = {
@@ -73,14 +75,25 @@ function measure(game, view, side) {
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
   const h = box.height
-  const size = Math.min(148, Math.max(38, Math.min(h * 0.26, w * 0.225)))
+  const top = box.top - origin.top
+  const rail = game.querySelector(':scope > .rail')?.getBoundingClientRect()
+  const sideControls = Boolean(rail && rail.bottom > box.top)
+  const plant = view.querySelector('.plant')?.getBoundingClientRect()
   return {
     w,
     h,
-    size,
-    floor: h * 0.956,
-    stop: Math.min(w * 0.28, Math.max(w * 0.175, w * 0.25 - h * 0.043)),
-    top: box.top - origin.top,
+    top,
+    sideControls,
+    ...clearing({
+      w,
+      h,
+      top,
+      width: origin.width,
+      height: origin.height,
+      treeWidth: Math.min(plant?.width ?? h * 0.77, box.width),
+      rail: sideControls ? rail.right - origin.left : 0,
+      portrait: matchMedia('(max-aspect-ratio: 2/3)').matches,
+    }),
     local(point) {
       const x = point.x - origin.left
       return { x: side === 'left' ? x : w - x, y: point.y - box.top }
@@ -88,31 +101,92 @@ function measure(game, view, side) {
   }
 }
 
-function projection(layer, view, scene, side, player, frames, play) {
+function projection(layer, view, scene, side, player, frames, play, signal) {
   const game = layer.parentElement
   const canvas = layer.firstElementChild
   const cast = layer.lastElementChild
   const sign = side === 'left' ? 1 : -1
+  const aerial = Object.hasOwn(sky, scene.id)
+  const screenX = (x) => (sign === 1 ? x : stage.w - x)
+  const offset = (x) => (aerial || front ? 0 : stage.slope(x))
   const pieces = new Map()
+  const tracks = snowTracks()
   const decoded = new Map(frames.map((img) => [img.getAttribute('src'), img]))
   let serial = 0,
     order = 0,
-    fired = false
-  const stage = { ...scene, side, game, layer, sprite, prop, model, cue }
-  function resize() {
-    const layout = measure(game, view, side)
-    const changed = layout.w !== stage.w || layout.h !== stage.h || layout.top !== stage.top
-    Object.assign(stage, layout)
-    const front = scene.actor === 'cat' || (stage.w < stage.h * 1.48 && !sky[scene.id])
+    fired = false,
+    front = false
+  const stage = {
+    ...scene,
+    side,
+    game,
+    layer,
+    sprite,
+    prop,
+    model,
+    cue,
+    signal,
+    fallback: Boolean(player?.frame),
+    ground,
+    foreground,
+  }
+  function foreground(on) {
+    // Only the kitten touching an exposed bauble can step in front.
+    front = on && scene.toy === true
     layer.toggleAttribute('data-front', front)
+  }
+  function resize() {
+    if (signal.aborted) return
+    const layout = measure(game, view, side)
+    layout.groundSize = layout.size
+    if (aerial) layout.size = layout.airSize
+    const changed =
+      layout.w !== stage.w ||
+      layout.h !== stage.h ||
+      layout.size !== stage.size ||
+      layout.top !== stage.top ||
+      layout.stop !== stage.stop ||
+      layout.floor !== stage.floor
+    Object.assign(stage, layout)
+    if (changed) tracks.clear()
     layer.style.clipPath = 'inset(0px ' + Math.max(0, game.clientWidth - stage.w) + 'px 0px 0px)'
     // ResizeObserver runs before paint. Project the same instant into the new
     // opening even if the 30 Hz clock skips this frame during rotation.
     if (changed && serial && layer.isConnected && !document.hidden) paint()
   }
+  function ground(key, x, feetY, width, lift = 0, opacity = 1) {
+    // Two scales of contact: soft ambient shadow and a narrow, darker core.
+    // A leap separates the actor from its footprint, diffusing it in place.
+    const id = 'shadow:' + key
+    let node = pieces.get(id)
+    if (!node) {
+      const el = document.createElement('span')
+      el.className = 'snow-contact'
+      cast.append(el)
+      node = { el }
+      pieces.set(id, node)
+    }
+    node.serial = serial
+    const { el } = node
+    if (el.hidden) el.hidden = false
+    const depth = Math.max(0, lift) / Math.max(1, width)
+    const spread = 1 + (0.48 * depth) / (1 + depth)
+    const left = screenX(x)
+    el.style.transform =
+      'translate3d(' +
+      left +
+      'px,' +
+      (stage.top + feetY + offset(left)) +
+      'px,0) scale(' +
+      (width * spread) / 100 +
+      ')'
+    el.style.opacity = clamp(opacity / (1 + 1.8 * depth))
+    tracks.touch(key, stage.time, x, feetY, width, lift, opacity)
+  }
   function move(el, x, y, width, rotate, opacity, facing, ratio = 1) {
-    const left = (sign === 1 ? x : stage.w - x) - 105
-    const top = stage.top + y - 105 * ratio
+    const center = screenX(x)
+    const left = center - 105
+    const top = stage.top + y + offset(center) - 105 * ratio
     const k = width / 210
     el.style.transform =
       'translate3d(' +
@@ -154,7 +228,7 @@ function projection(layer, view, scene, side, player, frames, play) {
     place(key, asset(actor, frame), actor, x, y, width, rotate, opacity, facing)
   }
   function prop(key, art, x, y, width, rotate = 0, opacity = 1) {
-    place(key, asset(art), null, x, y, width, rotate, opacity, 1)
+    place(key, asset(art), null, x, y, width, rotate, opacity, art === 'box' ? sign : 1)
   }
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1) {
     if (player.frame) {
@@ -171,18 +245,26 @@ function projection(layer, view, scene, side, player, frames, play) {
       )
       return
     }
-    player.pose(scene.clip, seconds, sign, angle, pitch, roll)
-    move(canvas, x, y, width, 0, opacity, 1)
+    const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll)
+    move(canvas, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
+    return anchor
   }
   function cue(type, at) {
     if (fired || stage.p < at) return
     fired = true
-    treeCue(game, type, side)
+    treeCue(game, type, side, signal)
+  }
+  function snow(key, texture, x, y, width, opacity, facing) {
+    place(key, '/parade/' + texture + '.webp', null, x, y, width, 0, opacity, facing)
+    if (texture === 'hollow') pieces.get(key).el.style.zIndex = '0'
   }
   function paint() {
     serial++
     order = 0
-    play(stage)
+    if (stage.size > 0) {
+      play(stage)
+      tracks.paint(stage.time, snow)
+    } else if (player?.pose) canvas.style.opacity = '0'
     for (const piece of pieces.values()) {
       if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
     }
@@ -191,6 +273,8 @@ function projection(layer, view, scene, side, player, frames, play) {
   const observer = new ResizeObserver(resize)
   observer.observe(view)
   observer.observe(game)
+  const plant = view.querySelector('.plant')
+  if (plant) observer.observe(plant)
   return {
     render(ms) {
       stage.p = clamp(ms / scene.duration)
@@ -206,17 +290,33 @@ function projection(layer, view, scene, side, player, frames, play) {
   }
 }
 
+const active = new WeakMap()
+
 export async function runScene(layer, view, scene, side, signal) {
+  signal.throwIfAborted()
+  active.get(layer)?.()
   const canvas = layer.firstElementChild
   const [group, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
   const urls = [scene.actor, ...group[scene.id]].flatMap((name) =>
     counts[name] ? frameList(name, counts[name]) : name === scene.actor ? [] : [asset(name)],
   )
+  if (group !== sky || scene.id === 'santa-gift') urls.push('/parade/powder.webp', '/parade/hollow.webp')
   const local = new AbortController()
-  const stop = () => local.abort()
+  let projectionFrame
+  const stop = () => {
+    if (local.signal.aborted) return
+    local.abort()
+    if (active.get(layer) !== stop) return
+    active.delete(layer)
+    projectionFrame?.close()
+    delete layer.dataset.scene
+    delete layer.dataset.side
+    delete layer.dataset.touched
+    delete canvas.dataset.model
+  }
+  active.set(layer, stop)
   signal.addEventListener('abort', stop, { once: true })
   const timeout = setTimeout(stop, 15000)
-  let projectionFrame
   try {
     const ready = Promise.all([
       loadFrames(urls, local.signal),
@@ -231,7 +331,7 @@ export async function runScene(layer, view, scene, side, signal) {
     local.signal.throwIfAborted()
     clearTimeout(timeout)
     if (player?.pose) canvas.dataset.model = scene.actor
-    projectionFrame = projection(layer, view, scene, side, player, frames, play)
+    projectionFrame = projection(layer, view, scene, side, player, frames, play, local.signal)
     layer.dataset.side = side
     layer.dataset.scene = scene.id
     await new Promise((resolve, reject) => {
@@ -267,13 +367,5 @@ export async function runScene(layer, view, scene, side, signal) {
     clearTimeout(timeout)
     signal.removeEventListener('abort', stop)
     stop()
-    // A superseded load must never clear a more recent scene on this canvas.
-    if (!signal.aborted || projectionFrame) {
-      projectionFrame?.close()
-      delete layer.dataset.scene
-      delete layer.dataset.side
-      delete layer.dataset.touched
-      delete canvas.dataset.model
-    }
   }
 }

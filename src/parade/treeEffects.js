@@ -42,10 +42,10 @@ function exposed(root, point) {
   return root.contains(hit) && (hit.closest('.hanging') ?? point.element) === point.element
 }
 
-export function findToy(game, side) {
+export function findToy(game, side, reachable = () => true) {
   const root = scene(game)
   if (!root) return null
-  const toy = lowerToys(root, side).find((point) => exposed(root, point))
+  const toy = lowerToys(root, side).find((point) => reachable(point) && exposed(root, point))
   return toy ? { x: toy.x, y: toy.y, element: toy.element } : null
 }
 
@@ -65,44 +65,63 @@ const shine = 'hue-rotate(0deg) brightness(2.5) saturate(1.45)'
 const gold = 'hue-rotate(-14deg) brightness(1.65) saturate(2)'
 const ice = 'hue-rotate(160deg) brightness(1.85) saturate(1.6)'
 
-function pulse(node, tint, duration, delay, echo = false) {
+// Cancel only animations started by this scene. A later manual nudge owns
+// its own Animation and must continue if the viewer skips the parade.
+function burst(signal, cooldown, root) {
+  const end = performance.now() + 1800
+  cooldown.set(root, end)
+  const motions = []
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (cooldown.get(root) === end) cooldown.delete(root)
+      for (const motion of motions) motion.cancel()
+    },
+    { once: true },
+  )
+  return (motion) => {
+    if (motion) motions.push(motion)
+  }
+}
+
+function pulse(track, node, tint, duration, delay, echo = false) {
   const frames = [{ filter: 'none' }, { filter: tint, offset: 0.23 }]
   if (echo) frames.push({ filter: dim, offset: 0.46 }, { filter: tint, offset: 0.64 })
   frames.push({ filter: 'none' })
-  node.animate?.(frames, { duration, delay, easing: 'ease-in-out' })
+  track(node.animate?.(frames, { duration, delay, easing: 'ease-in-out' }))
 }
 
-export function touchToy(element, side) {
+export function touchToy(element, side, signal) {
+  if (signal?.aborted) return
   const root = scene(element?.closest('.game'))
   if (!root || !root.contains(element) || !element.matches('.hanging[data-ornament]:not(.preview)'))
     return
-  const now = performance.now()
-  if (nextTouch.get(root) > now) return
-  nextTouch.set(root, now + 1800)
+  if (nextTouch.get(root) > performance.now()) return
+  const track = burst(signal, nextTouch, root)
   // A positive CSS rotation sends the bottom of a pendant to the left.
-  nudge(element, side === 'right' ? 1.35 : -1.35)
+  track(nudge(element, side === 'right' ? 1.35 : -1.35))
   const x = parseFloat(element.style.left) / 100
   const y = parseFloat(element.style.top) / 100
   const distance = (p) => Math.hypot((p.x - x) * 0.8, p.y - y)
   const nearby = lights(root)
     .filter((p) => distance(p) < 0.19)
     .sort((a, b) => distance(a) - distance(b))
-  for (const p of nearby.slice(0, 5)) pulse(p.node, gold, 520, distance(p) * 1300)
+  for (const p of nearby.slice(0, 5)) pulse(track, p.node, gold, 520, distance(p) * 1300)
 }
 
-export function treeCue(game, kind, side) {
+export function treeCue(game, kind, side, signal) {
+  if (signal?.aborted) return
   const root = scene(game)
   if (!root || !['wave', 'star', 'bells', 'frost', 'warm'].includes(kind)) return
-  const now = performance.now()
-  if (nextCue.get(root) > now) return
-  nextCue.set(root, now + 1800)
+  if (nextCue.get(root) > performance.now()) return
+  const track = burst(signal, nextCue, root)
   const direction = side === 'right' ? -1 : 1
   let bulbs = lights(root)
   if (kind === 'bells') {
     let count = 0
     for (const toy of lowerToys(root, side)) {
       if (!exposed(root, toy)) continue
-      nudge(toy.element, direction * (count % 2 ? 0.62 : -0.8))
+      track(nudge(toy.element, direction * (count % 2 ? 0.62 : -0.8)))
       if (++count === 4) break
     }
     bulbs = bulbs.filter((p) => p.y > 0.6)
@@ -110,15 +129,17 @@ export function treeCue(game, kind, side) {
   if (kind === 'star') {
     // Animate the artwork inside the owner's replace button, never the button.
     const star = root.querySelector('.winter-star img.topper-art')
-    star?.animate?.(
-      [
-        { filter: 'none' },
-        { filter: shine, offset: 0.34 },
-        { filter: dim, offset: 0.55 },
-        { filter: gold, offset: 0.72 },
-        { filter: 'none' },
-      ],
-      { duration: 940, delay: 260, easing: 'ease-out', composite: 'add' },
+    track(
+      star?.animate?.(
+        [
+          { filter: 'none' },
+          { filter: shine, offset: 0.34 },
+          { filter: dim, offset: 0.55 },
+          { filter: gold, offset: 0.72 },
+          { filter: 'none' },
+        ],
+        { duration: 940, delay: 260, easing: 'ease-out', composite: 'add' },
+      ),
     )
     bulbs = bulbs.filter((p) => p.y < 0.44)
   }
@@ -126,10 +147,10 @@ export function treeCue(game, kind, side) {
   for (let i = 0; i < bulbs.length; i += stride) {
     const { node, x, y } = bulbs[i]
     const across = direction === 1 ? x : 1 - x
-    if (kind === 'wave') pulse(node, shine, 490, across * 940)
-    if (kind === 'star') pulse(node, shine, 430, (0.44 - y) * 870)
-    if (kind === 'bells') pulse(node, gold, 710, across * 380, true)
-    if (kind === 'frost') pulse(node, ice, 870, y * 780)
-    if (kind === 'warm') pulse(node, gold, 980, (1 - y) * 710)
+    if (kind === 'wave') pulse(track, node, shine, 490, across * 940)
+    if (kind === 'star') pulse(track, node, shine, 430, (0.44 - y) * 870)
+    if (kind === 'bells') pulse(track, node, gold, 710, across * 380, true)
+    if (kind === 'frost') pulse(track, node, ice, 870, y * 780)
+    if (kind === 'warm') pulse(track, node, gold, 980, (1 - y) * 710)
   }
 }

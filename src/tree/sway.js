@@ -47,7 +47,8 @@ export function nudge(element, velocity = 1.35) {
   }
   const motion = target.animate(frames, { duration: 1800, easing: 'linear' })
   active.set(target, { motion, angles })
-  motion.onfinish = () => {
+  motion.onfinish = motion.oncancel = () => {
     if (active.get(target)?.motion === motion) active.delete(target)
   }
+  return motion
 }

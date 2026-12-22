@@ -18,8 +18,11 @@ try {
     if (i >= 3) store.act(id, { type: 'buy', key: 'food' })
     store.act(id, { type: 'feed' })
   }
-  // Both entrances have a real ornament within reach, even on a narrow tree.
-  for (const x of [0.32, 0.68]) {
+  // A fixed canopy keeps both outer ornaments reachable after branch snapping.
+  // Random trees can legitimately pull the bauble back behind the lower boughs.
+  const originalMe = store.me
+  store.me = (...args) => ({ ...originalMe(...args), species: 'fir', seed: 7 })
+  for (const x of [0.17, 0.83]) {
     const item = store.act(id, { type: 'buy', key: 'toy1' }).result
     store.act(id, { type: 'place', id: item.id, x, y: 0.77, shape: 'round' })
   }
@@ -56,6 +59,8 @@ try {
   async function idle() {
     await expect(parade).toBeHidden()
     await expect(find('.parade[data-scene]')).toHaveCount(0)
+    await expect(parade.locator('canvas[data-model], .parade-cast > *')).toHaveCount(0)
+    await expect(parade).not.toHaveAttribute('data-front')
     await expect(stop).toBeHidden()
     await expect(next).toBeHidden()
   }
@@ -94,6 +99,9 @@ try {
   await active('cat-paw')
   const kitten = parade.locator('img[data-actor=cat]')
   await expect(kitten).toBeInViewport()
+  await expect(parade).toHaveAttribute('data-front')
+  await expect(parade.locator('.snow-contact')).toHaveCount(1)
+  await expect(parade).toHaveCSS('mask-image', 'none')
   await expect.poll(() => kitten.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
   await page.waitForFunction(
     () => {
@@ -107,6 +115,11 @@ try {
   )
   await page.keyboard.press('Escape')
   await idle()
+  await expect
+    .poll(() =>
+      find('.hanging .bauble').evaluateAll((nodes) => nodes.flatMap((n) => n.getAnimations()).length),
+    )
+    .toBe(0)
   expect(store.me(id).items).toEqual(inventory)
 
   await open()
@@ -143,6 +156,24 @@ try {
     for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 128) return true
     return false
   })
+  // Synchronous skipping must remove the old 3D canvas immediately, before
+  // the next network task starts. The last tap determines the new title.
+  await next.evaluate((button) => {
+    for (let i = 0; i < 3; i++) button.click()
+    if (document.querySelector('.parade[data-scene], .parade canvas[data-model], .parade-cast > *'))
+      throw new Error('A previous cast survived a skip')
+  })
+  await active(scenes[firstModel + 3].id)
+  await expect(parade).toHaveCSS('z-index', '-1')
+  await expect(parade.locator('img[data-actor=elf]')).toHaveCount(1)
+  await expect(parade.locator('canvas[data-model]')).toHaveCount(0)
+  // The cutout follows the background even if the device rotates mid-step.
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(parade).toHaveCSS('mask-image', /clearing\.webp/)
+  await expect(parade).toHaveCSS('mask-size', 'cover')
+  await active('elf-juggle')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(parade).toHaveCSS('mask-image', 'none')
   await stop.tap()
   await idle()
 
