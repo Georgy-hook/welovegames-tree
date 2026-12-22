@@ -8,6 +8,7 @@ import { rarityName } from './collection'
 import { Coins } from './Wardrobe'
 import { ScratchTicket, TicketPrint } from './ScratchTicket'
 import { ticketSymbols } from './scratchSurface'
+import { createLotterySounds } from './music/lotterySounds'
 import { motionAllowed } from './motion'
 import { FlipIcon } from './FlipIcon'
 import './shop-rewards.css'
@@ -131,10 +132,18 @@ export function ShopRewards({ ctx, busy, enter }) {
   )
 }
 
-function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge }) {
+function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge, sounds }) {
   const { t, me, lookup, open } = ctx
   const receipt = useRef(null)
+  const played = useRef(false)
   const [entering, setEntering] = useState(() => reveal && motionAllowed())
+  useLayoutEffect(() => {
+    // Only the tab that played this ticket gets a finale. An old receipt
+    // can be opened or enlarged any number of times in silence.
+    if (!reveal || played.current) return
+    played.current = true
+    sounds.reveal(result, entering, origin.current?.shown ?? 0)
+  }, [sounds, result, reveal, entering, origin])
   useLayoutEffect(() => {
     if (!entering) return
     if (ctx.reduced) {
@@ -276,6 +285,7 @@ function DrawPrizes({ full, result, t }) {
 
 export function Draw({ ctx, back }) {
   const { me, t, setTicketWallet } = ctx
+  const [sounds] = useState(createLotterySounds)
   const { remaining, pending, disabled, claim } = useClaim(ctx, 'lottery')
   const ticket = remaining ? me.lastDraw : null
   const origin = useRef(null)
@@ -296,11 +306,35 @@ export function Draw({ ctx, back }) {
   }, [])
   const trigger = useRef(null)
 
+  useLayoutEffect(() => {
+    sounds.enable(ctx.rewardSoundOn)
+    if (!countdown) sounds.prepare()
+  }, [sounds, ctx.rewardSoundOn, countdown])
+  useLayoutEffect(() => {
+    const hide = () => {
+      if (document.hidden) sounds.stop()
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', sounds.stop)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', sounds.stop)
+      sounds.stop()
+    }
+  }, [sounds])
+
   function begin(revealing = false, event) {
     if (scratch) return true
     if (!claim(event)) return false
+    if (revealing) sounds.prepare()
     setScratch({ id: me.id, coins: me.coins, full, previous, revealing })
     return true
+  }
+  function showResult(event) {
+    if (!covered) return begin(true, event)
+    if (!ticket) return
+    sounds.prepare()
+    finish()
   }
   useLayoutEffect(() => {
     if (!scratch) return
@@ -316,10 +350,11 @@ export function Draw({ ctx, back }) {
     }
     if (ticket) activeTicket.current ??= ticket.at
     if ((!pending && !ticket) || (ticket && activeTicket.current !== ticket.at)) {
+      sounds.stop()
       setScratch(null)
       reset((n) => n + 1)
     }
-  }, [scratch, pending, ticket])
+  }, [scratch, pending, ticket, sounds])
   useLayoutEffect(() => {
     if (!scratch || !result) return
     // Both balances and the short flight to the purse follow the caption.
@@ -347,6 +382,7 @@ export function Draw({ ctx, back }) {
     const dialog = trigger.current.closest('.dialog')
     function cancel(event) {
       // Escape and a phone's Back button return to Supplies. The X exits the shop.
+      if (!enlarged || event.detail === 'click') sounds.stop()
       if (event.detail === 'click') return
       event.preventDefault()
       if (enlarged) enlarge(false)
@@ -354,7 +390,7 @@ export function Draw({ ctx, back }) {
     }
     dialog.addEventListener('cancel', cancel)
     return () => dialog.removeEventListener('cancel', cancel)
-  }, [back, enlarged])
+  }, [back, enlarged, sounds])
   return (
     <div
       className="stack collection draw-panel"
@@ -378,6 +414,7 @@ export function Draw({ ctx, back }) {
         {result ? (
           <DrawStage
             key={result.at}
+            sounds={sounds}
             ctx={ctx}
             result={result}
             full={full}
@@ -389,6 +426,7 @@ export function Draw({ ctx, back }) {
         ) : (
           <ScratchTicket
             key={revision}
+            sounds={sounds}
             t={t}
             result={ticket}
             full={full}
@@ -405,7 +443,7 @@ export function Draw({ ctx, back }) {
         type="button"
         className="btn draw-play"
         data-draw-ticket=""
-        onClick={covered ? (ticket ? finish : undefined) : (event) => begin(true, event)}
+        onClick={showResult}
         aria-disabled={covered ? !ticket : disabled}
         data-wait={countdown || undefined}
       >

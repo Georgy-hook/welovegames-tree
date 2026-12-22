@@ -19,9 +19,10 @@ export function TicketPrint({ symbols, cleared, ready }) {
   )
 }
 
-export function ScratchTicket({ t, result, full, origin, begin, finish, disabled, waiting }) {
+export function ScratchTicket({ t, result, full, origin, begin, finish, disabled, waiting, sounds }) {
   const root = useRef(null)
   const surface = useRef(null)
+  const shown = useRef(0)
   const [ready, setReady] = useState('loading')
   const [cleared, setCleared] = useState([])
   const [holding, setHolding] = useState(false)
@@ -32,6 +33,12 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
   const available = !disabled && ready === 'ready' && !complete
 
   useLayoutEffect(() => {
+    // On a slow connection a cleared cell may still be waiting for its icon.
+    if (!result) return
+    while (shown.current < count) sounds.seal(shown.current++)
+  }, [count, result, sounds])
+
+  useLayoutEffect(() => {
     const card = root.current
     // Measure on departure so rotation or a previous receipt changing the
     // dialog height cannot send the ticket flying from an old position.
@@ -40,6 +47,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
         x: card.offsetLeft + card.offsetWidth / 2,
         y: card.offsetTop + card.offsetHeight / 2,
         width: card.offsetWidth,
+        shown: shown.current,
       }
     }
   }, [origin])
@@ -55,6 +63,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
           image,
           (index) => setCleared((prev) => [...prev, index]),
           setHolding,
+          sounds,
         )
         setReady('ready')
       } catch {
@@ -68,7 +77,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
       surface.current?.dispose()
       surface.current = null
     }
-  }, [])
+  }, [sounds])
 
   useEffect(() => {
     if (!complete || holding) return
@@ -77,7 +86,11 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
     let timer
     const read = () => {
       clearTimeout(timer)
-      if (!document.hidden) timer = setTimeout(finish, 2600)
+      if (document.hidden) return
+      // Coming back to a pending draw starts a fresh reading interval.
+      // Re-arm the finale without repeating the three seal sounds.
+      sounds.prepare()
+      timer = setTimeout(finish, 2600)
     }
     read()
     document.addEventListener('visibilitychange', read)
@@ -85,7 +98,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [complete, holding, finish])
+  }, [complete, holding, finish, sounds])
 
   let hint = t('Сотрите снежинки', 'Scratch the snowflakes')
   if (waiting) hint = t('Проверяем билет…', 'Checking ticket…')

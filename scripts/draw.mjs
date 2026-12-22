@@ -4,7 +4,9 @@ import { chromium, expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { DRAW, HOURLY_COINS } from '../shared/draw.mjs'
 
-const browser = await chromium.launch({ args: ['--disable-webgl', '--mute-audio'] })
+const browser = await chromium.launch({
+  args: ['--disable-webgl', '--mute-audio', '--autoplay-policy=user-gesture-required'],
+})
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 const errors = []
 const { id, token } = app.store.login().result
@@ -21,6 +23,12 @@ app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
 const url = 'http://127.0.0.1:' + app.server.address().port
 
+// Observe the decoded voices without replacing the browser's audio clock.
+const cues = (page) => page.evaluate(() => window.cues)
+const notes = (page) => page.evaluate(() => window.cues.filter((v) => !v.loop).map((v) => v.offset))
+const seals = [1.25, 1.75, 2.25]
+const ending = { coins: 2.75, gift: 4.5, jackpot: 6.25, miss: 8 }
+
 async function tab(mobile, session = token, simulateTime = false) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 320, height: 480 } : { width: 1366, height: 768 },
@@ -35,6 +43,16 @@ async function tab(mobile, session = token, simulateTime = false) {
     new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
   )
   await page.context().addCookies([{ name: 'wlgtree', value: session, url, httpOnly: true }])
+  await page.addInitScript(() => {
+    window.cues = []
+    const { start } = AudioBufferSourceNode.prototype
+    AudioBufferSourceNode.prototype.start = function (when, offset) {
+      const cue = { when, offset, loop: this.loop, ended: false }
+      this.addEventListener('ended', () => (cue.ended = true))
+      window.cues.push(cue)
+      return start.apply(this, arguments)
+    }
+  })
   if (mobile)
     await page.addInitScript(() => {
       localStorage.setItem('lang', 'en')
@@ -217,6 +235,7 @@ async function checkScratch(mobile, revealByKey = false) {
   }
   await concealed(0)
   expect(requests.slice(start)).toEqual([])
+  expect(await cues(page)).toEqual([])
   expect(app.store.me(guest.id).lastDraw).toBeNull()
 
   // Another open shop sees the committed draw without waiting for local scratching.
@@ -250,16 +269,29 @@ async function checkScratch(mobile, revealByKey = false) {
     await expect(mirror.result).toHaveAttribute('data-kind', saved.kind)
     await countdown(mirror.ticket)
     await balances(second, finalCoins)
+    expect(await cues(second)).toEqual([])
     await second.close()
   }
   await concealed(0)
+  await expect.poll(async () => (await cues(page)).some((v) => v.loop && v.ended)).toBe(true)
+  expect(await notes(page)).toEqual([])
   if (revealByKey) {
     await expect(shop.locator('.draw-history')).toContainText('+100')
+    // Reveal now must complete the chord without repeating the first note.
+    await stroke(page, first, touch)
+    await concealed(1)
+    expect(await notes(page)).toEqual(seals.slice(0, 1))
     await ticket.press('Enter')
   } else {
+    if (!mobile) {
+      const previous = await cues(page)
+      await stroke(page, first, touch, () => {})
+      expect(await cues(page)).toHaveLength(previous.length)
+    }
     await stroke(page, first, touch)
     await expect(first).toHaveAttribute('data-cleared', 'true')
     await concealed(1)
+    expect(await notes(page)).toEqual(seals.slice(0, 1))
     if (mobile) {
       await page.setViewportSize({ width: 568, height: 320 })
       await fits(shop)
@@ -267,9 +299,11 @@ async function checkScratch(mobile, revealByKey = false) {
     }
     await stroke(page, cells.last(), touch)
     await concealed(2)
+    expect(await notes(page)).toEqual(seals.slice(0, 2))
     if (mobile) await page.setViewportSize({ width: 320, height: 480 })
     await stroke(page, cells.first(), touch, null, async () => {
       await concealed(3)
+      expect(await notes(page)).toEqual(seals)
       await expect(ticket).toHaveAccessibleName(mobile ? 'Show result' : 'Показать результат')
       if (!mobile) {
         // Hold the final seal longer than the automatic reveal interval.
@@ -298,6 +332,8 @@ async function checkScratch(mobile, revealByKey = false) {
   if (mobile) await expect(result).not.toHaveAttribute('data-reveal', 'true')
   await expect(shop.locator('.draw-history')).toHaveCount(0)
   await expect(result).toHaveAttribute('data-kind', saved.kind)
+  const sequence = [...seals, ending[saved.kind]]
+  await expect.poll(() => notes(page)).toEqual(sequence)
   await expect(result.locator('h3')).toBeVisible()
   await balances(page, finalCoins)
   await expect(result.locator('h3')).toBeInViewport()
@@ -335,8 +371,62 @@ async function checkScratch(mobile, revealByKey = false) {
   await countdown(ticket)
   expect(app.store.me(guest.id).lastDraw).toEqual(saved)
   expect(requests.slice(start)).toEqual(['lottery'])
+  expect(await notes(page)).toEqual(sequence)
   await touch?.detach()
   await page.close()
+}
+
+// Substitute only the receipt in each isolated player's view. The gesture,
+// server acknowledgement, decoder, cancellation and result UI are all real.
+async function checkEndings() {
+  const read = app.store.me
+  for (const kind of ['coins', 'gift', 'jackpot', 'miss', 'full', 'muted']) {
+    const guest = app.store.login().result
+    const phone = kind === 'miss'
+    const page = await tab(phone, guest.token)
+    const { shop, draw, ticket, result } = await open(page)
+    const sound = shop.locator('.gift-sound')
+    const prize = kind === 'full' ? 'gift' : kind === 'muted' ? 'coins' : kind
+    app.store.me = (id, ...args) => {
+      const me = read(id, ...args)
+      if (id !== guest.id || !me.lastDraw) return me
+      const item = kind === 'gift' ? me.items[0] : undefined
+      return {
+        ...me,
+        lastDraw: { at: me.lastDraw.at, kind: prize, item, coins: item ? 0 : DRAW[prize].coins },
+      }
+    }
+    const downloads = []
+    page.on('request', (req) => {
+      if (req.url().endsWith('/sounds/lottery.mp3')) downloads.push(req.url())
+    })
+    if (kind === 'muted') await sound.click()
+    await draw.click()
+    await expect(shop.locator('[data-scratch-card]')).toHaveAttribute('data-enabled', 'true')
+    await ticket.press('Enter')
+    await expect(result).toHaveAttribute('data-kind', prize)
+    if (kind === 'muted') {
+      await sound.click()
+      expect(downloads).toEqual([])
+      expect(await cues(page)).toEqual([])
+    } else {
+      const outcome = ending[kind === 'full' ? 'coins' : kind]
+      await expect.poll(() => notes(page)).toEqual(phone ? [outcome] : [...seals, outcome])
+      expect(downloads).toHaveLength(1)
+      if (!phone) {
+        const [first, second, third, finale] = await cues(page)
+        expect(second.when - first.when).toBeCloseTo(0.115, 2)
+        expect(third.when - second.when).toBeCloseTo(0.115, 2)
+        expect(finale.when - third.when).toBeGreaterThan(0.2)
+        await sound.click()
+        await expect.poll(async () => (await cues(page)).every((v) => v.ended)).toBe(true)
+        await sound.click()
+        expect(await notes(page)).toEqual([...seals, outcome])
+      }
+    }
+    app.store.me = read
+    await page.close()
+  }
 }
 
 // Two server deadlines, no further actions or reloads. The browser clock is
@@ -456,10 +546,11 @@ try {
   await checkScratch(false)
   await checkScratch(true)
   await checkScratch(false, true)
+  await checkEndings()
   await checkReminderTimers()
   expect(errors).toEqual([])
   console.log(
-    'Shop rewards passed: reminders, two views, double click, keyboard, scratching, hold, tab visibility, receipts, reload and rotation',
+    'Shop rewards passed: reminders, two views, keyboard, scratching, hold, visibility, receipts, rotation, seal notes, all sound endings and mute',
   )
 } finally {
   await browser.close()

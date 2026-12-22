@@ -116,7 +116,7 @@ try {
 
   await page.goto(url)
   await market.tap()
-  await expect(sound).toHaveAccessibleName('Звуки подарков')
+  await expect(sound).toHaveAccessibleName('Звуки подарков и лотереи')
   expect(downloads).toBe(0)
   await sound.tap()
   await page.reload()

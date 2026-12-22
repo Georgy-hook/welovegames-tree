@@ -357,6 +357,7 @@ export default function App() {
   const ctx = {
     ...data,
     giftSounds,
+    rewardSoundOn: giftSound === 'on',
     prepareGift,
     topperChoice,
     previewTopper,

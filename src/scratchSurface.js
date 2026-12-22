@@ -31,12 +31,12 @@ function coating(canvas, foil) {
   if (!initial) throw Error('Empty coating')
   ctx.globalCompositeOperation = 'destination-out'
   ctx.lineCap = 'round'
-  return { ctx, initial, dirty: false, cleared: false }
+  return { ctx, initial, left: initial, dirty: false, cleared: false }
 }
 
 // Scan each touched seal at most once per paint. Measuring actual alpha means
 // repeated strokes in the same groove do not advance the other fields.
-export function scratchSurface(board, foil, onProgress, onContact) {
+export function scratchSurface(board, foil, onProgress, onContact, sounds) {
   const cells = Array.from(board.querySelectorAll('canvas'), (node) => coating(node, foil))
   const coin = board.querySelector('[data-scratch-coin]')
   const icon = coin.firstElementChild
@@ -46,14 +46,19 @@ export function scratchSurface(board, foil, onProgress, onContact) {
   let started = false
   function measure() {
     frame = 0
+    let removed = 0
     for (const [index, cell] of cells.entries()) {
       if (!cell.dirty || cell.cleared) continue
       cell.dirty = false
-      if (coverage(cell.ctx) > cell.initial * 0.46) continue
+      const left = coverage(cell.ctx)
+      removed += (cell.left - left) / cell.initial
+      cell.left = left
+      if (left > cell.initial * 0.46) continue
       cell.cleared = true
       count++
       onProgress(index)
     }
+    if (pointer && removed > 0) sounds.rub(removed)
   }
 
   function cursor(event, rect) {
@@ -70,6 +75,7 @@ export function scratchSurface(board, foil, onProgress, onContact) {
     if (pointer || !event.isPrimary || event.button !== 0 || count === cells.length) return
     board.setPointerCapture(event.pointerId)
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+    sounds.pressCoin()
     onContact(true)
     board.dataset.rubbing = event.pointerType
     cursor(event, board.getBoundingClientRect())
@@ -124,9 +130,16 @@ export function scratchSurface(board, foil, onProgress, onContact) {
   }
   function end(event) {
     if (!pointer || (event?.pointerId != null && pointer.id !== event.pointerId)) return
+    // A flick can start and end between two paints. Consume its pending
+    // measurement once, while the coin is still in contact.
+    if (frame && event?.type === 'pointerup') {
+      cancelAnimationFrame(frame)
+      measure()
+    }
     const tap = !started && !pointer.moved
     const { id } = pointer
     pointer = null
+    sounds.liftCoin()
     onContact(false)
     if (board.hasPointerCapture(id)) board.releasePointerCapture(id)
     delete board.dataset.rubbing
