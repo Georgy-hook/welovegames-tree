@@ -228,3 +228,60 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
       assert.ok(ahead(play(0.805).cat.pose))
     }
 })
+
+test('A fast snowball still allows two stages of crouch and a planted recovery at 30 Hz', () => {
+  for (const layout of [wide, phone, { w: 844, size: 45, stop: 158 }]) {
+    for (const side of ['left', 'right']) {
+      const play = scene('cat-ambush', { ...layout, side })
+      for (const offset of [0, 0.5]) {
+        const counts = new Map()
+        let takeoff, landing
+        const preparation = []
+        for (let i = 100; i < 178; i++) {
+          const { cat, paw } = play((i + offset) / 240)
+          const x = side === 'right' ? layout.w - paw.x : paw.x
+          counts.set(cat.pose, (counts.get(cat.pose) ?? 0) + 1)
+          if ([55, 60, 52].includes(cat.pose) && preparation.at(-1) !== cat.pose)
+            preparation.push(cat.pose)
+          if (cat.pose === 55 || cat.pose === 60) {
+            takeoff ??= x
+            near(x, takeoff)
+            near(paw.lift, 0)
+          }
+          if (cat.pose === 27 || landing != null) {
+            landing ??= x
+            near(x, landing)
+            near(paw.lift, 0)
+          }
+        }
+        assert.deepEqual(preparation, [55, 60, 55, 52])
+        assert.ok(counts.get(55) >= 5 && counts.get(60) >= 5)
+        for (const pose of [52, 47, 24, 25, 26, 27, 53]) assert.ok(counts.get(pose) >= 1)
+        assert.ok(side === 'right' ? landing < takeoff : landing > takeoff)
+      }
+    }
+  }
+})
+
+test('The closest sample to both taps touches the glass, even half a frame out at 30 Hz', () => {
+  for (const layout of [
+    phone,
+    wide,
+    { w: 844, size: 45, stop: 158 },
+    { w: 1920, size: 104, stop: 510 },
+  ]) {
+    for (const side of ['left', 'right']) {
+      const play = scene('cat-chase', { ...layout, side })
+      for (const tap of [0.24, 0.76]) {
+        for (const offset of [-0.5, -0.25, 0, 0.25, 0.5]) {
+          const { cat, ball } = play(tap + offset / (30 * 6.4))
+          assert.equal(cat.pose, 14)
+          const [x, y] = cat.point(295, 269)
+          const [noseX, noseY] = cat.point(281, 218)
+          assert.ok(Math.hypot(x - ball.x, y - ball.y) <= ball.radius)
+          assert.ok(Math.hypot(noseX - ball.x, noseY - ball.y) > ball.radius)
+        }
+      }
+    }
+  }
+})

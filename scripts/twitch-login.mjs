@@ -52,12 +52,13 @@ try {
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
   const photo = await readFile('dist/art/toy1.webp')
-  // Chromium Fetch sees the redirect to Twitch even when it follows a local 302.
+  // Only the mock provider and its images use HTTPS. Leave the local HTTP
+  // game alone: navigation can cancel its pending model and image requests
+  // before CDP processes a continueRequest. DNS remains disabled above.
   const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Fetch.enable')
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
     const url = new URL(request.url)
-    if (url.origin === origin) return cdp.send('Fetch.continueRequest', { requestId })
     if (request.url === avatar || url.origin + url.pathname === oauth + 'authorize') {
       const image = request.url === avatar
       return cdp.send('Fetch.fulfillRequest', {

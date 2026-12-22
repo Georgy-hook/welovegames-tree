@@ -1,4 +1,6 @@
 import express from 'express'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import sharp from 'sharp'
@@ -6,6 +8,7 @@ import { createStore, check, GameError } from './store.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
 import { growthCard, worldDelta } from '../shared/live-tree.mjs'
+import { loadWebpTags } from './webp-tags.mjs'
 
 const cookie = 'wlgtree'
 const token = (req) => /(?:^|;\s*)wlgtree=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie)?.[1]
@@ -71,6 +74,15 @@ export function createGameServer({
   const server = createServer(app)
   const io = new Server(server, {
     maxHttpBufferSize: 196608,
+    // Compress large rosters ahead of the initial state, but keep the
+    // 300-player growth updates and small action replies off the zlib queue.
+    perMessageDeflate: {
+      threshold: 32 * 1024,
+      serverMaxWindowBits: 13,
+      serverNoContextTakeover: true,
+      clientNoContextTakeover: true,
+      zlibDeflateOptions: { level: 1, memLevel: 6 },
+    },
     allowRequest: (req, done) => done(null, sameOrigin(req)),
   })
   const connected = new Map()
@@ -284,48 +296,109 @@ export function createGameServer({
   app.get('/healthz', (req, res) => res.json({ ok: true }))
   const immutable = { immutable: true, maxAge: '1y' }
   const publicCache = { maxAge: '15m' }
+  // GLB URLs survive releases. Express's default mtime ETag changes on every
+  // rebuild. Hash each wire representation once, sharing concurrent first hits.
+  const modelTags = new Map()
+  async function modelTag(name) {
+    const path = 'dist/' + name
+    const { ino, size, mtimeMs, ctimeMs } = await stat(path)
+    const version = [ino, size, mtimeMs, ctimeMs].join(':')
+    const cached = modelTags.get(name)
+    if (cached?.version === version) return cached.tag
+    const tag = readFile(path).then(
+      (bytes) => '"' + createHash('sha256').update(bytes).digest('base64url') + '"',
+    )
+    modelTags.set(name, { version, tag })
+    try {
+      return await tag
+    } catch (error) {
+      if (modelTags.get(name)?.tag === tag) modelTags.delete(name)
+      throw error
+    }
+  }
   const precompressed =
-    /^\/(assets\/[\w.-]+\.(?:js|css)|(?:parade|tree)\/[\w.-]+\.glb|music\/gramophone\.glb)$/
+    /^\/(index\.html|assets\/[\w.-]+\.(?:js|css)|(?:parade|tree)\/[\w.-]+\.glb|music\/gramophone(?:\.meshopt)?\.glb)?$/
   app.get(precompressed, (req, res, next) => {
     res.vary('Accept-Encoding')
-    if (req.headers.range) return next()
-    const encoding = req.acceptsEncodings('br', 'gzip', 'identity')
-    if (encoding !== 'br' && encoding !== 'gzip') return next()
-    const name = req.params[0]
+    const name = req.params[0] || 'index.html'
+    const html = name === 'index.html'
     const model = name.endsWith('.glb')
-    const path = name + (encoding === 'br' ? '.br' : '.gz')
-    res.sendFile(
-      path,
-      {
-        ...(model ? publicCache : immutable),
-        root: 'dist',
-        headers: {
-          'Content-Encoding': encoding,
-          'Content-Type': model
-            ? 'model/gltf-binary'
-            : name.endsWith('.js')
-              ? 'text/javascript; charset=utf-8'
-              : 'text/css; charset=utf-8',
-        },
-      },
-      (err) => {
-        if (!err) return
-        if (err.code === 'ENOENT' && !res.headersSent) return next()
+    const type = html
+      ? 'text/html; charset=utf-8'
+      : model
+        ? 'model/gltf-binary'
+        : name.endsWith('.js')
+          ? 'text/javascript; charset=utf-8'
+          : 'text/css; charset=utf-8'
+    // Browsers often list gzip first without assigning it higher priority.
+    // Leave explicit quality weights and exclusions to Express.
+    const accept = req.headers['accept-encoding'] ?? ''
+    const preferBr = !accept.includes(';') && /(?:^|,)\s*br\s*(?:,|$)/i.test(accept)
+    async function send(available) {
+      const encoding =
+        preferBr && available.includes('br') ? 'br' : req.acceptsEncodings(...available, 'identity')
+      if (!encoding) return res.status(406).set('Cache-Control', 'no-store').end()
+      const identity = encoding === 'identity'
+      const path = name + (identity ? '' : encoding === 'br' ? '.br' : '.gz')
+      function failed(err) {
+        // A viewer can skip a scene while its compressed model is streaming.
+        // Only ignore cancellation after the client has closed the connection.
+        if (err.code === 'ECONNABORTED' && (res.destroyed || req.socket.destroyed)) return
+        if (err.code === 'ENOENT' && !res.headersSent) {
+          if (identity) return next()
+          return send(available.filter((item) => item !== encoding)).catch(next)
+        }
         next(err)
-      },
-    )
+      }
+      if (model) {
+        try {
+          res.set('ETag', await modelTag(path))
+        } catch (err) {
+          return failed(err)
+        }
+      }
+      if (identity) return next()
+      res.sendFile(
+        path,
+        {
+          ...(html ? { cacheControl: false } : model ? publicCache : immutable),
+          root: 'dist',
+          headers: {
+            ...(html && { 'Cache-Control': 'no-cache' }),
+            'Content-Encoding': encoding,
+            'Content-Type': type,
+          },
+        },
+        (err) => {
+          if (err) failed(err)
+        },
+      )
+    }
+    return send(req.headers.range ? [] : ['br', 'gzip'])
   })
   app.use('/assets', express.static('dist/assets', immutable))
+  const webpTag = loadWebpTags('dist')
   app.use(
     express.static('dist', {
       ...publicCache,
-      setHeaders(res, path) {
+      setHeaders(res, path, info) {
         if (path.endsWith('.html')) res.set('Cache-Control', 'no-cache')
+        if (path.endsWith('.webp')) {
+          const tag = webpTag(path, info)
+          if (tag) res.set('ETag', tag)
+        }
       },
     }),
   )
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err)
+    // send forwards failed preconditions with the selected file's headers.
+    // The error has no encoded body and must not replace the cached model.
+    if (err.statusCode === 412 && res.hasHeader('ETag')) {
+      res.removeHeader('Content-Encoding')
+      res.removeHeader('Content-Type')
+      return res.status(412).set('Cache-Control', 'no-store').end()
+    }
     // express.static forwards unsatisfiable ranges after setting Content-Range.
     if (err.statusCode === 416 && res.hasHeader('Content-Range'))
       return res.status(416).set('Cache-Control', 'no-store').end()

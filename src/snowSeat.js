@@ -46,7 +46,8 @@ export function createSnowSeat(parent, key) {
   const foot = key === 'foot'
   const blade = key.startsWith('skater')
   const cane = key === 'model-cane'
-  const sink = cane ? 0.53 : foot ? 0.35 : blade ? 0.071 : 0.108
+  const boot = key === 'model-left' || key === 'model-right'
+  const sink = cane ? 0.53 : foot ? 0.35 : blade ? 0.071 : boot ? 0.076 : 0.108
   function hide() {
     shadow.hidden = true
     if (shade) shade.hidden = true

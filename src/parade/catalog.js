@@ -10,9 +10,8 @@ const sprite = (id, actor, duration, ru, en, extra) => ({
 })
 const model = (id, actor, clip, duration, ru, en) => ({ id, actor, kind: '3d', clip, duration, ru, en })
 
-// Keep the gallery and the animation on the same revision even if the
-// previous snowman is still in the browser's static asset cache.
-export const snowFriend = '/art/snow-friend.webp?v=2'
+// Six 320px exposures in one lossless strip. The gallery shows the wink.
+export const snowFriend = '/parade/snow-friend.webp'
 
 // Reuse one portrait per guest. Opening the gallery shouldn't fetch every
 // expression from an actor's walk and jump cycles.

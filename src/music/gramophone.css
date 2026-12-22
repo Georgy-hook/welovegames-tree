@@ -142,3 +142,16 @@
     transform: translate(-115%, -330%) rotate(-9deg) scale(1.05);
   }
 }
+
+/* These contacts stay still. Keep the snow relief aligned with the front
+   edge of the cabinet without reserving compositor layers for each foot. */
+.gramophone-snow .snow-contact {
+  will-change: auto;
+}
+.gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::before,
+.gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::after {
+  rotate: -4.4deg;
+}
+.gramophone-body[data-render='3d'] .snow-rim[data-support='foot'] {
+  filter: brightness(0.73);
+}

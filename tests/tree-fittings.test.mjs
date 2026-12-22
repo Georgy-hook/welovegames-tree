@@ -6,6 +6,7 @@ import { toppers } from '../src/toppers.js'
 import { shapes } from '../shared/baubles.mjs'
 import { createPrints } from '../src/tree/prints.js'
 import {
+  createPendantMotion,
   mounting,
   insertion,
   motif,
@@ -15,26 +16,79 @@ import {
   followMount,
 } from '../src/tree/mounts.js'
 
-async function glb(name) {
+async function glb(name, withBuffers = false) {
   const b = await readFile(new URL('../public/tree/' + name + '.glb', import.meta.url))
   assert.equal(b.toString('ascii', 0, 4), 'glTF')
   assert.equal(b.readUInt32LE(4), 2)
   assert.equal(b.readUInt32LE(8), b.length)
-  return JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)))
+  const data = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)))
+  if (withBuffers) {
+    const start = 28 + b.readUInt32LE(12)
+    for (const view of data.bufferViews) {
+      const offset = start + (view.byteOffset || 0)
+      view.bytes = b.subarray(offset, offset + view.byteLength)
+    }
+  }
+  return data
 }
+
+// Blender renumbers all references for a single-object export. Resolve them
+// before comparing the real vertex, index, image and material data.
+function topperContents(data, root) {
+  const bytes = ({ bufferView, ...props }) => ({ ...props, data: data.bufferViews[bufferView].bytes })
+  const accessor = (i) => bytes(data.accessors[i])
+  function resolve({ mesh, children, ...node }) {
+    if (children) node.children = children.map((i) => resolve(data.nodes[i]))
+    if (mesh !== undefined) {
+      node.parts = data.meshes[mesh].primitives.map(({ indices, material, attributes }) => ({
+        indices: accessor(indices),
+        material: data.materials[material],
+        attributes: Object.fromEntries(Object.entries(attributes).map(([k, i]) => [k, accessor(i)])),
+      }))
+    }
+    return node
+  }
+  return resolve(data.nodes[root])
+}
+
+test('A single download preserves every facet, hinge, material and logo of the full library', async () => {
+  const all = await glb('toppers', true)
+  for (const root of all.scenes[0].nodes) {
+    const key = all.nodes[root].name.slice(4)
+    const single = await glb('top-' + key, true)
+    const roots = single.scenes[0].nodes
+    assert.equal(roots.length, 1)
+    assert.deepEqual(topperContents(single, roots[0]), topperContents(all, root), key)
+    if (key === 'community') {
+      const logo = (d) => d.bufferViews[d.images[d.textures[0].source].bufferView].bytes
+      assert.deepEqual(logo(single), logo(all))
+    } else assert.equal(single.images, undefined)
+  }
+})
 
 function bounds(data, name) {
   const root = data.nodes.find((n) => n.name === name)
   assert.ok(root, name)
   const positions = []
-  function scan(node) {
-    for (const attr of ['matrix', 'scale', 'rotation', 'translation'])
-      assert.equal(node[attr], undefined, name)
-    if (node.mesh != null) {
-      for (const p of data.meshes[node.mesh].primitives)
-        positions.push(data.accessors[p.attributes.POSITION])
+  function scan(node, origin = [0, 0, 0]) {
+    for (const attr of ['matrix', 'scale', 'rotation']) assert.equal(node[attr], undefined, name)
+    if (node.translation) {
+      assert.equal(name, 'Top_moon')
+      assert.equal(node.name, 'MoonPendant')
+      assert.deepEqual(
+        node.translation.map((v) => Math.round(v * 1000)),
+        [163, 910, 0],
+      )
+      origin = node.translation
     }
-    node.children?.forEach((i) => scan(data.nodes[i]))
+    if (node.mesh != null) {
+      for (const p of data.meshes[node.mesh].primitives) {
+        const { min, max } = data.accessors[p.attributes.POSITION]
+        const shift = (v, i) => v + origin[i]
+        positions.push({ min: min.map(shift), max: max.map(shift) })
+      }
+    }
+    node.children?.forEach((i) => scan(data.nodes[i], origin))
   }
   scan(root)
   const lo = [0, 1, 2].map((i) => Math.min(...positions.map((p) => p.min[i])))
@@ -87,6 +141,35 @@ test('All seven sockets fit above the leader and settle below the snowy tips wit
   const file = await readFile(new URL('../public/tree/toppers.glb', import.meta.url))
   const at = file.readUInt32LE(12) + 28 + (view.byteOffset || 0)
   assert.deepEqual(file.subarray(at, at + view.byteLength), source)
+})
+
+test('The star on the crescent clears the rim and settles at every frame rate', () => {
+  const firstPeak = []
+  for (const fps of [15, 24, 30, 60, 120]) {
+    const swing = createPendantMotion()
+    swing.start()
+    let min = 0,
+      max = 0
+    for (let frame = 0; frame <= fps * 2; frame++) {
+      const angle = swing.step((frame * 1000) / fps, 0)
+      min = Math.min(min, angle)
+      max = Math.max(max, angle)
+    }
+    firstPeak.push(max)
+    assert.ok(max > 0.14 && min < -0.04)
+    assert.equal(swing.moving, false)
+    for (let frame = 0; frame < fps; frame++) {
+      const angle = swing.step(2000 + (frame * 1000) / fps, frame % 2 ? 0.9 : -0.9)
+      assert.ok(Math.abs(angle) <= 0.31)
+    }
+    assert.equal(swing.step(12000, 0), 0)
+    assert.equal(swing.moving, false)
+    swing.start()
+    swing.reset()
+    assert.equal(swing.step(13000, 0), 0)
+    assert.equal(swing.moving, false)
+  }
+  assert.ok(Math.max(...firstPeak) - Math.min(...firstPeak) < 0.02)
 })
 
 test('The wire reaches the supporting needle and the belly clears dense foreground foliage', () => {

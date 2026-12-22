@@ -4,14 +4,15 @@ import { chromium } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { format, resolveConfig } from 'prettier'
-import sharp from 'sharp'
+import { packPoses } from './pose-sheet.mjs'
+import { cruiseSheet } from '../src/parade/flamingoFrames.js'
 
 const root = process.argv[2] || '.'
-const output = path.join(root, 'public/parade/fallback/Cruise-v2')
+const output = path.join(root, 'public/parade/fallback/Cruise-v3')
 const data = path.join(root, 'src/parade')
 const tips = []
 const captures = []
-const tile = 210
+const cells = []
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
@@ -23,7 +24,10 @@ try {
         body: '<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><canvas style="width:140px;height:140px"></canvas>',
       })
     if (file === '/parade/flamingo.glb') return route.fulfill({ path: 'public' + file })
-    if (/^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file))
+    if (
+      file === '/src/packedModel.js' ||
+      /^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file)
+    )
       return route.fulfill({
         path: file.startsWith('/three/') ? 'node_modules' + file : file.slice(1),
         contentType: 'text/javascript',
@@ -50,32 +54,14 @@ try {
       },
       (2 * wing) / 19,
     )
-    const cells = []
-    const anchors = []
-    for (const [i, pose] of poses.entries()) {
-      const input = Buffer.from(pose.pixels, 'base64')
-      const { data: alpha, info } = await sharp(input)
-        .extractChannel('alpha')
-        .raw()
-        .toBuffer({ resolveWithObject: true })
-      const clipped = alpha.some(
-        (a, j) => a && (j < tile || j >= tile * (tile - 1) || j % tile === 0 || j % tile === tile - 1),
-      )
-      if (info.width !== tile || info.height !== tile || !alpha.some(Boolean) || clipped)
-        throw Error('Empty or clipped flamingo at ' + wing + '/' + i)
-      cells.push({ input, left: i * tile, top: 0 })
-      anchors.push([Number(pose.x.toFixed(5)), Number(pose.down.toFixed(5))])
+    tips.push(poses.map(({ x, down }) => [Number(x.toFixed(5)), Number(down.toFixed(5))]))
+    cells.push(...poses.map((pose) => pose.pixels))
+    if (cells.length === cruiseSheet.cells) {
+      captures.push(await packPoses(cells, cruiseSheet, 87, 'Cruise/' + wing))
+      cells.length = 0
     }
-    tips.push(anchors)
-    captures.push(
-      await sharp({
-        create: { width: tile * 4, height: tile, channels: 4, background: '#0000' },
-      })
-        .composite(cells)
-        .webp({ quality: 87, alphaQuality: 100, effort: 5 })
-        .toBuffer(),
-    )
   }
+  if (cells.length || captures.length !== cruiseSheet.pages) throw Error('Incomplete wing cycle')
 } finally {
   await browser.close()
 }
@@ -89,4 +75,4 @@ await writeFile(
     parser: 'json',
   }),
 )
-console.log(captures.length, 'wing poses, each with four gaze directions')
+console.log(tips.length, 'wing poses, each with four gaze directions')

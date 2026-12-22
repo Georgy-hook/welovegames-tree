@@ -109,6 +109,47 @@ try {
   await expect(find('.view[data-detail]')).toBeVisible()
   await open()
   await expect(mode('off')).toHaveAttribute('aria-pressed', 'true')
+  // Skip the first model before its renderer exists, then lose the idle
+  // context. A later playlist entry must still be able to use WebGL.
+  const firstFile = '**/parade/georgy.meshopt.glb'
+  const gate = Promise.withResolvers()
+  await page.route(firstFile, async (route) => {
+    await gate.promise
+    await route.abort()
+  })
+  try {
+    const pending = page.waitForRequest(firstFile)
+    await scene('georgy-toast').click()
+    await pending
+    await page.keyboard.press('Escape')
+    await idle()
+  } finally {
+    gate.resolve()
+    await page.unroute(firstFile)
+  }
+  const standby = parade.locator('canvas')
+  const idleLoss = await standby.evaluateHandle((el) =>
+    el.getContext('webgl2')?.getExtension('WEBGL_lose_context'),
+  )
+  if (await idleLoss.evaluate((extension) => !!extension)) {
+    const interrupted = await standby.evaluate(
+      (el, extension) =>
+        new Promise((resolve) => {
+          el.addEventListener('webglcontextlost', (event) => resolve(event.defaultPrevented), {
+            once: true,
+          })
+          extension.loseContext()
+        }),
+      idleLoss,
+    )
+    expect(interrupted).toBe(true)
+    await idleLoss.evaluate((extension) => extension.restoreContext())
+    await expect
+      .poll(() => standby.evaluate((el) => el.getContext('webgl2').isContextLost()))
+      .toBe(false)
+  }
+  await idleLoss.dispose()
+  await open()
   await find('.scene-showcase select').selectOption('cat')
   expect(await ids()).toEqual(scenes.filter((s) => s.actor === 'cat').map((s) => s.id))
   // Autoplay off must still allow explicit previews. Check the actual pendulum reaction.
@@ -178,8 +219,10 @@ try {
   const canvas = parade.locator('canvas')
   await expect(canvas).toHaveAttribute('data-model', scenes[firstModel].actor)
   if (scenes[firstModel].actor === 'georgy') {
-    expect(requests).toContain(url + '/parade/cloud.glb')
-    expect(requests).toContain(url + '/parade/georgy.glb')
+    for (const model of ['cloud', 'georgy']) {
+      expect(requests).toContain(url + '/parade/' + model + '.meshopt.glb')
+      expect(requests).not.toContain(url + '/parade/' + model + '.glb')
+    }
     await expect(parade.locator('img[data-actor=georgy]')).toHaveCount(0)
     await expect(parade.locator('.snow-rim, .snow-spray, .snow-print')).toHaveCount(0)
   }
@@ -241,6 +284,38 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(scene('playlist')).toBeEnabled()
   await expect(mode('off')).toHaveAttribute('aria-pressed', 'true')
+  // A lost context should keep this flight moving on the same side.
+  // Some drivers support WebGL without the loss simulation extension.
+  const beforeFlight = requests.length
+  await scene('airmail-loop').click()
+  await active('airmail-loop')
+  await expect(canvas).toHaveAttribute('data-model', 'airmail')
+  expect(requests.slice(beforeFlight).some((url) => url.includes('/fallback/'))).toBe(false)
+  const loss = await canvas.evaluateHandle((el) =>
+    el.getContext('webgl2').getExtension('WEBGL_lose_context'),
+  )
+  if (await loss.evaluate((extension) => !!extension)) {
+    const entrance = await parade.getAttribute('data-side')
+    await loss.evaluate((extension) => extension.loseContext())
+    const plane = parade.locator('img[data-actor=airmail]')
+    await expect(plane).toHaveAttribute('src', /fallback\/Homeward\//)
+    await expect(canvas).not.toHaveAttribute('data-model')
+    const position = await plane.evaluate((el) => el.style.transform)
+    await expect.poll(() => plane.evaluate((el) => el.style.transform)).not.toBe(position)
+    await expect(parade).toHaveAttribute('data-side', entrance)
+    await loss.evaluate((extension) => extension.restoreContext())
+    await expect.poll(() => canvas.evaluate((el) => el.getContext('webgl2').isContextLost())).toBe(false)
+    await page.keyboard.press('Escape')
+    await idle()
+    await open()
+    await scene('airmail-loop').click()
+    await active('airmail-loop')
+    await expect(canvas).toHaveAttribute('data-model', 'airmail')
+  }
+  await loss.dispose()
+  await page.keyboard.press('Escape')
+  await idle()
+  await open()
   // A device without a second 3D context can still show a pre-rendered flight.
   await page.evaluate(() => {
     const canvas = document.querySelector('.parade canvas')
@@ -256,6 +331,8 @@ try {
   const snowman = parade.locator('img[src*="snow-friend"]')
   await expect(snowman).toHaveJSProperty('src', friend)
   await expect.poll(() => snowman.evaluate((img) => img.naturalWidth)).toBe(320)
+  await expect(snowman).toHaveJSProperty('naturalHeight', 1920)
+  await expect(snowman).toHaveCSS('object-fit', 'cover')
   await expect(parade.locator('img[data-actor=fox]')).toHaveCount(1)
   const snowBase = parade.locator('.snow-rim[data-support="snowman"]')
   await expect(snowBase).toBeVisible()
@@ -268,25 +345,39 @@ try {
   await scene('flamingo-glide').click()
   await active('flamingo-glide')
   const fallback = parade.locator('img[data-actor=flamingo]')
-  await expect(fallback).toHaveAttribute('src', /fallback\/Cruise-v2\//)
+  await expect(fallback).toHaveAttribute('src', /fallback\/Cruise-v3\//)
   await expect(fallback).toHaveCSS('object-fit', 'none')
   await expect
-    .poll(() => fallback.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
-    .toEqual([840, 210])
+    .poll(() =>
+      fallback.evaluate((img) => [
+        img.naturalWidth,
+        img.naturalHeight,
+        img.offsetWidth,
+        img.offsetHeight,
+      ]),
+    )
+    .toEqual([840, 736, 210, 184])
   const frame = await fallback.getAttribute('src')
   await expect.poll(() => fallback.getAttribute('src')).not.toBe(frame)
   await page.keyboard.press('Escape')
   await idle()
   await page.setViewportSize({ width: 1100, height: 768 })
   await open()
+  await canvas.evaluate((el) => {
+    el.getContext = () => {
+      throw new DOMException('Context disabled by browser policy', 'SecurityError')
+    }
+  })
   await scene('georgy-nod').click()
   await active('georgy-nod')
   const rider = parade.locator('img[data-actor=georgy]')
   await expect(rider).toHaveCSS('object-fit', 'none')
-  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=5/)
+  await expect(rider).toHaveAttribute('src', /fallback\/Nod-v2\/\d+\.webp/)
   await expect
-    .poll(() => rider.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
-    .toEqual([840, 420])
+    .poll(() =>
+      rider.evaluate((img) => [img.naturalWidth, img.naturalHeight, img.offsetWidth, img.offsetHeight]),
+    )
+    .toEqual([704, 600, 176, 200])
   const startCell = await rider.evaluate((img) => img.style.objectPosition)
   await expect.poll(() => rider.evaluate((img) => img.style.objectPosition)).not.toBe(startCell)
   await page.keyboard.press('Escape')
@@ -296,15 +387,18 @@ try {
   await scene('keeper-hello').click()
   await active('keeper-hello')
   // The right-hand stop would be behind chat. The keeper must walk into
-  // the other clearing, displaying one pose at a time from the 4 × 2 sheet.
+  // the other clearing, displaying one trimmed pose at a time from the 4 × 3 sheet.
   await expect(parade).toHaveAttribute('data-side', 'left')
   const keeper = parade.locator('img[data-actor=keeper]')
   await expect(keeper).toHaveCSS('object-fit', 'none')
   await expect(parade.locator('.snow-contact[data-support^="model-"]')).toHaveCount(3)
   await expect(parade.locator('.snow-rim[data-support^="model-"]:visible').first()).toBeVisible()
   await expect
-    .poll(() => keeper.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
-    .toEqual([840, 420])
+    .poll(() =>
+      keeper.evaluate((img) => [img.naturalWidth, img.naturalHeight, img.offsetWidth, img.offsetHeight]),
+    )
+    .toEqual([576, 576, 144, 192])
+  await expect(keeper).toHaveAttribute('src', /fallback\/Greet-v2\/\d+\.webp/)
   const cell = await keeper.evaluate((img) => img.style.objectPosition)
   await expect.poll(() => keeper.evaluate((img) => img.style.objectPosition)).not.toBe(cell)
   await find('.chat-dock .close').click()

@@ -5,7 +5,7 @@ import { AnimationMixer, Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createGeorgyPose } from '../src/parade/georgyPose.js'
-import { georgyPoseAt } from '../src/parade/cloudFlight.js'
+import { flightDuration, georgyPoseAt } from '../src/parade/cloudFlight.js'
 
 const bytes = await readFile(new URL('../public/parade/georgy.glb', import.meta.url))
 const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
@@ -73,7 +73,9 @@ for (const name of ['Toast', 'Look', 'Nod']) {
       assert.ok(palm.angleTo(forearm) < Math.PI / 4, 'wrist alignment')
       const bend = (arm.angleTo(forearm) * 180) / Math.PI
       assert.ok(bend > 20 && bend < 135, 'elbow angle ' + bend)
-      assert.ok(new Vector3(0, 1, 0).transformDirection(glass.matrixWorld).y > 0.985)
+      assert.ok(
+        new Vector3(0, 1, 0).transformDirection(glass.matrixWorld).y > Math.cos((4 * Math.PI) / 180),
+      )
       for (const [index, p] of contacts) assert.ok(finger(index).distanceTo(p) < 0.005)
     }
     if (name === 'Nod') {
@@ -89,3 +91,19 @@ for (const name of ['Toast', 'Look', 'Nod']) {
     }
   })
 }
+
+test('The cloud eases out of each bank without a sudden change in angular speed', () => {
+  const dt = 1 / 120
+  for (const clip of ['Toast', 'Nod', 'Look']) {
+    for (const p of [0.27, 0.74]) {
+      const t = p * flightDuration(clip)
+      const before = georgyPoseAt(clip, t - dt)
+      const at = georgyPoseAt(clip, t)
+      const after = georgyPoseAt(clip, t + dt)
+      for (const axis of ['bank', 'yaw', 'roll']) {
+        const change = (after[axis] - 2 * at[axis] + before[axis]) / dt
+        assert.ok(Math.abs(change) < 0.025, clip + ' ' + axis + ' at ' + t)
+      }
+    }
+  }
+})

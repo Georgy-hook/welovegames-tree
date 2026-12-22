@@ -29,12 +29,16 @@ function greeting(s, at) {
   return Math.floor(gallop(s.time)) === Math.floor(gallop((at * s.duration) / 1000))
 }
 
-function sleigh(s, x, y, width, tilt, gaze) {
-  const beat = gallop(s.time) % 1
-  const pose = gaze + Math.floor(beat * 4)
+function carriage(time, y, width, tilt) {
+  const beat = gallop(time) % 1
   // The runner floats up a little after the deer extends its legs.
   const rise = Math.cos(tau * (beat - 0.19))
-  s.sprite('sleigh', 'santa', pose, x, y - width * 0.008 * rise, width, tilt - 0.74 * rise)
+  return { step: Math.floor(beat * 4), y: y - width * 0.008 * rise, tilt: tilt - 0.74 * rise }
+}
+
+function sleigh(s, x, y, width, tilt, gaze) {
+  const seat = carriage(s.time, y, width, tilt)
+  s.sprite('sleigh', 'santa', gaze + seat.step, x, seat.y, width, seat.tilt)
 }
 
 // Scale the entire flight, including banks, to the usable sky. The
@@ -219,8 +223,13 @@ function flight(s) {
   const margin = 0.31 * width
   const fit = clamp((room - 2 * margin) / (0.355 * h - margin))
   const height = (t) => mix(margin, path(t), fit)
+  const bank = (u) => {
+    const slope = (height(u + 0.001) - height(u - 0.001)) / (0.002 * run)
+    return -2 + 13 * Math.tanh(2.6 * slope)
+  }
   let t = pass(p)
   let gaze = forward
+  let recoil = 0
   if (!bells && !stars) {
     // Drop beneath the mittens. Slow down over the opening so the package
     // is still in view while Santa bends forward to check its descent.
@@ -234,7 +243,16 @@ function flight(s) {
     const elapsed = (delta * s.duration) / 1000
     const brake = ease(1 + delta / Math.min(release, 0.18)) * ease(1 - delta / 0.29)
     t = p - 0.69 * delta * brake
-    const box = delivery(s, release, start, height(release) + 0.11 * width, false, zone)
+    // Sample the runner at the exact release time, even if a slow frame
+    // skips past it. Its contact line sits 138.5px below centre in the 585px
+    // drawing. Keep the bow tucked behind the rail as the box emerges.
+    const rider = carriage((release * s.duration) / 1000, height(release), width, bank(release))
+    const angle = rider.tilt / degrees
+    const rail = rider.y + ((138.5 / 585) * width + (start - seat) * Math.sin(angle)) / Math.cos(angle)
+    const box = delivery(s, release, start, rail - 0.44 * zone.width, false, zone)
+    // A small rise as the weight leaves the rear of the sleigh, then
+    // settle back onto the normal gait without resetting the gallop.
+    recoil = arc(elapsed / 0.62) ** 2
     // On wide screens the box can pass behind the sack well before
     // impact. Raise the head through the intermediate pose as it leaves.
     const behind = (at(t) - box) / width - 0.16
@@ -282,8 +300,7 @@ function flight(s) {
     }
     cue(bells ? 'bells' : 'star', bells ? 0.48 : 0.5)
   }
-  const slope = (height(t + 0.001) - height(t - 0.001)) / (0.002 * run)
-  sleigh(s, at(t), height(t), width, -2 + 13 * Math.tanh(2.6 * slope), gaze)
+  sleigh(s, at(t), height(t) - 0.014 * width * recoil, width, bank(t) + 1.7 * recoil, gaze)
 }
 
 function dive(s, width, h) {

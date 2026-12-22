@@ -111,12 +111,8 @@ void main() {
     lightColor *= 1. - .32 * shadeUnder;
     surface.y *= 1. - .27 * shadeUnder;
   }
-  // Picking drives the socket fit itself. Never feed an already bent
-  // leader (or a moving tip during an impact) back into that measurement.
-  if (depthSample) {
-    gl_Position = projectionMatrix * modelViewMatrix * p;
-    return;
-  }
+  // The depth pass has no wave and a settled socket. Sample the same
+  // compressed tips the player sees beneath the collar.
   if (wave.y > 0. || (wave.w == 2. && wave.z != 0.)) {
     vec3 root = shoot[3].xyz;
     vec2 offset = (modelMatrix * vec4(root,1.)).xy - touchPoint;
@@ -164,12 +160,12 @@ void main() {
       // terminal needles stop inside the ferrule without a hard cut.
       vec3 base = (modelMatrix * shoot[3]).xyz - socket.xyz;
       float fringe = smoothstep(.23, .68, length(base.xz) / socket.w);
-      float rise = max(0., q.y + .38);
+      float rise = max(0., q.y + .30);
       float room = mix(1.09, .95, fringe);
       vec3 squeezed = q;
       squeezed.y -= rise * rise / (rise + room);
       float throat = smoothstep(-1.68 + .7 * fringe, .06, squeezed.y);
-      float radius = mix(.43, 1.75, fringe) - .22 * max(squeezed.y, 0.);
+      float radius = mix(.56, 1.75, fringe) - .32 * max(squeezed.y, 0.);
       float squeeze = radius * inversesqrt(radius * radius + dot(q.xz,q.xz));
       squeezed.xz *= mix(1., squeeze, throat);
       q = mix(q, squeezed, pressure);

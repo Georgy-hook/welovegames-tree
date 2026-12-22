@@ -1,26 +1,43 @@
 import { defineConfig, loadEnv } from 'vite'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { previousAssets } from './scripts/previous-assets.mjs'
-import { promisify } from 'node:util'
-import { brotliCompress, constants, gzip } from 'node:zlib'
-
-const brotli = promisify(brotliCompress)
-const compress = promisify(gzip)
+import { precompress } from './scripts/precompress.mjs'
+import { buildWebpTags } from './server/webp-tags.mjs'
 
 export default defineConfig(({ mode }) => {
   const { PORT } = loadEnv(mode, process.cwd(), '')
   const target = 'http://127.0.0.1:' + (PORT || 4321)
-  let output, restore
+  let output, restore, cacheDir
   return {
     plugins: [
       react(),
       {
+        name: 'preload-tree-engine',
+        apply: 'build',
+        transformIndexHtml(html, { bundle }) {
+          // Follow the renderer graph, since the engine chunk name can change
+          // when another scene starts sharing a Three.js loader.
+          const view = Object.values(bundle).find(
+            (chunk) => chunk.type === 'chunk' && chunk.facadeModuleId?.endsWith('/src/tree/view.js'),
+          )
+          const engine = view?.imports.find((name) =>
+            bundle[name]?.moduleIds?.some((id) => id.includes('/three/build/')),
+          )
+          if (!engine) return html
+          return html.replace(
+            '<template id="fir-assets">',
+            '$&\n      <link rel="modulepreload" crossorigin href="/' + engine + '" />',
+          )
+        },
+      },
+      {
         name: 'precompress-game-assets',
         apply: 'build',
         configResolved(config) {
+          cacheDir = config.cacheDir
           output = resolve(config.root, config.build.outDir)
         },
         async buildStart() {
@@ -31,24 +48,22 @@ export default defineConfig(({ mode }) => {
           // Vite copies public models into the output without adding them to the bundle.
           const files = Object.keys(bundle).filter((name) => /\.(js|css)$/.test(name))
           if (restore && resolve(dir) === output) files.push(...(await restore(files)))
+          const { packParade, packFile } = await import('./scripts/pack-parade.mjs')
+          const { exportIconPoses } = await import('./scripts/icon-poses.mjs')
+          await Promise.all([
+            packParade(join(dir, 'parade')),
+            packFile(join(dir, 'music'), 'gramophone.glb'),
+            exportIconPoses(join(dir, 'hud')),
+          ])
           for (const folder of ['parade', 'tree']) {
             for (const name of await readdir(join(dir, folder))) {
               if (/^[\w.-]+\.glb$/.test(name)) files.push(join(folder, name))
             }
           }
           files.push(join('music', 'gramophone.glb'))
-          await Promise.all(
-            files.map(async (name) => {
-              const path = join(dir, name)
-              const raw = await readFile(path)
-              if (raw.length < 1024) return
-              const [br, gz] = await Promise.all([
-                brotli(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
-                compress(raw, { level: 9 }),
-              ])
-              await Promise.all([writeFile(path + '.br', br), writeFile(path + '.gz', gz)])
-            }),
-          )
+          files.push(join('music', 'gramophone.meshopt.glb'))
+          files.push('index.html')
+          await Promise.all([precompress(dir, files, cacheDir), buildWebpTags(dir)])
         },
       },
       {

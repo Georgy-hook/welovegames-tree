@@ -36,14 +36,16 @@ export function program(random = Math.random) {
 
 // One alarm per screening: either a pause, a pending skip or a watchdog.
 // Abort releases the stage immediately, even while a dynamic import is pending.
-export function screening({ picker, mode, ready, render, showIndex }) {
+export function screening({ picker, mode, ready, render, prepare, showIndex }) {
   let timer,
     controller,
+    upcoming,
     cursor = -1
   function cancel() {
     clearTimeout(timer)
     controller?.abort()
     controller = null
+    upcoming = null
   }
   function stop() {
     cancel()
@@ -55,7 +57,8 @@ export function screening({ picker, mode, ready, render, showIndex }) {
   }
   function select(index, wait) {
     if (index >= scenes.length || !ready()) return stop()
-    cancel()
+    if (upcoming?.index === index) clearTimeout(timer)
+    else cancel()
     cursor = index
     showIndex(cursor)
     if (wait) timer = setTimeout(() => play(scenes[index].id), wait)
@@ -64,18 +67,32 @@ export function screening({ picker, mode, ready, render, showIndex }) {
   function finish() {
     if (cursor < 0 || cursor + 1 >= scenes.length || !ready()) return stop()
     cancel()
+    const index = cursor + 1
+    if (prepare) {
+      controller = new AbortController()
+      const { signal } = controller
+      // A failed warm-up must not skip the act. Retry on demand.
+      upcoming = {
+        index,
+        resources: Promise.resolve()
+          .then(() => (!signal.aborted && ready() ? prepare(scenes[index], signal) : undefined))
+          .catch(() => undefined),
+      }
+    }
     // Keep the previous title during the gap. Next still means the upcoming scene.
     timer = setTimeout(() => select(cursor + 1, 0), 900)
   }
   async function play(id) {
     if (!ready()) return stop()
-    controller = new AbortController()
+    controller ??= new AbortController()
     const { signal } = controller
     const { scene, side } = picker.next(id)
     // Allow the stage its own 15 s loading budget plus time to fetch the module.
     timer = setTimeout(finish, scene.duration + 20000)
     try {
-      await render(scene, side, signal)
+      const resources = upcoming?.resources
+      upcoming = null
+      await render(scene, side, signal, resources)
     } catch (error) {
       if (!signal.aborted) console.warn('Winter scene skipped', scene.id, error)
     }

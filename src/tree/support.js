@@ -1,5 +1,9 @@
 import { clearance, neighbourhood } from './perches.js'
 
+// In the 80 × 100 camera frame the sleeve settles just below the snowy
+// ring of shoots. Picking, the visible ferrule and its hit target agree.
+export const seatY = 82.9
+
 // The depth map is an exact camera projection of the current fir. It includes
 // the bends, scale-to-fit transform, alpha cutouts and the terminal bud.
 export function depthAt(map, x, y) {
@@ -66,7 +70,12 @@ export function hookPixel(map, point, diameter) {
 export function attach(map, point, diameter, occupied) {
   if (!map) return point
   const { side, x, y } = hookPixel(map, point, diameter)
-  if (support(map, x, y)) return point
+  // The sleeve hides the very top of the leader from the player but not
+  // from the depth pass. Keep the loop on the first exposed spray below it.
+  const belowLip = Math.ceil(map.height * (1 - seatY / 100) + side * 0.18)
+  const shoulder = map.width * 0.022 + side * 0.13
+  const clearOfSleeve = (u, v) => v >= belowLip || Math.abs(u - map.width / 2) > shoulder
+  if (clearOfSleeve(x, y) && support(map, x, y)) return point
   let best = Infinity,
     match
   const reach = Math.ceil(Math.max(8, side * 0.95))
@@ -81,7 +90,8 @@ export function attach(map, point, diameter, occupied) {
     if (dy * dy >= best) continue
     for (let dx = -reach; dx <= reach; dx++) {
       const d = dx * dx + dy * dy
-      if (d >= best || d > reach * reach || !support(map, x + dx, y + dy)) continue
+      if (d >= best || d > reach * reach) continue
+      if (!clearOfSleeve(x + dx, y + dy) || !support(map, x + dx, y + dy)) continue
       const u = (x + dx + 0.5) / map.width,
         v = (y + dy + 0.5 + side / 2) / map.height
       if (v < 0.162 || v > 0.89) continue

@@ -46,11 +46,11 @@ function onSnow(game, rail, tree) {
 // front-facing illustration has wider feet and 3% padding on all sides.
 const supports = {
   model: [
-    ['phonograph', 0.508, 0.926, 0.708],
-    ['foot', 0.24, 0.833, 0.078, 0],
-    ['foot', 0.708, 0.797, 0.078, 0],
-    ['foot', 0.303, 0.965, 0.078, 2],
-    ['foot', 0.771, 0.929, 0.078, 2],
+    ['phonograph', 0.508, 0.901, 0.717],
+    ['foot', 0.24, 0.822, 0.078, 0],
+    ['foot', 0.708, 0.786, 0.078, 0],
+    ['foot', 0.303, 0.954, 0.078, 2],
+    ['foot', 0.771, 0.918, 0.078, 2],
   ],
   art: [
     ['phonograph', 0.51, 0.957, 0.752],
@@ -89,6 +89,7 @@ function useGround(ref, ready) {
           y: py,
           width: size * support.width,
           order: support.order,
+          depth: ready ? Math.max(0.85, size * 0.015) : undefined,
           mapX: left + px,
           mapY: top + py,
           mapWidth,
@@ -108,8 +109,8 @@ function useGround(ref, ready) {
 
 // First paint uses the illustrated instrument. Keep it as a working control on
 // devices without WebGL, during model loading and after a lost graphics context.
-function Instrument({ playing, day, reduced }) {
-  const canvas = useRef(null)
+function Instrument({ playing, day, reduced, audioRef, song }) {
+  const surface = useRef(null)
   const display = useRef(null)
   const renderer = useRef(null)
   // Keep the colour sequence through pauses, retries and track changes.
@@ -132,16 +133,41 @@ function Instrument({ playing, day, reduced }) {
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    settings.current = { playing: playing && visible, day, reduced: reduced || !visible }
+    settings.current = { playing: playing && visible, day, reduced: reduced || !visible, audioRef, song }
     renderer.current?.update(settings.current)
-  }, [playing, day, reduced, visible])
+  }, [playing, day, reduced, visible, audioRef, song])
   useEffect(() => {
     let live = true
+    // Reuse the tiny context opened by the bootstrap. On a constrained
+    // connection this is the first time we need to create the surface.
+    const warm = window.wlgSurface
+    delete window.wlgSurface
+    if (warm) clearTimeout(warm.timeout)
+    const canvas = warm?.canvas || document.createElement('canvas')
+    surface.current.append(canvas)
+    let gl = warm?.context
+    const recover = warm?.recover || ((event) => event.preventDefault())
+    if (!warm) canvas.addEventListener('webglcontextlost', recover)
     const load = async () => {
       try {
+        if (!window.WebGL2RenderingContext) return
+        gl ??= canvas.getContext('webgl2', {
+          alpha: true,
+          antialias: true,
+          powerPreference: 'low-power',
+        })
+        if (!gl) return
+        if (gl.isContextLost()) {
+          canvas.addEventListener('webglcontextrestored', load, { once: true })
+          return
+        }
         const { mountPlayer } = await import('./recordPlayer')
         if (!live) return
-        renderer.current = mountPlayer(canvas.current, {
+        if (gl.isContextLost()) {
+          canvas.addEventListener('webglcontextrestored', load, { once: true })
+          return
+        }
+        renderer.current = mountPlayer(canvas, {
           onHorn({ x, y }) {
             display.current.style.setProperty('--mouth-x', x + '%')
             display.current.style.setProperty('--mouth-y', y + '%')
@@ -168,7 +194,12 @@ function Instrument({ playing, day, reduced }) {
       live = false
       if ('requestIdleCallback' in window) window.cancelIdleCallback(timer)
       else clearTimeout(timer)
+      canvas.removeEventListener('webglcontextlost', recover)
+      canvas.removeEventListener('webglcontextrestored', load)
+      canvas.remove()
       renderer.current?.dispose()
+      if (!renderer.current && gl && !gl.isContextLost())
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
       renderer.current = null
     }
   }, [])
@@ -177,7 +208,7 @@ function Instrument({ playing, day, reduced }) {
     <div className="gramophone-body" ref={display} data-render={ready ? '3d' : 'art'} aria-hidden="true">
       <div className="gramophone-snow" ref={ground} />
       <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" />
-      <canvas ref={canvas} />
+      <div ref={surface} style={{ display: 'contents' }} />
       {!reduced && (
         <div
           className="gramophone-sounds"
@@ -206,7 +237,13 @@ export default function Gramophone({ player, t, day, reduced }) {
       data-mode={playing ? 'playing' : loading ? 'loading' : 'sleeping'}
       style={track ? { '--jazz-pulse': pulseMs(track) + 'ms' } : undefined}
     >
-      <Instrument playing={playing} day={day} reduced={reduced} />
+      <Instrument
+        playing={playing}
+        day={day}
+        reduced={reduced}
+        audioRef={player.audioRef}
+        song={track?.id}
+      />
       <button
         type="button"
         className="gramophone"

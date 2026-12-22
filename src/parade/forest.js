@@ -3,14 +3,14 @@ import { hurdles, leaf } from './rabbit.js'
 import { juggle, mail, tower, bells, race, avalanche } from './performers.js'
 
 const acts = {
-  'rabbit-hurdles': [hurdles, ['packed-snow']],
+  'rabbit-hurdles': [hurdles, ['snowball']],
   'rabbit-leaf': [leaf, ['leaf']],
   'elf-juggle': [juggle, ['toy1', 'toy2', 'toy3']],
   'elf-mail': [mail, ['mail']],
   'elf-gifts': [tower, ['gift', 'box']],
   'penguin-bells': [bells, ['bell']],
   'penguin-race': [race, ['rabbit']],
-  'penguin-avalanche': [avalanche, ['packed-snow']],
+  'penguin-avalanche': [avalanche, ['snowball']],
   'fox-star': [star, ['top-gold']],
   'fox-hide': [hide, ['snow-friend']],
   'fox-lantern': [lantern, ['top-gold']],

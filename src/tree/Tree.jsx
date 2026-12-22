@@ -9,7 +9,12 @@ import './tree.css'
 // Queue the renderer ahead of the many icon requests in the first React commit.
 // The actual context and the fallback are still owned by the mounted tree.
 const loadRenderer = () => import('./view')
-if (globalThis.WebGL2RenderingContext && !globalThis.navigator?.connection?.saveData) {
+if (
+  globalThis.WebGL2RenderingContext &&
+  globalThis.wlgSurface !== null &&
+  !globalThis.navigator?.connection?.saveData &&
+  !globalThis.document?.prerendering
+) {
   loadRenderer().catch(() => {})
 }
 
@@ -78,7 +83,7 @@ function Tree({
   onSurface,
   decorations,
 }) {
-  preload(pine, { as: 'image', fetchPriority: 'high', crossOrigin: 'anonymous' })
+  preload(pine, { as: 'image', fetchPriority: 'high' })
   const canvas = useRef(null)
   const [delayed, setDelayed] = useState(false)
   const [fallbackReady, setFallbackReady] = useState(false)

@@ -351,6 +351,7 @@ section.social {
   grid-template-rows: minmax(0, 1fr);
   position: relative;
   height: var(--scene-height);
+  padding-inline: 5%;
   background: #264c64 url(/art/lab-scene.webp) center 62% / cover;
   border-radius: 18px;
   border: 2px solid var(--soc-rim);
@@ -369,7 +370,8 @@ section.social {
 .lab-window > .soc-mini {
   /* Branches are absolutely positioned. Reserve both axes even before the
      image loads and on the first frame after reopening the hidden preview. */
-  --tree-height: calc((var(--scene-height) - 4px) * 0.88);
+  --tree-height: calc((var(--scene-height) - 4px) * 0.92);
+  filter: brightness(1.13) drop-shadow(0 3px 2px #071638b3);
   height: var(--tree-height);
   width: calc(var(--tree-height) * 0.8);
 }

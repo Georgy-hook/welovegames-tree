@@ -3,7 +3,9 @@ import { createKeeperContacts } from './keeperContacts.js'
 import { createKeeperGaze, createKeeperPose } from './keeperPose.js'
 import { createGeorgyPose } from './georgyPose.js'
 import { createFlamingoGaze } from './gaze.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { loadModel } from '../packedModel.js'
+import { compileActor, graphicsStages } from './graphics.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
 // Orthographic diameters include the wing and propeller tips at full bank.
@@ -15,7 +17,7 @@ const cast = {
   georgy: { yaw: -0.13, pitch: 0.08 },
 }
 const models = new Map()
-const stages = new WeakMap()
+const stages = graphicsStages(createRenderer)
 const requests = new WeakMap()
 
 // The wallpaper's actors.hlsl lighting, in view space. Preserve the original
@@ -27,6 +29,7 @@ function costume(material, mail) {
     uniforms: {
       pigment: { value: material.color },
       gloss: { value: 1 - material.roughness },
+      metal: { value: material.metalness },
       cabin: { value: mail },
     },
     vertexShader: `
@@ -43,6 +46,7 @@ function costume(material, mail) {
       varying vec3 direction;
       varying vec3 paint;
       uniform float gloss;
+      uniform float metal;
       uniform bool cabin;
       void main() {
         vec3 n = normalize(direction);
@@ -50,7 +54,10 @@ function costume(material, mail) {
         vec3 halfVector = normalize(sun + vec3(0., 0., 1.));
         float wrap = clamp((dot(n, sun) + .18) / 1.18, 0., 1.);
         vec3 sky = mix(vec3(.26, .23, .28), vec3(.47, .54, .72), n.y * .5 + .5);
-        float flash = pow(max(0., dot(n, halfVector)), 44.) * gloss * .68;
+        // Wool takes a broad, faint highlight. Keep sharp reflections
+        // for varnish and glass, tinting the fittings with their metal.
+        float shine = pow(max(0., dot(n, halfVector)), mix(12., 78., gloss * gloss));
+        vec3 flash = mix(vec3(1.), paint, metal) * shine * gloss * (.21 + .57 * gloss);
         float edge = pow(1. - clamp(n.z, 0., 1.), 3.) * clamp(n.x + .55 * n.y, 0., 1.);
         vec3 rgb = paint * (sky + vec3(1., .92, .83) * wrap * .88)
                    + flash + vec3(.42, .32, .21) * edge;
@@ -58,6 +65,10 @@ function costume(material, mail) {
           float lit = 1. - smoothstep(.025, .095, distance(paint, vec3(1., .672, .181)));
           rgb += lit * vec3(.98, .52, .09) * .75;
         }
+        // Ease the brightest paint into display white, keeping the
+        // warm cabin lights and feather ridges visible in full sun.
+        vec3 bright = max(rgb - .74, 0.);
+        rgb = min(rgb, .74) + bright / (1. + bright / .26);
         gl_FragColor = vec4(rgb, 1.);
         #include <colorspace_fragment>
       }
@@ -65,17 +76,58 @@ function costume(material, mail) {
   })
 }
 
+// Batch rigid siblings only, once per downloaded model. A feather never
+// crosses a wing joint, and the lids, pupils and contact meshes stay
+// individually addressable. The rider's skinned meshes bypass this pass.
+function batchCostume(scene, animations) {
+  const animated = new Set(animations.flatMap((clip) => clip.tracks.map((t) => t.name.split('.')[0])))
+  const anchors = new Set(['Curved_bill_2', 'Non_slip_foot', 'Spout'])
+  const batches = []
+  scene.traverse((parent) => {
+    if (parent.name === 'Eyes' || parent.children.length < 2) return
+    const groups = new Map()
+    for (const mesh of parent.children) {
+      if (!mesh.isMesh || mesh.children.length || mesh.isSkinnedMesh || mesh.morphTargetInfluences)
+        continue
+      if (animated.has(mesh.name) || anchors.has(mesh.name) || mesh.name.startsWith('Lug_sole')) continue
+      mesh.updateMatrix()
+      if (mesh.matrix.determinant() <= 0) continue
+      if (!groups.has(mesh.material)) groups.set(mesh.material, [])
+      groups.get(mesh.material).push(mesh)
+    }
+    for (const group of groups.values()) if (group.length > 1) batches.push(group)
+  })
+  const identity = new THREE.Matrix4()
+  for (const group of batches) {
+    const geometry = mergeGeometries(
+      group.map((mesh) =>
+        mesh.matrix.equals(identity) ? mesh.geometry : mesh.geometry.clone().applyMatrix4(mesh.matrix),
+      ),
+    )
+    if (!geometry) continue
+    const { parent, material } = group[0]
+    parent.remove(...group)
+    parent.add(new THREE.Mesh(geometry, material))
+  }
+}
+
 async function modelFor(actor, signal) {
   if (actor !== 'cloud' && !Object.hasOwn(cast, actor)) throw new Error('Unknown parade actor')
   if (models.has(actor)) return models.get(actor)
-  const response = await fetch('/parade/' + actor + '.glb', { signal })
-  if (!response.ok) throw new Error('Cannot load ' + actor + ' (' + response.status + ')')
-  const bytes = await response.arrayBuffer()
-  signal?.throwIfAborted()
-  const { scene, animations } = await new GLTFLoader().parseAsync(bytes, '')
+  const { scene, animations } = await loadModel('/parade/' + actor, signal)
   signal?.throwIfAborted()
   if (models.has(actor)) return models.get(actor)
-  if (actor !== 'georgy' && actor !== 'cloud') {
+  if (actor === 'georgy') {
+    // Separate the black sleeve from the torso with cool grazing light
+    // on the cotton fibres, without lifting the skin or the snow.
+    scene.traverse(({ material }) => {
+      if (!material?.isMeshPhysicalMaterial || !material.name.startsWith('Hoodie')) return
+      material.sheen = 0.41
+      material.sheenColor.set(0x9ebcea)
+      material.sheenRoughness = 0.76
+    })
+  } else if (actor !== 'cloud') {
+    batchCostume(scene, animations)
     const wardrobe = new Map()
     scene.traverse((node) => {
       if (!node.isMesh) return
@@ -89,20 +141,19 @@ async function modelFor(actor, signal) {
   return models.get(actor)
 }
 
-function stageFor(canvas) {
-  let stage = stages.get(canvas)
-  if (!stage) {
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: 'low-power',
-    })
-    renderer.setClearColor(0, 0)
-    stage = { renderer }
-    stages.set(canvas, stage)
-  }
-  return stage
+function createRenderer(canvas) {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'low-power',
+  })
+  renderer.setClearColor(0, 0)
+  return renderer
+}
+
+export function releaseStage(canvas) {
+  stages.release(canvas, () => requests.delete(canvas))
 }
 
 export async function createActor(canvas, actor, signal) {
@@ -148,9 +199,13 @@ export async function createActor(canvas, actor, signal) {
   const birdGaze = bill && createFlamingoGaze(body, side)
   let waist, riderPose
   if (actor === 'georgy') {
-    // Resolve the complete skeleton before measuring the sleeve and glass.
-    body.updateMatrixWorld(true)
-    const bounds = new THREE.Box3().setFromObject(body, true)
+    // Every clip starts with the same bind pose. Resolve the skeleton
+    // and skin all vertices for exact framing only on the first flight.
+    if (!resource.bounds) {
+      body.updateMatrixWorld(true)
+      resource.bounds = new THREE.Box3().setFromObject(body, true)
+    }
+    const bounds = resource.bounds
     const size = bounds.getSize(new THREE.Vector3())
     // Both feet stay in the recesses of the same mesh as it banks. The
     // Blender origin is the sole plane, with one unit across the cloud.
@@ -180,9 +235,11 @@ export async function createActor(canvas, actor, signal) {
   }
   const camera = new THREE.OrthographicCamera(-side / 2, side / 2, side / 2, -side / 2, 0.01, side * 10)
   camera.position.z = side * 4
-  const stage = stageFor(canvas)
+  const stage = stages.get(canvas)
   stage.dispose?.()
+  stage.bind(scene)
   const { renderer } = stage
+  const compilation = new AbortController()
   let active,
     disposed = false
   // CSS moves the square. Keep its GPU backing store stable throughout
@@ -254,6 +311,7 @@ export async function createActor(canvas, actor, signal) {
   function dispose() {
     if (disposed) return
     disposed = true
+    compilation.abort()
     signal?.removeEventListener('abort', dispose)
     mixer.stopAllAction()
     mixer.uncacheRoot(body)
@@ -261,24 +319,15 @@ export async function createActor(canvas, actor, signal) {
     stage.dispose = null
     renderer.renderLists.dispose()
     renderer.clear()
-    // React may detach the canvas immediately after an abort. Keep the
-    // renderer between scenes, and release it when its owner unmounts.
-    queueMicrotask(() => {
-      if (!stage.dispose && !canvas.isConnected && stages.get(canvas) === stage) {
-        renderer.dispose()
-        stages.delete(canvas)
-      }
-    })
   }
   stage.dispose = dispose
   signal?.addEventListener('abort', dispose, { once: true })
   // Let the browser compile PBR and morph-target programs before the
   // director starts its clock, without starting an independent frame loop.
   try {
-    if (renderer.extensions.has('KHR_parallel_shader_compile'))
-      await renderer.compileAsync(scene, camera)
+    const pending = compileActor(renderer, scene, camera, compilation.signal)
+    if (pending) await pending
     else {
-      renderer.compile(scene, camera)
       // Without parallel compilation, resolve the host's PBR variants
       // between input tasks, before any glass or morph draws can stall
       // reflection on the next program. Older renderers can do this lazily.

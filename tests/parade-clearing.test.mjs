@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { clearing, dockEntrance } from '../src/parade/clearing.js'
+import { packedSnow } from '../src/parade/forestMotion.js'
 import { snowTracks } from '../src/parade/snow.js'
 
 const panorama = (name) => fileURLToPath(new URL('../public/' + name + '.webp', import.meta.url))
@@ -116,4 +117,44 @@ test('A planted boot settles once. A lifted boot and cane cannot repeat its foot
   const marks = []
   track.paint(0.6, (_, texture) => marks.push(texture))
   assert.deepEqual(marks, ['powder', 'hollow'])
+})
+
+test('The rolling snowball bears on the snow through both directions of rotation', async () => {
+  const {
+    data,
+    info: { width, height },
+  } = await sharp(panorama('art/snowball'))
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  // Measure only the contour. CSS centres the non-square art with object-fit: contain.
+  const contour = []
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] < 128 || [i - 1, i + 1, i - width, i + width].every((j) => data[j] >= 128)) continue
+    contour.push([(i % width) + 0.5 - width / 2, Math.floor(i / width) + 0.5 - height / 2])
+  }
+  const stage = {
+    floor: 400,
+    ground(key, x, y, d, lift, opacity, origin) {
+      this.pad = { x, d }
+      assert.equal(origin, 100)
+      assert.equal(lift, 0)
+    },
+    prop(key, art, x, y, d, angle) {
+      assert.equal(art, 'snowball')
+      const r = (angle * Math.PI) / 180
+      const sin = Math.sin(r),
+        cos = Math.cos(r)
+      const low = Math.max(...contour.map(([u, v]) => u * sin + v * cos))
+      assert.ok(Math.abs(y + ((low + 0.5) * d) / width - this.floor) < 0.65)
+      assert.ok(
+        contour.some(
+          ([u, v]) =>
+            u * sin + v * cos > low - 1 &&
+            Math.abs(x + ((u * cos - v * sin) * d) / width - this.pad.x) < this.pad.d / 2,
+        ),
+      )
+    },
+  }
+  for (let deg = -360; deg <= 360; deg += 5) packedSnow(stage, 'drift', 100, 115, deg)
 })

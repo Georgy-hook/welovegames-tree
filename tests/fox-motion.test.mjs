@@ -31,8 +31,8 @@ function project(id, p, layout = desktop) {
     sprite(key, actor, frame, x, y, width, angle, opacity, face) {
       fox = { frame, face, x, y, width, angle: (angle * Math.PI) / 180, opacity }
     },
-    prop(key, art, x, y, width, angle, opacity, originX) {
-      props.push({ key, x, y, width, opacity, originX })
+    prop(key, art, x, y, width, angle, opacity, originX, cell) {
+      props.push({ key, x, y, width, opacity, originX, cell })
     },
     cue() {},
   })
@@ -137,6 +137,16 @@ test('All six sparks leave the moving lamp and the first leads the gaze', () => 
   }
 })
 
+test('Snowman meets both peeks, responds to the wink and hides the gaze change under a blink', () => {
+  for (const side of ['left', 'right']) {
+    const at = (p) => project('fox-hide', p, { ...desktop, side }).props[0].cell
+    assert.deepEqual(
+      [0.12, 0.36, 0.397, 0.419, 0.483, 0.5, 0.533, 0.63, 0.675, 0.725, 0.755, 0.8, 0.9].map(at),
+      [1, 4, 4, 0, 4, 3, 2, 5, 3, 5, 3, 4, 1],
+    )
+  }
+})
+
 test('Both peeks face the player and blink on the same planted boots', () => {
   for (const [p, frame] of [
     [0.336, 4],
@@ -157,5 +167,33 @@ test('Both peeks face the player and blink on the same planted boots', () => {
       assert.ok(Math.abs(boot.lift - second.supports[i].lift) < 1e-8)
     }
     assert.equal(first.supports[0].lift, 0)
+  }
+})
+
+test('Heel and sole share a footprint until weight transfers, including on the mirrored bank', () => {
+  for (const layout of [desktop, phone]) {
+    for (const side of ['left', 'right']) {
+      for (const fps of [24, 30, 60]) {
+        for (const scene of scenes.filter(({ actor }) => actor === 'fox')) {
+          let previous
+          let total = 0,
+            planted = 0
+          const count = (scene.duration * fps) / 1000
+          for (let i = 0; i + 0.5 < count; i++) {
+            const { fox, supports } = project(scene.id, (i + 0.5) / count, { ...layout, side })
+            const leg = Math.floor((fox.frame - 10) / 4)
+            const x = side === 'right' ? layout.w - supports[0].x : supports[0].x
+            if (leg >= 0 && previous?.leg === leg && previous.face === fox.face) {
+              const slide = Math.abs(previous.x - x) / fox.width
+              assert.ok(slide < 0.025, scene.id + ' ' + fps + ' ' + i)
+              if (slide < 1e-8) planted++
+              total++
+            }
+            previous = { x, leg, face: fox.face }
+          }
+          assert.ok(total > 3 * fps && planted > 0.9 * total)
+        }
+      }
+    }
   }
 })

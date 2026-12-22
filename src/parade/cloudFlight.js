@@ -1,17 +1,25 @@
 import { arc, clamp, ease } from './math.js'
 
-export const cloudSheets = { Toast: 10, Look: 10, Nod: 9 }
+export function cloudSheet(clip) {
+  // All 72 or 80 poses keep the same clock, including the second nod.
+  const short = clip === 'Nod'
+  return { width: 176, height: 200, pages: short ? 6 : 5, cells: short ? 12 : 16 }
+}
 
 // Clip time can stop or rewind for the second greeting. The rider's balance,
 // the tassel and the cloud keep their own continuous scene clock throughout.
 // This is also the pose source for the pre-rendered, WebGL-free version.
 export const flightDuration = (clip) => (clip === 'Nod' ? 6.9 : clip === 'Toast' ? 8.1 : 8.2)
 
+// Zero angular velocity at both ends of each bank and at the change
+// of direction. A plain parabola snaps to rest as soon as it is clamped.
+const bankPulse = (phase) => arc(phase) ** 2
+
 export function georgyPoseAt(clip, seconds) {
   const end = flightDuration(clip)
   const p = seconds / end
-  const arrival = arc(p / 0.27)
-  const departure = arc((p - 0.74) / 0.26)
+  const arrival = bankPulse(p / 0.27)
+  const departure = bankPulse((p - 0.74) / 0.26)
   const bank = -0.084 * arrival - 0.091 * departure + 0.023 * Math.sin(2.42 * seconds)
   const roll = -0.72 * bank + 0.014 * Math.sin(2.42 * seconds - 0.84)
   const breath = 0.011 * Math.sin(2.13 * seconds)
@@ -23,11 +31,11 @@ export function georgyPoseAt(clip, seconds) {
   }
   if (clip === 'Look') {
     const t = clamp((seconds - 1.05) / 5.5)
-    const turn = -0.09 * arc(2 * t) + 0.18 * arc(2 * t - 1)
-    return { clipTime: 2.12 * t, yaw: steer + turn, pitch: breath - 0.06 * arc(t), roll, bank }
+    const turn = -0.09 * bankPulse(2 * t) + 0.18 * bankPulse(2 * t - 1)
+    return { clipTime: 2.12 * t, yaw: steer + turn, pitch: breath - 0.06 * bankPulse(t), roll, bank }
   }
   const beat = seconds < 3.56 ? (seconds - 0.92) / 2.26 : (seconds - 3.56) / 2
-  const bow = arc((beat - 0.03) / 0.66) - 0.23 * arc((beat - 0.69) / 0.29)
+  const bow = bankPulse((beat - 0.03) / 0.66) - 0.23 * bankPulse((beat - 0.69) / 0.29)
   return { clipTime: clamp(beat) * 1.2, yaw: steer + 0.06 * bow, pitch: breath + 0.08 * bow, roll, bank }
 }
 

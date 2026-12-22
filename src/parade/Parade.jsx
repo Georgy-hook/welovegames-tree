@@ -10,7 +10,21 @@ export default function Parade({ mode, blocked, request, t }) {
   const commands = useRef(null)
   const consumed = useRef(null)
   const deck = useRef(null)
+  const stage = useRef(null)
   const [index, setIndex] = useState(-1)
+
+  useLayoutEffect(() => {
+    const canvas = host.current.firstElementChild
+    // The canvas survives 2D acts and playlist gaps. Even if the very
+    // first model was skipped before the renderer installed its listeners,
+    // the browser must still be allowed to restore this context.
+    const recover = (event) => event.preventDefault()
+    canvas.addEventListener('webglcontextlost', recover)
+    return () => {
+      canvas.removeEventListener('webglcontextlost', recover)
+      stage.current?.releaseCanvas(canvas)
+    }
+  }, [])
 
   useLayoutEffect(() => {
     const manual = request && request !== consumed.current ? request.id : null
@@ -24,9 +38,12 @@ export default function Parade({ mode, blocked, request, t }) {
       mode,
       ready: () => !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
       showIndex: setIndex,
-      async render(scene, side, signal) {
-        const { runScene } = await import('./stage.js')
-        if (!signal.aborted) await runScene(layer, view, scene, side, signal)
+      prepare: (scene, signal) => stage.current?.prepareScene(scene, signal, layer, view),
+      async render(scene, side, signal, prepared) {
+        const requestedAt = performance.now()
+        stage.current ??= await import('./stage.js')
+        if (!signal.aborted)
+          await stage.current.runScene(layer, view, scene, side, signal, prepared, requestedAt)
       },
     })
     function key(e) {

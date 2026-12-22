@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { iconPose } from './iconPose'
 import { motionAllowed } from './motion'
 import './flip-icon.css'
 
@@ -8,15 +9,42 @@ export function CloseIcon() {
   return <img className="close-icon" alt="" src="/hud/close.webp" draggable={false} />
 }
 
-// One request per icon. Each strip has five poses. In the last gamepad
-// and gift poses the moving part clears the base, so the two can move
-// independently at display refresh rate using the same decoded image.
+export const StillIcons = createContext(false)
+
 export function FlipIcon({ name, src, ...props }) {
+  const reduced = useContext(StillIcons)
+  const split = iconPose(name) === 4
+  // Keep the full sheet when motion is turned off mid-session. The two
+  // split icons only need their open cell, even when animated.
+  const [canUsePose, setCanUsePose] = useState(import.meta.env.PROD && (reduced || split))
+  const [keepPose, setKeepPose] = useState()
   const [failed, fail] = useState()
+  useEffect(() => {
+    if (!failed && !keepPose) return
+    const retry = () => {
+      fail(undefined)
+      setKeepPose(undefined)
+    }
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [failed, keepPose])
   if (name === failed) return <img alt="" {...props} src={src} />
-  const sheet = '/hud/motion/' + name + '.webp'
-  const image = { alt: '', src: sheet, draggable: false, onError: () => fail(name) }
-  if (name === 'games' || name === 'gift') {
+  const still = canUsePose && (reduced || split || keepPose === name)
+  const upgrading = canUsePose && !still
+  const image = {
+    alt: '',
+    src: (still ? '/hud/still/' : '/hud/motion/') + name + '.webp',
+    draggable: false,
+    // A user can enable motion offline. Keep the existing pose until the
+    // sheet actually loads, then reuse it for both motion preferences.
+    onLoad: upgrading ? () => setCanUsePose(false) : undefined,
+    onError() {
+      if (upgrading) setKeepPose(name)
+      else if (still && keepPose !== name) setCanUsePose(false)
+      else fail(name)
+    },
+  }
+  if (split) {
     return (
       <i {...props} className="flip-parts" data-flip={name} aria-hidden="true">
         <img {...image} />

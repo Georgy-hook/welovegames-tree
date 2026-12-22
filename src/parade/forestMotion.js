@@ -25,6 +25,7 @@ export function pose(
   ground = s.floor,
   face = 1,
   opacity = 1,
+  footprint,
 ) {
   const rad = (angle * turn) / 360
   const sin = Math.sin(rad),
@@ -49,11 +50,16 @@ export function pose(
   // light foot stays attached to this sprite even on the sloping banks.
   if (supports[1]?.y > supports[0].y) supports.reverse()
   supports.forEach((foot, i) => {
+    const centre = cx + scale * foot.x
+    // The pad or boot rolls over a stationary patch of snow. Limit the
+    // pressure point to its sole, including on unusually long strides.
+    const roll =
+      i || footprint == null ? 0 : Math.max(-0.5, Math.min(0.5, (footprint - centre) / foot.width))
     s.ground?.(
       i ? key + '-other' : key,
-      cx + scale * foot.x,
+      centre + roll * foot.width,
       ground,
-      foot.width,
+      foot.width * (1 - Math.abs(roll)),
       lift + scale * (low - foot.y),
       opacity,
       cx,
@@ -78,13 +84,24 @@ export function track(s) {
   return mix(s.p, ease(beat(s.p, 0.36, 0.64)), 1 - trackPace(s))
 }
 
-// The packed snow has a flattened shoulder and one raised ridge. They
-// come round once per turn, shifting the centre without lifting the snow.
+// Distance to the opaque edge and lateral centre of the contact patch
+// on the 329 × 324 illustration, measured clockwise every 10 degrees.
+const radii = [
+  161, 160.5, 161.3, 161.3, 163, 164.5, 164.9, 162.7, 163.9, 164.5, 162.5, 162.6, 160.3, 159.4, 159,
+  156.8, 156.5, 160, 161, 159.7, 155.9, 158.4, 158.7, 156.5, 159.4, 158.6, 162.2, 163.5, 164.2, 166.2,
+  166.2, 167.1, 164.9, 163.6, 163, 163.1,
+]
+const contact = [
+  -19, 15, -3, 6, 0, 11, -7, -5, 6, -2, -5, -4, -24, 3, -7, -8, 13, 14, 0, -15, -3, 9, -7, 1, 6, -13, 21,
+  3, 6, 0, 4, -2, -12, -2, -1, 0,
+]
+
 export function packedSnow(s, key, x, d, angle, opacity = 1) {
-  const phase = cycle(angle / 360) * 360
-  const ridge = ease(1 - Math.abs(phase - 162) / 22)
-  const shoulder = ease(1 - Math.abs(phase - 232) / 54)
-  const radius = 0.48 + 0.016 * ridge - 0.029 * shoulder
-  s.ground?.(key, x, s.floor, d * (0.32 - 0.14 * ridge), 0, opacity)
-  s.prop(key, 'packed-snow', x, s.floor - d * radius, d, angle, opacity)
+  const phase = cycle(angle / 360) * radii.length
+  const i = Math.floor(phase)
+  const next = (i + 1) % radii.length
+  const radius = mix(radii[i], radii[next], phase - i)
+  const pad = mix(contact[i], contact[next], phase - i)
+  s.ground?.(key, x + (d * pad) / 329, s.floor, d * 0.32, 0, opacity, x)
+  s.prop(key, 'snowball', x, s.floor - (d * radius) / 329, d, angle, opacity)
 }

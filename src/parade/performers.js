@@ -51,7 +51,23 @@ const delivery = [
 ]
 const landings = [0.252, 0.357, 0.462]
 
-function perform(s, mark, arrival, departure, frame, lean, size = s.size) {
+// The hands jump up to 52 source pixels between drawings. Interpolate the
+// point of contact across each cut so the prop continues moving at 60+ Hz.
+function ribbon(p, keys, rest) {
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [cut, before] = keys[i]
+    const [next, after] = keys[i + 1]
+    const span = Math.min(0.009, (next - cut) / 2, (cut - (keys[i - 1]?.[0] ?? 0)) / 2)
+    if (Math.abs(cut - p) > span) continue
+    const from = bows[(before ?? rest) - skyward]
+    const to = bows[(after ?? rest) - skyward]
+    const t = ease(beat(p, cut - span, cut + span))
+    return [mix(from[0], to[0], t), mix(from[1], to[1], t)]
+  }
+  return bows[timedPose(p, keys, rest) - skyward]
+}
+
+function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size) {
   if (s.p < arrival || s.p >= departure) {
     // Short push-off into a steady run. A second full easing curve here
     // used to make the elf sprint across the far clearing.
@@ -67,7 +83,7 @@ function perform(s, mark, arrival, departure, frame, lean, size = s.size) {
   }
   const point = pose(s, 'hero', 'elf', frame, mark, size, lean)
   // While seated on the parcel, props follow the same slope as the boots.
-  return [...point(...bows[frame - skyward]), point(160, 160)[0]]
+  if (bow) return [...point(...bow), point(160, 160)[0]]
 }
 
 export function juggle(s, toys) {
@@ -84,7 +100,7 @@ export function juggle(s, toys) {
   const look = Math.abs(focus - 0.49) < (finalThrow ? 0.29 : 0.24) ? skyward : high
   const face = timedPose(p, juggling, look)
   const lean = 4 * arc(beat(catchBeat, 0, 0.52)) - 2.8 * arc(beat(catchBeat, 0.52, 1))
-  const [bx, by, origin] = perform(s, mark, 0.185, 0.71, face, lean)
+  const [bx, by, origin] = perform(s, mark, 0.185, 0.71, face, lean, ribbon(p, juggling, look))
   // Stagger the throws by a third of a flight. A rising toy passes
   // outside a falling one. Each catches on the bow before its next throw.
   toys.forEach((art, i) => {
@@ -93,16 +109,21 @@ export function juggle(s, toys) {
     const flight = cycle(time)
     const air = beat(flight, 0.045, 0.93)
     const up = arc(air)
+    // Once clear of the ribbon the toy has its own trajectory. A change
+    // of gaze or a dip to catch another toy cannot tug it out of the air.
+    const free = ease(up / 0.54)
+    const handX = mix(bx + size * 0.069, mark + size * 0.325, free)
+    const handY = mix(by, s.floor - size * 0.58, free)
     const visible = ease(time * 9) * ease((2 - time) * 9)
     s.prop(
       'toss' + i,
       art,
-      mix(bx + size * 0.069, mark + 0.49 * size, up) + size * 0.194 * Math.sin(turn * air),
-      mix(by, s.floor - size * (1.45 + i * 0.145), up) - 0.079 * size,
+      mix(handX, mark + 0.49 * size, up) + size * 0.194 * Math.sin(turn * air),
+      mix(handY, s.floor - size * (1.45 + i * 0.145), up) - 0.079 * size,
       size * 0.207,
       360 * air,
       visible,
-      mix(origin, mark, up),
+      mix(origin, mark, free),
     )
   })
   // Second ball meets the bow at the end of its first flight.
@@ -118,19 +139,24 @@ export function mail(s) {
   const fly = beat(p, release, 0.91)
   // On wide screens the letter quickly travels out in front. Raise the
   // chin for the steep throw, holding the pose across the whole beat.
-  const launchX = mark + size * 0.362
-  const launchY = floor - size * 0.671
+  const [u, v] = bows[push - skyward]
+  const launchX = mark + size * ((u - 160) / 320 + 0.093)
+  const launchY = floor - size * ((299 - v) / 320 + 0.03)
   const airX = mix(launchX, w + size, ease(fly))
   const airY = mix(launchY, floor - 1.08 * size, fly) - size * 0.87 * arc(fly)
   const rising = w - launchX < 7 * size
-  const face = timedPose(p, delivery, rising ? skyward : high)
-  const [bx, by, origin] = perform(s, mark, 0.19, 0.56, face, catchLean)
+  const look = rising ? skyward : high
+  const face = timedPose(p, delivery, look)
+  const [bx, by, origin] = perform(s, mark, 0.19, 0.56, face, catchLean, ribbon(p, delivery, look))
   const land = beat(p, 0.025, reach)
   const curl = Math.sin(turn * land * 1.6) * (1 - land)
   // Once launched, the envelope leaves from the extended hands. The
   // next walking pose can no longer pull it back towards the runner.
-  const lx = fly ? airX : mix(mark + size * 0.56, bx + size * 0.093, ease(land)) + size * 0.32 * curl
-  const ly = fly ? airY : mix(floor - 2.2 * size, by - size * 0.03, land * land) - size * 0.15 * curl
+  const grip = ease(beat(p, 0.29, reach))
+  const targetX = mix(mark + size * 0.345, bx + size * 0.093, grip)
+  const targetY = mix(floor - size * 0.57, by - size * 0.03, grip)
+  const lx = fly ? airX : mix(mark + size * 0.56, targetX, ease(land)) + size * 0.32 * curl
+  const ly = fly ? airY : mix(floor - 2.2 * size, targetY, land * land) - size * 0.15 * curl
   s.prop(
     'letter',
     'mail',
@@ -166,7 +192,9 @@ export function tower(s) {
     const d = size * (0.46 - i * 0.04)
     const at = landings[i]
     const drop = beat(p, at - 0.18, at)
-    const settle = beat(p, at, at + 0.08)
+    // Each bounce ends before the next impact or the start of the roll.
+    const settle = beat(p, at, at + 0.044)
+    const rebound = beat(p, at + 0.044, at + 0.062)
     const roll = beat(p, 0.626 - i * 0.057, 0.856 - i * 0.057)
     const fall = beat(roll, 0, 0.32)
     const hop = beat(roll, 0.32, 0.49)
@@ -176,7 +204,8 @@ export function tower(s) {
     const rest = base - bottom
     const y =
       mix(-d, mix(rest, floor - bottom, fall * fall), drop * drop) -
-      size * (0.07 * arc(settle) + 0.15 * arc(fall) + 0.058 * arc(hop))
+      size *
+        (0.045 * arc(settle) + (i < 2 ? 0.0075 * arc(rebound) : 0) + 0.15 * arc(fall) + 0.058 * arc(hop))
     flinch += arc(beat(p, at, at + 0.052))
     if (i === target && !roll) {
       // Lead the actual fall by a few frames. The sky can be much
@@ -198,7 +227,7 @@ export function tower(s) {
     // Allow the next box to seat on the lid, covering only the ribbon.
     base = rest - d * (i === 1 ? 0.325 : 0.263)
   }
-  perform(s, mark, 0.18, 0.67, face, -8 * recoil + 3 * flinch, size)
+  perform(s, mark, 0.18, 0.67, face, -8 * recoil + 3 * flinch, null, size)
   s.cue('bells', landings[2]) // The last parcel lands.
 }
 
@@ -222,9 +251,18 @@ const jump = [
   [1.19, watchIce],
   [1.32, 2],
 ]
-function skate(s, x, phase, { ground = s.floor, width = s.size, lean = 0, lift = 0, frame } = {}) {
+function skate(
+  s,
+  x,
+  phase,
+  { ground = s.floor, width = s.size, lean = 0, lift = 0, strokeWeight = 1, frame } = {},
+) {
   const stroke = phase < 0.21 ? 2 : phase < 0.46 ? 0 : phase < 0.76 ? 1 : 3
-  pose(s, 'skater', 'penguin', frame ?? stroke, x, width, lean, lift, ground)
+  // Press into the push and open the chest on the long glide. Fade the
+  // stroke out while the skater tracks a target or prepares to jump.
+  const drive = 2.6 * Math.sin(turn * (phase - 0.05))
+  const pitch = lean + drive * strokeWeight
+  pose(s, 'skater', 'penguin', frame ?? stroke, x, width, pitch, lift, ground)
 }
 
 export function bells(s) {
@@ -276,6 +314,7 @@ export function bells(s) {
     width: size * (0.92 - 0.075 * weave),
     ground: floor - 0.176 * size * (1 + weave),
     lean: weave * (7 - 5 * watch) + 4 * watch,
+    strokeWeight: 1 - ease(watch / 0.6),
     frame: watch > 0.18 ? watchIce : undefined,
   })
   bellsOnLane(true)
@@ -340,7 +379,8 @@ export function race(s) {
     ease(beat(-lead / size, 0.16, 0.45)) * ease(beat(distance, Math.min(0.96, stop / size - 0.97), 0.39))
   skate(s, x - lead, cycle((x - lead) / size / 1.48), {
     width: size,
-    lean: -12 * spot + 3 * Math.sin((turn * x) / size / 1.48) * (1 - spot) + 4 * lookBack,
+    lean: -12 * spot + 4 * lookBack,
+    strokeWeight: (1 - spot) * (1 - lookBack),
     frame: lookBack > 0 ? behind : pass > 0.08 && pass < 0.6 ? 1 : undefined,
   })
   if (p >= at) s.cue('frost', 0)
@@ -363,12 +403,23 @@ export function avalanche(s) {
   // in flight, then pick the landing spot before extending the skates.
   const t = (p - growth) / (2 * half)
   const frame = timedPose(t, jump)
-  // Correct the centre of mass as the skates pull up under the body.
-  const feet = frame === tuck ? 0.092 : frame === spring ? -0.064 : 0
+  // Stretch into takeoff without pinning a blade below the ice for the
+  // first part of the jump. Offset the tucked blades to keep the body on its arc.
+  const feet = frame === tuck ? 0.067 : frame === spring ? -0.055 * ease(over / 0.13) : 0
+  // The tucked drawing carries its mass 11px behind the spring and
+  // 19px behind the extension. Align the torso as the blades swing out.
+  const shift = frame === tuck ? 11 : frame === extend ? -8 * ease((1 - over) / 0.23) : 0
   const lift = size * Math.max(0, 0.965 * arc(over) + feet)
   const lean =
     5 * arc(beat(t, -0.225, -0.055)) + arc(over) * (-14 + 31 * over) + 6 * arc(beat(t, 0.95, 1.095))
-  skate(s, x, cycle(x / (1.44 * size)), { width: size, frame, lift, lean })
+  const strokeWeight = 1 - ease(beat(t, -0.91, -0.74)) + ease(beat(t, 1.24, 1.42))
+  skate(s, x + (size * shift) / 320, cycle(x / (1.44 * size)), {
+    width: size,
+    frame,
+    lift,
+    lean,
+    strokeWeight,
+  })
   packedSnow(s, 'drift', bx, d, 360 * turns)
   if (p >= at) s.cue('frost', 0)
 }

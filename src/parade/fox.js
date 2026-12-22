@@ -4,6 +4,7 @@ import { beat, cycle, fade, pose, turn } from './forestMotion.js'
 // Launch/brake during just the first/last part of a crossing. A full
 // ease-in-out here would almost double the speed halfway across the snow.
 function travel(t, launch, brake) {
+  t = clamp(t)
   const a = launch ? 0.16 : 0
   const b = brake ? 0.16 : 0
   const length = 1 - (a + b) / 2
@@ -12,24 +13,37 @@ function travel(t, launch, brake) {
   return (t - a / 2) / length
 }
 
-// The two heel-to-toe steps span about 232 pixels of the 320px plates.
+// The two heel-to-toe steps span about 200 pixels of the 320px plates.
 // Tie both legs and the counter-swing of the free mitten to distance,
 // limiting the cadence on exceptionally wide or very short viewports.
 function walk(
   s,
   x,
   mark,
-  { face = 1, width = s.size, ground = s.floor, lean = 0, opacity = 1, stride = width * 0.725 } = {},
+  { face = 1, width = s.size, ground = s.floor, lean = 0, opacity = 1, stride = width * 0.625 } = {},
 ) {
   const step = cycle(((x - mark) * face) / stride + 0.75)
-  const frame = 10 + (Math.round(8 * step) % 8)
+  // The heel is narrow (20px). Roll through it quickly, then spend
+  // more time on the full sole. At high speed restore even exposures
+  // to avoid losing the heel drawing on a 30 Hz display.
+  const fast = clamp((stride / width - 0.625) / 0.1)
+  const heel = mix(0.051, 0.0625, fast)
+  const leg = Math.floor((step + heel) * 2)
+  const phase = step - leg * 0.5
+  const index =
+    phase < heel ? 0 : phase < mix(0.169, 0.1875, fast) ? 1 : phase < mix(0.286, 0.3125, fast) ? 2 : 3
+  const frame = 10 + (leg % 2) * 4 + index
+  const foot = x + face * ((55 * width) / 320 - stride * phase)
   const roll = 0.95 * face * Math.sin(turn * 2 * step)
-  pose(s, 'hero', 'fox', frame, x, width, lean + roll, 0, ground, face, opacity)
+  // On the two contact drawings a strong backward lean would put
+  // the trailing boot lower than the new heel and swap prints twice.
+  const pitch = frame === 14 || frame === 10 ? face * Math.max(-1.25, face * (lean + roll)) : lean + roll
+  pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, opacity, foot)
 }
 
 function strideFor(s, width, path, duration) {
   const seconds = (duration * s.duration) / 1000
-  return Math.max(0.725 * width, Math.min(0.9 * width, path / (1.95 * seconds)))
+  return Math.max(0.625 * width, Math.min(0.8 * width, path / (2.35 * seconds)))
 }
 
 // The tree hides visitors before they reach the trunk, especially on
@@ -68,7 +82,10 @@ export function star(s) {
     depart = 0.735
   if (p < arrive) {
     const x = mix(start, mark, travel(p / arrive, false, true))
-    walk(s, x, mark, { stride: strideFor(s, size, mark - start, arrive) })
+    walk(s, x, mark, {
+      stride: strideFor(s, size, mark - start, arrive),
+      lean: -2.6 * arc(beat(p / arrive, 0.82, 1)),
+    })
     return
   }
   if (p > depart) {
@@ -79,6 +96,7 @@ export function star(s) {
     const x = mix(mark, end, travel(exit, true, false))
     walk(s, x, mark, {
       stride: strideFor(s, size, end - mark, 1 - depart),
+      lean: 3 * arc(exit / 0.19),
       opacity: 1 - ease(beat(exit, 0.85, 1)),
     })
   } else {
@@ -150,12 +168,21 @@ export function hide(s) {
 
   // Tilt the snowman a little after the peek, around its contact patch.
   const d = 1.23 * width
-  const angle = -3.1 * (peek(p - 0.017) - peek(p - 0.265))
+  const laugh = beat(p, 0.654, 0.719)
+  const angle =
+    3.35 * (peek(p - 0.017) - peek(p - 0.265)) + 1.55 * arc(laugh) * Math.sin(turn * 2 * laugh)
   const rad = (angle * turn) / 360
   const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
   const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
   s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, cx)
-  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha)
+  // The fox blinks first. Answer with a wink, switch gaze under a blink,
+  // then laugh at the second peek. The whole pair mirrors across the square.
+  let face = 1
+  if (p >= 0.501 && p < 0.758) face = p >= 0.537 && p < 0.726 ? 5 : 2
+  else if ((p >= 0.149 && p < 0.485) || (p >= 0.758 && p < 0.855)) face = 4
+  if (p >= 0.408 && p < 0.439) face = 0
+  else if ((p >= 0.493 && p < 0.507) || (p >= 0.654 && p < 0.719) || (p >= 0.748 && p < 0.762)) face = 3
+  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha, cx, face)
   s.cue('warm', 0.374)
 }
 

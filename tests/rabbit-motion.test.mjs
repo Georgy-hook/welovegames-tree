@@ -126,14 +126,14 @@ test('The leaf follows the raised nose on a sloped path and releases on the snee
   assert.deepEqual(skipped.stem, s.stem)
 })
 
-test('High leaps spot the snow or passing skater at the crest and recover before push-off', () => {
+test('High leaps spot the snow or passing skater after the crest and recover before push-off', () => {
   const s = stage()
   for (const height of [0.68, 0.87, 1.275]) {
-    const poses = [0.44, 0.48, 0.86, 0.92, 0.98].map((t) => {
+    const poses = [0.44, 0.48, 0.54, 0.58, 0.86, 0.92, 0.98].map((t) => {
       hop(s, 100, t, height)
       return s.rabbit.frame
     })
-    assert.deepEqual(poses, [9, 10, 14, 15, 4])
+    assert.deepEqual(poses, [9, 9, 9, 10, 14, 15, 4])
   }
 })
 
@@ -154,4 +154,23 @@ test('The rabbit follows the falling leaf, reacquires it after the sneeze and st
   assert.equal(chase(0.86).frame, 14)
   assert.equal(chase(0.98).frame, 4)
   assert.equal(at(1).frame, 4)
+})
+
+test('A high take-off and landing roll over fixed prints even when the frame clock shifts', () => {
+  for (const height of [0.35, 0.68, 0.87, 1.275]) {
+    const s = stage()
+    const stride = 1.44 * s.size
+    for (const fps of [30, 60]) {
+      for (const offset of [0, 0.5]) {
+        for (let i = 0; i < fps; i++) {
+          const t = (i + offset) / fps
+          hop(s, 100 + t * stride, t, height, s.size, s.floor, 0, stride)
+          if (s.paw.lift) continue
+          const pad = s.rabbit.frame <= 5 ? -3.5 : 36.5
+          const mark = 100 + (t >= 0.86 ? stride : 0) + (s.size * pad) / 320
+          assert.ok(Math.abs(s.paw.x - mark) < 1e-8)
+        }
+      }
+    }
+  }
 })

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
@@ -10,7 +11,7 @@ import { playSky } from '../src/parade/sky.js'
 import { createKeeperGaze, createKeeperPose } from '../src/parade/keeperPose.js'
 import { createGeorgyPose } from '../src/parade/georgyPose.js'
 import { createFlamingoGaze } from '../src/parade/gaze.js'
-import { flamingoFrames } from '../src/parade/flamingoFrames.js'
+import { cruiseSheet, flamingoFrames } from '../src/parade/flamingoFrames.js'
 
 async function actor(name) {
   const bytes = await readFile(new URL('../public/parade/' + name + '.glb', import.meta.url))
@@ -164,29 +165,64 @@ test('The flamingo banks without a head snap when its target passes underneath',
   }
 })
 
+const cruisePaths = ['/parade/fallback/Cruise-v3/0.webp', '/parade/fallback/Cruise-v3/1.webp']
+const birdPlayer = () =>
+  flamingoFrames(async (urls) => {
+    assert.deepEqual(urls, cruisePaths)
+    return urls.map((src) => ({ src }))
+  })
+
+function wingPhase({ src, cell }) {
+  const page = cruisePaths.indexOf(src)
+  assert.ok(page >= 0 && Number.isInteger(cell) && cell >= 0 && cell < cruiseSheet.cells)
+  return page * 4 + Math.floor(cell / 4)
+}
+
 test('The WebGL-free bird keeps the heart attached in every direction and wing phase', async () => {
-  const player = await flamingoFrames(async (urls) => urls.map((src) => ({ src })))
-  for (let i = 0; i < 8; i++) {
-    const cells = new Set()
-    const t = ((i + 0.5) * 2) / 19
-    const row = new URL('../public' + player.frame(t).src, import.meta.url)
-    const { data, info } = await sharp(await readFile(row))
+  const player = await birdPlayer()
+  assert.deepEqual(player.sheet, cruiseSheet)
+  const { width, height, cells, pages } = cruiseSheet
+  assert.deepEqual([width, height, cells, pages], [210, 184, 16, 2])
+  const sheets = new Map()
+  for (const src of cruisePaths) {
+    const file = new URL('../public' + src, import.meta.url)
+    const { data, info } = await sharp(await readFile(file))
       .extractChannel('alpha')
       .raw()
       .toBuffer({ resolveWithObject: true })
-    assert.deepEqual([info.width, info.height], [840, 210])
-    for (const y of [-0.5, 0, 0.21, 0.57]) {
-      const { cell, x, y: down } = player.frame(t, 0, { x: 0.84, y, weight: 1 })
-      cells.add(cell)
-      const u = Math.floor(210 * (cell + 0.5 + x))
-      const v = Math.floor(210 * (0.5 + down))
+    assert.deepEqual([info.width, info.height], [width * 4, height * 4])
+    sheets.set(src, data)
+  }
+  const silhouettes = new Set()
+  for (let i = 0; i < 8; i++) {
+    const t = (i * 2) / 19
+    for (const [gaze, y] of [-0.5, 0, 0.21, 0.57].entries()) {
+      const frame = player.frame(t, 0, { x: 0.84, y, weight: 1 })
+      assert.equal(wingPhase(frame), i)
+      const { src, cell, x, y: down } = frame
+      assert.equal(cell % 4, gaze)
+      const data = sheets.get(src)
+      const start = Math.floor(cell / 4) * height * 4 * width + gaze * width
+      // The camera still covers 210px. Only empty rows above and below were cropped.
+      const u = Math.floor(width / 2 + 210 * x)
+      const v = Math.floor(height / 2 + 210 * down)
+      assert.ok(u >= 0 && u < width && v >= 3 && v < height)
       assert.ok(
-        [0, 1, 2, 3].some((d) => data[(v - d) * info.width + u] > 45),
+        [0, 1, 2, 3].some((d) => data[start + (v - d) * width * 4 + u] > 45),
         'bill ' + i + '/' + cell,
       )
+      const silhouette = createHash('sha256')
+      for (let row = 0; row < height; row++) {
+        const offset = start + row * width * 4
+        silhouette.update(data.subarray(offset, offset + width))
+        assert.ok(!data[offset] && !data[offset + width - 1])
+        if (row === 0 || row === height - 1)
+          assert.ok(!data.subarray(offset, offset + width).some(Boolean))
+      }
+      silhouettes.add(silhouette.digest('hex'))
     }
-    assert.equal(cells.size, 4)
   }
+  assert.equal(silhouettes.size, pages * cells)
 })
 
 test('The rider faces the flight path and releases each spark or heart when it disappears', async () => {
@@ -258,5 +294,37 @@ test('The keeper looks ahead again when walking on from the lower lights', async
         },
       })
     }
+  }
+})
+
+test('Fallback wings follow the glides and recover without skipping a pose', async () => {
+  const { find, take } = await actor('flamingo')
+  const sample = take('Cruise')
+  const wing = find('Near_wing')
+  const fan = find('Near_fan')
+  function joints(time) {
+    sample(time)
+    const shoulder = wing.quaternion.clone().normalize()
+    return [shoulder, shoulder.clone().multiply(fan.quaternion).normalize()]
+  }
+  const poses = Array.from({ length: 8 }, (_, i) => joints((i * 2) / 19))
+  const player = await birdPlayer()
+  for (const fps of [15, 30, 60]) {
+    let previous = 0
+    const sums = [0, 0]
+    for (let i = 0; i < 16 * fps; i++) {
+      const t = i / fps
+      const phase = wingPhase(player.frame(t))
+      const step = Math.abs(previous - phase)
+      assert.ok(step <= 1 || step === 7, 'wing jump at ' + t)
+      previous = phase
+      joints(t).forEach((q, index) => {
+        const error = (q.angleTo(poses[phase][index]) * 180) / Math.PI
+        assert.ok(error < (index === 0 ? 36 : 45), 'glide mismatch at ' + t)
+        sums[index] += error
+      })
+    }
+    assert.ok(sums[0] / (16 * fps) < 11 && sums[1] / (16 * fps) < 15)
+    assert.equal(wingPhase(player.frame(16)), 0)
   }
 })

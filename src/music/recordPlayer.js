@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { loadModel } from '../packedModel.js'
+import { createPickup, createRecordMotor } from './recordMotor.js'
 
 // Fit the actual projected silhouette. The heavy bell extends past one
 // edge of the cabinet, so centering on the platter would clip its rim.
@@ -23,6 +24,9 @@ function frame(model) {
 
 function stage(model) {
   const record = model.getObjectByName('Record')
+  // Older cached GLBs have only the platter and horn anchors.
+  const arm = model.getObjectByName('Tonearm')
+  const crank = model.getObjectByName('Crank')
   const mouth = model.getObjectByName('HornMouth')
   if (!record || !mouth) throw new Error('Missing gramophone anchors')
   const { view, camera } = frame(model)
@@ -30,7 +34,7 @@ function stage(model) {
   if (!(Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1)) throw new Error('Invalid horn position')
   const horn = { x: 50 + 50 * point.x, y: 50 - 50 * point.y }
   const scene = new THREE.Scene()
-  const sky = new THREE.HemisphereLight(0xe4f6ff, 0xc3bbff)
+  const sky = new THREE.HemisphereLight(0xe4f6ff, 0x9e99c9)
   const key = new THREE.DirectionalLight()
   key.position.set(-4, 8, 5)
   key.target.position.y = 1.5
@@ -41,22 +45,44 @@ function stage(model) {
   key.shadow.bias = -0.0007
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 16 })
   key.shadow.camera.updateProjectionMatrix()
+  // Keep the GLB's fixed local transforms from frame().
   model.traverse((node) => {
-    if (node.isMesh) node.castShadow = node.receiveShadow = true
+    if (node !== record && node !== arm && node !== crank) node.matrixAutoUpdate = false
+    if (!node.isMesh) return
+    node.castShadow = node.receiveShadow = true
+    const material = node.material
+    switch (material.name) {
+      case 'Bell • sunburst':
+        material.metalness = 0.58
+        material.roughness = 0.34
+        break
+      case 'Gilded brass':
+        material.roughness = 0.3
+        break
+      case 'Carmine lacquer':
+        material.roughness = 0.32
+        break
+      case 'Sapphire flash':
+      case 'Silver glint':
+        material.emissive.copy(material.color).multiplyScalar(0.35)
+        break
+    }
   })
   const edge = new THREE.DirectionalLight(0xbde4ff)
-  edge.position.set(3, 4, -4)
+  edge.position.set(1.35, 4, -4)
   const lantern = new THREE.DirectionalLight(0xffba70)
   lantern.position.set(5, 1, 3)
   scene.add(view, sky, key, key.target, edge, lantern)
   function light(day) {
+    sky.color.setHex(day ? 0xe4f6ff : 0x9ac4ff)
+    edge.color.setHex(day ? 0xbde4ff : 0x85baff)
     key.color.setHex(day ? 0xfff0d7 : 0xffd294)
-    key.intensity = day ? 3.42 : 2.69
-    sky.intensity = day ? 1.35 : 0.94
-    edge.intensity = day ? 2.1 : 3.35
-    lantern.intensity = day ? 0.51 : 0.78
+    key.intensity = day ? 3.25 : 2.3
+    sky.intensity = day ? 1.22 : 0.99
+    edge.intensity = day ? 1.78 : 2.55
+    lantern.intensity = day ? 0.59 : 1.02
   }
-  return { scene, camera, record, horn, light }
+  return { scene, camera, record, horn, light, arm, crank }
 }
 
 function release(model) {
@@ -80,18 +106,21 @@ function release(model) {
 export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   const controller = new AbortController()
   const { signal } = controller
-  let renderer, player, raf, last, timer, observer
+  let renderer, player, raf, nextFrame, timer, observer
   let loading = false
   let ready = false
   let lost = false
   let playing = false
   let reduced = false
   let day = false
-  let speed = 0
+  const motor = createRecordMotor()
+  const pickup = createPickup()
+  let audioRef, song
 
   function stopFrames() {
     cancelAnimationFrame(raf)
-    raf = last = undefined
+    raf = nextFrame = undefined
+    motor.reset()
   }
 
   function dispose() {
@@ -125,16 +154,20 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   function draw(now) {
     raf = undefined
     if (!player || lost || document.hidden) return
-    // A small disc needs only 30 fps. Integrate the motor in real time
-    // so the ramp remains smooth on both high-refresh and slower devices.
-    const elapsed = last == null ? 0 : now - last
-    if (last != null && elapsed < 32) return schedule()
-    last = now
-    const dt = Math.min(0.1, elapsed / 1000)
-    const target = playing && !reduced ? 1 : 0
-    speed += (target - speed) * (1 - Math.exp(-dt / (playing ? 0.19 : 0.28)))
-    if (speed < 0.015 && !target) speed = 0
-    if (speed) player.record.rotateY(-3.49 * speed * dt)
+    // Carry fractional frame time forward on 75/144 Hz displays. Drop
+    // missed frames after a stall without trying to render a burst.
+    if (nextFrame != null && now + 1 < nextFrame) return schedule()
+    const interval = 1000 / 30
+    nextFrame = Math.max(nextFrame ?? now, now - interval / 2) + interval
+    motor.setPlaying(playing && !reduced, now)
+    const angle = motor.step(now)
+    if (angle) player.record.rotateY(-angle)
+    const pose = pickup.step(now, playing, reduced, audioRef?.current, song)
+    if (player.arm && player.crank) {
+      player.arm.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
+      player.crank.rotation.x = pose.crank
+      if (pose.shadow) renderer.shadowMap.needsUpdate = true
+    }
     try {
       renderer.render(player.scene, player.camera)
       if (!ready && !renderer.getContext().isContextLost()) {
@@ -145,19 +178,23 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     } catch (error) {
       return fail(error)
     }
-    if (target || speed) schedule()
-    else last = undefined
+    if (motor.moving || pose.moving) schedule()
+    else nextFrame = undefined
   }
 
   function update(next) {
     if (signal.aborted) return
     const changed = day !== (next.day ?? day)
+    const changePose = playing !== (next.playing ?? playing) || reduced !== (next.reduced ?? reduced)
     day = next.day ?? day
     playing = next.playing ?? playing
     reduced = next.reduced ?? reduced
+    audioRef = next.audioRef
+    song = next.song
     if (changed) player?.light(day)
-    if (reduced) speed = 0
-    if (changed || (playing && !reduced)) schedule()
+    if (reduced) motor.reset()
+    else if (ready && !document.hidden) motor.setPlaying(playing, performance.now())
+    if (changed || changePose || (playing && !reduced)) schedule()
   }
 
   async function load() {
@@ -184,7 +221,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       fit()
       observer = new ResizeObserver(fit)
       observer.observe(canvas)
-      // The platter is round: its shadow silhouette does not rotate.
+      // The round platter can reuse its shadow between movements of the pickup.
       renderer.shadowMap.enabled = true
       renderer.shadowMap.type = THREE.PCFShadowMap
       renderer.shadowMap.autoUpdate = false
@@ -209,11 +246,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         { signal },
       )
       timer = setTimeout(() => fail(new Error('Gramophone load timed out')), 15000)
-      const response = await fetch('/music/gramophone.glb', { signal })
-      if (!response.ok) throw new Error('Gramophone HTTP ' + response.status)
-      const bytes = await response.arrayBuffer()
-      signal.throwIfAborted()
-      const { scene } = await new GLTFLoader().parseAsync(bytes, '/music/')
+      const { scene } = await loadModel('/music/gramophone', signal)
       clearTimeout(timer)
       try {
         signal.throwIfAborted()

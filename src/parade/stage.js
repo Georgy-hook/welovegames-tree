@@ -1,12 +1,14 @@
 import { playForest, forest } from './forest.js'
+import { loadFrames } from './frameLoader.js'
 import { framesFor } from './sceneFrames.js'
 import { snowFriend } from './catalog.js'
-import { playCat, cat } from './cat.js'
+import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
-import { cloudSheets } from './cloudFlight.js'
+import { cloudSheet } from './cloudFlight.js'
+import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { treeCue } from './treeEffects.js'
-import { clamp, ease, mix } from './math.js'
+import { clamp, ease } from './math.js'
 import { clearing, dockEntrance } from './clearing.js'
 import { visitorStop } from './visitorStop.js'
 import { snowTracks } from './snow.js'
@@ -24,67 +26,143 @@ function asset(name, i) {
 }
 const frameList = (name, n) => Array.from({ length: n }, (_, i) => asset(name, i))
 
-async function loadFrames(urls, signal) {
-  return Promise.all(
-    urls.map(async (url) => {
-      const image = new Image()
-      image.decoding = 'async'
-      image.src = url
-      await image.decode()
-      signal.throwIfAborted()
-      return image
-    }),
+function sceneUrls(scene, group) {
+  const urls = [scene.actor, ...group[scene.id]].flatMap((name) => {
+    const poses = framesFor(name, scene.id, scene.target)
+    if (poses) return poses.map((frame) => asset(name, frame))
+    return name === scene.actor ? [] : [asset(name)]
+  })
+  if (
+    (group !== sky && scene.actor !== 'georgy') ||
+    scene.id === 'santa-gift' ||
+    scene.id === 'airmail-letter'
   )
+    urls.push('/parade/powder.webp')
+  return urls
 }
 
-async function performer(canvas, { actor, clip, duration: length }, signal) {
+async function sceneImages(scene, group, view, signal, side) {
+  const variant = pawVariant(scene, view, side)
+  return { variant, frames: await loadFrames(sceneUrls(variant, group), signal) }
+}
+
+function loadCast(layer, view, scene, signal, side) {
+  const [group] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
+  return Promise.all([
+    sceneImages(scene, group, view, signal, side),
+    scene.kind === '3d' ? performer(layer.firstElementChild, scene, signal) : null,
+  ])
+}
+
+// Only the next act of an explicit playlist, after the previous renderer
+// has stopped. Prepare a single representation (3D or frames). No clock,
+// pose, footprints or tree interactions run during this pause.
+export function prepareScene(scene, signal, layer, view) {
+  const network = navigator.connection
+  if (signal.aborted || network?.saveData || ['slow-2g', '2g', '3g'].includes(network?.effectiveType))
+    return
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal.addEventListener('abort', cancel, { once: true, signal: controller.signal })
+  const ready = loadCast(layer, view, scene, controller.signal).catch(() => {
+    // Release the other half of a failed load before the on-demand retry.
+    cancel()
+    return null
+  })
+  return { ready, cancel }
+}
+
+// A 2D-only visit must not import Three.js just to clean up an unused canvas.
+let actors
+export function releaseCanvas(canvas) {
+  actors?.releaseStage(canvas)
+}
+
+function canRender(canvas) {
+  if (!window.WebGL2RenderingContext) return false
+  try {
+    return (
+      canvas
+        .getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
+        ?.isContextLost() === false
+    )
+  } catch {
+    // A browser policy may throw when creating the context instead of returning null.
+    return false
+  }
+}
+
+async function performer(canvas, scene, signal) {
+  const { actor } = scene
   // Avoid fetching any GLB on devices that cannot display one.
-  if (
-    'WebGL2RenderingContext' in window &&
-    canvas
-      .getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
-      ?.isContextLost() === false
-  ) {
+  if (canRender(canvas)) {
+    // Losing the context can strand a pending shader compile. Cancel
+    // just the model, keeping the props and the scene clock available.
+    const live = new AbortController()
+    const interrupted = live.signal
+    signal.addEventListener('abort', () => live.abort(), { signal: interrupted })
+    const lost = new Promise((_, reject) => {
+      canvas.addEventListener(
+        'webglcontextlost',
+        (event) => {
+          event.preventDefault()
+          live.abort()
+          reject(interrupted.reason)
+        },
+        { signal: interrupted },
+      )
+    })
     try {
-      const { createActor } = await import('./actors.js')
-      signal.throwIfAborted()
-      return await createActor(canvas, actor, signal)
+      const model = import('./actors.js').then((module) => {
+        actors = module
+        return actors.createActor(canvas, actor, interrupted)
+      })
+      return { ...(await Promise.race([model, lost])), interrupted }
     } catch (error) {
+      live.abort()
       signal.throwIfAborted()
       console.warn('Using rendered frames for ' + actor, error)
     }
   }
+  return renderedFrames(scene, signal)
+}
+
+async function renderedFrames({ actor, clip, duration: length }, signal) {
   if (actor === 'flamingo') {
     const { flamingoFrames } = await import('./flamingoFrames.js')
     signal.throwIfAborted()
     return flamingoFrames(loadFrames, signal)
   }
-  if (actor === 'keeper' || actor === 'georgy') {
-    const [offsets, contacts] =
-      actor === 'keeper'
-        ? await Promise.all([
-            import('./keeperFrames.json').then((data) => data.default[clip]),
-            import('./keeperContacts.json').then((data) => data.default[clip]),
-          ])
-        : []
-    const pages = offsets ? offsets.length / 8 : cloudSheets[clip]
+  if (actor === 'keeper') {
+    const sheet = keeperSheet(clip)
+    const [offsets, contacts, sheets] = await Promise.all([
+      import('./keeperFrames.json').then((data) => data.default[clip]),
+      import('./keeperContacts.json').then((data) => data.default[clip]),
+      loadFrames(frameList('fallback/' + clip + '-v2', sheet.pages), signal),
+    ])
     signal.throwIfAborted()
-    // Both visitors use 4 × 2 WebP sheets. Only the walk needs a separate
-    // horizontal track. The rider's bank was captured in scene time.
-    const urls = frameList('fallback/' + clip, pages).map(
-      (url) => url + (offsets ? '?sheet=4' : '?sheet=5'),
-    )
+    return {
+      sheet,
+      frame(seconds) {
+        const pose = keeperPoseAt(sheet, offsets, contacts, seconds)
+        return { ...pose, src: sheets[pose.page].src }
+      },
+    }
+  }
+  if (actor === 'georgy') {
+    const sheet = cloudSheet(clip)
+    const { pages, cells } = sheet
+    // The rider's bank was captured in scene time.
+    const urls = frameList('fallback/' + clip + '-v2', pages)
     const sheets = await loadFrames(urls, signal)
     return {
+      sheet,
       frame(seconds) {
-        const t = clamp((seconds * 1000) / length) * (pages * 8 - 1)
-        const i = Math.floor(t)
-        const frame = Math.round(t)
+        const frame = Math.round(clamp((seconds * 1000) / length) * (pages * cells - 1))
         return {
-          src: sheets[Math.floor(frame / 8)].src,
-          cell: frame % 8,
-          contacts: contacts?.[frame],
-          dx: offsets ? mix(offsets[i], offsets[i + 1] ?? offsets[i], t - i) : 0,
+          src: sheets[Math.floor(frame / cells)].src,
+          cell: frame % cells,
+          dx: 0,
         }
       },
     }
@@ -305,6 +383,15 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       el.alt = ''
       el.draggable = false
       if (actor) el.dataset.actor = actor
+      // Only transparent margins were trimmed. Preserve the centre, scale
+      // and origin of the original 210px projection, including on a mirror.
+      if (key === 'model' && player?.sheet) {
+        const { width: w, height: h } = player.sheet
+        el.style.width = w + 'px'
+        el.style.height = h + 'px'
+        el.style.left = (210 - w) / 2 + 'px'
+        el.style.top = (210 - h) / 2 + 'px'
+      }
       cast.append(el)
       node = { el }
       pieces.set(key, node)
@@ -336,9 +423,21 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   }
   // A held object follows the ground under its owner, even when the object
   // itself is above a steeper part of the track.
-  function prop(key, art, x, y, width, rotate = 0, opacity = 1, originX = x) {
-    place(key, asset(art), null, x, y, width, rotate, opacity, art === 'box' ? sign : 1, originX)
-    if (art !== 'packed-snow') return
+  function prop(key, art, x, y, width, rotate = 0, opacity = 1, originX = x, cell) {
+    const el = place(
+      key,
+      asset(art),
+      null,
+      x,
+      y,
+      width,
+      rotate,
+      art === 'snowball' ? opacity * 0.72 : opacity,
+      art === 'box' ? sign : 1,
+      originX,
+    )
+    if (art === 'snow-friend') el.style.objectPosition = 'center ' + cell * 20 + '%'
+    if (art !== 'snowball') return
     // The snow grains turn with the ball but the village light stays
     // above it. Sample a small patch at its base so that the ball won't
     // reflect a nearby fence or the bushes in the foreground.
@@ -346,6 +445,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     let reflection = pieces.get(id)
     if (!reflection) {
       reflection = snowPatch(cast, 'snow-light', key, 7)
+      reflection.el.style.setProperty('--face', sign)
       pieces.set(id, reflection)
     }
     reflection.serial = serial
@@ -356,13 +456,19 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       top,
       width,
       width,
-      opacity * 0.55,
+      opacity * 0.62,
       order,
       left,
       top + width * 0.39,
       stage.mapWidth,
       stage.mapHeight,
     )
+    // Match the irregular mask to the rolling sprite, including on the
+    // mirrored track. Undo that spin for the light from the sky.
+    if (!reflection.el.hidden) {
+      reflection.el.style.transform += ' scaleX(' + sign + ') rotate(' + rotate + 'deg)'
+      reflection.el.style.setProperty('--spin', -rotate + 'deg')
+    }
   }
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1, bank = 0, focus) {
     if (player.frame) {
@@ -378,9 +484,10 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
         opacity,
         1,
       )
-      if (frame.cell != null)
-        el.style.objectPosition =
-          -(frame.cell % 4) * 210 + 'px ' + -Math.floor(frame.cell / 4) * 210 + 'px'
+      if (frame.cell != null) {
+        const { width: w, height: h } = player.sheet
+        el.style.objectPosition = -(frame.cell % 4) * w + 'px ' + -Math.floor(frame.cell / 4) * h + 'px'
+      }
       return frame.dx == null ? undefined : frame
     }
     const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll, stage.time, bank, focus)
@@ -416,6 +523,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     )
   }
   function paint() {
+    if (player?.interrupted?.aborted) return
     serial++
     order = 0
     if (stage.size > 0) {
@@ -436,6 +544,13 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
   return {
+    get interrupted() {
+      return player?.interrupted?.aborted
+    },
+    useFrames(replacement) {
+      delete canvas.dataset.model
+      player = replacement
+    },
     render(ms) {
       stage.p = clamp(ms / scene.duration)
       stage.time = ms / 1000
@@ -452,22 +567,19 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
 
 const active = new WeakMap()
 
-export async function runScene(layer, view, scene, side, signal) {
+export async function runScene(
+  layer,
+  view,
+  scene,
+  side,
+  signal,
+  prepared,
+  requestedAt = performance.now(),
+) {
   signal.throwIfAborted()
   active.get(layer)?.()
   const canvas = layer.firstElementChild
-  const [group, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
-  const urls = [scene.actor, ...group[scene.id]].flatMap((name) => {
-    const poses = framesFor(name, scene.id)
-    if (poses) return poses.map((frame) => asset(name, frame))
-    return name === scene.actor ? [] : [asset(name)]
-  })
-  if (
-    (group !== sky && scene.actor !== 'georgy') ||
-    scene.id === 'santa-gift' ||
-    scene.id === 'airmail-letter'
-  )
-    urls.push('/parade/powder.webp')
+  const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
   const local = new AbortController()
   let projectionFrame
   const stop = () => {
@@ -483,18 +595,29 @@ export async function runScene(layer, view, scene, side, signal) {
   }
   active.set(layer, stop)
   signal.addEventListener('abort', stop, { once: true })
+  async function resources() {
+    const warm = await prepared
+    local.signal.throwIfAborted()
+    if (warm) {
+      local.signal.addEventListener('abort', warm.cancel, { once: true })
+      const cast = await warm.ready
+      local.signal.throwIfAborted()
+      // The WebGL context can disappear after compilation, before the
+      // entrance. Re-evaluate the live canvas and pick its fallback.
+      if (cast && !cast[1]?.interrupted?.aborted) return cast
+      warm.cancel()
+    }
+    return loadCast(layer, view, scene, local.signal, side)
+  }
   const timeout = setTimeout(stop, 15000)
   try {
-    const ready = Promise.all([
-      loadFrames(urls, local.signal),
-      scene.kind === '3d' ? performer(canvas, scene, local.signal) : null,
-    ])
+    const ready = resources()
     // Image decoding and driver shader compilation are not abortable.
     // Free the playlist immediately even if the driver never resolves.
     const cancelled = new Promise((_, reject) => {
       local.signal.addEventListener('abort', () => reject(local.signal.reason), { once: true })
     })
-    const [frames, player] = await Promise.race([ready, cancelled])
+    const [{ variant, frames }, player] = await Promise.race([ready, cancelled])
     local.signal.throwIfAborted()
     clearTimeout(timeout)
     // Pick an entrance once. A docked chat can occupy the right-hand mark,
@@ -503,7 +626,7 @@ export async function runScene(layer, view, scene, side, signal) {
     if (dock)
       side = dockEntrance(scene.id, side, measure(layer.parentElement, view, side), dock.offsetLeft)
     if (player?.pose) canvas.dataset.model = scene.actor
-    projectionFrame = projection(layer, view, scene, side, player, frames, play, local.signal)
+    projectionFrame = projection(layer, view, variant, side, player, frames, play, local.signal)
     layer.dataset.side = side
     layer.dataset.scene = scene.id
     await new Promise((resolve, reject) => {
@@ -514,9 +637,29 @@ export async function runScene(layer, view, scene, side, signal) {
         previous = -1,
         raf
       function draw(now) {
-        start ??= now
+        // The camera is already returning while the module and poses load.
+        // Overlap only the blank interval. Never skip a visible entrance frame.
+        start ??=
+          scene.id === 'cat-paw'
+            ? Math.min(now, Math.max(requestedAt, now - scene.duration * pawEntrance))
+            : now
         const elapsed = now - start
         if (elapsed >= scene.duration) return resolve()
+        if (projectionFrame.interrupted) {
+          // Pause at this instant while the sheets decode. Keep the
+          // entrance, cue and footprints. Retry WebGL on the next act.
+          const deadline = setTimeout(stop, 15000)
+          renderedFrames(scene, local.signal)
+            .then((replacement) => {
+              if (local.signal.aborted) return
+              projectionFrame.useFrames(replacement)
+              start += performance.now() - now
+              previous = -1
+              raf = requestAnimationFrame(draw)
+            }, reject)
+            .finally(() => clearTimeout(deadline))
+          return
+        }
         const frame = Math.floor(((elapsed + 1) * rate) / 1000)
         if (frame !== previous) {
           previous = frame

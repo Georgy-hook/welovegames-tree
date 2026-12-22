@@ -1,6 +1,7 @@
 // Assert the first composited frame of each visit, including clicks from
 // inside requestAnimationFrame. Waiting until the tree settles misses flashes.
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { WORLD_TREE } from '../shared/ornaments.mjs'
@@ -129,6 +130,11 @@ try {
       items: data.items.map((item) => item.id + ':' + item.shape).sort(),
     }
   }
+  const html = await readFile('dist/index.html', 'utf8')
+  const engine = html.match(
+    /<template id="fir-assets">\s*<link rel="modulepreload"[^>]*href="([^"]+)"/,
+  )?.[1]
+  expect(engine).toBeTruthy()
   for (const still of [false, true]) {
     const page = await browser.newPage({
       viewport: still ? { width: 390, height: 844 } : { width: 1280, height: 768 },
@@ -137,6 +143,11 @@ try {
       reducedMotion: still ? 'reduce' : 'no-preference',
     })
     page.setDefaultTimeout(7500)
+    const graphics = []
+    page.on('request', (r) => {
+      const { pathname } = new URL(r.url())
+      if (pathname === engine || pathname.endsWith('.glb')) graphics.push(pathname)
+    })
     page.on('pageerror', (err) => errors.push(err.message))
     await page.route('**/*', (r) =>
       new URL(r.request().url()).origin === url ? r.continue() : r.abort(),
@@ -193,6 +204,10 @@ try {
     const visited = frames.map((f) => f.owner).filter((key, i) => i && key !== frames[i - 1].owner)
     expect(visited).toEqual(requested)
     expect(frames.filter((f) => f.issues.length)).toEqual([])
+    // The disabled case still exposes WebGL2RenderingContext. No engine
+    // or model download should be needed to visit every kind of tree.
+    if (still) expect(graphics).toEqual([])
+    else expect(graphics).toContain(engine)
     await page.close()
   }
   expect(errors).toEqual([])

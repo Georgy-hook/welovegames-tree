@@ -1,19 +1,41 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { toppers } from '../toppers.js'
 import { motionAllowed } from '../motion.js'
 import { createDecals, decalFrame, printMaterial } from './decal.js'
-import { insertion, mounting, seatY, topperHeight, motif, detailLibrary, followMount } from './mounts.js'
+import {
+  createPendantMotion,
+  insertion,
+  mounting,
+  seatY,
+  topperHeight,
+  motif,
+  detailLibrary,
+  followMount,
+} from './mounts.js'
 import { createContact } from './contact.js'
+import { createReflections } from './reflections.js'
 import { createPrints } from './prints.js'
 
-// Cache the two small, immutable Blender libraries across the main view and
+// Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
 const libraries = new Map()
+const topNames = new Set([...toppers.map(({ key }) => key), 'community'])
+let legacyTops
+function validTop(scene, name) {
+  const root = scene?.getObjectByName('Top_' + name)
+  return root?.getObjectByProperty('isMesh', true) ? root : undefined
+}
 function load(kind) {
   if (!libraries.has(kind)) {
     const file = new GLTFLoader()
       .loadAsync('/tree/' + kind + '.glb')
-      .then(({ scene }) => scene)
+      .then(({ scene }) => {
+        if (kind.startsWith('top-') && !validTop(scene, kind.slice(4)))
+          throw new Error('Empty tree topper')
+        if (kind === 'toppers') legacyTops = scene
+        return scene
+      })
       .catch(() => {
         libraries.delete(kind)
         return null
@@ -68,13 +90,13 @@ function flexWire(material) {
 
 // One draw per material and shape, even on a full shared tree. The GLB is
 // exported in hook-local space with the origin at the top of the eyelet.
-function batchFor(parent, template, capacity) {
+function batchFor(parent, template, capacity, reflections) {
   const parts = []
   template.traverse((part) => {
     if (!part.isMesh) return
     const wire = part.material.name.startsWith('Gold')
     const geometry = part.geometry.clone()
-    const material = wire ? flexWire(part.material) : part.material.clone()
+    const material = wire ? flexWire(part.material) : reflections.coat(part.material.clone())
     const mesh = new THREE.InstancedMesh(geometry, material, capacity)
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     mesh.frustumCulled = false
@@ -181,7 +203,7 @@ function warmUniforms(renderer, first) {
 // Both detail levels use the same three shader variants: tinted glass,
 // ordinary glass and gold wire. Link them and the curved print together,
 // before the first main-pass draw can block on synchronous shader queries.
-function prepareGlass(renderer, scene, camera, contact) {
+function prepareGlass(renderer, scene, camera, contact, reflections) {
   // Compilation only needs the attribute layout. Do not fetch a GLB before
   // we know the required detail level or upload any geometry to the GPU.
   const geometry = new THREE.BufferGeometry()
@@ -189,11 +211,11 @@ function prepareGlass(renderer, scene, camera, contact) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
   const samples = new THREE.Group()
   const glass = new THREE.MeshStandardMaterial({ vertexColors: true })
-  const tinted = new THREE.InstancedMesh(geometry, glass.clone(), 1)
+  const tinted = new THREE.InstancedMesh(geometry, reflections.coat(glass.clone()), 1)
   tinted.setColorAt(0, neutral)
   samples.add(
     tinted,
-    new THREE.InstancedMesh(geometry, glass, 1),
+    new THREE.InstancedMesh(geometry, reflections.coat(glass), 1),
     new THREE.InstancedMesh(geometry, flexWire(glass), 1),
     new THREE.InstancedMesh(geometry, printMaterial(null), 1),
   )
@@ -226,6 +248,10 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   const group = new THREE.Group()
   const solids = new THREE.Group()
   const contact = createContact(renderer, scene, fir)
+  const reflections = createReflections(schedule)
+  // The attachment map must use the final fit, even while the selected
+  // ornament is arriving over the network or sliding down the leader.
+  const restingSocket = new THREE.Vector4(0, 0, 0, 0)
   const glimmer = new THREE.PointLight(0xffdf8a, 0, 20, 1.65)
   group.add(solids, glimmer)
   scene.add(group)
@@ -235,6 +261,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   const swings = new Map()
   const batches = new Map()
   const tops = new Map()
+  const pendulum = createPendantMotion()
+  let pendant
   let newPrints = false
   const prints = createPrints(group)
   const decals = createDecals(() => {
@@ -242,7 +270,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     schedule()
   })
   let toys = new Map()
-  let selectedLOD,
+  let selectedTop,
+    selectedLOD,
     cssHeight,
     highlight = -Infinity
   let disposed = false,
@@ -265,17 +294,38 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
         if (started !== visit) {
           const wanted =
             selectedLOD === 'baubles-small' && failed[selectedLOD] === visit ? 'baubles' : selectedLOD
-          if (kind === wanted || (kind === 'toppers' && config?.topper)) request(kind)
+          if (kind === wanted || kind === selectedTop) request(kind)
+          if (kind === 'toppers' && failed[selectedTop] === visit) request(kind)
           return
         }
         if (kind === 'baubles-small' && selectedLOD === kind) request('baubles')
+        // Old servers only have the combined file. An abandoned preview
+        // must never trigger that larger download for a different selection.
+        if (kind === selectedTop) request('toppers')
         return
       }
       assets[kind] = library
+      if (kind.startsWith('top-') && kind !== selectedTop) return
       dirty = true
       schedule()
     })
   }
+  function retryTop() {
+    if (!selectedTop || top?.name === 'Top_' + config.topper || selectedTop in assets) return
+    // Another view may have loaded the shared library after this one failed.
+    if (validTop(legacyTops, config.topper)) {
+      if (!dirty) {
+        dirty = true
+        schedule()
+      }
+      return
+    }
+    if (assets.toppers === null) return
+    delete failed[selectedTop]
+    delete failed.toppers
+    request(selectedTop)
+  }
+  globalThis.addEventListener?.('online', retryTop)
   function swing(event) {
     const { id } = event.detail
     if (id == null) return
@@ -307,10 +357,12 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     const next = root.querySelector('.winter-star')
     if (button !== next) clearMark(button)
     button = next
-    const template = assets.toppers?.getObjectByName('Top_' + config?.topper)
+    const template = selectedTop && validTop(assets[selectedTop] ?? legacyTops, config.topper)
     if (template?.name !== top?.name) {
       top?.removeFromParent()
       top = template && (tops.get(template.name) ?? localCopy(template))
+      pendant = top?.getObjectByName('MoonPendant')
+      if (pendant) pendulum.start()
       if (top) tops.set(top.name, top)
       if (top) group.add(top)
       seated = now
@@ -322,7 +374,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   function sync(now) {
     dirty = false
     if (config?.treeKey === 'world' && config.surface && !releasePrograms)
-      releasePrograms = prepareGlass(renderer, scene, camera, contact)
+      releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections)
     setTop(now)
     const nodes = new Map(
       Array.from(root.querySelectorAll('[data-ornament]'), (node) => [node.dataset.ornament, node]),
@@ -396,7 +448,12 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       let batch = batches.get(shape)
       if (!batch || batch.template !== template || batch.capacity < count) {
         batch?.dispose()
-        batch = batchFor(solids, template, THREE.MathUtils.ceilPowerOfTwo(Math.max(4, count)))
+        batch = batchFor(
+          solids,
+          template,
+          THREE.MathUtils.ceilPowerOfTwo(Math.max(4, count)),
+          reflections,
+        )
         batches.set(shape, batch)
       }
       const print = decalFrame(shape)
@@ -424,6 +481,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   function update(now, uniforms, day) {
     const changed = dirty
     if (changed) sync(now)
+    if (toys.size) reflections.select(day)
     const motion = motionAllowed()
     const wave = uniforms.wave.value
     const origin = uniforms.touchPoint.value
@@ -447,6 +505,11 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       glimmer.color.setHex(config.topper === 'ice' ? 0xb5eaff : 0xffe6a8)
       glimmer.intensity = (day ? 24 : 32) + 45 * crest + Math.abs(pose.twist) * 30 + glint * 46
       moving = pose.moving || progress < 1
+      if (pendant) {
+        if (!motion) pendulum.reset()
+        pendant.rotation.z = motion ? pendulum.step(now, -pose.lean - 0.21 * glint + 0.17 * crest) : 0
+        moving ||= pendulum.moving
+      }
     } else {
       uniforms.socket.value.setScalar(0)
       glimmer.intensity = 0
@@ -488,6 +551,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   let settling = false
   return {
     group,
+    restingSocket,
     update,
     detail,
     decorate(next) {
@@ -496,19 +560,30 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
         visit++
         selectedLOD = undefined
         highlight = seated = -Infinity
+        pendulum.reset()
         for (const { motion } of swings.values()) motion.cancel()
         swings.clear()
         // Retain decoded artwork, but never fly a reused id across trees.
         for (const toy of toys.values()) toy.from = toy.mount = null
       }
+      // Only catalogued keys can form a URL. A pending legacy download must
+      // not stall a new selection, but an already loaded library covers it.
+      const name = next?.topper
+      selectedTop = topNames.has(name) ? 'top-' + name : null
+      restingSocket.set(0, seatY, 0, selectedTop ? topperHeight(name) * 0.2 : 0)
+      if (selectedTop && name !== config?.topper) {
+        delete failed[selectedTop]
+        delete failed.toppers
+      }
       config = next
-      if (next?.topper) request('toppers')
+      if (selectedTop && !validTop(legacyTops, name)) request(selectedTop)
       detail(cssHeight ?? root.clientHeight)
       dirty = true
       schedule()
     },
     dispose() {
       disposed = true
+      globalThis.removeEventListener?.('online', retryTop)
       root.removeEventListener('fir-swing', swing)
       root.removeEventListener('pointerover', notice)
       root.removeEventListener('focusin', notice)
@@ -523,6 +598,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       prints.dispose()
       decals.dispose()
       contact.dispose()
+      reflections.dispose()
       swings.clear()
     },
   }

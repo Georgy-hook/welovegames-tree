@@ -7,7 +7,8 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { scenes } from '../src/parade/catalog.js'
 
-import { cloudSheets as pages } from '../src/parade/cloudFlight.js'
+import { packPoses } from './pose-sheet.mjs'
+import { cloudSheet } from '../src/parade/cloudFlight.js'
 const clips = scenes.filter((scene) => scene.actor === 'georgy')
 const tile = 210
 const out = path.join(process.argv.slice(2).find((arg) => !arg.startsWith('--')) || '.', 'public/parade')
@@ -16,26 +17,6 @@ const software = process.argv.includes('--software') || process.platform !== 'wi
 const browser = await chromium.launch({
   args: software ? ['--enable-unsafe-swiftshader'] : ['--enable-gpu', '--use-angle=d3d11'],
 })
-
-// Validate the stored alpha along every cell boundary, including the internal
-// seams. A clipped glint here would appear on the next pose at small scales.
-async function validate(buffer, size, columns, rows, label) {
-  const { data, info } = await sharp(buffer)
-    .extractChannel('alpha')
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-  if (info.width !== size * columns || info.height !== size * rows) throw Error('Wrong size: ' + label)
-  const occupied = new Set()
-  for (let i = 0; i < data.length; ++i) {
-    if (!data[i]) continue
-    const x = i % info.width
-    const y = Math.floor(i / info.width)
-    if (x % size === 0 || y % size === 0 || x % size === size - 1 || y % size === size - 1)
-      throw Error('Clipped ' + label + ' at ' + x + ',' + y)
-    occupied.add(Math.floor(x / size) + columns * Math.floor(y / size))
-  }
-  if (occupied.size !== columns * rows) throw Error('Empty frame: ' + label)
-}
 
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
@@ -56,7 +37,10 @@ try {
       models.add(file)
       return route.fulfill({ path: 'public' + file })
     }
-    if (/^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file))
+    if (
+      file === '/src/packedModel.js' ||
+      /^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file)
+    )
       return route.fulfill({
         path: file.startsWith('/three/') ? 'node_modules' + file : file.slice(1),
         contentType: 'text/javascript',
@@ -99,30 +83,19 @@ try {
   }, tile)
   if (models.size !== 2) throw Error('Expected both Georgy and his cloud')
   for (const { clip, duration } of clips) {
-    const count = pages[clip] * 8
-    if (!count) throw Error('Missing frame count for ' + clip)
-    for (let sheet = 0; sheet < pages[clip]; ++sheet) {
+    const config = cloudSheet(clip)
+    const { cells, pages } = config
+    const count = pages * cells
+    for (let sheet = 0; sheet < pages; ++sheet) {
       const poses = await page.evaluate(
-        ({ clip, duration, count, sheet }) =>
-          Array.from({ length: 8 }, (_, i) =>
-            window.capture(clip, (duration * (8 * sheet + i)) / (1000 * (count - 1))),
+        ({ clip, duration, count, sheet, cells }) =>
+          Array.from({ length: cells }, (_, i) =>
+            window.capture(clip, (duration * (cells * sheet + i)) / (1000 * (count - 1))),
           ),
-        { clip, duration, count, sheet },
+        { clip, duration, count, sheet, cells },
       )
-      const cells = poses.map((pose, i) => ({
-        input: Buffer.from(pose, 'base64'),
-        left: (i % 4) * tile,
-        top: Math.floor(i / 4) * tile,
-      }))
-      const file = path.join(out, 'fallback', clip, sheet + '.webp')
-      const buffer = await sharp({
-        create: { width: tile * 4, height: tile * 2, channels: 4, background: '#0000' },
-      })
-        .composite(cells)
-        .webp({ quality: 86, alphaQuality: 100, effort: 5 })
-        .toBuffer()
-      await validate(buffer, tile, 4, 2, file)
-      files.set(file, buffer)
+      const file = path.join(out, 'fallback', clip + '-v2', sheet + '.webp')
+      files.set(file, await packPoses(poses, config, 86, file))
     }
     console.log(clip, count, 'poses')
   }
@@ -138,7 +111,17 @@ try {
   const image = await sharp(Buffer.from(cover, 'base64'))
     .webp({ quality: 94, alphaQuality: 100 })
     .toBuffer()
-  await validate(image, 240, 1, 1, 'cover')
+  const { data: alpha, info } = await sharp(image)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  if (
+    info.width !== 240 ||
+    info.height !== 240 ||
+    !alpha.some(Boolean) ||
+    alpha.some((a, i) => a && (i < 240 || i >= 239 * 240 || i % 240 === 0 || i % 240 === 239))
+  )
+    throw Error('Empty or clipped cover')
   files.set(path.join(out, 'georgy.webp'), image)
   if (errors.length) throw new AggregateError(errors, 'Errors in the actor renderer')
 } finally {

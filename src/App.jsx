@@ -6,7 +6,7 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
-import { CloseIcon, FlipIcon, touchIcon } from './FlipIcon'
+import { CloseIcon, FlipIcon, StillIcons, touchIcon } from './FlipIcon'
 import Parade from './parade/Parade'
 import Showcase from './parade/Showcase'
 import { applyMotion } from './motion'
@@ -474,7 +474,7 @@ export default function App() {
     offline: t('Связь прервалась. Подключаемся…', 'Connection lost. Reconnecting…'),
     failed: t('Не удалось подключиться. Повторить', 'Connection failed. Retry'),
   }[status]
-  return (
+  const game = (
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       onClickCapture={festivities.capture}
@@ -704,4 +704,5 @@ export default function App() {
       )}
     </main>
   )
+  return <StillIcons value={reduced}>{game}</StillIcons>
 }

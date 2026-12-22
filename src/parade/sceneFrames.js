@@ -1,4 +1,4 @@
-import { catFrames } from './cat.js'
+import { catFrames, looseBallFrames } from './cat.js'
 
 // Only warm the poses in the current act. In a race or escort both actors
 // share a clock, but the second one needs only part of its own repertoire.
@@ -11,10 +11,10 @@ const sleigh = {
   'flamingo-santa': [...range(6, 9), ...range(18, 21)],
 }
 
-export function framesFor(actor, id) {
+export function framesFor(actor, id, target) {
   switch (actor) {
     case 'cat':
-      return catFrames[id]
+      return id === 'cat-paw' && target === null ? looseBallFrames : catFrames[id]
     case 'santa':
       return sleigh[id]
     case 'rabbit':

@@ -112,7 +112,9 @@ export function createGeorgyPose(body, side) {
       elbow,
       -0.89 * pitch + 0.056 * (raise - reach) + 0.012 * float,
       -0.22 * yaw - 0.217 * salute,
-      -0.92 * roll + 0.016 * inhale,
+      // The waist is already counter-rolling against the bank. Let the wrist
+      // complete that correction and keep the rim level on both turns.
+      0.21 * roll + 0.012 * inhale,
     )
 
     // Let the passenger balance the bank first. Aim in that moving frame
@@ -122,13 +124,17 @@ export function createGeorgyPose(body, side) {
     // so using that origin would send the base of the neck through the hood.
     neck.set(0, -12.5, -1.3).applyQuaternion(skull.quaternion).add(skull.position)
     head(basis, ribs.position.z, neck)
+    // The collar pivot shifts the eye origin as the head turns. Keep
+    // the same target in world space for the residual pupil adjustment.
+    const tracking = toast || focus
+    if (tracking) skull.getWorldPosition(origin)
     let weight = focus?.weight ?? 0
     if (toast) {
       // Check the rim just before lifting the glass, then toast the viewer.
       // The glass is in hand space, so follow its actual tilt and reach.
       weight = ease((seconds - 0.77) / 0.57) * ease((1.27 - t) / 0.58)
       glass.localToWorld(line.ray.set(0, 16.41, 0))
-      line.ray.sub(skull.getWorldPosition(origin))
+      line.ray.sub(origin)
       line.ray.y -= 3.95
     } else if (focus) line.screen(focus, look ? 0.53 : 0.43)
     // The eyes move first and continue to hold the target as the neck
@@ -149,6 +155,7 @@ export function createGeorgyPose(body, side) {
     head(basis, ribs.position.z, neck)
     const lead = ease(1.48 * weight)
     const toChat = 1 - lead
+    if (tracking) line.ray.add(origin).sub(skull.getWorldPosition(origin))
     line.angles()
     const eyePitch = limitTurn(line.pitch, 0.24) * lead + 0.05 * bow * toChat
     const eyeYaw = limitTurn(line.yaw, 0.29) * lead + (0.062 * reach + 0.24 * course) * toChat

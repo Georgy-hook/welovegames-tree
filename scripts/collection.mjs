@@ -30,7 +30,20 @@ try {
   }
   const session = await (await p.request.post(url + '/api/session')).json()
   const me = session.me.id
-  await p.goto(url)
+  // Decode the actual response once. The lab uses this texture as a CSS
+  // background on every bough, so there is no <img> to wait on per branch.
+  const [pine] = await Promise.all([p.waitForResponse(/\/assets\/pine-[\w-]+\.webp$/), p.goto(url)])
+  assert(pine.ok())
+  const loaded = await p.evaluate(
+    async (data) => {
+      const img = new Image()
+      img.src = 'data:image/webp;base64,' + data
+      await img.decode()
+      return img.complete && img.naturalWidth > 0 && img.naturalHeight > 0
+    },
+    (await pine.body()).toString('base64'),
+  )
+  assert(loaded)
   await p.waitForSelector('.avatar')
   await get('.offline').waitFor({ state: 'hidden' })
   await click('.square')
@@ -171,16 +184,24 @@ try {
     await expect(tree).toBeInViewport({ ratio: 0.99 })
     await expect
       .poll(() =>
-        tree.evaluate((n) => {
+        tree.evaluate((n, texture) => {
           const { width, height } = n.getBoundingClientRect()
-          const branches = [...n.querySelectorAll('img')]
+          const branches = [...n.querySelectorAll('.winter-shoot')]
           return (
             width > 45 &&
             height > 60 &&
-            branches.length > 0 &&
-            branches.every((img) => img.complete && img.naturalWidth > 0)
+            branches.length > 100 &&
+            branches.every((branch) => {
+              const { backgroundImage } = getComputedStyle(branch)
+              return (
+                branch.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+                branch.offsetWidth > 0 &&
+                branch.offsetHeight > 0 &&
+                backgroundImage === 'url("' + texture + '")'
+              )
+            })
           )
-        }),
+        }, pine.url()),
       )
       .toBe(true)
   }

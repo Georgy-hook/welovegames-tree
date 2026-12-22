@@ -1,12 +1,14 @@
 // Run from the project root after changing the keeper rig. Capture the existing
 // model through the same camera, shaders, mixer and hand poses as the game.
-// Each sheet holds eight 210px poses, sampled at about ten poses per second.
+// Crop only empty padding. The poses keep the original 210px projection.
 import { chromium } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { format, resolveConfig } from 'prettier'
 import sharp from 'sharp'
 import { scenes } from '../src/parade/catalog.js'
+import { packPoses } from './pose-sheet.mjs'
+import { keeperSheet } from '../src/parade/keeperSheets.js'
 
 const target = process.argv[2] || '.'
 const out = path.join(target, 'public/parade')
@@ -14,7 +16,7 @@ const data = path.join(target, 'src/parade')
 
 const offsets = {}
 const contacts = {}
-const tile = 210
+const captures = new Map()
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
@@ -26,7 +28,10 @@ try {
         body: '<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><canvas style="width:140px;height:140px"></canvas>',
       })
     if (file === '/parade/keeper.glb') return route.fulfill({ path: 'public' + file })
-    if (/^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file))
+    if (
+      file === '/src/packedModel.js' ||
+      /^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file)
+    )
       return route.fulfill({
         path: file.startsWith('/three/') ? 'node_modules' + file : file.slice(1),
         contentType: 'text/javascript',
@@ -40,50 +45,39 @@ try {
     window.lights = (t) => garlandFocus(t, 280, 469, 238, { w: 1366, h: 610 })
     window.keeper = await createActor(document.querySelector('canvas'), 'keeper')
   })
-  for (const { clip, duration } of scenes.filter((s) => s.actor === 'keeper')) {
-    const folder = path.join(out, 'fallback', clip)
+  for (const { clip } of scenes.filter((s) => s.actor === 'keeper')) {
+    const folder = path.join(out, 'fallback', clip + '-v2')
     await mkdir(folder, { recursive: true })
     const slots = (offsets[clip] = [])
     const supports = (contacts[clip] = [])
-    const pages = Math.max(1, Math.round(duration / 800))
+    const track = keeperSheet(clip)
+    const { pages, cells: count } = track
     for (let sheet = 0; sheet < pages; sheet++) {
       const poses = await page.evaluate(
-        ({ clip, duration, sheet, pages }) => {
+        ({ clip, times }) => {
           const canvas = document.querySelector('canvas')
-          return Array.from({ length: 8 }, (_, i) => {
-            const seconds = (duration * (sheet * 8 + i)) / (1000 * (pages * 8 - 1))
+          return times.map((seconds) => {
             const focus = clip === 'Window' ? window.lights(seconds) : undefined
             const { dx, contacts } = window.keeper.pose(clip, seconds, 1, 0, 0, 0, seconds, 0, focus)
             return { dx, contacts, pixels: canvas.toDataURL().split(',')[1] }
           })
         },
-        { clip, duration, sheet, pages },
+        { clip, times: Array.from({ length: count }, (_, i) => track.seconds(sheet * count + i)) },
       )
-      const cells = []
-      for (const [i, { dx, contacts, pixels }] of poses.entries()) {
-        const input = Buffer.from(pixels, 'base64')
-        const { data: alpha, info } = await sharp(input)
-          .extractChannel('alpha')
-          .raw()
-          .toBuffer({ resolveWithObject: true })
-        if (
-          info.width !== tile ||
-          info.height !== tile ||
-          !alpha.some(Boolean) ||
-          alpha.some(
-            (a, j) =>
-              a && (j < tile || j >= tile * (tile - 1) || j % tile === 0 || j % tile === tile - 1),
-          )
-        )
-          throw Error('Empty or clipped frame ' + clip + ' ' + sheet + '/' + i)
+      for (const { dx, contacts } of poses) {
         slots.push(Number(dx.toFixed(5)))
         supports.push(contacts.map((point) => point.map((n) => Number(n.toFixed(5)))))
-        cells.push({ input, left: (i % 4) * tile, top: Math.floor(i / 4) * tile })
       }
-      await sharp({ create: { width: tile * 4, height: tile * 2, channels: 4, background: '#0000' } })
-        .composite(cells)
-        .webp({ quality: 85, alphaQuality: 100, effort: 5 })
-        .toFile(path.join(folder, sheet + '.webp'))
+      const file = path.join(folder, sheet + '.webp')
+      captures.set(
+        file,
+        await packPoses(
+          poses.map((pose) => pose.pixels),
+          track,
+          85,
+          file,
+        ),
+      )
     }
     console.log(clip, slots.length, 'poses')
   }
@@ -91,6 +85,7 @@ try {
     window.keeper.pose('Greet', 5.12, 1, -0.57)
     return document.querySelector('canvas').toDataURL().split(',')[1]
   })
+  for (const [file, buffer] of captures) await writeFile(file, buffer)
   await sharp(Buffer.from(cover, 'base64')).webp({ quality: 94 }).toFile(path.join(out, 'keeper.webp'))
   await mkdir(data, { recursive: true })
   await writeFile(

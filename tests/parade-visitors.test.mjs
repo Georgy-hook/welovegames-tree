@@ -1,32 +1,55 @@
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import sharp from 'sharp'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Box3 } from 'three'
-import { scenes } from '../src/parade/catalog.js'
-import { cloudFlight, cloudSheets, georgyPoseAt } from '../src/parade/cloudFlight.js'
+import { scenes, snowFriend } from '../src/parade/catalog.js'
+import { cloudFlight, cloudSheet, georgyPoseAt } from '../src/parade/cloudFlight.js'
 import { playForest } from '../src/parade/forest.js'
 import { playVisitors } from '../src/parade/visitors.js'
 
 const asset = (path) => new URL('../public/' + path, import.meta.url)
 const riders = scenes.filter((s) => s.actor === 'georgy')
 
-test('The cloud has a sole plane and every flight has eight poses per sheet', async () => {
+test('The cloud has a sole plane and every cropped flight pose has a distinct, unclipped silhouette', async () => {
   const bytes = await readFile(asset('parade/cloud.glb'))
   const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
   const { min, max } = new Box3().setFromObject(scene, true)
   assert.ok(Math.abs(max.x - 0.5) < 0.01 && Math.abs(min.x + 0.5) < 0.01)
   assert.ok(min.y < -0.19 && max.y > 0.02 && max.y < 0.1)
   for (const { clip } of riders) {
-    const dir = asset('parade/fallback/' + clip + '/')
-    const count = cloudSheets[clip]
-    assert.equal((await readdir(dir)).filter((f) => f.endsWith('.webp')).length, count)
-    for (let i = 0; i < count; i++) {
+    const dir = asset('parade/fallback/' + clip + '-v2/')
+    const { width, height, pages, cells } = cloudSheet(clip)
+    assert.deepEqual([width, height], [176, 200])
+    assert.deepEqual([pages, cells], clip === 'Nod' ? [6, 12] : [5, 16])
+    assert.equal((await readdir(dir)).filter((f) => f.endsWith('.webp')).length, pages)
+    const poses = new Set()
+    for (let i = 0; i < pages; i++) {
       const file = await readFile(new URL(i + '.webp', dir))
-      const { width, height, hasAlpha } = await sharp(file).metadata()
-      assert.deepEqual([width, height, hasAlpha], [840, 420, true])
+      const image = sharp(file)
+      const { width: stride, height: rows, hasAlpha } = await image.metadata()
+      assert.deepEqual([stride, rows, hasAlpha], [width * 4, (height * cells) / 4, true])
+      const alpha = await image.extractChannel('alpha').raw().toBuffer()
+      for (let cell = 0; cell < cells; cell++) {
+        const start = (cell % 4) * width + Math.floor(cell / 4) * height * stride
+        const at = [clip, i, cell].join(' ')
+        const silhouette = createHash('sha256')
+        let visible = false
+        for (let y = 0; y < height; y++) {
+          const offset = start + y * stride
+          const row = alpha.subarray(offset, offset + width)
+          assert.ok(!row[0] && !row[width - 1], at)
+          if (y === 0 || y === height - 1) assert.ok(!row.some(Boolean), at)
+          visible ||= row.includes(255)
+          silhouette.update(row)
+        }
+        assert.ok(visible, at)
+        poses.add(silhouette.digest('hex'))
+      }
     }
+    assert.equal(poses.size, pages * cells, clip)
   }
 })
 
@@ -77,6 +100,31 @@ test('All cloud rides clear the horn and the top bar, including the second nod',
         })
       }
       assert.equal(hearts.size, rider.clip === 'Nod' ? 2 : 0)
+    }
+  }
+})
+
+test('The six snowman expressions preserve the original wink, silhouette and planted base', async () => {
+  const original = await sharp(await readFile(asset('art/snow-friend.webp')))
+    .ensureAlpha()
+    .raw()
+    .toBuffer()
+  const { data, info } = await sharp(await readFile(asset(snowFriend.slice(1))))
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height], [320, 1920])
+  const cells = []
+  for (let frame = 0; frame < 6; frame++) {
+    const bytes = data.subarray(frame * original.length, (frame + 1) * original.length)
+    assert.ok(!cells.some((cell) => cell.equals(bytes)))
+    cells.push(bytes)
+    for (let i = 0; i < bytes.length; i += 4) {
+      const x = (i / 4) % 320
+      const y = Math.floor(i / 1280)
+      if (frame && x >= 132 && x < 220 && y >= 78 && y < 131) continue
+      if (!original[i + 3] && !bytes[i + 3]) continue
+      assert.equal(bytes.readUInt32LE(i), original.readUInt32LE(i))
     }
   }
 })

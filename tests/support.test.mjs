@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attach, depthAt, leader } from '../src/tree/support.js'
+import { attach, depthAt, hookPixel, leader, seatY } from '../src/tree/support.js'
 
 // A synthetic depth query, no renderer or texture upload.
 function sample(depth) {
@@ -28,6 +28,19 @@ test('The socket ignores single stray needles and stops inside the leader', () =
   assert.equal(depthAt(map, 400, 44), 0)
   assert.equal(depthAt(map, -1, 44), 0)
   assert.deepEqual(leader(null), { x: 0.5, y: 0.127 })
+})
+
+test('A high ornament hooks onto the exposed spray below the socket and keeps its saved branch', () => {
+  const point = Object.freeze({ x: 0.5, y: 0.2, scale: 1, branchIndex: 2 })
+  const map = sample((x, y) => (Math.abs(x - 200) <= 6 && y >= 76 && y < 130 ? 133 : 0))
+  const mounted = attach(map, point, 10, [point])
+  const { x, y } = hookPixel(map, mounted, 10)
+  assert.ok(y > map.height * (1 - seatY / 100) + 4)
+  assert.ok(depthAt(map, x, y))
+  assert.equal(mounted.branchIndex, point.branchIndex)
+  assert.equal(attach(map, mounted, 10, [mounted]), mounted)
+  // A full tree cannot force this hook onto its neighbour.
+  assert.equal(attach(map, point, 10, [point, { x: 0.5, y: 0.24 }]), point)
 })
 
 test('Closing a gap preserves the saved point and respects an occupied branch', () => {

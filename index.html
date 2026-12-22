@@ -25,6 +25,53 @@
         }
       }
     </script>
+    <template id="fir-assets">
+      <link rel="preload" as="image" href="/src/tree/pine.webp" fetchpriority="high" />
+    </template>
+    <script>
+      // Some browsers expose the WebGL API with graphics disabled. Try the
+      // player's real surface before preloading the engine. The tree itself
+      // can still open its own context if the first attempt was refused.
+      if (!document.prerendering && window.WebGL2RenderingContext && !navigator.connection?.saveData) {
+        document.addEventListener(
+          'load',
+          function warm(event) {
+            if (event.target.rel !== 'stylesheet') return
+            document.removeEventListener('load', warm, true)
+            const hints = document.getElementById('fir-assets').content
+            const canvas = document.createElement('canvas')
+            canvas.width = canvas.height = 1
+            let context
+            try {
+              context = canvas.getContext('webgl2', {
+                alpha: true,
+                antialias: true,
+                powerPreference: 'low-power',
+              })
+            } catch {
+              // Policy may deny a context by throwing instead of returning null.
+            }
+            if (context) {
+              const recover = (event) => event.preventDefault()
+              canvas.addEventListener('webglcontextlost', recover)
+              const timeout = setTimeout(() => {
+                // A failed session can leave the player unmounted.
+                if (window.wlgSurface?.canvas !== canvas) return
+                delete window.wlgSurface
+                canvas.removeEventListener('webglcontextlost', recover)
+                context.getExtension('WEBGL_lose_context')?.loseContext()
+              }, 15000)
+              window.wlgSurface = { canvas, context, timeout, recover }
+            } else {
+              window.wlgSurface = null
+              hints.querySelector('link[rel="modulepreload"]')?.remove()
+            }
+            document.head.append(hints)
+          },
+          true,
+        )
+      }
+    </script>
     <link rel="icon" type="image/webp" href="/hud/fir-icon.webp" />
   </head>
   <body style="margin: 0; background: #101d46">

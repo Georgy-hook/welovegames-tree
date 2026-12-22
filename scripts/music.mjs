@@ -24,16 +24,16 @@ async function check(origin, phone) {
   page.on('pageerror', (err) => errors.push(err.message))
   page.setDefaultTimeout(7500)
   const requests = []
-  let blockedModel = false
+  const models = new Set()
   const delayed = Promise.withResolvers()
   let failure = null
   let broken, previousPath
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
-    if (phone && url.pathname === '/music/gramophone.glb') {
-      blockedModel = true
-      return route.fulfill({ status: 503, body: '' })
+    if (url.pathname.startsWith('/music/') && url.pathname.endsWith('.glb')) {
+      models.add(url.pathname)
+      if (phone) return route.fulfill({ status: 503, body: '' })
     }
     if (url.pathname.startsWith('/music/') && url.pathname.endsWith('.mp3')) {
       requests.push(url.pathname)
@@ -48,7 +48,17 @@ async function check(origin, phone) {
   })
   await page.addInitScript((phone) => {
     localStorage.setItem('paradeMode', 'off')
-    if (phone) localStorage.setItem('lang', 'en')
+    if (phone) {
+      localStorage.setItem('lang', 'en')
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
+    }
+    window.earlySurfaces = []
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      const context = getContext.call(this, type, ...args)
+      if (type === 'webgl2' && !this.isConnected && context) window.earlySurfaces.push(this)
+      return context
+    }
     window.players = new Set()
     window.ends = 0
     window.attempts = []
@@ -387,6 +397,13 @@ async function check(origin, phone) {
   await silent()
   await selectSong()
   await expect(body).toHaveAttribute('data-render', phone ? 'art' : '3d')
+  expect(
+    await body.evaluate((el) => ({
+      early: window.earlySurfaces.length,
+      reused: window.earlySurfaces.includes(el.querySelector('canvas')),
+      released: !('wlgSurface' in window),
+    })),
+  ).toEqual({ early: phone ? 0 : 1, reused: !phone, released: true })
   const rims = body.locator('.snow-rim[data-support="foot"]')
   await expect(rims).toHaveCount(phone ? 2 : 4)
   await expect(rims.last()).toBeVisible()
@@ -399,7 +416,11 @@ async function check(origin, phone) {
     await page.locator('.game').evaluate((game) => getComputedStyle(game).backgroundImage),
   )
   expect(await rims.last().evaluate((el) => getComputedStyle(el).backgroundSize)).not.toBe('auto')
-  if (phone) expect(blockedModel).toBe(true)
+  expect([...models]).toEqual(
+    phone
+      ? ['/music/gramophone.meshopt.glb', '/music/gramophone.glb']
+      : ['/music/gramophone.meshopt.glb'],
+  )
   await expect(body.locator('.gramophone-sounds')).toHaveCount(0)
   const same = await playing()
   await point(horn)

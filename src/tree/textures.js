@@ -5,6 +5,8 @@ import pine from './pine.webp'
 let map, loading
 export function loadPine() {
   return (loading ??= new TextureLoader()
+    // The local texture must use the same request as the CSS and <img> fallback.
+    .setCrossOrigin(undefined)
     .loadAsync(pine)
     .then((texture) => {
       texture.premultiplyAlpha = true

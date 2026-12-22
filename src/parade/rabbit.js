@@ -1,11 +1,11 @@
 import { arc, ease, mix } from './math.js'
 import { beat, cycle, fade, packedSnow, pose, track, turn } from './forestMotion.js'
 
-// Keep the head up through the crest of a running bound. Over snowballs
-// and the passing skater, spot the landing just before the crest instead.
+// Hold the forward pose through the crest (0.48). On the steeper
+// descent over a hurdle, extend the forepaws a little earlier.
 // After the forepaws take the weight, settle back on the haunches (4).
 const bound = [0.049, 0.1, 0.18, 0.28, 0.4, 0.604, 0.664, 0.719, 0.772, 0.821, 0.906, 0.94]
-const leap = [0.049, 0.1, 0.18, 0.26, 0.34, 0.456, 0.546, 0.632, 0.715, 0.821, 0.906, 0.96]
+const leap = [0.049, 0.1, 0.18, 0.26, 0.37, 0.552, 0.621, 0.688, 0.753, 0.821, 0.906, 0.96]
 // Register the body in flight instead of putting every toe on one parabola.
 const belly = [0, 0, -9, -18, 3, 6, 32, -4, 0, -7, -3, 0]
 
@@ -21,8 +21,12 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
     lean +
     (air - 0.46) * 13 * arc(air) +
     2.5 * arc(beat(t, 0.86, ends.at(-1))) -
-    2.2 * arc(beat(t, 0, 0.1))
-  pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground)
+    (height > 0.5 ? 4 : 2.2) * arc(beat(t, 0, 0.1))
+  // Frames 4 and 5 push from the haunch at x=156.5. Land on the
+  // forepaw at x=196.5 and keep that print while the hind legs fold.
+  const pad = phase < 2 ? -3.5 : 36.5
+  const footprint = lift > 0 ? undefined : at + (pad * width) / 320
+  pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground, 1, 1, footprint)
 }
 
 function run(s, start, end, steps, p, height, target) {

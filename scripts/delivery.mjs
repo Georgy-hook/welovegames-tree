@@ -1,6 +1,6 @@
 // Exercise the real production server and the files created by Vite.
 import { once } from 'node:events'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { createGameServer } from '../server/app.mjs'
 
@@ -12,25 +12,45 @@ try {
   const files = (await readdir('dist/assets')).filter((name) => /\.(js|css)$/.test(name))
   assert.ok(files.some((name) => name.endsWith('.js')) && files.some((name) => name.endsWith('.css')))
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
-  for (const name of ['airmail', 'flamingo', 'georgy', 'keeper', 'cloud'])
-    assert.ok(models.includes(name + '.glb'), name)
+  // A missing packed file silently falls back to the original in the browser.
+  // Check that both deployed encodings actually save bytes on the wire.
+  for (const model of [
+    'parade/airmail',
+    'parade/flamingo',
+    'parade/georgy',
+    'parade/keeper',
+    'parade/cloud',
+    'music/gramophone',
+  ]) {
+    for (const suffix of ['.glb', '.glb.br', '.glb.gz']) {
+      const original = await stat('dist/' + model + suffix)
+      const packed = await stat('dist/' + model + '.meshopt' + suffix)
+      assert.ok(packed.size < original.size, model + suffix + ' has no transfer saving')
+    }
+  }
   const modelPaths = [
     ...models.map((name) => 'parade/' + name),
     'music/gramophone.glb',
+    'music/gramophone.meshopt.glb',
     'tree/baubles.glb',
     'tree/baubles-small.glb',
     'tree/toppers.glb',
+    ...['gold', 'ice', 'ruby', 'moon', 'aurora', 'crown', 'community'].map(
+      (name) => 'tree/top-' + name + '.glb',
+    ),
     'tree/presents.glb',
   ]
-  const paths = [...files.map((name) => 'assets/' + name), ...modelPaths]
+  const paths = ['', 'index.html', ...files.map((name) => 'assets/' + name), ...modelPaths]
   for (const name of paths) {
     const model = name.endsWith('.glb')
-    const raw = await readFile('dist/' + name)
+    const html = !name || name === 'index.html'
+    const raw = await readFile('dist/' + (name || 'index.html'))
     const get = (accept, headers = {}) =>
       fetch(origin + '/' + name, { headers: { 'accept-encoding': accept, ...headers } })
     for (const [accept, encoding] of [
       ['identity', null],
-      ['br, gzip', 'br'],
+      ['gzip, deflate, br, zstd', 'br'],
+      ['br;q=0.5, gzip;q=1', 'gzip'],
       ['br;q=0, gzip', 'gzip'],
     ]) {
       const response = await get(accept)
@@ -38,10 +58,17 @@ try {
       assert.equal(response.headers.get('content-encoding'), raw.length >= 1024 ? encoding : null)
       assert.match(
         response.headers.get('content-type'),
-        model ? /^model\/gltf-binary$/ : name.endsWith('.js') ? /javascript/ : /css/,
+        html
+          ? /^text\/html/
+          : model
+            ? /^model\/gltf-binary$/
+            : name.endsWith('.js')
+              ? /javascript/
+              : /css/,
       )
       assert.match(response.headers.get('vary'), /Accept-Encoding/i)
-      if (model) {
+      if (html) assert.equal(response.headers.get('cache-control'), 'no-cache')
+      else if (model) {
         assert.match(response.headers.get('cache-control'), /max-age=900\b/)
         assert.doesNotMatch(response.headers.get('cache-control'), /immutable/)
         if (encoding) assert.ok(Number(response.headers.get('content-length')) < raw.length)

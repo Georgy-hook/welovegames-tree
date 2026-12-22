@@ -433,10 +433,12 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       !disposed && request === sampleNumber && model === fir.prior && (!pending || pending[1] === model)
     const uniforms = fir.leavesMesh.material.uniforms
     const wave = uniforms.wave.value.clone()
+    const socket = uniforms.socket.value
     try {
       renderer.setRenderTarget(surfaceTarget)
       uniforms.depthSample.value = true
       uniforms.wave.value.setScalar(0)
+      uniforms.socket.value = fittings.restingSocket
       fir.branchesMesh.visible = false
       fittings.group.visible = false
       presents.group.visible = false
@@ -482,6 +484,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       presents.group.visible = true
       uniforms.depthSample.value = false
       uniforms.wave.value.copy(wave)
+      uniforms.socket.value = socket
       renderer.setRenderTarget(null)
     }
   }

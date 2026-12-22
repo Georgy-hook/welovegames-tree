@@ -1,9 +1,44 @@
-import { depthAt, hookPixel } from './support.js'
+import { depthAt, hookPixel, seatY } from './support.js'
 
-// World units in the same 80 x 100 orthographic frame as the fir.
-// The open end of the sleeve nests just below the snowy ring of side shoots.
-export const seatY = 83.35
+export { seatY }
 export const topperHeight = (name) => (name === 'community' ? 15.1 : 13.95)
+
+// The inset star hangs from the moon's upper horn. Follow the moving support
+// with a damped pendulum, integrated in seconds so a slow frame can't add energy.
+export function createPendantMotion() {
+  let time,
+    angle = 0,
+    speed = 0
+  function reset() {
+    time = undefined
+    angle = speed = 0
+  }
+  return {
+    reset,
+    start() {
+      reset()
+      speed = 3.8
+    },
+    step(now, support) {
+      const dt = Math.max(0, now - (time ?? now)) / 1000
+      time = now
+      const phase = dt * 13
+      const fall = Math.exp(-4.4 * dt)
+      const offset = angle - support
+      const b = (speed + 4.4 * offset) / 13
+      const sine = Math.sin(phase)
+      const cosine = Math.cos(phase)
+      angle = support + fall * (offset * cosine + b * sine)
+      speed = fall * 13 * (b * cosine - offset * sine) - 4.4 * (angle - support)
+      if (Math.abs(support) + Math.abs(angle) + Math.abs(speed) / 13 < 0.003) reset()
+      // The first point touches the inside of the rim at 0.39 radians.
+      return 0.31 * Math.tanh(angle / 0.31)
+    },
+    get moving() {
+      return time != null
+    },
+  }
+}
 
 // The shop icons already include their own wire and cap. Use the original
 // motifs on the actual glass so a red bauble doesn't contain a second ball.

@@ -45,6 +45,9 @@
 .parade .parade-cast img[hidden] {
   display: none;
 }
+.parade .parade-cast img[src*='/parade/snow-friend.webp'] {
+  object-fit: cover;
+}
 .parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy'], [data-actor='flamingo']) {
   object-fit: none;
 }

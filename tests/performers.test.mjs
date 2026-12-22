@@ -212,3 +212,62 @@ test('Elf follows the outgoing angle, then looks ahead before setting off', () =
     assert.equal(capture('elf-gifts', layout, 0.66).hero.frame, 6)
   }
 })
+
+test('Envelope travels continuously through the catch, wind-up and throw at different frame rates', () => {
+  for (const layout of layouts) {
+    const read = (p) => capture('elf-mail', layout, p).letter
+    const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) / layout.size
+    for (const cut of [0.19, 0.205, 0.268, 0.311, 0.34, 0.369, 0.437, 0.46]) {
+      assert.ok(distance(read(cut - 1e-7), read(cut + 1e-7)) < 0.001)
+    }
+    for (const fps of [15, 30, 60, 120]) {
+      const dt = 1000 / (scenes.find((s) => s.id === 'elf-mail').duration * fps)
+      for (let p = 0.34; p < 0.46; p += dt) {
+        assert.ok(distance(read(p), read(p + dt)) * fps < 1.4)
+      }
+    }
+  }
+})
+
+test('The last gift has settled on the lid before it rolls away', () => {
+  for (const layout of layouts) {
+    const rest = capture('elf-gifts', layout, 0.462)
+    const settled = capture('elf-gifts', layout, 0.51)
+    const gap = ({ parcel1, parcel2 }) => parcel1.y - parcel2.y
+    assert.ok(Math.abs(gap(rest) - gap(settled)) < 0.005 * layout.size)
+  }
+})
+
+test('The body follows the jump across both airborne pose changes', () => {
+  // Alpha centroids in the spring, tuck and extension drawings.
+  const centers = { 7: [175, 135], 8: [164, 174], 9: [183, 152] }
+  function center({ x, y, width, angle, frame }) {
+    const [u, v] = centers[frame]
+    const c = (Math.cos((angle * Math.PI) / 180) * width) / 320
+    const s = (Math.sin((angle * Math.PI) / 180) * width) / 320
+    return [x + c * (u - 160) - s * (v - 160), y + s * (u - 160) + c * (v - 160)]
+  }
+  for (const layout of layouts) {
+    const read = (p) => capture('penguin-avalanche', layout, p).skater
+    let last = read(0)
+    let cuts = 0
+    for (let i = 1; i <= 200; i++) {
+      const skater = read(i / 200)
+      if (last.frame >= 7 && skater.frame === last.frame + 1) {
+        let start = (i - 1) / 200
+        let end = i / 200
+        while (end - start > 1e-6) {
+          const mid = (start + end) / 2
+          if (read(mid).frame === last.frame) start = mid
+          else end = mid
+        }
+        const [x, y] = center(read(end))
+        const [px, py] = center(read(start))
+        assert.ok(Math.hypot(x - px, y - py) < 0.028 * skater.width)
+        cuts++
+      }
+      last = skater
+    }
+    assert.equal(cuts, 2)
+  }
+})

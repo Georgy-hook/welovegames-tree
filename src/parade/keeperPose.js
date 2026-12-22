@@ -8,14 +8,19 @@ import { limitTurn, pivot, sightLine } from './gaze.js'
 const up = new Vector3(0, 1, 0)
 const palmOffset = 0.032
 
-function sleeve(part, end, axis, inset = 0) {
+function sleeve(part, end, axis, outward, rest, inset = 0) {
   axis.subVectors(end, part.position)
   part.scale.y = axis.length() - inset
-  part.quaternion.setFromUnitVectors(up, axis.normalize())
+  // A sleeve hanging straight down is antiparallel to its local +Y.
+  // Start at the outward T-pose so the shortest arc cannot flip the
+  // braid around the forearm as the hand swings through vertical.
+  part.quaternion.setFromUnitVectors(outward, axis.normalize()).multiply(rest)
 }
 
 function armFor(body, side) {
   const name = side > 0 ? 'R' : 'L'
+  const outward = new Vector3(side, 0, 0)
+  const rest = new Quaternion().setFromUnitVectors(up, outward)
   const foot = body.getObjectByName('Ankle' + name)
   const upper = body.getObjectByName('Bicep' + name)
   const lower = body.getObjectByName('Forearm' + name)
@@ -95,8 +100,8 @@ function armFor(body, side) {
   return (clip, lift, shift) => {
     if (clip === 'Tea' || (clip === 'Greet' && side < 0)) grip(clip === 'Greet', shift)
     else free(lift)
-    sleeve(upper, lower.position, axis)
-    sleeve(lower, hand.position, axis, palmOffset)
+    sleeve(upper, lower.position, axis, outward, rest)
+    sleeve(lower, hand.position, axis, outward, rest, palmOffset)
   }
 }
 
@@ -150,6 +155,7 @@ function pupil(body, right) {
 export function createKeeperGaze(body, side) {
   const head = body.getObjectByName('Head')
   const kettle = body.getObjectByName('Red_kettle')
+  const spout = kettle.getObjectByName('Spout')
   const cup = body.getObjectByName('Porcelain')
   const left = pupil(body, false)
   const right = pupil(body, true)
@@ -169,7 +175,9 @@ export function createKeeperGaze(body, side) {
       // leave the mouth and rim aligned by the original drinking pose.
       weight = ease((t - 3.05) / 0.94) * ease((9.22 - t) / 0.72)
       kettle.getWorldPosition(line.ray)
-      line.ray.lerp(cup.getWorldPosition(other), ease((t - 4.04) / 1.24))
+      // Pick up the tip as the kettle tilts, then follow the stream down.
+      line.ray.lerp(spout.getWorldPosition(other), ease((t - 3.62) / 1.02))
+      line.ray.lerp(cup.getWorldPosition(other), ease((t - 4.45) / 0.9))
       line.ray.sub(head.getWorldPosition(other))
     } else if (focus) {
       weight = focus.weight

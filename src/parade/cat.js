@@ -2,39 +2,70 @@ import { packedSnow } from './forestMotion.js'
 import { findToy, touchToy } from './treeEffects.js'
 import { ease, mix, arc, clamp } from './math.js'
 
-export const cat = { 'cat-paw': ['toy1'], 'cat-chase': ['toy1'], 'cat-ambush': ['packed-snow'] }
+export const cat = { 'cat-paw': ['toy1'], 'cat-chase': ['toy1'], 'cat-ambush': ['snowball'] }
 const low = [12, 13, 14, 15, 16, 17, 18, 19]
 const high = [28, 29, 30, 31, 32, 33, 34, 35]
 const forward = [40, 41, 42, 43, 44, 45, 46, 47]
 const turn = [36, 37, 38, 54]
+export const looseBallFrames = [...forward, ...turn, 20, 22, 23, 48, 49, 50, 51]
 export const catFrames = {
-  'cat-paw': [
-    ...forward,
-    ...high,
-    ...turn,
-    4,
-    6,
-    7,
-    8,
-    9,
-    10,
-    20,
-    22,
-    23,
-    27,
-    48,
-    49,
-    50,
-    51,
-    53,
-    56,
-    57,
-    58,
-    59,
-  ],
+  'cat-paw': [...looseBallFrames, ...high, 4, 6, 7, 8, 9, 10, 27, 53, 56, 57, 58, 59],
   'cat-chase': [...forward, ...low],
-  'cat-ambush': [...forward, ...turn, 22, 24, 25, 26, 27, 48, 49, 52, 53, 55],
+  'cat-ambush': [...forward, ...turn, 60, 24, 25, 26, 27, 48, 49, 52, 53, 55],
 }
+
+const pawEdge = 0.235
+
+// Scene.jsx mounts toys as percentages of the tree. Rotation changes its
+// pixel size but keeps the same upper and inner branches out of reach.
+// Never infer this from temporary occlusion, a failed image or a tiny jump.
+const hungToys = '.hanging[data-ornament]:not(.preview)'
+function outsideReach(view, root, side) {
+  if (
+    view.dataset?.view !== 'my' ||
+    view.matches('[data-detail],[data-placing],[inert]') ||
+    root.hasAttribute('data-panning') ||
+    !root.querySelector('.winter-fir') ||
+    view.getAnimations?.().length !== 0 ||
+    root.getAnimations?.().length !== 0
+  )
+    return false
+  const box = root.getBoundingClientRect()
+  if (!(box.width > 0 && box.height > 0)) return false
+  for (const toy of root.querySelectorAll(hungToys)) {
+    if (toy.getAnimations?.().length !== 0) return false
+    const { left, top, width } = toy.style
+    if (![left, top, width].every((value) => value.endsWith('%'))) return false
+    const rect = toy.getBoundingClientRect()
+    if (!(rect.width > 0 && rect.height > 0)) return false
+    // Keep a margin around visibleToys' 60% cutoff and aim's edge.
+    if (rect.bottom < box.top + box.height * 0.58) continue
+    const margin = box.width * (pawEdge + 0.02)
+    if (rect.left <= box.left + margin) return false
+    // A dock can redirect a right entrance to the left. During playlist
+    // warm-up the director has not drawn a side yet. Preserve both options.
+    if (side !== 'left' && rect.right >= box.right - margin) return false
+  }
+  return true
+}
+
+export function pawVariant(scene, view, side) {
+  if (scene.id !== 'cat-paw') return scene
+  const root = view?.querySelector(':scope > .plant')
+  if (!root || root.querySelector('.winter-fir[data-waiting]')) return scene
+  if (root.querySelector(hungToys)) {
+    try {
+      if (!outsideReach(view, root, side)) return scene
+    } catch {
+      // Measuring the projection is optional. Losing it cannot skip the act.
+      return scene
+    }
+  }
+  return { ...scene, target: null }
+}
+
+export const pawEntrance = 0.062
+
 // Contact points on the existing 320px poses, measured from the frame centre.
 const feet = 139 / 320
 const reach = 115 / 320
@@ -83,6 +114,7 @@ const paws = {
   58: [141, 35],
   59: [182, 38],
 }
+paws[60] = paws[22]
 for (const [i, stance] of running.entries()) paws[low[i]] = paws[high[i]] = paws[forward[i]] = stance
 
 // Pivot about the loaded paw rather than the centre of the image. When a
@@ -171,12 +203,18 @@ function pivot(s, x, progress) {
 }
 
 function enter(s, x, t, goal) {
-  const travel = mix(-s.size * 0.65, x, t * (1.34 - 0.34 * t))
-  gallop(s, travel, x - (34 / 320) * s.size, goal)
+  // Bleed off the remaining speed over the last stance, then load the
+  // same paw as in the crouch. No motion is carried into the hold.
+  const brake = 0.22
+  const pace = t < 1 - brake ? t : 1 - brake / 2 - (1 - t) ** 2 / (2 * brake)
+  const travel = mix(-s.size * 0.65, x, pace / (1 - brake / 2))
+  gallop(s, travel, x - (32 / 320) * s.size, goal)
 }
 
 function leave(s, x, t) {
-  const travel = mix(x, -s.size * 0.65, t * (0.74 + 0.26 * t))
+  const launch = 0.17
+  const pace = t < launch ? (t * t) / (2 * launch) : t - launch / 2
+  const travel = mix(x, -s.size * 0.65, pace / (1 - launch / 2))
   gallop(s, travel, x + (77 / 320) * s.size, null, -1)
 }
 
@@ -235,7 +273,7 @@ function aim(s) {
     const size = Math.min(s.size, clearance / height, point.x / 0.96)
     if (
       !rect.width ||
-      point.x > edge + box.width * 0.235 ||
+      point.x > edge + box.width * pawEdge ||
       size < 0.64 * s.size ||
       clearance > 1.52 * size ||
       floor > s.h
@@ -267,7 +305,7 @@ function rebound(t) {
 function swat(stage) {
   const { p } = stage
   // The detail camera takes 480 ms to return. Cast once its branches settle.
-  if (p < 0.062) return
+  if (p < pawEntrance) return
   const hit = aim(stage)
   stage.foreground?.(!!hit)
   const s = hit ? { ...stage, size: hit.size, floor: hit.floor } : stage
@@ -285,13 +323,14 @@ function swat(stage) {
     const strike = rest + 0.53 * size
     const distance = s.w + size * 0.25 - strike
     const travel =
-      distance * ((1 - clamp((p - 0.062) / 0.398)) ** 1.55 + 1 - (1 - clamp((p - 0.52) / 0.46)) ** 1.4)
+      distance *
+      ((1 - clamp((p - pawEntrance) / 0.398)) ** 1.55 + 1 - (1 - clamp((p - 0.52) / 0.46)) ** 1.4)
     const lane = mix(rest + size * (20 / 320), strike + travel, ease(travel / size))
     goal = bauble(s, strike + travel, size * rebound((p - 0.52) / 0.18), travel, lane)
     s.cue('wave', 0.52)
   }
 
-  if (p < 0.29) return enter(s, rest, (p - 0.062) / 0.228, goal)
+  if (p < 0.29) return enter(s, rest, (p - pawEntrance) / 0.228, goal)
   if (p > 0.72) return leave(s, land, (p - 0.72) / 0.28)
   if (p >= 0.658) return pivot(s, land, (p - 0.658) / 0.062)
 
@@ -341,7 +380,13 @@ function swat(stage) {
 }
 
 function chase(s) {
-  const { p, size, w, stop } = s
+  const { size, w, stop } = s
+  // Give the paw and glass a shared exposure. Even halfway between
+  // two 30 Hz samples the nearest drawing should still touch. Return
+  // the time over the next few frames without stopping the run.
+  const tap = s.p < 0.5 ? 0.24 : 0.76
+  const delta = s.p - tap
+  const p = s.p - (0.93 * delta * (1 - ease(Math.abs(delta) / 0.044))) / (1 + (delta / 0.006) ** 2)
   // Both taps use the extended leading paw just before touchdown. The
   // next pose tucks it under the chin and would bump the ball with the nose.
   const start = stop - size * 0.24
@@ -365,7 +410,7 @@ function chase(s) {
   // a bend can climb the bank before the kitten has even touched it.
   const lane = mix(x + size * ((52 - 128 * toLand) / 320), ball, ease(gap / 0.42))
   const goal = bauble(s, ball, size * hop, ball, lane)
-  const untilTap = (p < 0.5 ? 0.24 : 0.76) - p
+  const untilTap = tap - p
   goal.reaching = untilTap < 0.028 && untilTap >= -0.006
   gallop(s, x, mark, goal, 1, stride)
   s.cue('wave', 0.24)
@@ -390,21 +435,38 @@ function ambush(stage) {
   const land = crossing + span
   const speed = (w + size * 0.3 - crossing) / 0.57
   const half = Math.max(0.046, Math.min(0.067, (0.665 * size) / speed))
+  const launch = 0.57 - half
+  const touchdown = 0.57 + half
   if (p < 0.29) {
     enter(s, rest, p / 0.29, { x: bx, y: s.floor - radius })
-  } else if (p < 0.57 - half) {
+  } else if (p < launch) {
+    // A fast ball can still be a whole body away at push-off. Start
+    // gathering by time to launch so the low pose always reads at 30 Hz.
     const gap = (bx - rest) / size
-    const pose = gap > 2.2 ? 48 : gap > 1.35 ? 49 : gap > 0.85 ? 55 : 22
-    kitten(s, rest, pose, 0, 1, 0, rest + size * 0.06)
-  } else if (p < 0.57 + half) {
-    const t = clamp((p - 0.57 + half) / (2 * half))
+    const left = launch - p
+    // Lift the muzzle through 55 once more before the back legs
+    // straighten. The head would otherwise jump from 60 directly to 52.
+    const crouch = left > 0.009 && left <= 0.033
+    const pose = crouch ? 60 : left <= 0.059 ? 55 : gap > 2.2 && left > 0.1 ? 48 : 49
+    const load = -3.2 * arc((0.059 - left) / 0.059)
+    kitten(s, rest, pose, 0, 1, load, rest + size * (20 / 320))
+  } else if (p < touchdown) {
+    const t = clamp((p - launch) / (2 * half))
     const leap = arc(t)
-    // Tuck while looking at the snowball below, then reach for the landing
-    // BEFORE the descent. Never turn around while the front paws are up.
-    const pose = t < 0.18 ? 52 : t < 0.31 ? 47 : t < 0.43 ? 24 : t < 0.59 ? 25 : 26
-    kitten(s, mix(rest, land, t), pose, size * 0.68 * leap, 1, leap * (t - 0.38) * 21)
+    // Follow the ball under the nose, then reach for the landing.
+    // Register the torso 117px above the animated paws: without the
+    // offset, tucking the hind legs into 25 drops the body by 34px.
+    const pose = t < 0.18 ? 52 : t < 0.39 ? 47 : t < 0.48 ? 24 : t < 0.595 ? 25 : 26
+    const tuck = pose === 52 ? -16 : pose === 47 ? 9 : pose === 24 ? -9 : pose === 25 ? 25 : 0
+    const lift = size * (0.68 * leap + (tuck / 320) * ease(t / 0.18))
+    // The extended forepaw on 26 is 23 pixels ahead of centre. Aim
+    // that paw at the mark and keep it there through the turn.
+    const x = mix(rest, land - (23 / 320) * size, t)
+    kitten(s, x, pose, lift, 1, leap * (t - 0.38) * 21, undefined, mix(rest, land, t))
   } else if (p < 0.685) {
-    kitten(s, land, p < 0.57 + half + 0.022 ? 27 : 53)
+    const age = p - touchdown
+    const settle = 3.5 * arc(age / 0.022) - 1.8 * arc((age - 0.022) / 0.025)
+    kitten(s, land, age < 0.022 ? 27 : 53, 0, 1, settle, land)
   } else if (p < 0.745) {
     pivot(s, land, (p - 0.685) / 0.06)
   } else {

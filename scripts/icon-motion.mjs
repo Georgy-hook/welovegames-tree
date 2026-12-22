@@ -1,6 +1,30 @@
 import { once } from 'node:events'
+import { readdir, stat } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import sharp from 'sharp'
 import { createGameServer } from '../server/app.mjs'
+
+// Decode the complete strip before reading each row. This catches an
+// accidental resize, a wrong crop, or a lossy second WebP encode.
+for (const file of await readdir('dist/hud/motion')) {
+  if (!file.endsWith('.webp')) continue
+  const src = 'dist/hud/motion/' + file
+  const dst = 'dist/hud/still/' + file
+  const decode = (path) => sharp(path).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const [sheet, pose] = await Promise.all([decode(src), decode(dst)])
+  const size = sheet.info.height
+  expect([pose.info.width, pose.info.height], file).toEqual([size, size])
+  const last = file === 'games.webp' || file === 'gift.webp'
+  for (let y = 0; y < size; y++) {
+    let start = 4 * (y * sheet.info.width + (last ? size * 4 : 0))
+    for (let i = y * size * 4, end = i + size * 4; i < end; i += 4, start += 4) {
+      if (!sheet.data[start + 3] && !pose.data[i + 3]) continue
+      if (sheet.data.readUInt32LE(start) !== pose.data.readUInt32LE(i))
+        throw Error('Changed visible pixel in ' + file + ' on line ' + y)
+    }
+  }
+  expect((await stat(dst)).size, file).toBeLessThan((await stat(src)).size)
+}
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const browser = await chromium.launch({ args: ['--disable-webgl', '--mute-audio'] })
@@ -10,18 +34,20 @@ try {
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
   let missing = false
-  async function open(phone = false) {
+  async function open(phone = false, still = false) {
     const page = await browser.newPage({
       viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 768 },
       hasTouch: phone,
       isMobile: phone,
-      reducedMotion: 'no-preference',
+      reducedMotion: still ? 'reduce' : 'no-preference',
     })
     page.setDefaultTimeout(6000)
     page.on('pageerror', (e) => errors.push(e.message))
     await page.route('**/*', (route) => {
       const asset = new URL(route.request().url())
       if (asset.origin !== url) return route.abort()
+      if (still && asset.pathname === '/hud/still/shop.webp')
+        return route.fulfill({ status: 404, body: '' })
       if (!phone && asset.pathname === '/hud/motion/shop.webp') {
         missing = true
         return route.fulfill({ status: 404, body: '' })
@@ -113,6 +139,7 @@ try {
         const [base, lid] = el.querySelectorAll('img')
         return (
           base.currentSrc === lid.currentSrc &&
+          base.naturalWidth === base.naturalHeight &&
           base.naturalHeight > 0 &&
           base.clientWidth === base.clientHeight &&
           lid.clientWidth === base.clientWidth &&
@@ -300,6 +327,41 @@ try {
   await expect(phone.locator('.view')).toHaveAttribute('data-view', 'my')
   expect(await home.evaluate((img) => img.getAnimations().length)).toBe(0)
   await expect(home).toHaveCSS('object-position', '0% 50%')
+  await phone.close()
+
+  const quietPage = await open(true, true)
+  const pack = quietPage.locator('.rail img[data-flip="bag"]')
+  await expect(pack).toHaveAttribute('src', '/hud/still/bag.webp')
+  await expect(quietPage.locator('.market img[data-flip="shop"]')).toHaveAttribute(
+    'src',
+    '/hud/motion/shop.webp',
+  )
+  await quietPage.locator('.market img[data-flip="shop"]').evaluate((img) => img.decode())
+  await expect(quietPage.locator('img[src^="/hud/motion/"]')).toHaveCount(1)
+  let blocked = 0
+  const missingSheet = '**/hud/motion/bag.webp'
+  await quietPage.route(missingSheet, (request) => {
+    blocked++
+    return request.abort('internetdisconnected')
+  })
+  await quietPage.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(() => blocked).toBe(1)
+  await expect(pack).toHaveAttribute('src', '/hud/still/bag.webp')
+  await pack.evaluate((img) => img.decode())
+  await quietPage.unroute(missingSheet)
+  await quietPage.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(pack).toHaveAttribute('src', '/hud/motion/bag.webp')
+  await pack.evaluate((img) => img.decode())
+  expect(await pack.evaluate((img) => img.naturalWidth / img.naturalHeight)).toBe(5)
+  await expect(quietPage.locator('.rail .flip-parts[data-flip="games"] img').first()).toHaveAttribute(
+    'src',
+    '/hud/still/games.webp',
+  )
+  await quietPage.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(quietPage.locator('html')).toHaveAttribute('data-motion', 'off')
+  await expect(pack).toHaveAttribute('src', '/hud/motion/bag.webp')
+  await expect(pack).toHaveCSS('object-position', '0% 50%')
+  await quietPage.close()
   expect(errors).toEqual([])
   console.log(
     'Icon motion passed: player, menu, close, GitHub, layers, coin, reversal, keyboard, fallback, settings and touch',

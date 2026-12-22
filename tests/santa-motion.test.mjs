@@ -18,8 +18,8 @@ function frameAt(id, layout, time) {
     ...layout,
     time,
     p: (time * 1000) / scene.duration,
-    sprite(key, actor, pose, x, y, width) {
-      frame.sleigh = { pose, x, y, width }
+    sprite(key, actor, pose, x, y, width, angle) {
+      frame.sleigh = { pose, x, y, width, angle }
     },
     prop(key, art, x, y, width, angle, opacity) {
       frame[art] = { x, y, width, angle, opacity }
@@ -206,6 +206,28 @@ test('The mirrored scout turns its bill back to the waving rider and then straig
         if (i === 144 || i === 264) assert.ok(sign * bill.x > 0.8, 'leads again')
       }
       assert.equal(replies.size, 2)
+    }
+  }
+})
+
+test('The gift clears the pitched runner from the same point after a skipped release frame', () => {
+  for (const layout of [phone, desktop, { w: 844, h: 174, floor: 151, size: 44, stop: 154 }]) {
+    const read = (time) => frameAt('santa-gift', layout, time)
+    const drop = (scenes.find((s) => s.id === 'santa-gift').duration / 1000) * 0.165
+    const release = read(0).cue - drop
+    const { sleigh, gift } = read(release)
+    const angle = (sleigh.angle * Math.PI) / 180
+    const dx = gift.x - sleigh.x
+    const dy = gift.y + 0.44 * gift.width - sleigh.y
+    assert.ok(
+      Math.abs((dy * Math.cos(angle) - dx * Math.sin(angle)) / sleigh.width - 138.5 / 585) < 1e-6,
+    )
+    for (const fps of [15, 30, 60, 120]) {
+      const t = release + 2 / fps
+      const first = read(t)
+      read(release - 1 / fps)
+      assert.deepEqual(read(t), first)
+      assert.ok(first.gift.opacity > 0)
     }
   }
 })
