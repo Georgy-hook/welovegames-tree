@@ -30,7 +30,7 @@ async function check(origin, phone) {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
-    if (url.pathname.startsWith('/music/')) {
+    if (url.pathname.startsWith('/music/') && url.pathname.endsWith('.mp3')) {
       requests.push(url.pathname)
       // A decoder may make several Range requests for one source.
       if (failure === 'one' && url.pathname !== previousPath) broken ??= url.pathname
@@ -59,6 +59,15 @@ async function check(origin, phone) {
   }, phone)
   const toggle = page.locator('.music-toggle')
   const next = page.locator('.music-next')
+  const library = page.locator('.music-library')
+  const dialog = page.locator('dialog.music-dialog')
+  const songs = dialog.locator('.music-song')
+  const selected = dialog.locator('.music-song[aria-current="true"]')
+  const play = dialog.locator('.music-play')
+  const skip = dialog.locator('.music-skip')
+  const close = dialog.locator('.music-close')
+  const wide = () => page.viewportSize().width >= 740
+  const point = (control) => (phone ? control.tap() : control.click())
   const labels = phone ? ['Play music', 'Pause music'] : ['Включить музыку', 'Выключить музыку']
   const activate = (control = toggle) => (phone ? control.tap() : control.press('Enter'))
   async function button(on) {
@@ -66,7 +75,9 @@ async function check(origin, phone) {
     await expect(toggle).toBeEnabled()
     await expect(toggle).toHaveAttribute('aria-pressed', String(on))
     await expect(toggle).toHaveAccessibleName(labels[+on])
-    if (!on) await expect(next).toBeHidden()
+    await expect(library).toBeInViewport({ ratio: 0.99 })
+    await expect(library).toHaveAccessibleName(/\S/)
+    if (!on || !wide()) await expect(next).toBeHidden()
   }
   async function silent() {
     await expect(page.locator('.avatar')).toBeVisible()
@@ -89,18 +100,23 @@ async function check(origin, phone) {
     )
     const path = await page.evaluate(() => new URL(track.currentSrc).pathname)
     expect(playlist.has(path), path).toBe(true)
-    await button(true)
-    await expect(toggle).toHaveAttribute('aria-busy', 'false')
-    await expect(next).toBeInViewport({ ratio: 0.99 })
-    await expect(next).toBeEnabled()
-    await expect(next).toHaveAccessibleName(phone ? 'Next track' : 'Следующий трек')
     const title = playlist.get(path)[phone ? 'en' : 'ru']
+    // A native modal makes the header inert until it closes.
+    if (!(await dialog.isVisible())) {
+      await button(true)
+      await expect(toggle).toHaveAttribute('aria-busy', 'false')
+      if (wide()) {
+        await expect(next).toBeInViewport({ ratio: 0.99 })
+        await expect(next).toBeEnabled()
+        await expect(next).toHaveAccessibleName(phone ? 'Next track' : 'Следующий трек')
+      }
+      expect(await toggle.getAttribute('title')).toContain(title)
+      await expect(toggle).toHaveAccessibleDescription(title)
+      if (!phone) await expect(toggle).toContainText(title)
+    }
     const { bars, beats, bpm } = playlist.get(path)
     const duration = await page.evaluate(() => track.duration)
     expect(Math.abs(duration - (60 * bars * beats) / bpm), path).toBeLessThan(0.1)
-    expect(await toggle.getAttribute('title')).toContain(title)
-    await expect(toggle).toHaveAccessibleDescription(title)
-    await expect(toggle).toContainText(title)
     if (await page.evaluate(() => 'mediaSession' in navigator && 'MediaMetadata' in window)) {
       await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(title)
     }
@@ -115,6 +131,73 @@ async function check(origin, phone) {
     ).toBe(true)
     return path
   }
+  async function dialogLayout() {
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toBeInViewport({ ratio: 0.99 })
+    for (const control of [play, skip, close]) {
+      await expect(control).toBeInViewport({ ratio: 0.99 })
+      await expect(control).toHaveAccessibleName(/\S/)
+    }
+  }
+  async function openLibrary() {
+    await point(library)
+    await dialogLayout()
+    await expect(songs).toHaveCount(tracks.length)
+    const ids = await songs.evaluateAll((rows) => rows.map((row) => row.dataset.track))
+    expect(ids.sort()).toEqual(tracks.map((track) => track.id).sort())
+  }
+  async function checkSelection(path) {
+    await expect(dialog).toBeVisible()
+    await expect(selected).toHaveCount(1)
+    await expect(selected).toHaveAttribute('data-track', playlist.get(path).id)
+  }
+  async function closeLibrary() {
+    await point(close)
+    await expect(dialog).toBeHidden()
+  }
+  async function browseSilently() {
+    await openLibrary()
+    await expect(selected).toHaveCount(0)
+    await songs.last().scrollIntoViewIfNeeded()
+    await expect(songs.last()).toBeInViewport({ ratio: 0.99 })
+    await dialogLayout()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    if (!phone) {
+      await expect(library).toBeFocused()
+      await library.press('Enter')
+      await dialogLayout()
+      await page.mouse.click(2, 2)
+      await expect(dialog).toBeHidden()
+    }
+    await silent()
+  }
+  async function selectSong() {
+    await openLibrary()
+    // Pick a row below the fold. A tap on the same row toggles playback.
+    const id = await songs.last().getAttribute('data-track')
+    const row = dialog.locator('.music-song[data-track="' + id + '"]')
+    const path = '/music/' + id + '.mp3'
+    await point(row)
+    expect(await playing()).toBe(path)
+    await checkSelection(path)
+    await point(row)
+    await paused()
+    await checkSelection(path)
+    const stopped = await time()
+    await point(row)
+    expect(await playing('', stopped)).toBe(path)
+    await point(play)
+    await paused()
+    await checkSelection(path)
+    await point(play)
+    expect(await playing('', await time())).toBe(path)
+    await point(skip)
+    const other = await playing(path)
+    await checkSelection(other)
+    await closeLibrary()
+    expect(await playing('', await time())).toBe(other)
+  }
   const hide = (hidden) =>
     page.evaluate((hidden) => {
       Object.defineProperties(document, {
@@ -126,6 +209,7 @@ async function check(origin, phone) {
 
   await page.goto(origin)
   await silent()
+  await browseSilently()
   failure = 'slow'
   if (phone) await toggle.tap()
   else await toggle.click()
@@ -165,15 +249,18 @@ async function check(origin, phone) {
   let current = await playing()
   expect(new Set(requests)).toEqual(new Set([current]))
   if (phone) {
-    // At 320 px a long balance shares the top row with the skip control.
+    // At 320 px a long balance shares the row with the note and library.
     const purse = page.locator('.purse')
     const normal = await purse.locator('.coins').innerText()
     await purse.evaluate((el) => {
       el.dataset.long = 'true'
       el.querySelector('.coins').lastChild.textContent = '99999999'
     })
-    await expect(page.locator('.avatar')).toBeInViewport({ ratio: 0.99 })
-    await expect(next).toBeInViewport({ ratio: 0.99 })
+    await expect(next).toBeHidden()
+    for (const control of [page.locator('.avatar'), purse, toggle, library]) {
+      await expect(control).toBeInViewport({ ratio: 0.99 })
+      await control.tap({ trial: true })
+    }
     await purse.evaluate((el, balance) => {
       delete el.dataset.long
       el.querySelector('.coins').lastChild.textContent = balance
@@ -227,11 +314,29 @@ async function check(origin, phone) {
   expect(await page.evaluate(() => track === original && players.size === 1)).toBe(true)
   await activate(next)
   current = await playing(current)
-  if (phone) await page.setViewportSize({ width: 320, height: 480 })
+  if (phone) {
+    await page.setViewportSize({ width: 740, height: 375 })
+    await expect(next).toBeInViewport({ ratio: 0.99 })
+    await page.setViewportSize({ width: 739, height: 375 })
+    await expect(next).toBeHidden()
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openLibrary()
+    await checkSelection(current)
+    await page.setViewportSize({ width: 568, height: 320 })
+    await dialogLayout()
+    await songs.last().scrollIntoViewIfNeeded()
+    await expect(songs.last()).toBeInViewport({ ratio: 0.99 })
+    await dialogLayout()
+  }
   previousPath = current
   failure = 'one'
-  await activate(next)
+  await point(phone ? skip : next)
   current = await playing(current)
+  if (phone) {
+    await checkSelection(current)
+    await closeLibrary()
+    await page.setViewportSize({ width: 320, height: 480 })
+  }
   expect(broken).toBeTruthy()
   expect(current).not.toBe(broken)
   await expect(page.locator('.toast')).toHaveCount(0)
@@ -249,6 +354,7 @@ async function check(origin, phone) {
   requests.length = 0
   await page.reload()
   await silent()
+  await selectSong()
   await page.close()
 }
 try {
@@ -259,7 +365,7 @@ try {
 
   expect(errors).toEqual([])
   console.log(
-    'Music passed on desktop and phone: shuffle, real endings, skip, recovery, visibility and reload',
+    'Music passed on desktop and phone: library, selection, shuffle, real endings, skip, recovery, visibility and reload',
   )
 } finally {
   await browser.close()

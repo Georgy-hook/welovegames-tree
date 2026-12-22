@@ -9,6 +9,7 @@ const silent = { on: false, loading: false, error: false, track: null }
 export function useMusic(t) {
   const [state, setState] = useState(silent)
   const controls = useRef(null)
+  const audioRef = useRef(null)
   const current = state.error ? null : state.track
   const title = current && (t ? t(current.ru, current.en) : current.ru + ' / ' + current.en)
   useEffect(() => {
@@ -66,6 +67,7 @@ export function useMusic(t) {
     }
     function connect() {
       audio = new Audio()
+      audioRef.current = audio
       audio.onerror = () => {
         if (audio.error) skipFailed()
       }
@@ -123,13 +125,27 @@ export function useMusic(t) {
     function leave() {
       stop()
     }
+    function toggle() {
+      if (requested) return stop()
+      requested = true
+      play()
+    }
+    function select(song) {
+      if (!song) return
+      if (song === track) return toggle()
+      const chosen = take.select(song)
+      if (!chosen) return
+      track = chosen
+      requested = true
+      play()
+    }
     controls.current = {
-      toggle() {
-        if (requested) return stop()
+      toggle,
+      select,
+      next() {
         requested = true
-        play()
+        play(true)
       },
-      next,
     }
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', leave)
@@ -137,6 +153,7 @@ export function useMusic(t) {
       invalidate()
       requested = false
       controls.current = null
+      audioRef.current = null
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', leave)
       mediaSession?.setActionHandler('nexttrack', null)
@@ -149,5 +166,11 @@ export function useMusic(t) {
     }
   }, [])
 
-  return { ...state, toggle: () => controls.current?.toggle(), next: () => controls.current?.next() }
+  return {
+    ...state,
+    audioRef,
+    toggle: () => controls.current?.toggle(),
+    next: () => controls.current?.next(),
+    select: (track) => controls.current?.select(track),
+  }
 }

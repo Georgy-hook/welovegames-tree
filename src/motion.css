@@ -138,7 +138,7 @@ html[data-motion='off'] .game *::after {
     animation-delay: -23s;
   }
   .falling-snow[data-still] img,
-  .game:has(> .shade) :is(.winter-bulb, .hourly.ready > img, .music-toggle svg, .shop-reward-badge) {
+  .game:has(> .shade) :is(.winter-bulb, .hourly.ready > img, .music-radio > img, .shop-reward-badge) {
     animation-play-state: paused;
   }
 
@@ -208,7 +208,7 @@ html[data-motion='off'] .game *::after {
   .loading-panel > img {
     animation: winter-loader 1.4s ease-in-out infinite alternate;
   }
-  .game .music-toggle[aria-pressed='true']:not([aria-busy='true']) svg {
+  .game .music-toggle[aria-pressed='true']:not([aria-busy='true']) .music-radio > img:first-child {
     animation: jazz-beat var(--pulse-time, 1125ms) ease-in-out infinite;
   }
   .top .tree-tabs [aria-pressed='true'] img,

@@ -1,15 +1,182 @@
-import { useEffect, useEffectEvent } from 'react'
-import { LoaderCircle, Music, Pause, SkipForward } from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useMusic } from './useMusic'
-import { pulseMs } from './tracks'
+import { tracks, pulseMs } from './tracks'
 import './music.css'
 
+function art(name) {
+  return '/music/art/' + name + '.webp'
+}
+
+function lengthOf({ beats, bars, bpm }) {
+  return Math.round((beats * bars * 60) / bpm)
+}
+
+function time(seconds) {
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+
+// Only the open dialog listens to playback time. The tree and HUD stay idle.
+function Playhead({ audioRef, track, t }) {
+  const [seconds, seek] = useState(0)
+  const total = lengthOf(track)
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    const read = () => seek(Math.floor(audio.currentTime))
+    read()
+    audio.addEventListener('timeupdate', read)
+    return () => audio.removeEventListener('timeupdate', read)
+  }, [audioRef])
+  return (
+    <div className="music-time">
+      <span>{time(seconds)}</span>
+      <input
+        type="range"
+        min="0"
+        max={total}
+        value={seconds}
+        aria-label={t('Позиция в треке', 'Seek in track')}
+        aria-valuetext={time(seconds)}
+        onChange={(event) => {
+          const audio = audioRef.current
+          if (!Number.isFinite(audio?.duration)) return
+          const at = event.target.valueAsNumber
+          audio.currentTime = Math.min(at, audio.duration - 0.1)
+          seek(at)
+        }}
+      />
+      <span>{time(total)}</span>
+    </div>
+  )
+}
+
+function Library({ player, t, title, label, skip, album, close }) {
+  const dialog = useRef(null)
+  const { track, on, loading, error, audioRef, toggle, next, select } = player
+  const current = !error && track
+  function dismiss() {
+    dialog.current.close()
+    close()
+  }
+  useLayoutEffect(() => {
+    const el = dialog.current
+    if (!el.open) el.showModal()
+    el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  return (
+    <dialog
+      className="music-dialog"
+      aria-label={album}
+      ref={dialog}
+      onCancel={(event) => {
+        event.preventDefault()
+        dismiss()
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        if (event.target !== dialog.current) return
+        const rect = dialog.current.getBoundingClientRect()
+        if (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        )
+          dismiss()
+      }}
+    >
+      <div className="music-heading">
+        <h2>{album}</h2>
+        <button
+          className="music-close"
+          type="button"
+          aria-label={t('Закрыть', 'Close')}
+          onClick={dismiss}
+        >
+          <img alt="" src="/hud/close.webp" />
+        </button>
+      </div>
+      <div className="music-desk">
+        <div className="music-deck" data-playing={on && !loading}>
+          <div className="music-sleeve" aria-hidden="true">
+            <img className="music-disc" src={art('vinyl')} alt="" />
+            <img
+              className="music-cover"
+              src={art(current ? current.id : 'gramophone')}
+              alt=""
+              data-art={current ? 'cover' : 'horn'}
+              key={current?.id}
+            />
+          </div>
+          <div className="music-info">
+            <strong aria-live="polite">
+              {error
+                ? t('Не удалось включить музыку', 'Couldn’t play music')
+                : title || t('10 треков · 21 мин', '10 tracks · 21 min')}
+            </strong>
+            {current ? (
+              <Playhead audioRef={audioRef} track={current} t={t} key={current.id} />
+            ) : (
+              <p>
+                {error
+                  ? t('Попробуйте ещё раз', 'Try again')
+                  : t('Выберите трек или включите случайный', 'Pick a song or let it shuffle')}
+              </p>
+            )}
+          </div>
+          <div className="music-controls">
+            <button
+              type="button"
+              className="music-play"
+              onClick={toggle}
+              aria-label={label}
+              aria-pressed={on}
+              aria-busy={loading}
+              title={label}
+            >
+              <img alt="" src={art(on ? 'pause' : 'play')} />
+            </button>
+            <button type="button" className="music-skip" onClick={next} aria-label={skip} title={skip}>
+              <img alt="" src={art('next')} />
+            </button>
+          </div>
+        </div>
+        <div className="music-list" role="group" aria-label={t('Плейлист', 'Playlist')}>
+          {tracks.map((item) => {
+            const active = item === current
+            const action = active && on ? t('Пауза', 'Pause') : t('Слушать', 'Play')
+            return (
+              <button
+                type="button"
+                className="music-song"
+                data-track={item.id}
+                key={item.id}
+                aria-current={active || undefined}
+                aria-label={action + ' · ' + t(item.ru, item.en)}
+                onClick={() => select(item)}
+              >
+                <img alt="" src={art(item.id)} />
+                <span>{t(item.ru, item.en)}</span>
+                {active && <img alt="" className="music-current" src={art(on ? 'pause' : 'play')} />}
+                <time dateTime={'PT' + lengthOf(item) + 'S'}>{time(lengthOf(item))}</time>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
 export default function MusicButton({ t, notify }) {
-  const { on, loading, toggle, error, track, next } = useMusic(t)
+  const player = useMusic(t)
+  const { on, loading, toggle, error, track, next } = player
+  const [open, show] = useState(false)
   const label = on ? t('Выключить музыку', 'Pause music') : t('Включить музыку', 'Play music')
   const skip = t('Следующий трек', 'Next track')
+  const playlist = t('Открыть плейлист', 'Open playlist')
   const title = track && !error ? t(track.ru, track.en) : ''
-  const Icon = loading ? LoaderCircle : on ? Pause : Music
+  const album = t('Новогодний джаз', 'Holiday jazz')
   const reportFailure = useEffectEvent(() =>
     notify(t('Музыка не запустилась. Нажмите ещё раз.', 'Music couldn’t start. Tap again to retry.')),
   )
@@ -21,7 +188,7 @@ export default function MusicButton({ t, notify }) {
     <div className="soundtrack" style={track ? { '--pulse-time': pulseMs(track) + 'ms' } : undefined}>
       <button
         type="button"
-        className="glass music-toggle"
+        className="music-toggle"
         aria-label={label}
         aria-description={title || undefined}
         title={title ? label + ' · ' + title : label}
@@ -29,14 +196,29 @@ export default function MusicButton({ t, notify }) {
         aria-busy={loading}
         onClick={toggle}
       >
-        <Icon aria-hidden="true" size={23} strokeWidth={2.4} />
-        {on && <span>{title}</span>}
+        <span className="music-radio">
+          <img src={art('radio')} alt="" />
+          <img src={art(on ? 'pause' : 'play')} alt="" />
+        </span>
+        <span className="music-title">{title || album}</span>
       </button>
       {on && (
-        <button type="button" className="glass music-next" aria-label={skip} title={skip} onClick={next}>
-          <SkipForward aria-hidden="true" size={20} strokeWidth={2.3} />
+        <button type="button" className="music-next" aria-label={skip} title={skip} onClick={next}>
+          <img alt="" src={art('next')} />
         </button>
       )}
+      <button
+        type="button"
+        className="music-library"
+        aria-label={playlist}
+        title={playlist}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => show(true)}
+      >
+        <img alt="" src={art('list')} />
+      </button>
+      {open && <Library {...{ player, t, title, label, skip, album }} close={() => show(false)} />}
     </div>
   )
 }

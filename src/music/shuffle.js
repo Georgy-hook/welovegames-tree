@@ -15,7 +15,7 @@ export function shuffleQueue(tracks, random = Math.random) {
       ;[deck[last], deck[j]] = [deck[j], deck[last]]
     }
   }
-  return function take(excluded) {
+  function take(excluded) {
     // At most the tail of this round and one full new round. A network
     // outage can start mid-round, so counting failures alone isn't enough.
     const limit = deck.length + tracks.length
@@ -29,4 +29,15 @@ export function shuffleQueue(tracks, random = Math.random) {
     }
     return null
   }
+  // Manual playback consumes only this song. Replaying a past selection
+  // never reshuffles or shortens the remaining sequence.
+  take.select = (track) => {
+    if (!tracks.includes(track)) return null
+    if (!deck.length) refill()
+    const index = deck.indexOf(track)
+    if (index >= 0) deck.splice(index, 1)
+    previous = track
+    return track
+  }
+  return take
 }
