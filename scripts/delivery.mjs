@@ -20,6 +20,7 @@ try {
     'tree/baubles.glb',
     'tree/baubles-small.glb',
     'tree/toppers.glb',
+    'tree/presents.glb',
   ]
   const paths = [...files.map((name) => 'assets/' + name), ...modelPaths]
   for (const name of paths) {

@@ -1,0 +1,170 @@
+import { Group, PointLight } from 'three'
+import { motionAllowed } from '../motion.js'
+import { pitch, packages, presentLayout, snowLine } from './presentLayout.js'
+import { loadPresents, posePresent, presentLight, wrapPresent } from './presentModels.js'
+import { createRock } from './presentMotion.js'
+
+// Keep the lowest few millimetres in contact shade as the lid rocks.
+// The distance is measured perpendicular to the ground, in world space.
+function seatShade(mesh) {
+  const mat = mesh.material
+  const compile = mat.onBeforeCompile
+  const cacheKey = mat.customProgramCacheKey()
+  mat.customProgramCacheKey = () => 'under-fir-' + cacheKey
+  mat.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    shader.vertexShader =
+      'varying float clearance;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+      vec3 basePosition = (modelMatrix * vec4(transformed, 1.)).xyz;
+      clearance = dot(basePosition.yz - vec2(${snowLine},0.),vec2(${Math.cos(pitch)},${Math.sin(pitch)}));`,
+      )
+    shader.fragmentShader =
+      'varying float clearance;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `outgoingLight *= mix(vec3(.29,.33,.41), vec3(1.), smoothstep(-.25, 1.65, clearance));
+      #include <opaque_fragment>`,
+      )
+  }
+}
+
+// Match the base ring to the same snow plane as the parcels. Only the
+// exposed wood below the first whorl changes. Graft points stay untouched.
+export function seatTrunk(tree) {
+  const wood = tree.branchesMesh.geometry.attributes.position
+  const { sections, segments } = tree.options.branch
+  const end = (sections[0] + 1) * (segments[0] + 1)
+  for (let i = 0; i < end; i++) {
+    const y = wood.getY(i)
+    if (y >= 15) continue
+    const base = (1 - y / 15) ** 2
+    const z = wood.getZ(i) * (1 + 0.1 * base)
+    wood.setXYZ(i, wood.getX(i) * (1 + 0.1 * base), y + base * (snowLine - z * Math.tan(pitch)), z)
+  }
+}
+
+export function createPresentStage(scene, plant, schedule, onReady) {
+  const group = new Group()
+  group.rotation.x = pitch
+  group.position.y = snowLine
+  scene.add(group)
+  // Warm light from the lowest bulbs catches the moving satin.
+  const glow = new PointLight(0xffdfae, 0, 29, 2)
+  glow.position.set(-4.2, 10.1, 24.3)
+  scene.add(glow)
+  let template,
+    currentSeed,
+    daylight,
+    disposed = false
+  let row = []
+  loadPresents()
+    .then((models) => {
+      if (disposed) return
+      template = models
+      schedule()
+    })
+    .catch(() => {
+      if (!disposed) onReady(false)
+    })
+
+  function release() {
+    for (const { gift, button } of row) {
+      button?.removeAttribute('data-rocking')
+      gift.removeFromParent()
+      for (const mesh of gift.children) {
+        mesh.geometry.dispose()
+        mesh.material.map?.dispose()
+        mesh.material.dispose()
+      }
+    }
+    row = []
+  }
+
+  function rock(event) {
+    const item = row[event.detail.index]
+    if (!item || !motionAllowed()) return
+    item.button = event.target
+    item.button.dataset.rocking = ''
+    item.rock.tap(performance.now(), event.detail.direction)
+    schedule()
+  }
+
+  function reset() {
+    for (const item of row) item.rock.reset()
+    schedule()
+  }
+
+  plant?.addEventListener('fir-present', rock)
+  function update(now, seed, day, uniforms) {
+    if (!template) return false
+    const supports = uniforms.parcels.value
+    if (currentSeed !== seed || !row.length) {
+      release()
+      currentSeed = seed
+      daylight = day
+      try {
+        for (const spec of presentLayout(seed)) {
+          const gift = wrapPresent(template, spec, day)
+          gift.children.forEach(seatShade)
+          gift.scale.setScalar(spec.width)
+          const bow = gift.getObjectByName(spec.shape + '_Bow')
+          group.add(gift)
+          row.push({ gift, bow, spec, rock: createRock() })
+        }
+        onReady(true)
+      } catch {
+        release()
+        template = null
+        for (const support of supports) support.setScalar(0)
+        onReady(false)
+        return false
+      }
+    }
+    const animate = motionAllowed()
+    let moving = false,
+      energy = 0
+    for (const [i, item] of row.entries()) {
+      const { spec, gift, bow, rock } = item
+      const { shape, width, yaw, x, z, lid } = spec
+      const dims = packages[shape]
+      if (daylight !== day) presentLight(gift, day)
+      if (!animate) rock.reset()
+      const pose = rock.sample(now, yaw, dims.depth / 0.95, shape === 'Round')
+      if (!pose.active && item.button) {
+        item.button.removeAttribute('data-rocking')
+        item.button = null
+      }
+      moving ||= pose.active
+      energy = Math.max(energy, Math.abs(pose.angle))
+      posePresent(gift, bow, spec, dims, pose)
+      // Reach of the lifted lid in world space, including its forward tilt.
+      const shift = width * (0.95 * pose.x - dims.lid * Math.sin(pose.angle))
+      const rise = width * (0.95 * pose.y + dims.lid * (Math.cos(pose.angle) - 1))
+      supports[i].set(
+        x + shift,
+        lid + rise * Math.cos(pitch),
+        z * Math.cos(pitch) + (width * dims.lid + rise) * Math.sin(pitch),
+        width,
+      )
+      uniforms.parcelRoll.value.setComponent(i, Math.tan(pose.angle) * Math.cos(pitch))
+    }
+    glow.intensity = (day ? 85 : 156) + energy * 660
+    daylight = day
+    return moving
+  }
+  return {
+    group,
+    update,
+    reset,
+    dispose() {
+      disposed = true
+      plant?.removeEventListener('fir-present', rock)
+      release()
+      glow.removeFromParent()
+      group.removeFromParent()
+    },
+  }
+}

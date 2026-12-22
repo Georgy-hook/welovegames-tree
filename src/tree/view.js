@@ -3,6 +3,7 @@ import { branchCapacity as capacity, growthFrame } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
 import { createFittings } from './fittings.js'
+import { createPresentStage, seatTrunk } from './presentStage.js'
 import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
@@ -214,6 +215,8 @@ export class WinterFir extends Tree {
           pineMap: { value: getLeafTexture()?.clone() },
           wave: { value: new THREE.Vector4(0, 0, 0, 0) },
           socket: { value: new THREE.Vector4() },
+          parcels: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },
+          parcelRoll: { value: new THREE.Vector3() },
           glint: { value: new THREE.Color() },
           touchPoint: { value: new THREE.Vector2() },
           depthSample: { value: false },
@@ -319,6 +322,7 @@ export class WinterFir extends Tree {
         start: 0,
       },
     })
+    seatTrunk(this)
     this.baseWood = this.branches.verts
     this.leaves = this.branches = this.whorls = null
     // Keep an immutable reference pose. Repeated feeds must never accumulate rounding errors.
@@ -375,14 +379,34 @@ export class WinterFir extends Tree {
   }
 }
 
-export function createView(canvas, context, onError, onReady, onSurface) {
+export function createView(canvas, context, onError, onReady, onSurface, onPresents) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
   camera.position.z = 120
   const fir = new WinterFir()
   const sunlight = new THREE.DirectionalLight(0xffe6cb, 3.2)
-  sunlight.position.set(-5, 6, 4)
+  sunlight.position.set(-50, 60, 40)
+  // Cache a small, light-facing depth view of the gifts and the lowest
+  // sprays. Ornament swings and twinkling bulbs need no shadow refresh.
+  sunlight.castShadow = true
+  Object.assign(sunlight.shadow.camera, {
+    left: -24,
+    right: 24,
+    top: 24,
+    bottom: -18,
+    near: 2,
+    far: 120,
+  })
+  sunlight.shadow.camera.updateProjectionMatrix()
+  sunlight.shadow.mapSize.set(384, 384)
+  sunlight.shadow.normalBias = 0.055
+  sunlight.shadow.bias = -0.00034
+  sunlight.shadow.radius = 2.8
+  sunlight.shadow.intensity = 0.63
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
   const rim = new THREE.DirectionalLight(0xccdbff, 3.3)
   rim.position.set(1, 2, -3)
   scene.add(fir, sunlight, rim, new THREE.HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
@@ -413,6 +437,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       uniforms.wave.value.setScalar(0)
       fir.branchesMesh.visible = false
       fittings.group.visible = false
+      presents.group.visible = false
       renderer.render(scene, pickingCamera)
       renderer
         .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
@@ -426,6 +451,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
     } finally {
       fir.branchesMesh.visible = true
       fittings.group.visible = true
+      presents.group.visible = true
       uniforms.depthSample.value = false
       uniforms.wave.value.copy(wave)
       renderer.setRenderTarget(null)
@@ -444,6 +470,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
   const plant = canvas.closest('.plant')
   const portrait = !!canvas.closest('.fir-portrait')
   const fittings = createFittings(renderer, scene, fir, canvas.parentElement.parentElement, schedule)
+  const presents = createPresentStage(scene, plant, schedule, onPresents)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -458,6 +485,8 @@ export function createView(canvas, context, onError, onReady, onSurface) {
     if (loaded && !disposed && !document.hidden && !frame) frame = requestAnimationFrame(step)
   }
 
+  let shadowModel,
+    wasRocking = false
   let lastPose = -Infinity,
     animating = false
   function step(now) {
@@ -536,7 +565,19 @@ export function createView(canvas, context, onError, onReady, onSurface) {
         return
       }
       lastPose = now
-      animating = fittings.update(now, fir.leavesMesh.material.uniforms, dayMode)
+      const uniforms = fir.leavesMesh.material.uniforms
+      const rocking = presents.update(now, fir.prior.seed, dayMode, uniforms)
+      animating = fittings.update(now, uniforms, dayMode) || rocking
+      if (
+        presents.group.children.length &&
+        (rocking || wasRocking || (shadowModel !== fir.prior && !effect?.grow))
+      ) {
+        fir.leavesMesh.customDepthMaterial = fir.leavesMesh.material
+        fir.leavesMesh.castShadow = true
+        renderer.shadowMap.needsUpdate = true
+        shadowModel = fir.prior
+      }
+      wasRocking = rocking
       if (animating) schedule()
       const first = !lastHeight
       redraw(true)
@@ -600,6 +641,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
     if (document.hidden) {
       // No offscreen draws. Settle on the first visible frame.
       if (transition) transition.duration = 0
+      presents.reset()
       clearTimeout(resizeTimer)
     } else if (loaded && (transition || pending || fir.prior)) {
       fittings.detail(canvas.clientHeight)
@@ -646,6 +688,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       document.removeEventListener('visibilitychange', visibility)
       plant?.removeEventListener('click', ripple)
       plant?.removeEventListener('fir-cue', reactToScene)
+      presents.dispose()
       fittings.dispose()
       observer.disconnect()
       clearTimeout(resizeTimer)
@@ -656,6 +699,7 @@ export function createView(canvas, context, onError, onReady, onSurface) {
       }
       fir.leavesMesh.material.uniforms?.pineMap?.value?.dispose()
       surfaceTarget?.dispose()
+      sunlight.shadow.dispose()
       renderer.dispose()
       if (!context.isContextLost()) renderer.forceContextLoss()
     },

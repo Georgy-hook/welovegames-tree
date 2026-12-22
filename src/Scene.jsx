@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'lucide-react'
 import TapButton from './TapButton'
 import Tree from './tree/Tree'
+import { Presents } from './tree/Presents'
 import { reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
 import { distance2, MAX_OVERLAP } from './tree/perches'
@@ -388,11 +389,7 @@ function Scene({ ctx }) {
             reveal={() => reveal(0)}
             toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
           />
-          <div className="gifts">
-            <img src={hud('gift')} alt="" />
-            <img src={hud('gift')} alt="" />
-            <img src={hud('gift')} alt="" />
-          </div>
+          <Presents seed={seed} t={t} locked={!!selected || choosing} reveal={reveal} />
           {ornaments}
           {preview && (
             <>

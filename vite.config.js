@@ -31,15 +31,12 @@ export default defineConfig(({ mode }) => {
           // Vite copies public models into the output without adding them to the bundle.
           const files = Object.keys(bundle).filter((name) => /\.(js|css)$/.test(name))
           if (restore && resolve(dir) === output) files.push(...(await restore(files)))
-          for (const name of await readdir(join(dir, 'parade'))) {
-            if (/^[\w.-]+\.glb$/.test(name)) files.push(join('parade', name))
+          for (const folder of ['parade', 'tree']) {
+            for (const name of await readdir(join(dir, folder))) {
+              if (/^[\w.-]+\.glb$/.test(name)) files.push(join(folder, name))
+            }
           }
-          files.push(
-            join('music', 'gramophone.glb'),
-            join('tree', 'baubles.glb'),
-            join('tree', 'baubles-small.glb'),
-            join('tree', 'toppers.glb'),
-          )
+          files.push(join('music', 'gramophone.glb'))
           await Promise.all(
             files.map(async (name) => {
               const path = join(dir, name)

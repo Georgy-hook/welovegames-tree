@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import pine from './pine.webp'
 import { growth } from './growth'
+import { Wrapped } from './Presents'
 import { snowAmount, snowExposure } from './needles'
 import './tree.css'
 
@@ -14,7 +15,7 @@ if (globalThis.WebGL2RenderingContext && !globalThis.navigator?.connection?.save
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
 
-export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0, onPaint }) {
+export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0, onPaint, gifts }) {
   // Shared previews need only the pine asset. Reserve shadow filtering for
   // the full-size fallback when WebGL is unavailable.
   const amount = snowAmount(snow)
@@ -28,6 +29,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   return (
     <>
       <i className="winter-trunk" />
+      {gifts && <Wrapped seed={model.seed} />}
       {boughs.map(({ yaw, pitch, length, needles, origin, tint, id, exposure }) => {
         const x = Math.sin(yaw) * Math.sin(pitch),
           up = Math.cos(pitch)
@@ -83,6 +85,7 @@ function Tree({
   const [delayed, setDelayed] = useState(false)
   const [fallbackReady, setFallbackReady] = useState(false)
   const [view, setView] = useState()
+  const [presents, setPresents] = useState()
   const [ready, setReady] = useState(false)
   const model = useMemo(
     () => supplied ?? growth({ seed, height, color, secondary, species }),
@@ -128,6 +131,7 @@ function Tree({
               setReady(true)
             },
             onSurface,
+            setPresents,
           )
           setView(active)
         }
@@ -157,11 +161,20 @@ function Tree({
     <div
       className="winter-fir"
       data-waiting={(!ready && !fallbackReady) || undefined}
+      data-presents={view === null || presents === false ? 'still' : presents ? 'solid' : undefined}
       aria-hidden="true"
     >
+      {view && presents === false && <Wrapped layer="back" seed={model.seed} />}
       <canvas ref={canvas} hidden={view === null} />
+      {view && presents === false && <Wrapped layer="front" seed={model.seed} />}
       {(view === null || (!ready && delayed)) && (
-        <Silhouette model={model} day={day} snow={snow} onPaint={() => setFallbackReady(true)} />
+        <Silhouette
+          model={model}
+          day={day}
+          snow={snow}
+          gifts={view === null}
+          onPaint={() => setFallbackReady(true)}
+        />
       )}
       {(ready || delayed || view === null) &&
         model.bulbs.map(({ x, y, size, branch }, i) => (

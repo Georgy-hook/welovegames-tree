@@ -68,6 +68,8 @@ uniform vec3 glint;
 uniform vec2 touchPoint;
 uniform bool depthSample;
 uniform vec4 socket;
+uniform vec4 parcels[3];
+uniform vec3 parcelRoll;
 uniform mat4 contactProjection;
 uniform float contactRange;
 varying vec3 contactPoint;
@@ -86,6 +88,29 @@ void main() {
   surface = vec3(above * .75 + .38 * reach + .34 * tint.w, sun * sky, 0.);
   texcoord = uv;
   contactPoint = vec3(0.);
+  // The three lids support the tips just above their footprints. Let the
+  // outer sprays droop in front of the bows instead of cutting a flat hem.
+  if (!depthSample && parcels[0].w > 0. && p.y < 24.) {
+    vec3 world = (modelMatrix * p).xyz;
+    float lift = 0., drape = 0., shadeUnder = 0.;
+    for (int i = 0; i < 3; i++) {
+      vec4 box = parcels[i];
+      vec2 q = (world.xz - box.xz) / box.w;
+      float across = 1. - smoothstep(.34, .82, abs(q.x));
+      float contact = across * (1. - smoothstep(.42, .84, abs(q.y)));
+      float lid = box.y + parcelRoll[i] * q.x * box.w;
+      float lip = lid + .6 - .24 * (world.z - box.z);
+      float press = max(0., lip - world.y);
+      lift = max(lift, press * contact);
+      shadeUnder = max(shadeUnder, contact * (1. - smoothstep(.2, 4., world.y - lip)));
+      float curtain = across * smoothstep(.28, .84, q.y) * (1. - smoothstep(2.1, 3.65, q.y));
+      float tuck = clamp((world.y - lid - 1.2) * .69, -8., 2.2);
+      drape += curtain * tuck * (1. - smoothstep(14., 23., world.y));
+    }
+    p.y += (lift - drape) / modelMatrix[1].y;
+    lightColor *= 1. - .32 * shadeUnder;
+    surface.y *= 1. - .27 * shadeUnder;
+  }
   // Picking drives the socket fit itself. Never feed an already bent
   // leader (or a moving tip during an impact) back into that measurement.
   if (depthSample) {

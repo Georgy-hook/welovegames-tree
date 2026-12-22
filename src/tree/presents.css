@@ -1,0 +1,106 @@
+.present-shadows,
+.present-powder {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.present-shadows {
+  z-index: -1;
+}
+.present-shadows .snow-contact::before {
+  filter: brightness(0.16) saturate(1.8) blur(2px);
+  opacity: 0.53;
+}
+.present-shadows .snow-contact::after {
+  opacity: 0.27;
+  filter: brightness(0.26) saturate(1.6) blur(5px);
+}
+.present-powder {
+  isolation: isolate;
+}
+.present-powder .snow-rim {
+  filter: brightness(0.81);
+}
+.fir-portrait .winter-fir::before {
+  content: '';
+  position: absolute;
+  inset: auto 23% 0;
+  height: 7%;
+  background: url('/art/hollow.webp') center / 100% 100% no-repeat;
+  filter: brightness(0.17) blur(2px);
+  opacity: 0.46;
+  z-index: -1;
+}
+.fir-portrait .winter-fir {
+  isolation: isolate;
+}
+.winter-fir:not([data-presents]) ~ :is(.present-powder, .present-shadows, .present-target) {
+  visibility: hidden;
+}
+.winter-fir[data-presents='still'] .winter-trunk {
+  bottom: 4.55%;
+}
+.winter-fir[data-presents='still'] canvas:not([hidden]) {
+  position: absolute;
+  inset: 0;
+}
+.still-present {
+  position: absolute;
+  aspect-ratio: 1;
+  overflow: hidden;
+  translate: -50% 0;
+  transform-origin: 50% 84.375%;
+  pointer-events: none;
+}
+.still-present img {
+  position: absolute;
+  width: 400%;
+  max-width: none;
+  height: 100%;
+}
+.day .still-present {
+  filter: brightness(1.13);
+}
+.game .plant .present-target {
+  position: absolute;
+  translate: -50% 0;
+  border-radius: 20%;
+  transform: none;
+  padding: 0;
+  pointer-events: auto;
+}
+.game .plant .present-target:focus-visible {
+  outline: 2px solid #fff4bd;
+  outline-offset: 0;
+  box-shadow: 0 0 7px #ffae00;
+}
+/* On small screens extend the two outer targets away from the pile.
+   The front gift keeps the centre. Ornaments are later in paint order. */
+@media (pointer: coarse) {
+  .present-target::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 26px);
+    height: max(100%, 28px);
+    translate: -50% -50%;
+  }
+  .present-target[data-present='0']::before {
+    left: auto;
+    right: 0;
+    translate: 0 -50%;
+  }
+  .present-target[data-present='2']::before {
+    left: 0;
+    translate: 0 -50%;
+  }
+}
+:root[data-motion='off'] .present-target {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .present-target {
+    visibility: hidden;
+  }
+}

@@ -68,6 +68,10 @@ try {
   await page.goto(url)
   await fullTree('my')
   const cap = view.locator('.winter-star')
+  const presents = view.locator('button[data-present]')
+  await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
+  await expect(presents).toHaveCount(3)
+  await expect(presents.first()).toBeHidden()
   await expect(cap).toHaveAttribute('data-solid', 'gold')
   await expect(cap.locator('.topper-art')).toBeHidden()
   await expect(cap).toHaveAttribute('aria-expanded', 'false')
@@ -83,6 +87,7 @@ try {
   await find('.growth').tap()
   await expect(find('.fir-goal progress')).toHaveAttribute('max', '40')
   await expect(find('.fir-portrait .winter-star')).toHaveAttribute('data-solid', 'gold')
+  await expect(find('.fir-portrait .winter-fir')).toHaveAttribute('data-presents', 'solid')
   await expect(snow).toHaveValue('62')
   for (const height of [150, 220, 440, 880, 1760]) {
     await button('Следующая стадия').tap()
@@ -101,6 +106,7 @@ try {
   const initial = await plant.boundingBox()
   await find('.hourly').tap()
   await button('Повесить на ёлку').tap()
+  await expect(presents).toHaveCount(0)
   await find('.shape-toggle').tap()
   await expect(find('.shape-picker button')).toHaveCount(7)
   await press('Escape')
@@ -336,6 +342,21 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   // Wait for the media query event to reach React before dispatching pointerenter.
   await expect(find('html')).toHaveAttribute('data-motion', 'on')
+  // Verify the actual WebGL angles. A tap should move the selected box
+  // and its supporting sprays, settle completely and leave rewards alone.
+  const beforeGifts = store.me(id).giftAt
+  await presents.nth(1).tap()
+  await expect(presents.nth(1)).toHaveAttribute('data-rocking', '')
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.firFrames.parcelRoll.some(([l, c, r]) => l === 0 && Math.abs(c) > 0.02 && r === 0),
+      ),
+    )
+    .toBe(true)
+  await expect(view.locator('[data-rocking]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.firFrames.parcelRoll.at(-1))).toEqual([0, 0, 0])
+  expect(store.me(id).giftAt).toBe(beforeGifts)
   await cap.click()
   await page.evaluate(() => (window.firFrames.socket.length = 0))
   await press('ArrowRight')
@@ -353,6 +374,11 @@ try {
   await expect(canvas).toBeVisible()
   await canvas.evaluate((el) => el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
   await expect(find('.view .winter-trunk')).toBeVisible()
+  await expect(view.locator('.still-present img')).toHaveCount(3)
+  await presents.first().focus()
+  await press('Enter')
+  await expect(presents.first()).toHaveAttribute('data-rocking', '')
+  await expect(view.locator('[data-rocking]')).toHaveCount(0)
   await expect(toy).not.toHaveAttribute('data-solid')
   await expect(toy.locator('.bauble-glass')).toBeVisible()
   await expect(cap.locator('.topper-art')).toBeVisible()
@@ -365,6 +391,14 @@ try {
   await fullTree('my')
   await expect(canvas).toBeVisible()
   await expect(cap.locator('.topper-art')).toBeVisible()
+  await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'still')
+  await expect
+    .poll(() =>
+      view
+        .locator('.still-present img')
+        .evaluateAll((images) => images.filter((img) => img.naturalWidth === 768).length),
+    )
+    .toBe(3)
   await expect(toy.locator('.bauble-glass')).toBeVisible()
   await cap.click()
   await expect(cap).toHaveAttribute('aria-expanded', 'true')
