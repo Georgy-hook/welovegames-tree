@@ -498,7 +498,7 @@ export default function App() {
             onClick={() => open('games')}
             title={t('Заработать монеты', 'Earn coins')}
           >
-            <Coins value={balance} animated />
+            <Coins value={balance} />
             <Plus size={19} />
           </button>
           <ShopButton ctx={ctx} preload={Shop.preload} />

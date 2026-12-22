@@ -98,7 +98,8 @@ html[data-motion='off'] .game *::after {
     max-width: 5.2vmin;
     opacity: 0;
   }
-  .game:has(> .shade) :is(.winter-bulb, .hourly.ready > img, .music-radio > img, .shop-reward-badge) {
+  .game:has(> .shade)
+    :is(.winter-bulb, .hourly.ready .flip-parts img, .music-radio > img, .shop-reward-badge) {
     animation-play-state: paused;
   }
 
@@ -107,7 +108,6 @@ html[data-motion='off'] .game *::after {
   .top .tree-tabs,
   .top .market img,
   .top .userbar .portrait,
-  .top .purse .coins img,
   .game > .date {
     animation: unpack 410ms ease-out 55ms backwards;
   }
@@ -115,26 +115,29 @@ html[data-motion='off'] .game *::after {
     animation-delay: 10ms;
   }
   .top .purse .coins img {
-    animation-delay: 115ms;
+    /* Keep the entrance in the list so a pointer exit can't replay it. */
+    animation:
+      unpack 410ms ease-out 115ms backwards,
+      var(--coin-turn, none);
   }
   .top .userbar .portrait {
     animation-delay: 155ms;
   }
-  .game > .rail .shortcut img,
+  .game > .rail .shortcut > :is(img, .flip-parts),
   .game > .hourly,
   .game > .chat-button,
   .game > .actions > .gamebtn {
-    animation: winter-lift 440ms cubic-bezier(0.15, 0.83, 0.26, 1) var(--lift-delay, 70ms) backwards;
+    animation: winter-lift 290ms cubic-bezier(0.15, 0.83, 0.26, 1) var(--lift-delay, 60ms) backwards;
   }
-  .rail .shortcut:nth-child(2) img {
-    --lift-delay: 125ms;
+  .rail .shortcut:nth-child(2) {
+    --lift-delay: 100ms;
   }
-  .rail .shortcut:nth-child(3) img,
+  .rail .shortcut:nth-child(3),
   .game > .hourly {
-    --lift-delay: 180ms;
+    --lift-delay: 130ms;
   }
   .game > .chat-button {
-    --lift-delay: 235ms;
+    --lift-delay: 155ms;
   }
   .game > .actions > .azure {
     --lift-delay: 130ms;
@@ -214,29 +217,40 @@ html[data-motion='off'] .game *::after {
   .dialog > header .close > img {
     animation: winter-turn 330ms ease-out 85ms backwards;
   }
-  .menu-layout > .menulist button > img,
+  .menu-layout > .menulist button > img {
+    animation: menu-reveal 190ms cubic-bezier(0.18, 0.86, 0.27, 1) var(--menu-wait, 35ms) backwards;
+  }
   .reading h3,
   .share-feedback,
   .reading > p {
     animation: menu-reveal 300ms cubic-bezier(0.18, 0.86, 0.27, 1) var(--menu-wait, 80ms) backwards;
   }
   .menu-layout > .menulist button:nth-of-type(2) {
-    --menu-wait: 105ms;
+    --menu-wait: 50ms;
   }
-  .menu-layout > .menulist button:nth-of-type(3),
+  .menu-layout > .menulist button:nth-of-type(3) {
+    --menu-wait: 65ms;
+  }
+  .menu-layout > .menulist button:nth-of-type(4) {
+    --menu-wait: 80ms;
+  }
+  .menu-layout > .menulist button:nth-of-type(5) {
+    --menu-wait: 95ms;
+  }
+  .menu-layout > .menulist button:nth-of-type(6) {
+    --menu-wait: 110ms;
+  }
+  .menu-layout > .menulist button:nth-of-type(7) {
+    --menu-wait: 125ms;
+  }
   .reading h3:nth-of-type(2) {
     --menu-wait: 130ms;
   }
-  .menu-layout > .menulist button:nth-of-type(4),
   .reading h3:nth-of-type(3) {
     --menu-wait: 155ms;
   }
-  .menu-layout > .menulist button:nth-of-type(5),
   .reading h3:nth-of-type(4) {
     --menu-wait: 180ms;
-  }
-  .menu-layout > .menulist button:nth-of-type(6) {
-    --menu-wait: 205ms;
   }
   .dialog .share-tree:has(+ .share-feedback) > svg {
     animation: winter-turn 390ms ease-out;
@@ -333,6 +347,14 @@ html[data-motion='off'] .game *::after {
   }
   .dialog .menulist button:hover > svg {
     transform: translateX(3px);
+  }
+  .game .top .purse:hover .coins img {
+    --coin-turn: coin-roll 490ms ease-out;
+  }
+  @keyframes coin-roll {
+    to {
+      transform: rotateY(360deg);
+    }
   }
 }
 

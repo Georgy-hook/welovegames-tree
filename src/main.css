@@ -409,8 +409,9 @@ small {
 .shortcut img {
   width: clamp(56px, 8.2dvh, 92px);
   height: auto;
+}
+.shortcut > :is(img, .flip-parts) {
   filter: drop-shadow(0 3px 0 #192251bf) drop-shadow(0 4px 8px #11173aa8);
-  transition: transform 0.23s;
 }
 .shortcut span {
   font-size: 15px;

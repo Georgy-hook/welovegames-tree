@@ -424,7 +424,7 @@ export function Shop({ ctx, initial }) {
                 onClick={(event) => event.detail <= 1 && buy(entry)}
                 aria-label={t('Купить ', 'Buy ') + entry.name + ' · ' + entry.price}
               >
-                <Coins value={entry.price} animated />
+                <Coins value={entry.price} />
               </button>
             </div>
           ))}

@@ -5,48 +5,84 @@
   inherits: false;
   initial-value: 0;
 }
-@property --peek {
-  syntax: '<integer>';
+@property --gift-peek {
+  syntax: '<percentage>';
   inherits: false;
-  initial-value: 0;
+  initial-value: 0%;
 }
 
-.game img[data-flip] {
+/* The drawings change in whole cells. A separate transition carries the
+   movement between drawings and can reverse immediately on a short hover. */
+.game [data-flip] {
   --frame-fit: 1.055;
   --frame-anchor: 50%;
-  --frames: 4;
-  --timing: 325ms;
-  aspect-ratio: 1;
-  object-fit: cover;
-  object-position: calc(25% * var(--icon-frame, 0)) 50%;
-  overflow: clip;
+  --icon-active: 0;
+  --icon-settle: calc(130ms + 60ms * var(--icon-active));
+  --icon-ease: cubic-bezier(0.25, 0.53, 0.35, 1.26);
   flex: none;
   pointer-events: none;
-  scale: calc(var(--frame-fit) * var(--pop, 1));
+  scale: calc(var(--frame-fit) * (1 + var(--icon-boost, 0.06) * var(--icon-active)));
   transform-origin: 50% var(--frame-anchor);
 }
+.game img[data-flip],
+.flip-parts img {
+  aspect-ratio: 1;
+  object-fit: cover;
+  overflow: clip;
+}
+.game img[data-flip] {
+  --icon-frame: calc(var(--frames, 4) * var(--icon-active));
+  object-position: calc(25% * var(--icon-frame, 0)) 50%;
+}
 
-.game img:is([data-flip='games'], [data-flip='cup'], [data-flip='bag'], [data-flip='gift']) {
+/* Cut through the transparent gap in the open pose. Only the hat/lid
+   moves relative to its base. No extra texture, ghosting or redraw. */
+.flip-parts {
+  display: block;
+  position: relative;
+}
+.flip-parts img {
+  display: block;
+  object-position: 100% 50%;
+  clip-path: inset(var(--split) 0 0);
+}
+.flip-parts img + img {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 0 calc(100% - var(--split)));
+  transform-origin: 50% var(--split);
+  translate: calc(var(--seat-x) * (1 - var(--icon-active)))
+    calc(var(--seat-y) * (1 - var(--icon-active)));
+  rotate: calc(var(--tip) * var(--icon-active));
+}
+.game [data-flip='games'] {
+  --split: 40%;
+  --seat-x: 2%;
+  --seat-y: 19%;
+  --tip: -7deg;
   --frame-fit: 1.16;
   --frame-anchor: 99%;
-  --timing: 370ms;
+}
+.game [data-flip='gift'] {
+  --split: 43%;
+  --seat-x: 0%;
+  --seat-y: 26.5%;
+  --tip: 4deg;
+  --frame-fit: 1.26;
+  --frame-anchor: 99%;
 }
 .game img[data-flip='bag'] {
   --frame-fit: 1.1;
-}
-.game img[data-flip='gift'] {
-  --frame-fit: 1.26;
-  --timing: 390ms;
-  object-position: calc(25% * max(var(--icon-frame, 0), var(--peek, 0))) 50%;
+  --frame-anchor: 99%;
 }
 .game img[data-flip='cup'] {
   --frame-fit: 1.17;
+  --frame-anchor: 99%;
 }
 .game img[data-flip='chat'] {
   --frame-fit: 1.11;
-  --timing: 290ms;
 }
-.game img:is([data-flip='lab'], [data-flip='book'], [data-flip='coin']) {
+.game img:is([data-flip='lab'], [data-flip='book']) {
   --frame-fit: 1.15;
   --frame-anchor: 97%;
 }
@@ -59,7 +95,7 @@
 /* Finish the frost flourish on the familiar close symbol. */
 .game img[data-flip='close'] {
   --frames: 8;
-  --timing: 630ms;
+  --timing: 240ms;
   object-position: calc(25% * min(var(--icon-frame, 0), 8 - var(--icon-frame, 0))) 50%;
 }
 .game img[data-flip='radio'] {
@@ -78,36 +114,48 @@
   height: auto;
 }
 @media (max-height: 560px), (min-width: 541px) and (max-width: 740px) {
-  .game .rail .shortcut img[data-flip] {
+  .game .rail .shortcut [data-flip] {
     --frame-fit: 1.055;
   }
 }
-@media (max-height: 455px) and (max-width: 540px) {
-  .game .hourly img[data-flip] {
-    --frame-fit: 1.08;
+/* The next label is only a few pixels above the lifted star in landscape.
+   In portrait, the lid must clear the speech bubble above the gift. */
+@media (max-height: 455px) {
+  .game .rail .shortcut [data-flip] {
+    --frame-fit: 1;
+    --icon-boost: 0.025;
+    --rail-lift: 0px;
+  }
+}
+@media (max-width: 540px), (max-height: 650px) {
+  .game .hourly [data-flip] {
+    --frame-fit: 1.15;
+    --icon-boost: 0.035;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The reminder can lift the lid a fraction but never overrule a hover. */
-  .game .hourly.ready > img[data-flip] {
+  /* Fade the reminder out of the lid's travel if the player catches it
+     already lifting. There is no jump back to the closed position. */
+  .game .hourly.ready > .flip-parts img + img {
+    --gift-peek: calc(-10% * (1 - var(--icon-active)));
     animation: gift-peek 9s ease-in-out 2.4s infinite;
   }
   @keyframes gift-peek {
     0%,
-    9%,
+    5%,
     100% {
-      --peek: 0;
+      transform: none;
     }
-    4% {
-      --peek: 2;
+    2% {
+      transform: translateY(var(--gift-peek));
     }
   }
   .menu-preferences .language-name span {
     display: inline-block;
   }
   .menu-preferences button:is(:focus-visible, :active) .language-name span {
-    animation: say-hello 335ms ease-in-out calc(var(--letter) * 32ms);
+    animation: say-hello 210ms ease-in-out calc(var(--letter) * 16ms);
   }
   @keyframes say-hello {
     36% {
@@ -118,7 +166,7 @@
     }
   }
   .menu-meta a:is(:focus-visible, :hover) svg:last-child {
-    animation: open-repository 490ms ease-out;
+    animation: open-repository 240ms ease-out;
   }
   @keyframes open-repository {
     33% {
@@ -133,32 +181,48 @@
       opacity: 0;
     }
   }
-  html:not([data-motion='off']) .game img[data-flip] {
+  html:not([data-motion='off']) .game [data-flip] {
     transition:
-      --icon-frame 265ms ease-in-out,
-      scale 215ms ease-out;
+      --icon-frame var(--timing, 120ms) linear,
+      scale var(--icon-settle) var(--icon-ease),
+      translate var(--icon-settle) var(--icon-ease),
+      rotate var(--icon-settle) var(--icon-ease);
+  }
+  .flip-parts img + img {
+    transition:
+      translate var(--icon-settle) var(--icon-ease),
+      rotate var(--icon-settle) var(--icon-ease),
+      --gift-peek var(--icon-settle) ease-out;
+  }
+  /* Leave the label, count and the entire hit area where they are. */
+  .game .rail .shortcut [data-flip] {
+    translate: 0 calc(-1 * var(--icon-active) * var(--rail-lift, min(6%, 4px)));
+    rotate: calc(4deg * var(--icon-active));
   }
   html:not([data-motion='off'])
     .game
-    :is(button:enabled:focus-visible, .search-toys:focus-within, .product:has(:focus-visible))
-    img[data-flip] {
-    --icon-frame: var(--frames);
-    --pop: 1.045;
-    transition-duration: var(--timing), 330ms;
+    :is(
+      [data-icon-press],
+      button:enabled:not([aria-disabled='true']):focus-visible,
+      .search-toys:focus-within,
+      .product:has(> button:enabled:not([aria-disabled='true']):focus-visible)
+    )
+    [data-flip] {
+    --icon-active: 1;
   }
   @media (hover: hover) {
     .menu-preferences button:hover .language-name span {
-      animation: say-hello 335ms ease-in-out calc(var(--letter) * 32ms);
+      animation: say-hello 210ms ease-in-out calc(var(--letter) * 16ms);
     }
     html:not([data-motion='off'])
       .game
-      :is(button:enabled:not([aria-disabled='true']), .search-toys, .product):hover
-      img[data-flip] {
-      --icon-frame: var(--frames);
-      --pop: 1.045;
-      transition:
-        --icon-frame var(--timing) cubic-bezier(0.28, 0.1, 0.34, 1),
-        scale 390ms cubic-bezier(0.3, 1.7, 0.4, 1);
+      :is(
+        button:enabled:not([aria-disabled='true']),
+        .search-toys,
+        .product:has(> button:enabled:not([aria-disabled='true']))
+      ):hover
+      [data-flip] {
+      --icon-active: 1;
     }
   }
 }

@@ -82,16 +82,16 @@
   clip-path: inset(0 calc(100% - var(--song-open, 0) * 100%) 0 0);
   transition:
     left 230ms ease-out,
-    clip-path 340ms cubic-bezier(0.2, 0.84, 0.25, 1),
-    opacity 190ms,
-    visibility 230ms;
+    clip-path 210ms cubic-bezier(0.2, 0.84, 0.25, 1),
+    opacity 140ms,
+    visibility 180ms;
 }
 .soundtrack .music-title > span {
   translate: calc(var(--song-open, 0) * 9px - 9px) 0;
   opacity: var(--song-open, 0);
   transition:
-    translate 260ms ease-out 65ms,
-    opacity 165ms 65ms;
+    translate 170ms ease-out 30ms,
+    opacity 125ms 30ms;
 }
 /* Both input modes share reveal timing. Touch never latches a hover. */
 .soundtrack:has(> button:focus-visible):not(:has(dialog)) .music-title {
@@ -526,7 +526,7 @@
   .music-radio > img:last-child,
   .music-next img,
   .music-song .music-current {
-    animation: dial-click 360ms ease-out;
+    animation: dial-click 200ms ease-out;
   }
   .music-song[aria-current] > img:first-child {
     animation: sleeve-land 390ms ease-out;
@@ -544,11 +544,11 @@
       scale: 1.08;
     }
     .music-toggle:hover .music-radio {
-      animation: radio-tune 550ms ease-out;
+      animation: radio-tune 245ms ease-out;
     }
-    :is(.music-controls button, .music-library, .music-next):hover img {
-      animation: dial-lift 460ms ease-out both;
-    }
+  }
+  :is(.music-controls button, .music-library, .music-next) img[data-flip] {
+    translate: 0 calc(-2px * var(--icon-active));
   }
   /* The beat uses the image transform only. Frame selection stays
      independent, so a pointer can tune the radio during playback. */
@@ -607,20 +607,6 @@
   80% {
     scale: 0.97;
     rotate: -2deg;
-  }
-}
-@keyframes dial-lift {
-  25% {
-    translate: 0 1px;
-    scale: 0.96;
-  }
-  62% {
-    translate: 0 -3px;
-    scale: 1.08;
-  }
-  100% {
-    translate: 0 -1px;
-    scale: 1.04;
   }
 }
 @keyframes sleeve-land {

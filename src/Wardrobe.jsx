@@ -7,10 +7,10 @@ export function Pic({ name }) {
   if (name.startsWith('top-')) return <img alt="" className="ui-icon" src={art(name)} />
   return <FlipIcon name={name === 'play' ? 'earn' : name} src={art(name)} className="ui-icon" />
 }
-export function Coins({ value, animated = false }) {
+export function Coins({ value }) {
   return (
     <span className="coins">
-      {animated ? <FlipIcon name="coin" src={hud('coin')} /> : <img src={hud('coin')} alt="" />}
+      <img src={hud('coin')} alt="" />
       {value}
     </span>
   )
