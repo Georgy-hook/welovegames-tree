@@ -32,13 +32,14 @@ try {
     [1920, 1080, 'en', 'night'],
   ]) {
     const phone = width < 600
+    const gameUrl = phone ? url : url.replace('127.0.0.1', 'localhost')
     const p = await browser.newPage({ viewport: { width, height }, isMobile: phone, hasTouch: phone })
     p.setDefaultTimeout(5000)
     p.on('pageerror', (e) => errors.push(e.message))
     const blocked = []
     await p.route('**/*', (r) => {
       const target = new URL(r.request().url())
-      if (target.origin === url && target.pathname !== '/guide/3.gif') return r.continue()
+      if (target.origin === gameUrl && target.pathname !== '/guide/3.gif') return r.continue()
       blocked.push(target.href)
       return r.abort()
     })
@@ -51,7 +52,7 @@ try {
       },
       [lang, theme],
     )
-    await p.goto(url)
+    await p.goto(gameUrl)
     const get = (css) => p.locator(css)
     const click = (css) => get(css).first().click()
     await click('.identity .square')
@@ -113,25 +114,44 @@ try {
     await expect(get('.chat-msg.mine').last()).toContainText('🎄'.repeat(200))
     await expect(field).toHaveValue('')
     await field.fill('Saved draft')
+    const requests = () => blocked.filter((x) => x.startsWith('https://www.twitch.tv/embed/')).length
+    expect(requests()).toBe(0)
     await click('.chat-body .switch button:last-child')
     await expect(get('.twitch-chat')).toHaveAttribute(
       'src',
-      'https://www.twitch.tv/embed/welovegames/chat?parent=127.0.0.1' +
+      'https://www.twitch.tv/embed/welovegames/chat?parent=' +
+        new URL(gameUrl).hostname +
         (theme === 'day' ? '' : '&darkpopout'),
     )
+    await expect.poll(requests).toBe(1)
+    const fallback = get('.twitch-tools a')
+    await expect(fallback).toHaveAttribute(
+      'href',
+      'https://www.twitch.tv/popout/welovegames/chat' + (theme === 'day' ? '' : '?darkpopout'),
+    )
+    await expect(fallback).toHaveAttribute('target', '_blank')
+    await expect(fallback).toHaveAttribute('rel', 'noreferrer')
+    await expect(fallback).toContainText(
+      lang === 'ru' ? 'войдите на Twitch отдельно' : 'Sign in separately on Twitch',
+    )
+    await expect(fallback).toBeInViewport({ ratio: 1 })
+    await expect(get('iframe.twitch-chat')).toBeInViewport({ ratio: 1 })
+    await fit()
     await click('.twitch-tools button')
-    await expect
-      .poll(() => blocked.filter((x) => x.startsWith('https://www.twitch.tv/embed/')).length)
-      .toBeGreaterThanOrEqual(2)
+    await expect.poll(requests).toBe(2)
     if (width === 320) {
       await post('Unread')
       await expect(get('.chat-dot')).toBeVisible()
       await p.context().setOffline(true)
       await expect(get('.twitch-offline')).toBeVisible()
+      await expect(get('.twitch-tools button')).toBeDisabled()
+      await expect(get('iframe.twitch-chat')).toHaveCount(0)
       await p.context().setOffline(false)
       await expect(get('iframe.twitch-chat')).toBeVisible()
+      await expect.poll(requests).toBe(3)
     }
     await click('.chat-body .switch button:first-child')
+    await expect(get('iframe.twitch-chat')).toHaveCount(0)
     await expect(field).toHaveValue('Saved draft')
     const log = get('.chat-log')
     await expect

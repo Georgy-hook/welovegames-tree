@@ -456,11 +456,15 @@ export function createStore(
       }
       if (twitch) {
         check(twitch.id && twitch.name)
-        if (!p.twitch && !p.registered) {
-          if (!sql('SELECT id FROM players WHERE nickname=?').get(twitch.name.toLowerCase()))
-            p.name = twitch.name
-          if (!p.avatar) p.avatar = twitch.avatar || ''
-        }
+        if (
+          !p.twitch &&
+          !p.registered &&
+          !sql('SELECT id FROM players WHERE nickname=?').get(twitch.name.toLowerCase())
+        )
+          p.name = twitch.name
+        // Keep uploaded portraits and remember an explicit removal on later logins.
+        if ((!p.twitch && !p.avatar) || p.avatar?.startsWith('https://static-cdn.jtvnw.net/'))
+          p.avatar = twitch.avatar || ''
         p.twitch = p.registered = true
         p.twitchName = twitch.name
         sql('UPDATE players SET twitchId=? WHERE id=?').run(String(twitch.id), p.id)

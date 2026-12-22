@@ -24,7 +24,7 @@ function configure(t) {
   }
 }
 
-async function start(t, callbacks = {}) {
+async function start(t, callbacks = {}, view = '') {
   configure(t)
   const app = express()
   const users = []
@@ -43,7 +43,7 @@ async function start(t, callbacks = {}) {
   t.after(() => srv.close())
   const get = (path, cookie = '') =>
     http('http://127.0.0.1:' + srv.address().port + path, { redirect: 'manual', headers: { cookie } })
-  const begin = await get('/auth/twitch')
+  const begin = await get('/auth/twitch' + view)
   const target = new URL(begin.headers.get('location'))
   assert.equal(target.origin + target.pathname, 'https://id.twitch.tv/oauth2/authorize')
   assert.equal(target.searchParams.get('redirect_uri'), redirect)
@@ -122,6 +122,24 @@ test('mismatched token owner cannot sign in', async (t) => {
   )
   assert.equal((await callback()).headers.get('location'), '/?twitch=error')
   assert.deepEqual(users, [])
+})
+
+test('OAuth restores only local tree views and never sends them to Twitch', async (t) => {
+  const id = '0177eeb5-e95c-40ee-b410-c48bd2d958bd'
+  const stream = await start(t, {}, '?stream=1&next=https://example.com')
+  const visit = await start(t, {}, '?tree=' + id)
+  const invalid = await start(t, {}, '?tree=//example.com&stream=2')
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/token')) return Response.json({ access_token: 'access' })
+    if (url.endsWith('/validate')) return Response.json({ client_id: 'game', user_id: '42', scopes: [] })
+    return Response.json({ data: [{ id: '42', display_name: 'Fox' }] })
+  })
+  assert.equal((await stream.callback()).headers.get('location'), '/?stream=1')
+  assert.equal(
+    (await visit.callback('error=access_denied')).headers.get('location'),
+    '/?tree=' + id + '&twitch=cancelled',
+  )
+  assert.equal((await invalid.callback()).headers.get('location'), '/')
 })
 
 test('catalog survives API failure and respects disabled mode', async (t) => {

@@ -179,11 +179,19 @@ function TwitchChat({ t, day }) {
       <div className="spread twitch-tools">
         <a
           className="textbtn"
-          href="https://www.twitch.tv/popout/welovegames/chat"
+          href={'https://www.twitch.tv/popout/welovegames/chat' + (day ? '' : '?darkpopout')}
           target="_blank"
           rel="noreferrer"
         >
-          {t('Открыть на Twitch', 'Open on Twitch')} <ExternalLink size={16} />
+          <span>
+            {t('Открыть чат WELOVEGAMES', 'Open WELOVEGAMES chat')} <ExternalLink size={15} />
+          </span>
+          <small>
+            {t(
+              'Чтобы писать, войдите на Twitch отдельно.',
+              'Sign in separately on Twitch to send messages.',
+            )}
+          </small>
         </a>
         <button
           className="textbtn"

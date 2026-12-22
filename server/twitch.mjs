@@ -9,7 +9,8 @@ const nonce = () => randomBytes(32).toString('hex')
 
 function credentials() {
   const { TWITCH_CLIENT_ID: client_id, TWITCH_CLIENT_SECRET: client_secret } = process.env
-  if (client_id?.trim() && client_secret?.trim()) return { client_id, client_secret }
+  if (client_id?.trim() && client_secret?.trim())
+    return { client_id: client_id.trim(), client_secret: client_secret.trim() }
 }
 
 function redirectUri() {
@@ -21,6 +22,13 @@ function redirectUri() {
   } catch {
     // Missing or malformed callback disables OAuth without disabling guest play.
   }
+}
+
+// Carry only the in-game view across OAuth. Never redirect to a caller-supplied URL.
+function gameView({ stream, tree }) {
+  if (typeof tree === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(tree))
+    return '?tree=' + tree.toLowerCase()
+  return stream === '1' ? '?stream=1' : ''
 }
 
 async function request(url, options, signal = AbortSignal.timeout(6000)) {
@@ -129,7 +137,12 @@ export function setupTwitch(
     if (pending.size >= 4096) return res.sendStatus(429)
     const state = nonce()
     const browser = nonce()
-    pending.set(state, { browser, player: sessionId(req), expires: now + stateLifetime })
+    pending.set(state, {
+      browser,
+      player: sessionId(req),
+      expires: now + stateLifetime,
+      view: gameView(req.query),
+    })
     res.cookie(cookie, browser, { ...options, maxAge: stateLifetime })
     const params = new URLSearchParams({
       client_id: client.client_id,
@@ -150,7 +163,9 @@ export function setupTwitch(
       return res.redirect('/?twitch=error')
     pending.delete(state)
     res.clearCookie(cookie, options)
-    if (error === 'access_denied') return res.redirect('/?twitch=cancelled')
+    const home = '/' + flow.view
+    const feedback = home + (flow.view ? '&' : '?') + 'twitch='
+    if (error === 'access_denied') return res.redirect(feedback + 'cancelled')
     if (
       flow.player !== sessionId(req) ||
       error ||
@@ -158,19 +173,19 @@ export function setupTwitch(
       !code ||
       code.length > 1024
     )
-      return res.redirect('/?twitch=error')
+      return res.redirect(feedback + 'error')
     try {
       const access = await token({ ...client, grant_type: 'authorization_code', redirect_uri, code })
       const user = await profile(client.client_id, access)
       // A logout or switch in another tab must not bind Twitch to a different guest.
       if (flow.player !== sessionId(req) || flow.expires <= Date.now() || signal?.aborted)
-        return res.redirect('/?twitch=error')
+        return res.redirect(feedback + 'error')
       login(req, res, user)
       verifyLater?.(user.id, access)
     } catch {
-      return res.redirect('/?twitch=error')
+      return res.redirect(feedback + 'error')
     }
-    res.redirect('/')
+    res.redirect(home)
   })
   return true
 }
@@ -204,15 +219,15 @@ const winter = [
 ]
 const prices = { common: 36, rare: 70, epic: 120, legendary: 180 }
 
-function ornament(name, id, rarity, animated = false) {
+function ornament(name, id, rarity, animated = false, variant = 'light/3.0') {
   const base = cdn + '/emoticons/v2/' + id
-  const staticImage = base + '/static/light/3.0'
+  const staticImage = base + '/static/' + variant
   return {
     key: (animated ? 'twitch_anim_' : 'twitch_') + id,
     name,
     rarity,
     price: prices[rarity],
-    image: animated ? base + '/animated/light/3.0' : staticImage,
+    image: animated ? base + '/animated/' + variant : staticImage,
     ...(animated && { animated, staticImage }),
   }
 }
@@ -220,9 +235,9 @@ function ornament(name, id, rarity, animated = false) {
 export async function twitchCatalog({ offline = false } = {}) {
   if (process.env.TWITCH_EMOTES === '0') return []
   const items = new Map()
-  function add(name, id, rarity, animated) {
-    const item = ornament(name, id, rarity, animated)
-    if (!items.has(item.key)) items.set(item.key, item)
+  function add(name, id, rarity, animated, variant) {
+    const item = ornament(name, id, rarity, animated, variant)
+    items.set(item.key, item)
   }
   for (const [name, id, rarity, animatedRarity] of winter) {
     add(name, id, rarity)
@@ -237,7 +252,10 @@ export async function twitchCatalog({ offline = false } = {}) {
       const get = (path) => api('/chat/emotes' + path, client.client_id, access, signal)
       const results = await Promise.allSettled([get('?broadcaster_id=30814134'), get('/global')])
       results.forEach(({ value }, index) => {
-        if (!Array.isArray(value?.data)) return
+        if (!Array.isArray(value?.data)) {
+          console.warn(`Twitch ${index === 0 ? 'channel' : 'global'} emotes unavailable at startup.`)
+          return
+        }
         let remaining = index === 0 ? 32 : 12
         let animations = index === 0 ? 8 : 4
         // Prefer emotes that support both formats within the catalog limit.
@@ -249,21 +267,26 @@ export async function twitchCatalog({ offline = false } = {}) {
             continue
           if (typeof name !== 'string' || !/^[a-zA-Z0-9_]{1,32}$/.test(name)) continue
           if (!Array.isArray(emote.format) || !emote.format.includes('static')) continue
-          if (!items.has('twitch_' + id)) {
-            if (!remaining) continue
-            add(name, id, index === 0 ? 'rare' : 'common')
-            remaining--
-          }
+          const { theme_mode: themes = ['light'], scale: scales = ['3.0'] } = emote
+          if (!Array.isArray(themes) || !Array.isArray(scales)) continue
+          const theme = ['light', 'dark'].find((v) => themes.includes(v))
+          const scale = ['3.0', '2.0', '1.0'].find((v) => scales.includes(v))
+          if (!theme || !scale) continue
+          const variant = theme + '/' + scale
+
+          // Refresh bundled URLs without spending a slot or changing names and rarity.
           const still = items.get('twitch_' + id)
-          if (
-            animations &&
-            still.rarity !== 'legendary' &&
-            hasGif(emote) &&
-            !items.has('twitch_anim_' + id)
-          ) {
-            add(still.name, id, still.rarity === 'epic' ? 'legendary' : 'epic', true)
-            animations--
-          }
+          if (!still && !remaining) continue
+          const rarity = still?.rarity ?? (index === 0 ? 'rare' : 'common')
+          add(still?.name ?? name, id, rarity, false, variant)
+          if (!still) remaining--
+
+          if (!hasGif(emote) || rarity === 'legendary') continue
+          const gif = items.get('twitch_anim_' + id)
+          if (!gif && !animations) continue
+          const gifRarity = gif?.rarity ?? (rarity === 'epic' ? 'legendary' : 'epic')
+          add(still?.name ?? name, id, gifRarity, true, variant)
+          if (!gif) animations--
         }
       })
     } catch {

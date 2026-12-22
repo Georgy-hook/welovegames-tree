@@ -141,6 +141,27 @@ test('legacy guest migrates without losing photo, purchases survive restart and 
   assert.equal(s.player(id).avatar, before.avatar)
 })
 
+test('Twitch supplies a missing photo and refreshes it without undoing a player choice', (t) => {
+  const s = createStore(':memory:')
+  t.after(() => s.close())
+  const { id, token } = s.login().result
+  const user = { id: '123', name: 'TwitchFox', avatar: 'https://static-cdn.jtvnw.net/fox.png' }
+  s.act(id, { type: 'profile', name: 'Лисёнок' })
+  s.login(token, user)
+  assert.equal(s.me(id).name, 'Лисёнок')
+  assert.equal(s.me(id).avatar, user.avatar)
+  const updated = { ...user, avatar: 'https://static-cdn.jtvnw.net/winter.png' }
+  s.login(null, updated)
+  assert.equal(s.me(id).avatar, updated.avatar)
+  s.act(id, { type: 'profile', avatar: '' })
+  s.login(null, user)
+  assert.equal(s.me(id).avatar, '')
+  s.act(id, { type: 'profile', avatar: 'upload' }, Buffer.from('local'))
+  const upload = s.me(id).avatar
+  s.login(null, updated)
+  assert.equal(s.me(id).avatar, upload)
+})
+
 test(
   'two tabs serialize profile uploads and only pay once, hidden photo stays accessible to its owner',
   { timeout: 10000 },

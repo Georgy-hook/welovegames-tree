@@ -96,6 +96,24 @@
   min-height: 44px;
   justify-content: center;
 }
+.chat-body .twitch-tools a.textbtn {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-decoration: none;
+  line-height: 1.25;
+  font-size: 14px;
+}
+.twitch-tools a svg {
+  vertical-align: middle;
+}
+.twitch-tools a small {
+  font-size: 13px;
+  font-weight: 700;
+}
+.twitch-tools a:is(:hover, :focus-visible) span {
+  text-decoration: underline;
+}
 .chat-body .twitch-offline {
   background: var(--tile);
   padding: 12px;

@@ -5,7 +5,8 @@ import { IdentityCard } from './Identity'
 import PhotoCrop from './PhotoCrop'
 
 export function Profile({ ctx, draft }) {
-  const { me, t, open, notify, act, twitchEnabled } = ctx
+  const { me, t, open, notify, act, twitchEnabled, shared, guest } = ctx
+  const view = guest ? '?tree=' + encodeURIComponent(guest.id) : shared ? '?stream=1' : ''
   // Only keep locally edited fields. Otherwise another tab may have supplied a newer name.
   const [nameDraft, edit] = useState(draft?.name)
   const savedName = me.registered ? me.name : ''
@@ -146,9 +147,17 @@ export function Profile({ ctx, draft }) {
             )}
           </small>
           {twitchEnabled ? (
-            <a className="btn twitch" href="/auth/twitch">
-              {t('Войти через Twitch', 'Sign in with Twitch')}
-            </a>
+            <>
+              <a className="btn twitch" href={'/auth/twitch' + view}>
+                {t('Войти через Twitch', 'Sign in with Twitch')}
+              </a>
+              <small>
+                {t(
+                  'Игра получит ваш ID, ник и аватар Twitch. Вход в чат отдельный.',
+                  'The game uses your Twitch ID, display name and avatar. Chat has its own sign-in.',
+                )}
+              </small>
+            </>
           ) : (
             <small>
               {t('Вход через Twitch пока не настроен.', 'Twitch sign-in hasn’t been set up yet.')}
