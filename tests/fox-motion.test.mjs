@@ -18,21 +18,25 @@ const phone = {
 function project(id, p, layout = desktop) {
   const scene = scenes.find((entry) => entry.id === id)
   const props = []
+  const supports = []
   let fox
   playForest({
     ...scene,
     ...layout,
     p,
     time: (p * scene.duration) / 1000,
-    sprite(key, actor, frame, x, y, width, angle, opacity) {
-      fox = { frame, x, y, width, angle: (angle * Math.PI) / 180, opacity }
+    ground(key, x, y, width, lift) {
+      if (key.startsWith('hero')) supports.push({ x, y, width, lift })
+    },
+    sprite(key, actor, frame, x, y, width, angle, opacity, face) {
+      fox = { frame, face, x, y, width, angle: (angle * Math.PI) / 180, opacity }
     },
     prop(key, art, x, y, width, angle, opacity, originX) {
       props.push({ key, x, y, width, opacity, originX })
     },
     cue() {},
   })
-  return { fox, props }
+  return { fox, props, supports }
 }
 
 test('The fox follows the falling star and holds it in the light through the catch', () => {
@@ -94,5 +98,64 @@ test('The eight walk poses stay in order at 30 Hz without a last-second dash', (
       }
       assert.equal(used.size, 8)
     }
+  }
+})
+
+test('The fox looks up before the star appears and follows it until it fades', () => {
+  for (const side of ['left', 'right']) {
+    const at = (p) => project('fox-star', p, { ...desktop, side })
+    assert.equal(at(0.271).props[0].opacity, 0)
+    assert.equal(at(0.271).fox.frame, 6)
+    assert.equal(at(0.714).fox.frame, 6)
+    assert.equal(at(0.733).fox.frame, 4)
+  }
+})
+
+test('All six sparks leave the moving lamp and the first leads the gaze', () => {
+  for (const side of ['left', 'right']) {
+    for (const layout of [phone, desktop]) {
+      const { w, size, stop } = layout
+      const hold = 0.096
+      const speed = (w + 1.08 * size) / (1 - 2 * hold)
+      for (const [i, mark] of [stop, w - stop].entries()) {
+        const at = (t) =>
+          project('fox-lantern', (mark + 0.35 * size) / speed + (i + t) * hold, { ...layout, side })
+        assert.equal(at(0.1).fox.frame, 7)
+        assert.equal(at(0.99).fox.frame, 4)
+        if (layout === desktop) assert.equal(at(0.8).fox.frame, 6)
+        for (let j = 0; j < 3; j++) {
+          const { fox, props } = at(0.111 + j * 0.18)
+          const light = props.find((prop) => prop.key === 'spark' + i + j)
+          const { x, y, width, angle } = fox
+          const lx = x + (width * (95 * Math.cos(angle) - 56 * Math.sin(angle))) / 320
+          const ly = y + (width * (95 * Math.sin(angle) + 56 * Math.cos(angle))) / 320
+          assert.ok(Math.hypot(light.x - lx, light.y - ly) < 0.01)
+          assert.ok(Math.abs(light.originX - x) < 0.01)
+        }
+      }
+    }
+  }
+})
+
+test('Both peeks face the player and blink on the same planted boots', () => {
+  for (const [p, frame] of [
+    [0.336, 4],
+    [0.36, 8],
+    [0.395, 9],
+    [0.407, 8],
+    [0.415, 4],
+  ]) {
+    const first = project('fox-hide', p)
+    const second = project('fox-hide', p + 0.248)
+    assert.equal(first.fox.frame, frame)
+    assert.equal(second.fox.frame, frame)
+    assert.equal(first.fox.face, -second.fox.face)
+    assert.ok(Math.abs(first.fox.angle + second.fox.angle) < 1e-8)
+    assert.equal(first.supports.length, 2)
+    for (const [i, boot] of first.supports.entries()) {
+      assert.ok(Math.abs(boot.x + second.supports[i].x - desktop.stop * 2) < 1e-8)
+      assert.ok(Math.abs(boot.lift - second.supports[i].lift) < 1e-8)
+    }
+    assert.equal(first.supports[0].lift, 0)
   }
 })

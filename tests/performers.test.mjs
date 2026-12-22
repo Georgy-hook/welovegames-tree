@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { scenes } from '../src/parade/catalog.js'
 import { playForest } from '../src/parade/forest.js'
+import { visitorStop } from '../src/parade/visitorStop.js'
 
 const layouts = [
   { w: 320, size: 52, stop: 35, floor: 255 },
@@ -119,5 +120,95 @@ test('The skater spots the snowball before takeoff, tucks over it and lands in v
       // The leading skate lands before the snowbank turns back uphill.
       assert.ok(layout.w - landing.x > layout.gramophone.left - 0.27 * landing.width)
     }
+  }
+})
+
+test('After the obstacle the skater faces the path again in view on both banks', () => {
+  for (const side of ['left', 'right'])
+    for (const layout of layouts) {
+      for (const id of ['penguin-race', 'penguin-avalanche']) {
+        const race = id === 'penguin-race'
+        let checked = false,
+          forward = false
+        for (let i = 0; i < 1000; i++) {
+          const { skater, feet, bunny } = capture(id, { ...layout, side }, i / 1000)
+          if (race && Math.abs(bunny.x - skater.x) < skater.width * 0.06) {
+            assert.equal(skater.frame, 1)
+            assert.ok(skater.angle < -6)
+          }
+          if (skater.frame === (race ? 5 : 4)) checked = true
+          if (checked && skater.frame < 4) {
+            assert.equal(feet.skater.lift, 0)
+            assert.ok(skater.x + skater.width * 0.33 < layout.w, id + ' gaze returns offscreen')
+            forward = true
+            break
+          }
+        }
+        assert.ok(forward)
+      }
+    }
+})
+
+test('A narrow bank keeps the skater visible when the rabbit passes overhead', () => {
+  for (const side of ['left', 'right']) {
+    const layout = {
+      w: 390,
+      size: 67,
+      stop: 47,
+      floor: 342,
+      h: 501,
+      top: 202,
+      rail: 0,
+      treeWidth: 322,
+      side,
+    }
+    const horn = { left: 21, right: 88, bottom: 489 }
+    const id = 'penguin-race'
+    Object.assign(layout, visitorStop(id, side, layout, { ...layout, gramophone: horn }))
+    let crossed = false
+    let turned = false
+    let forward = false
+    for (let frame = 0; frame < 1000; frame++) {
+      const { skater, bunny } = capture(id, layout, frame / 1000)
+      if (Math.abs(skater.x - bunny.x) < 0.06 * skater.width) {
+        assert.ok(skater.x - 0.24 * skater.width > layout.w / 2 + 0.4 * layout.treeWidth)
+        assert.equal(skater.frame, 1)
+        crossed = true
+      }
+      if (crossed && skater.frame === 5) turned = true
+      if (turned && skater.frame < 4) {
+        assert.ok(skater.x + skater.width * 0.33 < layout.w)
+        forward = true
+        break
+      }
+    }
+    assert.ok(crossed && turned && forward)
+  }
+})
+
+test('A bell already behind the skater never holds its gaze', () => {
+  for (const layout of layouts)
+    for (let i = 0; i <= 500; i++) {
+      const shot = capture('penguin-bells', layout, i / 500)
+      if (shot.skater.frame !== 4) continue
+      assert.ok(
+        Object.values(shot).some(
+          (item) =>
+            item.asset === 'bell' &&
+            item.x > shot.skater.x &&
+            item.x - shot.skater.x < 0.86 * layout.size,
+        ),
+      )
+    }
+})
+
+test('Elf follows the outgoing angle, then looks ahead before setting off', () => {
+  assert.equal(capture('elf-mail', layouts[0], 0.51).hero.frame, 4)
+  assert.equal(capture('elf-mail', layouts[2], 0.51).hero.frame, 5)
+  for (const layout of layouts) {
+    assert.equal(capture('elf-mail', layout, 0.55).hero.frame, 6)
+    assert.equal(capture('elf-juggle', layout, 0.617).hero.frame, 4)
+    assert.equal(capture('elf-gifts', layout, 0.59).hero.frame, 7)
+    assert.equal(capture('elf-gifts', layout, 0.66).hero.frame, 6)
   }
 })

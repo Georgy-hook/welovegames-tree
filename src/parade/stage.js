@@ -72,7 +72,7 @@ async function performer(canvas, { actor, clip, duration: length }, signal) {
     // Both visitors use 4 × 2 WebP sheets. Only the walk needs a separate
     // horizontal track. The rider's bank was captured in scene time.
     const urls = frameList('fallback/' + clip, pages).map(
-      (url) => url + (offsets ? '?sheet=3' : '?sheet=4'),
+      (url) => url + (offsets ? '?sheet=4' : '?sheet=5'),
     )
     const sheets = await loadFrames(urls, signal)
     return {

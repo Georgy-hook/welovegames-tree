@@ -50,10 +50,13 @@ export function createFlamingoGaze(body, side) {
   const forward = new Vector3()
   const origin = new Vector3()
   const rotation = new Quaternion()
-  function bend(joint, apply, angle) {
+  const nod = new Quaternion()
+  function bend(joint, apply, angle, yaw) {
     joint.parent.parent.getWorldQuaternion(rotation).invert()
     axis.set(0, 0, 1).applyQuaternion(rotation)
-    apply(rotation.setFromAxisAngle(axis, angle))
+    nod.setFromAxisAngle(axis, angle)
+    axis.set(0, 1, 0).applyQuaternion(rotation)
+    apply(rotation.setFromAxisAngle(axis, yaw).multiply(nod))
   }
   return (focus) => {
     atNeck(rotation.identity())
@@ -66,8 +69,14 @@ export function createFlamingoGaze(body, side) {
     const dx = Math.hypot(0.52, Math.max(0, focus.x - origin.x / side))
     const dy = -focus.y - origin.y / side
     const bearing = Math.atan2(forward.y, Math.max(0.1, forward.x))
-    const turn = limitTurn(Math.atan2(dy, dx) - bearing, 0.49) * focus.weight
-    bend(neck, atNeck, turn * 0.21)
-    bend(head, atHead, turn * 0.79)
+    const glance = focus.lookBack ?? 0
+    const turn = limitTurn(Math.atan2(dy, dx) - bearing, 0.49) * focus.weight * (1 - 0.24 * glance)
+    // Only the escort looks over its shoulder. Turn through the near
+    // side so both mirrored flights keep the bill in front of the neck.
+    const bearingZ = Math.atan2(forward.z, forward.x)
+    const cruise = limitTurn(bearingZ - 0.12, 0.55)
+    const yaw = (cruise + (bearingZ - 2.46 - cruise) * glance) * focus.weight
+    bend(neck, atNeck, turn * 0.21, yaw * 0.21)
+    bend(head, atHead, turn * 0.79, yaw * 0.79)
   }
 }

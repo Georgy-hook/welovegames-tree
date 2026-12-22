@@ -197,6 +197,7 @@ function delivery(s, release, x, y, paper, zone) {
     opacity,
   )
   s.cue('warm', release + drop)
+  return center
 }
 
 function flight(s) {
@@ -233,14 +234,17 @@ function flight(s) {
     const elapsed = (delta * s.duration) / 1000
     const brake = ease(1 + delta / Math.min(release, 0.18)) * ease(1 - delta / 0.29)
     t = p - 0.69 * delta * brake
-    if (elapsed >= -0.6 && delta < giftFall) gaze = below
-    if (elapsed >= -0.13 && delta < giftFall * 0.83) gaze = inspectGift
-    delivery(s, release, start, height(release) + 0.11 * width, false, zone)
+    const box = delivery(s, release, start, height(release) + 0.11 * width, false, zone)
+    // On wide screens the box can pass behind the sack well before
+    // impact. Raise the head through the intermediate pose as it leaves.
+    const behind = (at(t) - box) / width - 0.16
+    if (elapsed >= -0.6 && delta < giftFall && behind < 0.56) gaze = below
+    if (elapsed >= -0.13 && delta < giftFall * 0.83 && behind < 0.38) gaze = inspectGift
   } else {
     // A glance into the clearing precedes the dive, then a short wave
     // up at the tree's crown while the rider is still visible beside it.
     const ahead = t + (0.4 * width) / run
-    if (height(ahead) > height(t)) gaze = below
+    if (height(ahead) - height(t) > 0.042 * width) gaze = below
     if (greeting(s, bells ? 0.34 : 0.32)) gaze = salute
     // Sample the wake by distance. The last ornament clears the frame
     // continuously even when a short screen cannot fit the full train.
@@ -301,15 +305,22 @@ function dive(s, width, h) {
   const fallingY = (t) => bottom + 0.056 * width + 0.18 * h * t
   // Lead the falling eyelet by 120 ms. After interception look down at
   // the dangling heart, then gradually pick up the climb ahead again.
+  const lock = ease(1 + elapsed / 0.14)
+  const swing =
+    0.76 * Math.sin(9 * elapsed) * Math.exp(-1.6 * Math.abs(elapsed)) * lock + 0.11 * Math.sin(7 * time)
   const predict = Math.min(elapsed + 0.12, 0)
   const inspect = ease((elapsed + 0.045) / 0.22)
   const watch = ease((elapsed + 1.53) / 0.49) * ease((1 - elapsed) / 0.56)
   const ahead = depth * hill((delta + (0.92 * width) / run) / 0.128)
   const focus = {
-    x: mix(0.92, mix((fallingX(predict) - x) / width, 0.43, inspect), watch),
+    x: mix(
+      0.92,
+      mix((fallingX(predict) - x) / width, 0.43 - (0.41 * heart * Math.sin(swing)) / width, inspect),
+      watch,
+    ),
     y: mix(
       (ahead - dip) / width,
-      mix(fallingY(predict) - y, 0.08 * width + 0.41 * heart, inspect) / width,
+      mix(fallingY(predict) - y, 0.08 * width + 0.41 * heart * Math.cos(swing), inspect) / width,
       watch,
     ),
     weight: 1,
@@ -319,11 +330,8 @@ function dive(s, width, h) {
   const tipX = x + (bill ? width * bill.x : reach)
   const tipY = y + width * (bill?.y ?? 0.056)
   // Catch a falling ornament by its eye, then let its weight swing below the bill.
-  const lock = ease(1 + elapsed / 0.14)
   const eyeX = mix(fallingX(elapsed), tipX, lock)
   const eyeY = mix(fallingY(elapsed), tipY, lock)
-  const swing =
-    0.76 * Math.sin(9 * elapsed) * Math.exp(-1.6 * Math.abs(elapsed)) * lock + 0.11 * Math.sin(7 * time)
   s.prop(
     'heart',
     'heart-toy',
@@ -362,12 +370,18 @@ function bird(s) {
     const height = (u) => band - lift + waveHeight * Math.sin(wave(u))
     const y = height(x)
     const seat = band + lift + waveHeight * Math.sin(follow)
-    const hello = p < 0.49 ? 0.28 : 0.7
-    const glance = hill((p - hello - 0.018) / 0.063)
+    // A wide formation brings the rider onstage late. Give the bird
+    // time to turn after the face appears rather than snapping at entry.
+    const arrival = (0.56 * scout + gap + 0.16 * train) / run
+    const departure = (w + 0.2 * scout) / run
+    const hello = p < 0.49 ? Math.max(0.28, arrival + 0.1) : Math.min(0.7, departure - 0.078)
+    const riderX = x - gap - 0.16 * train
+    const glance = ease(1 - Math.abs(p - hello - 0.012) / 0.112)
     // The scout answers the driver, then leads again. Both coordinates
     // are in unmirrored stage space, measured from the bird in wingspans.
     const focus = {
-      x: mix(0.92, (-gap - 0.16 * train) / scout, glance),
+      lookBack: glance,
+      x: mix(0.92, (riderX - x) / scout, glance),
       y: (mix(height(x + 0.92 * scout), seat - 0.11 * train, glance) - y) / scout,
       weight: 1,
     }
@@ -427,7 +441,7 @@ function plane(s) {
       time * 0.76,
       0,
       0.2 * Math.sin(11 * p),
-      0.26 * Math.sin(phase(p)),
+      Math.atan2(0.086 * h * tau * Math.sin(phase(p)), run),
     )
     return
   }

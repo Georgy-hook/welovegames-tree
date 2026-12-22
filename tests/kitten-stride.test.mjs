@@ -55,6 +55,11 @@ function near(a, b) {
   assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`)
 }
 
+// Each hand-off in the gait has three drawings with the same toe contact.
+const down = (pose) => pose >= 12 && pose <= 19
+const ahead = (pose) => pose >= 40 && pose <= 47
+const gait = (pose) => (ahead(pose) ? pose - 28 : down(pose) ? pose : pose - 16)
+
 test('A planted paw stays in one footprint through compression, even on a bend', () => {
   for (const layout of [phone, wide]) {
     const run = scene('cat-chase', layout)
@@ -62,7 +67,7 @@ test('A planted paw stays in one footprint through compression, even on a bend',
     const supports = new Set()
     for (let i = 0; i <= 1600; i++) {
       const { cat, paw } = run(i / 1600)
-      const frame = cat.pose >= 28 ? cat.pose - 16 : cat.pose
+      const frame = gait(cat.pose)
       const toe = { 15: 212, 16: 178, 17: 158, 18: 119, 12: 80 }[frame]
       if (!toe) {
         previous = null
@@ -85,7 +90,7 @@ test('A planted paw stays in one footprint through compression, even on a bend',
   }
 })
 
-test('The leading paw meets the glass, then the chin follows the bounce', () => {
+test('The leading paw meets the glass and eyes follow the low bounce, never the sky', () => {
   for (const layout of [phone, wide, { w: 844, size: 45, stop: 158 }]) {
     const chase = scene('cat-chase', layout)
     for (const tap of [0.24, 0.76]) {
@@ -96,14 +101,47 @@ test('The leading paw meets the glass, then the chin follows the bounce', () => 
       const [noseX, noseY] = cat.point(281, 218)
       assert.ok(Math.hypot(x - ball.x, y - ball.y) <= ball.radius)
       assert.ok(Math.hypot(noseX - ball.x, noseY - ball.y) > ball.radius)
-      assert.ok(chase(tap + 0.08).cat.pose >= 28)
-      assert.ok(chase(tap + 0.18).cat.pose < 20)
+      for (let frame = 2; frame <= 45; frame++) {
+        const next = chase(tap + frame / 192)
+        assert.ok(ahead(next.cat.pose))
+        assert.ok(next.ball.x > next.cat.x)
+        assert.ok(next.paw.y - next.ball.y < 0.39 * next.cat.width)
+      }
     }
-    const spare = scene('cat-paw', layout)(0.52)
+    const swat = scene('cat-paw', layout)
+    const spare = swat(0.52)
     assert.equal(spare.cat.pose, 23)
     near(spare.ball.lane, spare.cat.lane)
     const [x, y] = spare.cat.point(292, 281)
     assert.ok(Math.hypot(x - spare.ball.x, y - spare.ball.y) <= spare.ball.radius)
+    for (const p of [0.535, 0.542, 0.56, 0.58, 0.625, 0.65]) {
+      const { cat, ball, paw } = swat(p)
+      assert.ok([48, 49, 50, 51].includes(cat.pose), 'follow through at ' + p)
+      assert.ok(ball.x > spare.ball.x)
+      near(paw.x, spare.paw.x)
+    }
+  }
+})
+
+test('A stride is not a landing. Approach and exit face along the path through all eight beats', () => {
+  for (const id of ['cat-paw', 'cat-ambush']) {
+    for (const layout of [phone, wide]) {
+      const play = scene(id, layout)
+      assert.ok([48, 49, 55].includes(play(0.32).cat.pose))
+      for (const [from, to, facing] of [
+        [0.08, 0.289, 1],
+        [0.747, 1, -1],
+      ]) {
+        const seen = new Set()
+        for (let t = from; t < to; t += 0.001) {
+          const { cat } = play(t)
+          assert.ok(ahead(cat.pose), id + ' at ' + t)
+          assert.equal(cat.facing, facing)
+          seen.add(cat.pose)
+        }
+        assert.equal(seen.size, 8)
+      }
+    }
   }
 })
 
@@ -114,14 +152,17 @@ test('Look down over the snowball, land clear of the tree and turn on the plante
     assert.equal(peak.cat.pose, 25)
     assert.ok(peak.paw.lift > peak.cat.width * 0.5)
     assert.equal(play(0.6).cat.pose, 26)
-    const landing = play(0.65)
+    let time = 0.6
+    while (time < 0.65 && play(time).paw.lift > 0) time += 0.001
+    const landing = play(time)
     assert.equal(landing.cat.pose, 27)
     assert.equal(landing.paw.lift, 0)
+    assert.equal(play(time + 0.026).cat.pose, 53)
     assert.ok(landing.cat.x + landing.cat.width * 0.4 < layout.w / 2 - layout.treeWidth * 0.39)
     const pivot = [0.69, 0.7, 0.72, 0.73, 0.74].map(play)
     assert.deepEqual(
       pivot.map(({ cat }) => cat.pose),
-      [36, 37, 38, 37, 39],
+      [36, 37, 38, 37, 54],
     )
     for (const { cat, paw } of pivot) {
       near(paw.x, pivot[0].paw.x)
@@ -132,39 +173,58 @@ test('Look down over the snowball, land clear of the tree and turn on the plante
 })
 
 test('A high pendant gets a jump and a downward glance, a low one gets a planted stretch', () => {
-  for (const clearance of [65, 110]) {
-    const bottom = 390 - clearance + 0.205 * 32
-    const toy = {
-      getBoundingClientRect: () => ({ left: 120, bottom, width: 30, height: 32 }),
-      closest: () => null,
+  for (const side of ['left', 'right'])
+    for (const clearance of [65, 77, 110]) {
+      const bottom = 390 - clearance + 0.205 * 32
+      const toy = {
+        getBoundingClientRect: () => ({
+          left: side === 'left' ? 120 : 294,
+          bottom,
+          width: 30,
+          height: 32,
+        }),
+        closest: () => null,
+      }
+      const root = {
+        contains: (element) => element === toy,
+        getBoundingClientRect: () => ({
+          left: 72,
+          right: 372,
+          top: 0,
+          bottom: 400,
+          width: 300,
+          height: 400,
+        }),
+      }
+      const play = scene('cat-paw', {
+        w: 444,
+        size: 100,
+        stop: 68,
+        side,
+        local: (p) => (side === 'left' ? p : { x: 444 - p.x, y: p.y }),
+        layer: { dataset: {} },
+        game: { querySelector: () => root },
+        target: toy,
+      })
+      const reach = play(0.52)
+      assert.equal(reach.cat.pose, 10)
+      const [x, y] = reach.cat.point(275, 63)
+      near(x, 120 + 0.33 * 30)
+      near(y, 390 - clearance)
+      if (clearance === 65) {
+        near(reach.paw.lift, 0)
+        assert.equal(play(0.56).cat.pose, 9)
+      } else {
+        near(reach.paw.lift, clearance - (236 / 320) * 100)
+        const descent = [0.535, 0.546, 0.558, 0.568].map(play)
+        assert.deepEqual(
+          descent.map(({ cat }) => cat.pose),
+          [56, 57, 58, 59],
+        )
+        assert.ok(descent.every(({ paw }) => paw.lift > 0 && paw.lift < reach.paw.lift))
+        assert.equal(play(0.58).cat.pose, 27)
+      }
+      near(play(0.6).paw.lift, 0)
+      assert.ok(ahead(play(0.805).cat.pose))
     }
-    const root = {
-      contains: (element) => element === toy,
-      getBoundingClientRect: () => ({ left: 72, top: 0, bottom: 400, width: 300, height: 400 }),
-    }
-    const play = scene('cat-paw', {
-      w: 444,
-      size: 100,
-      stop: 68,
-      side: 'left',
-      local: (p) => p,
-      layer: { dataset: {} },
-      game: { querySelector: () => root },
-      target: toy,
-    })
-    const reach = play(0.52)
-    assert.equal(reach.cat.pose, 10)
-    const [x, y] = reach.cat.point(275, 63)
-    near(x, 120 + 0.33 * 30)
-    near(y, 390 - clearance)
-    if (clearance === 65) {
-      near(reach.paw.lift, 0)
-      assert.equal(play(0.56).cat.pose, 9)
-    } else {
-      assert.ok(reach.paw.lift > 30)
-      assert.equal(play(0.56).cat.pose, 26)
-      assert.equal(play(0.58).cat.pose, 27)
-    }
-    near(play(0.6).paw.lift, 0)
-  }
 })

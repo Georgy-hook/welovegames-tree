@@ -1,5 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { AnimationMixer, Group, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createFlamingoGaze } from '../src/parade/gaze.js'
 import { scenes } from '../src/parade/catalog.js'
 import { playSky } from '../src/parade/sky.js'
 
@@ -21,7 +25,7 @@ function frameAt(id, layout, time) {
       frame[art] = { x, y, width, angle, opacity }
     },
     model(x, y, width, seconds, yaw, pitch, roll, opacity, bank, focus) {
-      frame.bird = { x, y, width, focus }
+      frame.bird = { x, y, width, focus, yaw, pitch, roll }
       // A deliberately moving bill, independent of the fallback sprite.
       frame.bill = { x: 0.39 + 0.04 * Math.sin(time), y: 0.08 + 0.05 * Math.cos(time) }
       return frame.bill
@@ -143,6 +147,65 @@ test('On a short phone the flights clear the horn and the deliveries use the ope
       if (packageOnScreen?.opacity) {
         assert.ok(packageOnScreen.x - 0.5 * packageOnScreen.width >= stage.gramophone.right, id)
       }
+    }
+  }
+})
+
+test('Santa releases the box from view once it falls behind the sack', () => {
+  for (const side of ['left', 'right']) {
+    const frames = flight('santa-gift', { side, w: 844, h: 174, floor: 151, size: 44, stop: 154 })
+    const behind = frames.filter(
+      ({ gift, sleigh }) => gift.opacity > 0 && gift.y < 110 && sleigh.x - gift.x > 0.72 * sleigh.width,
+    )
+    assert.ok(behind.length > 0)
+    assert.ok(behind.every(({ sleigh }) => sleigh.pose < 10))
+  }
+})
+
+test('The mail plane points along its path on both steep and shallow flights', () => {
+  for (const layout of [phone, desktop]) {
+    const frames = flight('airmail-letter', layout)
+    for (let i = 1; i < frames.length - 1; i++) {
+      const before = frames[i - 1].bird
+      const after = frames[i + 1].bird
+      const slope = Math.atan2(before.y - after.y, after.x - before.x)
+      assert.ok(Math.abs(frames[i].bird.roll - slope) < 0.0001)
+    }
+  }
+})
+
+test('The mirrored scout turns its bill back to the waving rider and then straightens', async () => {
+  const bytes = await readFile(new URL('../public/parade/flamingo.glb', import.meta.url))
+  const { scene: body, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+  const view = new Group().add(body)
+  const stage = new Group().add(view)
+  const aim = createFlamingoGaze(body, 3.69)
+  const head = body.getObjectByName('Aviator')
+  const mixer = new AnimationMixer(body)
+  const cruise = mixer.clipAction(animations.find((a) => a.name === 'Cruise')).play()
+  for (const layout of [phone, desktop, { ...phone, skyRoom: 78 }, { ...phone, skyRoom: 130 }]) {
+    for (const sign of [-1, 1]) {
+      let last
+      const replies = new Set()
+      for (let i = 0; i < 288; i++) {
+        const { yaw, pitch, roll, focus } = frameAt('flamingo-santa', layout, i / 30).bird
+        stage.scale.x = 1
+        cruise.time = (i / 30) % cruise.getClip().duration
+        mixer.update(0)
+        view.rotation.set(pitch, yaw - 0.045, roll, 'ZXY')
+        aim(focus)
+        stage.scale.x = sign
+        head.updateWorldMatrix(true, false)
+        const bill = new Vector3(1, 0, 0).transformDirection(head.matrixWorld)
+        if (last) assert.ok(last.angleTo(bill) < 0.15, 'smooth turn ' + i + ' ' + layout.w)
+        last = bill
+        if (focus.lookBack > 0.99) {
+          assert.ok(sign * bill.x < -0.3 && bill.y < 0, 'looks back and down')
+          replies.add(i < 144)
+        }
+        if (i === 144 || i === 264) assert.ok(sign * bill.x > 0.8, 'leads again')
+      }
+      assert.equal(replies.size, 2)
     }
   }
 })

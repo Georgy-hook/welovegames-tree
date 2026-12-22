@@ -188,3 +188,75 @@ test('The WebGL-free bird keeps the heart attached in every direction and wing p
     assert.equal(cells.size, 4)
   }
 })
+
+test('The rider faces the flight path and releases each spark or heart when it disappears', async () => {
+  const { body, view, find, take } = await actor('georgy')
+  const pose = createGeorgyPose(body, 255)
+  const head = find('Headwear').parent
+  body.position.y = -71
+  for (const scene of scenes.filter((s) => s.actor === 'georgy')) {
+    const sample = take(scene.clip)
+    for (const layout of layouts) {
+      let last
+      for (let frame = 0; frame < scene.duration * 0.03; frame++) {
+        const time = frame / 30
+        const p = (time * 1000) / scene.duration
+        let tracking = false
+        let visible = false
+        playVisitors({
+          ...scene,
+          ...layout,
+          time,
+          p,
+          cue() {},
+          prop(key, asset, x, y, d, spin, alpha) {
+            if (key === 'comet0' || asset === 'heart-toy') visible = alpha > 0 && d > 0 && x + d / 2 > 0
+          },
+          model(x, y, d, t, yaw, pitch, roll, alpha, bank, focus) {
+            tracking = focus?.weight > 0
+            sample(t)
+            view.rotation.set(0.08, yaw - 0.13, bank, 'ZXY')
+            pose(scene.clip, t, time, pitch, yaw, roll, focus)
+            const now = forward(head)
+            if (p < 0.11) assert.ok(now.x > 0.35, scene.id + ' entry')
+            if (p > 0.88) assert.ok(now.x < -0.5, scene.id + ' exit')
+            if (last) assert.ok(now.angleTo(last) < 0.16, scene.id + ' ' + time)
+            last = now
+          },
+        })
+        assert.equal(tracking, visible, scene.id + ' ' + time)
+      }
+    }
+  }
+})
+
+test('The keeper looks ahead again when walking on from the lower lights', async () => {
+  const { body, animations, view, find, take } = await actor('keeper')
+  const pose = createKeeperPose(body, animations)
+  const aim = createKeeperGaze(body, 2.07)
+  const sample = take('Window')
+  const scene = scenes.find((s) => s.clip === 'Window')
+  view.rotation.set(0.061, -0.09, 0, 'ZXY')
+  body.position.y = -0.875
+  for (const layout of layouts) {
+    for (let frame = 0; frame < 60; frame++) {
+      const p = (7.94 + frame / 30 - 0.73) / 10.34
+      playVisitors({
+        ...scene,
+        ...layout,
+        time: (p * scene.duration) / 1000,
+        p,
+        cue() {},
+        model(x, y, d, t, yaw, pitch, roll, alpha, bank, focus) {
+          sample(t)
+          pose('Window', t)
+          const root = body.children[0].position
+          body.position.x = -root.x
+          body.position.z = -root.z
+          aim('Window', t, (root.x * Math.cos(-0.09) + root.z * Math.sin(-0.09)) / 2.07, focus)
+          for (const eye of ['Pupil', 'Pupil001']) assert.ok(forward(find(eye)).x > 0.85, t)
+        },
+      })
+    }
+  }
+})

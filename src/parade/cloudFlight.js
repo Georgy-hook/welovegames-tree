@@ -5,8 +5,10 @@ export const cloudSheets = { Toast: 10, Look: 10, Nod: 9 }
 // Clip time can stop or rewind for the second greeting. The rider's balance,
 // the tassel and the cloud keep their own continuous scene clock throughout.
 // This is also the pose source for the pre-rendered, WebGL-free version.
+export const flightDuration = (clip) => (clip === 'Nod' ? 6.9 : clip === 'Toast' ? 8.1 : 8.2)
+
 export function georgyPoseAt(clip, seconds) {
-  const end = clip === 'Nod' ? 6.9 : clip === 'Toast' ? 8.1 : 8.2
+  const end = flightDuration(clip)
   const p = seconds / end
   const arrival = arc(p / 0.27)
   const departure = arc((p - 0.74) / 0.26)

@@ -19,7 +19,7 @@ export function garlandFocus(t, x, y, width, { w, h, treeWidth = h * 0.77 }) {
   return {
     x: (w * 0.5 - treeWidth * (0.04 + 0.33 * row) - x) / width,
     y: (h * row - y) / width,
-    weight: ease((t - 2.08) / 0.79) * ease((8.19 - t) / 0.77),
+    weight: ease((t - 2.08) / 0.79) * ease((8.85 - t) / 0.46),
   }
 }
 
@@ -94,7 +94,11 @@ function georgy(s) {
     const trail = (width * 0.129) / (2 * span)
     const starX = (q) => mix(x - span, x + span, q)
     const starY = (q) => altitude - width * (0.372 + 0.287 * arc(q))
-    ride(starX(clamp(fly)), starY(fly), ease((fly + 0.02) / 0.13) * ease((1.035 - fly) / 0.185))
+    // On a narrow stage the leading spark can start beyond the edge.
+    // Wait until it enters the mirrored play area before turning back.
+    const sx = starX(clamp(fly))
+    const entry = ease((sx / width + 0.068) / 0.39)
+    ride(sx, starY(fly), entry * ease(fly / 0.13) * ease((1 - fly) / 0.14))
     for (let i = 3; i >= 0; i--) {
       const q = fly - trail * i
       if (q <= 0 || q >= 1) continue
@@ -118,18 +122,19 @@ function georgy(s) {
     const origin = cloudFlight(s, start)
     const px = origin.x + width * (0.175 + 0.117 * q + 0.044 * Math.sin(q * 6))
     const py = origin.y - width * (0.11 + 0.512 * q * (1.36 - 0.36 * q))
-    // Let the eyes linger on the second heart while the cloud banks away.
-    const release = i ? ease((start + 2.06 - time) / 0.55) : ease((start + 1.84 - time) / 0.46)
-    ride(px, py, ease((time - start + 0.14) / 0.37) * release)
+    // Use the same fade for the eyes and the heart, even on the way out.
+    const appear = ease(q / 0.17)
+    const release = ease((1 - q) / 0.315)
+    ride(px, py, appear * release)
     if (q > 0 && q < 1)
       prop(
         'thanks' + i,
         'heart-toy',
         px,
         py,
-        width * (0.126 + 0.019 * i) * ease(q / 0.17),
+        width * (0.126 + 0.019 * i) * appear,
         15 * Math.sin(q * 7),
-        ease((1 - q) / 0.315),
+        release,
       )
     s.cue('wave', 0.262)
   }

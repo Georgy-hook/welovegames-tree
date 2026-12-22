@@ -77,6 +77,18 @@ export function visitorStop(id, side, layout, obstacles) {
 function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) {
   const { w, h, top, floor, stop, size, slope: path } = layout
   const original = { stop, size, floor }
+  // On a phone the lower boughs can cover the landing even when the
+  // snowball itself is clear. Fit the whole jump on the narrower bank
+  // before reserving headroom under the horn. Keep the faces readable.
+  if (!rail && (id === 'rabbit-hurdles' || id === 'penguin-race' || id === 'penguin-avalanche')) {
+    const bank = Math.max(1.34 * stop, w / 2 - (treeWidth ?? 0) * 0.41)
+    const scale = Math.min(size, Math.max(0.78 * size, bank / 1.74))
+    return {
+      stop: Math.min(stop, Math.max(bank * 0.52, id === 'rabbit-hurdles' ? 0.75 * scale : 0)),
+      size: scale,
+      floor,
+    }
+  }
   if (!Object.hasOwn(reach, id) || !size) return original
   const [outside, inside, tall] = reach[id]
   const gap = Math.min(7, size * 0.08)

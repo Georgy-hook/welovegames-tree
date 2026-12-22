@@ -16,7 +16,7 @@ export const snowFriend = '/art/snow-friend.webp?v=2'
 
 // Reuse one portrait per guest. Opening the gallery shouldn't fetch every
 // expression from an actor's walk and jump cycles.
-const portrait = { cat: 39, fox: 4, rabbit: 6, elf: 5, penguin: 5, santa: 6 }
+const portrait = { cat: 54, fox: 4, rabbit: 6, elf: 5, penguin: 5, santa: 6 }
 
 export function sceneCover({ id, kind, actor }) {
   if (id === 'fox-hide') return snowFriend

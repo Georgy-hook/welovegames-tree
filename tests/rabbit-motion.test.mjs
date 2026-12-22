@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { hop, hurdles, leaf } from '../src/parade/rabbit.js'
+import { visitorStop } from '../src/parade/visitorStop.js'
 
 function stage(w = 1366, size = 105, stop = 441) {
   return {
@@ -27,7 +28,7 @@ function stage(w = 1366, size = 105, stop = 441) {
   }
 }
 
-test('A bound plants the hind feet, looks down before the apex and lands on the front paws', () => {
+test('A running bound looks ahead past the apex, lands on the front paws and shifts back', () => {
   const s = stage()
   const frames = new Set()
   const launch = []
@@ -39,10 +40,15 @@ test('A bound plants the hind feet, looks down before the apex and lands on the 
     frames.add(s.rabbit.frame)
     if (t <= 0.1 || t >= 0.86) {
       assert.equal(s.paw.lift, 0)
-      const contact = t <= 0.1 ? launch : landing
-      contact.push(s.paw.x)
+      if (t <= 0.1) launch.push(s.paw.x)
+      else if (s.rabbit.frame === 4) {
+        assert.ok(t > 0.93)
+        assert.ok(Math.abs(s.paw.x - launch[0] - stride) < 1e-8)
+      } else landing.push(s.paw.x)
     } else assert.ok(s.paw.lift > 0)
-    if (t >= 0.46 && t <= 0.9) assert.ok(s.rabbit.frame >= 10)
+    if (t <= 0.6) assert.ok(s.rabbit.frame < 10)
+    if (t >= 0.62 && t <= 0.93) assert.ok(s.rabbit.frame >= 10)
+    if (t >= 0.95) assert.equal(s.rabbit.frame, 4)
   }
   assert.equal(frames.size, 12)
   // Allow the round paw to roll from pad to toe, never to skid a stride.
@@ -70,6 +76,30 @@ test('Both obstacles are cleared on compact, wide and portrait tracks', () => {
   }
 })
 
+test('On a portrait bank both high jumps land with the eyes clear of the boughs and screen edge', () => {
+  for (const side of ['left', 'right']) {
+    const s = { ...stage(390, 67, 47), h: 501, top: 202, floor: 342, rail: 0, treeWidth: 322 }
+    const horn = { left: 21, right: 88, bottom: 489 }
+    Object.assign(s, visitorStop('rabbit-hurdles', side, s, { ...s, gramophone: horn }))
+    let high = false
+    const landings = []
+    for (let frame = 0; frame < 1000; frame++) {
+      s.p = frame / 1000
+      hurdles(s)
+      if (s.paw.lift > 0.6 * s.size) high = true
+      if (!high || s.paw.lift > 0) continue
+      const { x, d } = s.rabbit
+      const eye = x + d * 0.215
+      const edge = Math.min(eye, s.w - eye)
+      assert.ok(edge > 3 && edge < s.w / 2 - 0.38 * s.treeWidth)
+      landings.push(x)
+      high = false
+    }
+    assert.equal(landings.length, 2)
+    assert.ok(landings[0] < s.w / 2 && landings[1] > s.w / 2)
+  }
+})
+
 test('The leaf follows the raised nose on a sloped path and releases on the sneeze', () => {
   const s = stage()
   const noses = { 16: [271, 150], 17: [263, 134], 18: [252, 128] }
@@ -94,4 +124,34 @@ test('The leaf follows the raised nose on a sloped path and releases on the snee
   skipped.p = s.p
   leaf(skipped)
   assert.deepEqual(skipped.stem, s.stem)
+})
+
+test('High leaps spot the snow or passing skater at the crest and recover before push-off', () => {
+  const s = stage()
+  for (const height of [0.68, 0.87, 1.275]) {
+    const poses = [0.44, 0.48, 0.86, 0.92, 0.98].map((t) => {
+      hop(s, 100, t, height)
+      return s.rabbit.frame
+    })
+    assert.deepEqual(poses, [9, 10, 14, 15, 4])
+  }
+})
+
+test('The rabbit follows the falling leaf, reacquires it after the sneeze and still checks the landing', () => {
+  const s = stage()
+  const at = (p) => {
+    s.p = p
+    leaf(s)
+    return s.rabbit
+  }
+  assert.equal(at(0.28).frame, 17)
+  assert.equal(at(0.36).frame, 16)
+  assert.equal(at(0.56).frame, 17)
+  // Six bounds from the mark to the far bank on this track.
+  const chase = (phase) => at(0.585 + (0.415 * phase) / 6)
+  assert.ok(chase(0.35).deg < -5)
+  assert.equal(chase(0.5).frame, 9)
+  assert.equal(chase(0.86).frame, 14)
+  assert.equal(chase(0.98).frame, 4)
+  assert.equal(at(1).frame, 4)
 })

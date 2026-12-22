@@ -1,39 +1,58 @@
 import { arc, ease, mix } from './math.js'
 import { beat, cycle, fade, packedSnow, pose, track, turn } from './forestMotion.js'
 
-// Sit, gather, push, extend, look for the landing, touch front paws, fold
-// the hind legs underneath. The eyes turn down before the top of the arc.
-// The stretched poses have a much lower belly in their 320px cells.
+// Keep the head up through the crest of a running bound. Over snowballs
+// and the passing skater, spot the landing just before the crest instead.
+// After the forepaws take the weight, settle back on the haunches (4).
+const bound = [0.049, 0.1, 0.18, 0.28, 0.4, 0.604, 0.664, 0.719, 0.772, 0.821, 0.906, 0.94]
+const leap = [0.049, 0.1, 0.18, 0.26, 0.34, 0.456, 0.546, 0.632, 0.715, 0.821, 0.906, 0.96]
 // Register the body in flight instead of putting every toe on one parabola.
-const ends = [0.049, 0.1, 0.18, 0.26, 0.34, 0.456, 0.546, 0.632, 0.715, 0.821, 0.906, 1]
 const belly = [0, 0, -9, -18, 3, 6, 32, -4, 0, -7, -3, 0]
 
 export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0, stride = 0) {
-  const phase = ends.findIndex((end) => t <= end)
+  const ends = height > 0.5 ? leap : bound
+  const phase = t > ends.at(-1) ? 0 : ends.findIndex((end) => t <= end)
   const air = beat(t, 0.1, 0.86)
   // Hold position through both planted phases. In a race x already
   // includes the lead change, so only remap this one stride's travel.
   const at = x + (air - t) * stride
   const lift = width * Math.max(0, height * arc(air) + (belly[phase] * Math.min(1, 7 * arc(air))) / 320)
   const pitch =
-    lean + (air - 0.46) * 13 * arc(air) + 2.5 * arc(beat(t, 0.86, 1)) - 2.2 * arc(beat(t, 0, 0.1))
+    lean +
+    (air - 0.46) * 13 * arc(air) +
+    2.5 * arc(beat(t, 0.86, ends.at(-1))) -
+    2.2 * arc(beat(t, 0, 0.1))
   pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground)
 }
 
-function run(s, start, end, steps, p, height) {
+function run(s, start, end, steps, p, height, target) {
+  const { size } = s
   const stride = (end - start) / steps
   const phase = p === 1 ? 1 : cycle(p * steps)
-  hop(s, mix(start, end, p), phase, height, s.size, s.floor, 0, stride)
+  const x = mix(start, end, p)
+  let lean = 0
+  if (target) {
+    // Follow the drifting leaf with the reach of the forepaws. Release the
+    // tilt before looking down so neither planted foot slides on the snow.
+    const air = beat(phase, 0.1, 0.86)
+    const dx = target.x - x - (air - phase) * stride - 0.22 * size
+    const dy = s.floor - (0.44 + height * arc(air)) * size - target.y
+    const reach = arc(beat(phase, 0.1, bound[5]))
+    lean = -10 * reach * beat(Math.atan2(dy, Math.max(dx, 0.24 * size)), 0.12, 1)
+  }
+  hop(s, x, phase, height, size, s.floor, lean, stride)
 }
 
 export function hurdles(s) {
-  const { w, size, stop } = s
+  const { w, stop, size } = s
   // A phone has a very short visible run-up. Keep the two high jumps
   // readable there without stretching one jump across several seconds.
   const p = mix(s.p, track(s), 0.3)
   const edge = -0.65 * size
   const span = w - edge * 2
-  const stride = Math.min(1.7 * size, stop + 0.51 * size, (w - 2 * stop) / 2)
+  // Reserve half a body on either side of the leap. The inner landing
+  // and its mirrored take-off should both be visible beside the fir.
+  const stride = Math.min(1.7 * size, Math.max(0.78 * size, 2 * stop - size), (w - 2 * stop) / 2)
   const start = stop - stride / 2
   const end = w - start
   const steps = Math.max(8, Math.min(15, Math.round(span / size / 1.32)))
@@ -63,8 +82,7 @@ const sneeze = 0.49
 const chase = 0.585
 // End phase, pose, horizontal registration of the planted haunch.
 const sniff = [
-  [0.31, 16, 0],
-  [0.355, 17, -2],
+  [0.326, 17, -2],
   [0.44, 16, 0],
   [0.46, 17, -2],
   [sneeze, 18, -9],
@@ -77,17 +95,9 @@ const sniff = [
 
 // The tip of the stem sits on the nose, not at the centre of the leaf.
 // Leave from the same point even when the frame at release was skipped.
-function catchLeaf(s, mark) {
+function catchLeaf(s, mark, arrive) {
   const { p, size, floor } = s
-  const from = -0.65 * size
-  const to = s.w + 0.65 * size
-  const hops = Math.max(2, Math.round((mark - from) / size / 1.25))
-  const arrive = Math.min(0.264, 0.08 * hops)
-  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33)
-  else if (p >= chase) {
-    const exit = Math.max(5, Math.min(10, Math.round((to - mark) / size / 1.61)))
-    run(s, mark, to, exit, beat(p, chase, 1), 0.39)
-  } else {
+  if (p >= arrive && p < chase) {
     const recoil = 4 * arc(beat(p, sneeze, 0.526)) - 6 * arc(beat(p, 0.546, chase))
     const lean = 1.7 * Math.sin(turn * beat(p, arrive, 0.4)) + recoil
     const [, frame, dx] = sniff.find(([until]) => p < until)
@@ -97,7 +107,7 @@ function catchLeaf(s, mark) {
       return [...nose, point(160, 160)[0]]
     }
   }
-  if (p < arrive) return [mark + (111 * size) / 320, floor - (149 * size) / 320, mark]
+  if (p < arrive) return [mark + (101 * size) / 320, floor - (165 * size) / 320, mark - (2 * size) / 320]
   const origin = mark - (9 * size) / 320
   return [origin + (92 * size) / 320, floor - (172 * size) / 320, origin]
 }
@@ -105,7 +115,11 @@ function catchLeaf(s, mark) {
 export function leaf(s) {
   const { p, stop, size, floor } = s
   const mark = stop - 0.12 * size
-  const [nx, ny, origin] = catchLeaf(s, mark)
+  const from = -0.65 * size
+  const to = s.w + 0.65 * size
+  const hops = Math.max(2, Math.round((mark - from) / size / 1.25))
+  const arrive = Math.min(0.264, 0.08 * hops)
+  const [nx, ny, origin] = catchLeaf(s, mark, arrive)
   const d = size * 0.265
   const fall = beat(p, 0.01, 0.399)
   const gust = beat(p, sneeze, chase)
@@ -123,6 +137,11 @@ export function leaf(s) {
   const y =
     mix(floor - 2.1 * size, tipY, ease(fall)) -
     size * (0.09 * flutter + 0.73 * ease(gust) + 0.26 * arc(gust) + 0.14 * Math.sin(turn * wind * 2))
+  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33, { x, y })
+  else if (p >= chase) {
+    const exit = Math.max(5, Math.min(10, Math.round((to - mark) / size / 1.61)))
+    run(s, mark, to, exit, wind, 0.39, { x, y })
+  }
   // The path bends near the gramophone. While attached, the leaf must
   // follow the slope at the rabbit, not the slope under its own centre.
   const held = ease(fall) * (1 - ease(gust))

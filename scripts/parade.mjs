@@ -283,7 +283,7 @@ try {
   await active('georgy-nod')
   const rider = parade.locator('img[data-actor=georgy]')
   await expect(rider).toHaveCSS('object-fit', 'none')
-  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=4/)
+  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=5/)
   await expect
     .poll(() => rider.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
     .toEqual([840, 420])

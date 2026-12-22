@@ -174,6 +174,12 @@ export function createKeeperGaze(body, side) {
     } else if (focus) {
       weight = focus.weight
       line.screen(focus, 0.63, dx)
+      // Transfer the gaze directly from the lowest light to the path.
+      // Otherwise the authored turn briefly faces the viewer mid-stride.
+      const resume = ease((t - 7.42) / 0.76)
+      if (resume > 0) {
+        line.ray.normalize().lerp(other.set(1, -0.07, 0.15), resume)
+      }
     } else weight = 0
     let yaw = 0
     let pitch = 0

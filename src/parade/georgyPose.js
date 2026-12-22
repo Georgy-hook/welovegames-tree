@@ -1,4 +1,5 @@
 import { Euler, Group, Quaternion, Vector3 } from 'three'
+import { flightDuration } from './cloudFlight.js'
 import { ease } from './math.js'
 import { limitTurn, pivot, sightLine } from './gaze.js'
 
@@ -134,8 +135,15 @@ export function createGeorgyPose(body, side) {
     // starts to release. Limit the correction relative to the keyed nod.
     line.angles()
     const follow = weight * weight
-    const tilt = limitTurn(line.pitch, 0.34) * follow
-    const swivel = limitTurn(line.yaw, nod ? 0.69 : 0.38) * follow
+    // Fly in towards the tree and climb back out on the same side.
+    // The cloud coasts during the greeting. Let a visible target take
+    // priority over the course, including during the final bank.
+    const progress = seconds / flightDuration(clip)
+    const incoming = ease((0.225 - progress) / 0.115)
+    const outgoing = ease((progress - 0.736) / 0.132)
+    const course = (0.72 * incoming - 0.47 * outgoing) * (1 - weight)
+    const tilt = limitTurn(line.pitch, 0.34) * follow - 0.105 * Math.abs(course)
+    const swivel = limitTurn(line.yaw, nod ? 0.69 : 0.38) * follow + course
     basis.multiply(skull.quaternion).multiply(turn(tilt, swivel, 0))
     basis.multiply(previous.copy(skull.quaternion).invert())
     head(basis, ribs.position.z, neck)
@@ -143,7 +151,7 @@ export function createGeorgyPose(body, side) {
     const toChat = 1 - lead
     line.angles()
     const eyePitch = limitTurn(line.pitch, 0.24) * lead + 0.05 * bow * toChat
-    const eyeYaw = limitTurn(line.yaw, 0.29) * lead + 0.062 * reach * toChat
+    const eyeYaw = limitTurn(line.yaw, 0.29) * lead + (0.062 * reach + 0.24 * course) * toChat
     for (const eye of eyes) eye(turn(eyePitch, eyeYaw, 0))
     tassel(
       turn(-0.12 * float - 0.2 * pitch, 0, 0.13 * Math.sin(seconds * 2.35) - 0.42 * roll + 0.15 * bow),

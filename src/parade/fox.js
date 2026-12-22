@@ -86,7 +86,7 @@ export function star(s) {
     const fall = 1 - ease(drop)
     const rise = beat(p, 0.535, 0.717)
     const fly = ease(rise)
-    const attention = ease(beat(p, arrive, 0.28)) * (1 - ease(beat(p, 0.704, depart)))
+    const attention = ease(beat(p, arrive, 0.28)) * (1 - ease(beat(p, 0.717, depart)))
     // Approach from outside the muzzle. Land in the centre of the lantern
     // and stay attached as its owner absorbs the catch, then tip it up.
     const right = (0.16 + 0.1 * drop) * ease(fall * 5) + 0.28 * arc(fly) + 0.4 * fly
@@ -102,7 +102,7 @@ export function star(s) {
       ly - size * up,
       size * (0.19 + 0.07 * arc(beat(p, 0.45, 0.54)) + 0.1 * arc(rise)),
       360 * (drop + rise),
-      ease(drop * 5) * (1 - ease(beat(p, 0.67, 0.717))),
+      ease(beat(p, 0.272, 0.302)) * (1 - ease(beat(p, 0.67, 0.717))),
       point(160, 160)[0],
     )
   }
@@ -135,12 +135,15 @@ export function hide(s) {
     const face = p < 0.5 ? 1 : -1
     const step = Math.min(stop - fox * 0.46, width * 0.424)
     const x = stop + step * reveal
-    const lean = 6 * reveal + 1.65 * Math.sin(s.time * 6.8) * Math.abs(reveal)
+    // Mirror the same shift of weight on both sides. Let the boots
+    // settle before looking at the player, then face forward again.
+    const local = face === 1 ? p : p - 0.248
+    const lean = reveal * (6 + 1.65 * Math.sin((local - 0.33) * 76))
     // Take a short step out, meet the player’s eyes, blink and retreat.
     // All three changes of direction happen under opaque snow.
     if (reveal === 0 || Math.abs(reveal) >= 0.963) {
-      const blink = (p >= 0.391 && p < 0.403) || (p >= 0.622 && p < 0.634)
-      const frame = reveal === 0 ? 4 : blink ? 9 : 8
+      const blink = local >= 0.391 && local < 0.403
+      const frame = local < 0.34 || local >= 0.412 ? 4 : blink ? 9 : 8
       pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face)
     } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
   }
@@ -178,32 +181,38 @@ export function lantern(s) {
     const height = Math.min(1.11, headroom(s, mark))
     const spread = clamp(((w - mark) / size - 0.45) / 0.57)
     const scale = mix(0.75, 1, clamp((height - 0.46) * 2))
-    let targetX, targetY
+    // Follow the leading light. Keep its climb steady even when the
+    // horn limits its height, so the fox never nods with the flutter.
+    const reach = (lift, j) => spread * ((0.25 + 0.16 * j) * lift + 0.15 * arc(lift))
+    let point
+    if (t <= 1) {
+      const lift = ease((t - 0.11) / 0.66)
+      const attention = ease(t / 0.11) * (1 - ease(beat(t, 0.83, 1)))
+      point = watch(s, mark, reach(lift, 0), height * lift, attention)
+      watching = true
+    }
+    const [lampX, lampY] = point ? point(255, 216) : [mark, floor]
     for (let j = 0; j < 3; j++) {
       const age = t - 0.11 - j * 0.18
       const lift = ease(age / 0.66)
-      const dx = spread * ((0.25 + 0.16 * j) * lift + 0.15 * arc(lift))
-      const dy = (height - 0.15 * j + 0.055 * Math.sin(turn * (t + j / 3))) * lift
-      if (j === 0) {
-        targetX = dx
-        targetY = dy
-      }
+      const dx = reach(lift, j)
+      const flutter = j === 0 ? 0 : 0.055 * Math.sin(turn * (t + j / 3))
+      const dy = (height - 0.15 * j + flutter) * lift
       if (age <= 0 || age > 1.22) continue
       const opacity = ease(age * 7) * (1 - ease(beat(age, 0.79, 1.22))) * fade(p)
+      // Each spark starts inside the moving lantern. Release it onto
+      // its own path before the fox takes the next step.
+      const free = ease(age / 0.32)
       s.prop(
         'spark' + i + j,
         'top-gold',
-        mark + size * (0.3 + dx),
-        floor - size * (0.26 + dy),
+        mix(lampX, mark + size * 0.3, free) + size * dx,
+        mix(lampY, floor - size * 0.26, free) - size * dy,
         size * scale * (0.154 + 0.064 * arc(lift)),
         360 * lift,
         opacity,
-        mark,
+        point ? mix(point(160, 160)[0], mark, free) : mark,
       )
-    }
-    if (t <= 1) {
-      watch(s, mark, targetX, targetY, ease(t * 11) * (1 - ease(beat(t, 0.83, 1))))
-      watching = true
     }
   }
   if (p >= a + 0.16 * hold) s.cue('warm', 0)
