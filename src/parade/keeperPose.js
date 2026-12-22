@@ -1,6 +1,7 @@
-import { Matrix4, Quaternion, Vector3 } from 'three'
+import { Group, Matrix4, Quaternion, Vector3 } from 'three'
 import { arc, ease } from './math.js'
 import { keeperWalk } from './keeperWalk.js'
+import { limitTurn, pivot, sightLine } from './gaze.js'
 
 // The GLB keys all three segments independently in Miro space. The sleeve
 // meshes run along +Y, and the palm centre sits 32 mm beyond the cuff.
@@ -107,5 +108,86 @@ export function createKeeperPose(body, animations) {
     const lift = clip === 'Greet' ? ease((time - 3.91) / 0.98) * ease((8.36 - time) / 0.92) : 0
     left(clip, 0, walk?.(clip, time))
     right(clip, lift)
+  }
+}
+
+function pupil(body, right) {
+  const eyes = body.getObjectByName('Eyes')
+  const upper = body.getObjectByName(right ? 'UpperR' : 'UpperL')
+  const lid = pivot(upper)
+  // The GLB bakes both irises into a single coordinate system. Rotate
+  // each one, its pupil, rim and two highlights around its own 80 mm
+  // sclera. The authored lids already pivot on those sphere centres.
+  const gaze = new Group()
+  eyes.add(gaze)
+  gaze.position.subVectors(upper.position, eyes.position)
+  const suffix = right ? '001' : ''
+  for (const name of [
+    'Iris' + suffix,
+    'Iris_rim' + suffix,
+    'Pupil' + suffix,
+    right ? 'Starlight002' : 'Starlight',
+    right ? 'Starlight003' : 'Starlight001',
+  ]) {
+    const part = eyes.getObjectByName(name)
+    gaze.add(part)
+    part.position.sub(gaze.position)
+  }
+  const rotation = new Quaternion()
+  const across = new Vector3(1, 0, 0)
+  return (yaw, pitch) => {
+    // Keep the irises centred in the actual eyelid openings, which sit
+    // slightly outside the mathematical centres of the two spheres.
+    gaze.rotation.set(pitch + 0.04, yaw + (right ? -0.03 : 0.03), 0, 'YXZ')
+    // Keep his original blinks closed, including the sip of tea.
+    const open = ease(-upper.rotation.x / 0.49)
+    lid(rotation.setFromAxisAngle(across, open * 0.44 * pitch))
+  }
+}
+
+// Run after keeperWalk has restored the keyed head and the camera has
+// turned. The two eyes acquire a target before his shoulders settle.
+export function createKeeperGaze(body, side) {
+  const head = body.getObjectByName('Head')
+  const kettle = body.getObjectByName('Red_kettle')
+  const cup = body.getObjectByName('Porcelain')
+  const left = pupil(body, false)
+  const right = pupil(body, true)
+  const line = sightLine(head, side, 0.022)
+  const other = new Vector3()
+  return (clip, t, dx, focus) => {
+    const greet = clip === 'Greet'
+    const tea = clip === 'Tea'
+    let weight
+    if (greet) {
+      // Establish eye contact before the palm comes up. Leave the little
+      // bow in the underlying take, and release before his half-turn.
+      weight = ease((t - 3.32) / 0.96) * ease((8.34 - t) / 0.83)
+      line.ray.set(0, 0, 1)
+    } else if (tea) {
+      // Start on the rising kettle, follow the pour into the cup, then
+      // leave the mouth and rim aligned by the original drinking pose.
+      weight = ease((t - 3.05) / 0.94) * ease((9.22 - t) / 0.72)
+      kettle.getWorldPosition(line.ray)
+      line.ray.lerp(cup.getWorldPosition(other), ease((t - 4.04) / 1.24))
+      line.ray.sub(head.getWorldPosition(other))
+    } else if (focus) {
+      weight = focus.weight
+      line.screen(focus, 0.63, dx)
+    } else weight = 0
+    let yaw = 0
+    let pitch = 0
+    if (weight > 0) {
+      line.angles()
+      const follow = weight * weight
+      head.rotateY(limitTurn(line.yaw, tea ? 0.38 : 0.98) * follow)
+      head.rotateX(limitTurn(line.pitch, greet ? 0.06 : 0.33) * follow)
+      line.angles()
+      const lead = ease(weight * 1.8)
+      yaw = limitTurn(line.yaw, 0.21) * lead
+      pitch = limitTurn(line.pitch, 0.18) * lead
+    }
+    left(yaw, pitch)
+    right(yaw, pitch)
   }
 }

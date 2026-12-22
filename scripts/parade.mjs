@@ -2,6 +2,7 @@
 import { once } from 'node:events'
 import { chromium, expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
+import { branchPoint } from '../server/placement.mjs'
 import { scenes } from '../src/parade/catalog.js'
 import { probeTree } from './tree-probe.mjs'
 
@@ -19,10 +20,19 @@ try {
     if (i >= 3) store.act(id, { type: 'buy', key: 'food' })
     store.act(id, { type: 'feed' })
   }
-  // A fixed canopy keeps both outer ornaments reachable after branch snapping.
-  // Random trees can legitimately pull the bauble back behind the lower boughs.
+  // Snap the test ornaments to the same fixed canopy the browser displays.
+  // The account's randomly seeded server tree may have an entirely different
+  // set of hooks, leaving one side out of reach from the snow.
   const originalMe = store.me
-  store.me = (...args) => ({ ...originalMe(...args), species: 'fir', seed: 7 })
+  store.me = (...args) => {
+    const tree = { ...originalMe(...args), species: 'fir', seed: 7 }
+    for (const item of tree.items) {
+      if (item.x === null) continue
+      const { x, y } = branchPoint(tree, item, { x: item.x < 0.5 ? 0.163 : 0.837, y: 0.77 })
+      Object.assign(item, { x, y })
+    }
+    return tree
+  }
   for (const x of [0.17, 0.83]) {
     const item = store.act(id, { type: 'buy', key: 'toy1' }).result
     store.act(id, { type: 'place', id: item.id, x, y: 0.77, shape: 'round' })
@@ -258,7 +268,11 @@ try {
   await scene('flamingo-glide').click()
   await active('flamingo-glide')
   const fallback = parade.locator('img[data-actor=flamingo]')
-  await expect(fallback).toHaveAttribute('src', /fallback\/Cruise\//)
+  await expect(fallback).toHaveAttribute('src', /fallback\/Cruise-v2\//)
+  await expect(fallback).toHaveCSS('object-fit', 'none')
+  await expect
+    .poll(() => fallback.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
+    .toEqual([840, 210])
   const frame = await fallback.getAttribute('src')
   await expect.poll(() => fallback.getAttribute('src')).not.toBe(frame)
   await page.keyboard.press('Escape')
@@ -269,7 +283,7 @@ try {
   await active('georgy-nod')
   const rider = parade.locator('img[data-actor=georgy]')
   await expect(rider).toHaveCSS('object-fit', 'none')
-  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=3/)
+  await expect(rider).toHaveAttribute('src', /fallback\/Nod\/\d+\.webp\?sheet=4/)
   await expect
     .poll(() => rider.evaluate((img) => [img.naturalWidth, img.naturalHeight]))
     .toEqual([840, 420])
@@ -298,6 +312,26 @@ try {
   await page.keyboard.press('Escape')
   await idle()
   expect(requests.slice(before).some((url) => url.endsWith('.glb'))).toBe(false)
+  // Leave the kitten's entrance clear in landscape. Switching between
+  // overview and detail must keep the zoom button under the same thumb.
+  const camera = find('.camera button')
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+    [568, 320],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const zoom = await camera.last().boundingBox()
+    expect(zoom.y + zoom.height).toBeLessThan(height * 0.7)
+    await camera.last().tap()
+    await expect(camera).toHaveCount(2)
+    const gift = await find('.shortcut.hourly').boundingBox()
+    expect((await camera.first().boundingBox()).y).toBeGreaterThan(gift.y + gift.height)
+    expect((await camera.last().boundingBox()).y).toBeCloseTo(zoom.y, 0)
+    await camera.first().tap()
+    await camera.last().tap()
+    await expect(camera).toHaveCount(1)
+  }
   expect(issues).toEqual([])
   console.log(
     'Parade passed: catalog, preferences, cat and bauble, WebGL, playlist, interruption and reduced motion',

@@ -20,6 +20,9 @@
 .parade[data-front] {
   z-index: auto;
 }
+.game:has(> .parade[data-front]) > .camera {
+  z-index: 1;
+}
 .parade canvas,
 .parade .parade-cast img {
   position: absolute;
@@ -42,7 +45,7 @@
 .parade .parade-cast img[hidden] {
   display: none;
 }
-.parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy']) {
+.parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy'], [data-actor='flamingo']) {
   object-fit: none;
 }
 .parade-cast img[data-actor='santa'] {

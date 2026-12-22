@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useLayoutEffect } from 'react'
 import { motionAllowed } from './motion'
+import { fallingSnow } from './snowfall.js'
 import { hud } from './session'
 
 // Crossfade the previous, already decoded panorama only after the new one
@@ -48,15 +49,17 @@ export function Scenery({ day }) {
   return <div ref={sky} aria-hidden="true" className="old-sky" />
 }
 
-// Two distances, a single small existing snowflake, compositor-only movement.
 export const Snowfall = React.memo(function Snowfall({ intensity, paused }) {
-  return (
-    <div className="falling-snow" data-still={paused || undefined} aria-hidden="true">
-      {Array.from({ length: Math.round(6 + intensity * 16) }, (_, i) => (
-        <img key={i} alt="" draggable="false" fetchPriority="low" src={hud('snow')} />
-      ))}
-    </div>
-  )
+  const layer = useRef(null)
+  const weather = useRef(null)
+  useEffect(() => {
+    weather.current = fallingSnow(layer.current)
+    return () => weather.current?.stop()
+  }, [])
+  useEffect(() => {
+    weather.current?.update(intensity)
+  }, [intensity, paused])
+  return <div ref={layer} className="falling-snow" data-still={paused || undefined} aria-hidden="true" />
 })
 
 function center(node, y = 0.5) {

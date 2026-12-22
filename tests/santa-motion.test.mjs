@@ -1,0 +1,148 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { scenes } from '../src/parade/catalog.js'
+import { playSky } from '../src/parade/sky.js'
+
+const phone = { w: 390, h: 484, floor: 325, size: 78, stop: 51, skyRoom: 191 }
+const desktop = { w: 1366, h: 529, floor: 458, size: 135, stop: 441, sideControls: true }
+
+function frameAt(id, layout, time) {
+  const scene = scenes.find((scene) => scene.id === id)
+  const frame = {}
+  playSky({
+    ...scene,
+    ...layout,
+    time,
+    p: (time * 1000) / scene.duration,
+    sprite(key, actor, pose, x, y, width) {
+      frame.sleigh = { pose, x, y, width }
+    },
+    prop(key, art, x, y, width, angle, opacity) {
+      frame[art] = { x, y, width, angle, opacity }
+    },
+    model(x, y, width, seconds, yaw, pitch, roll, opacity, bank, focus) {
+      frame.bird = { x, y, width, focus }
+      // A deliberately moving bill, independent of the fallback sprite.
+      frame.bill = { x: 0.39 + 0.04 * Math.sin(time), y: 0.08 + 0.05 * Math.cos(time) }
+      return frame.bill
+    },
+    cue(type, at) {
+      frame.cue = (at * scene.duration) / 1000
+    },
+  })
+  return frame
+}
+
+function flight(id, layout) {
+  const seconds = scenes.find((scene) => scene.id === id).duration / 1000
+  return Array.from({ length: Math.floor(30 * seconds) }, (_, i) => frameAt(id, layout, i / 30))
+}
+
+test('Santa slows at the opening and watches the present emerge below the runners', () => {
+  for (const layout of [phone, desktop, { w: 844, h: 174, floor: 151, size: 44, stop: 154 }]) {
+    const frames = flight('santa-gift', layout)
+    const release = frames.findIndex(({ gift }) => gift.opacity > 0)
+    const clear = frames.findIndex(
+      ({ gift, sleigh }) => gift.y > sleigh.y + 0.31 * sleigh.width && gift.opacity > 0,
+    )
+    assert.ok(clear > release)
+    const rider = frames[release].sleigh
+    assert.ok(rider.x >= 0.45 * rider.width, 'the rider stays visible even on narrow screens')
+    for (let n = release - 3; n <= clear; n++) {
+      const pose = frames[n].sleigh.pose
+      assert.ok(pose >= 14 && pose <= 17, 'head dips before release and tracks the falling box')
+    }
+    const step = (i) => frames[i].sleigh.x - frames[i - 1].sleigh.x
+    assert.ok(step(release) < step(1) / 2)
+    assert.ok(frames.every((_, i) => i === 0 || step(i) > 0))
+    assert.ok(frames.at(-1).sleigh.pose < 10)
+  }
+})
+
+test('Looking up preserves the gait and the scout glances back at each complete wave', () => {
+  for (const id of ['santa-bells', 'santa-star', 'flamingo-santa']) {
+    const frames = flight(id, phone)
+    const gestures = []
+    let previous
+    for (const { sleigh, bird } of frames) {
+      const pose = sleigh.pose
+      if (bird) {
+        assert.ok(sleigh.y + 0.24 * sleigh.width <= phone.skyRoom)
+        assert.ok(bird.y - 0.4 * bird.width > 0)
+      }
+      if (previous != null) {
+        const change = (pose - previous + 16) % 4
+        assert.ok(change <= 1, 'the deer must not skip or rewind a step')
+      }
+      if (pose >= 18) {
+        if (previous < 18) gestures.push(new Set())
+        gestures.at(-1).add(pose)
+      }
+      previous = pose
+    }
+    assert.equal(gestures.length, id === 'flamingo-santa' ? 2 : 1)
+    for (const group of gestures) assert.deepEqual([...group], [18, 19, 20, 21])
+    if (id === 'flamingo-santa') {
+      for (const phase of [0.28, 0.7]) {
+        const { bird, sleigh } = frames[Math.round(phase * frames.length)]
+        assert.ok(bird.focus.x < 0 && bird.focus.y > 0)
+        assert.ok(sleigh.pose >= 18)
+      }
+    }
+  }
+})
+
+test('The diving flamingo leads the eyelet, then carries it exactly at the animated bill tip', () => {
+  const sample = (t) => frameAt('flamingo-dive', desktop, t)
+  const meet = sample(0).cue
+  const eyelet = ({ 'heart-toy': heart }) => {
+    const angle = (heart.angle * Math.PI) / 180
+    return [
+      heart.x + 0.41 * heart.width * Math.sin(angle),
+      heart.y - 0.41 * heart.width * Math.cos(angle),
+    ]
+  }
+  function aligned([x, y], { x: cx, y: cy, width }, target) {
+    assert.ok(Math.hypot(x - cx - width * target.x, y - cy - width * target.y) < 1e-6)
+  }
+  const { bird } = sample(meet - 0.6)
+  aligned(eyelet(sample(meet - 0.48)), bird, bird.focus)
+  for (const delay of [0, 0.08, 0.25, 0.5, 1, 2]) {
+    const state = sample(meet + delay)
+    aligned(eyelet(state), state.bird, state.bill)
+  }
+})
+
+test('On a short phone the flights clear the horn and the deliveries use the open strip', () => {
+  const stage = {
+    side: 'left',
+    w: 320,
+    h: 258,
+    top: 190,
+    floor: 205,
+    treeWidth: 173,
+    size: 65,
+    stop: 55,
+    skyRoom: 78,
+    gramophone: { top: 276, right: 72 },
+  }
+  for (const id of [
+    'santa-gift',
+    'santa-star',
+    'santa-bells',
+    'airmail-letter',
+    'airmail-loop',
+    'flamingo-glide',
+    'flamingo-dive',
+    'flamingo-santa',
+  ]) {
+    for (const { sleigh, bird, gift, mail } of flight(id, stage)) {
+      const { y, width } = sleigh ?? bird
+      assert.ok(y + width * (sleigh ? 0.24 : 0.4) < stage.gramophone.top - stage.top, id)
+      const packageOnScreen = gift ?? mail
+      if (packageOnScreen?.opacity) {
+        assert.ok(packageOnScreen.x - 0.5 * packageOnScreen.width >= stage.gramophone.right, id)
+      }
+    }
+  }
+})

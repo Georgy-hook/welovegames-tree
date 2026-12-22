@@ -75,3 +75,24 @@ test('A right entrance accounts for chat without mirroring the gramophone', () =
   const { stop: x, size: s, floor: y } = layout
   assert.deepEqual(visitorStop('georgy-nod', 'left', layout, layout), { stop: x, size: s, floor: y })
 })
+
+test('The high jump clears the horn on phones, including mirrored races', () => {
+  for (const layout of screens.filter((screen) => screen.portrait)) {
+    const { gramophone, top, h } = layout
+    for (const [id, side, height] of [
+      ['cat-ambush', 'left', 1.53],
+      ['rabbit-hurdles', 'left', 1.51],
+      ['rabbit-hurdles', 'right', 1.72],
+      ['penguin-race', 'right', 2.03],
+      ['penguin-avalanche', 'right', 1.97],
+    ]) {
+      const { floor, size } = visitorStop(id, side, layout, layout)
+      assert.ok(size >= layout.size * 0.78 && size <= layout.size, id)
+      assert.ok(floor < h, id)
+      assert.ok(top + floor - size * height > gramophone.bottom, id)
+    }
+    const away = visitorStop('cat-ambush', 'right', layout, layout)
+    assert.equal(away.floor, layout.floor)
+    assert.equal(away.size, layout.size)
+  }
+})

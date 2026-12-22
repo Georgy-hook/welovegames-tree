@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { scenes } from '../src/parade/catalog.js'
+import { framesFor } from '../src/parade/sceneFrames.js'
 import { delay, program } from '../src/parade/program.js'
 import { forest, playForest } from '../src/parade/forest.js'
 import { sky, playSky } from '../src/parade/sky.js'
@@ -121,6 +122,12 @@ test('Every path is finite in portrait and landscape, including a tree with no o
           contacts++
         },
         model(...xs) {
+          if (xs.length === 10) {
+            const focus = xs.pop()
+            if (focus) {
+              numbers(focus.x, focus.y, ...Object.values(focus))
+            }
+          }
           numbers(...xs)
           models++
         },
@@ -132,19 +139,41 @@ test('Every path is finite in portrait and landscape, including a tree with no o
         sprite(key, actor, frame, ...xs) {
           numbers(...xs)
           assert.ok(actor === scene.actor || assets[scene.id].includes(actor))
+          assert.ok(
+            framesFor(actor, scene.id)?.includes(frame),
+            scene.id + ' missing ' + actor + '/' + frame,
+          )
           used.add('parade/' + actor + '/' + frame + '.webp')
         },
       }
-      for (let n = 0; n <= 120; n++) {
-        state.p = n / 120
+      const steps = Math.ceil(scene.duration * 0.06)
+      for (let n = 0; n <= steps; n++) {
+        state.p = n / steps
         state.time = (state.p * scene.duration) / 1000
         play(state)
       }
-      assert.equal(models, scene.kind === '3d' ? 121 : 0)
+      assert.equal(models, scene.kind === '3d' ? steps + 1 : 0)
       if (!sky[scene.id] || ['santa-gift', 'airmail-letter'].includes(scene.id)) {
         assert.ok(contacts > 0, scene.id + ' should cast ground shadows')
       }
     }
   }
   for (const asset of used) assert.ok(existsSync(file(asset)), asset)
+})
+
+test('Each guest preloads only the current act, including guests who share a scene', () => {
+  for (const scene of scenes) {
+    const [assets] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
+    for (const actor of [scene.actor, ...assets[scene.id]]) {
+      const frames = framesFor(actor, scene.id)
+      if (!frames) continue
+      assert.equal(new Set(frames).size, frames.length)
+      for (const i of frames) {
+        const path = 'parade/' + actor + '/' + i + '.webp'
+        assert.ok(existsSync(file(path)), path)
+      }
+    }
+  }
+  assert.ok(framesFor('rabbit', 'penguin-race').length < framesFor('rabbit', 'rabbit-leaf').length)
+  assert.ok(framesFor('santa', 'flamingo-santa').length < framesFor('santa', 'santa-gift').length)
 })

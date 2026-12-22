@@ -36,6 +36,8 @@ try {
   await page.goto('http://keeper.invalid/')
   await page.evaluate(async () => {
     const { createActor } = await import('/src/parade/actors.js')
+    const { garlandFocus } = await import('/src/parade/visitors.js')
+    window.lights = (t) => garlandFocus(t, 280, 469, 238, { w: 1366, h: 610 })
     window.keeper = await createActor(document.querySelector('canvas'), 'keeper')
   })
   for (const { clip, duration } of scenes.filter((s) => s.actor === 'keeper')) {
@@ -50,7 +52,8 @@ try {
           const canvas = document.querySelector('canvas')
           return Array.from({ length: 8 }, (_, i) => {
             const seconds = (duration * (sheet * 8 + i)) / (1000 * (pages * 8 - 1))
-            const { dx, contacts } = window.keeper.pose(clip, seconds)
+            const focus = clip === 'Window' ? window.lights(seconds) : undefined
+            const { dx, contacts } = window.keeper.pose(clip, seconds, 1, 0, 0, 0, seconds, 0, focus)
             return { dx, contacts, pixels: canvas.toDataURL().split(',')[1] }
           })
         },

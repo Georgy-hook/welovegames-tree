@@ -1,0 +1,221 @@
+import { arc, clamp, ease, mix } from './math.js'
+import { beat, cycle, fade, pose, turn } from './forestMotion.js'
+
+// Launch/brake during just the first/last part of a crossing. A full
+// ease-in-out here would almost double the speed halfway across the snow.
+function travel(t, launch, brake) {
+  const a = launch ? 0.16 : 0
+  const b = brake ? 0.16 : 0
+  const length = 1 - (a + b) / 2
+  if (t < a) return (t * t) / (2 * a * length)
+  if (t > 1 - b) return 1 - (1 - t) ** 2 / (2 * b * length)
+  return (t - a / 2) / length
+}
+
+// The two heel-to-toe steps span about 232 pixels of the 320px plates.
+// Tie both legs and the counter-swing of the free mitten to distance,
+// limiting the cadence on exceptionally wide or very short viewports.
+function walk(
+  s,
+  x,
+  mark,
+  { face = 1, width = s.size, ground = s.floor, lean = 0, opacity = 1, stride = width * 0.725 } = {},
+) {
+  const step = cycle(((x - mark) * face) / stride + 0.75)
+  const frame = 10 + (Math.round(8 * step) % 8)
+  const roll = 0.95 * face * Math.sin(turn * 2 * step)
+  pose(s, 'hero', 'fox', frame, x, width, lean + roll, 0, ground, face, opacity)
+}
+
+function strideFor(s, width, path, duration) {
+  const seconds = (duration * s.duration) / 1000
+  return Math.max(0.725 * width, Math.min(0.9 * width, path / (1.95 * seconds)))
+}
+
+// The tree hides visitors before they reach the trunk, especially on
+// portrait screens. Keep the extra distance for the visible steps.
+function cover({ w, treeWidth = 0 }, mark) {
+  return w / 2 - Math.min(treeWidth * 0.17, (w / 2 - mark) * 0.27)
+}
+
+// Vertical room above the lamp on each bank. Both props use the same
+// snow height as the fox, even on the way round the gramophone.
+function headroom(s, mark) {
+  const horn = s.gramophone
+  if (!horn?.right) return Infinity
+  const x = s.side === 'right' ? s.w - mark : mark
+  const far = x + s.size * (s.side === 'right' ? -1 : 1)
+  if (Math.max(x, far) < horn.left || Math.min(x, far) > horn.right) return Infinity
+  const room = (s.top ?? 0) + s.floor + (s.slope?.(x) ?? 0) - horn.bottom
+  return Math.max(0.46, room / s.size - 0.49)
+}
+
+// Target in sprite widths from the lamp. The pupil is about 0.15 widths
+// behind and 0.35 above the light. The four complete head poses change
+// the muzzle and pupils together, with most of the turn in the neck.
+function watch(s, x, right, up, attention, recoil = 0) {
+  const angle = attention * Math.atan2(up - 0.35, right + 0.15)
+  const frame = angle > 0.93 ? 6 : angle > 0.28 ? 5 : angle < -0.38 ? 7 : 4
+  const lean = -3.4 * angle + recoil + 0.5 * Math.sin(turn * s.time * 0.61)
+  return pose(s, 'hero', 'fox', frame, x, s.size, lean)
+}
+
+export function star(s) {
+  const { p, size, stop } = s
+  const mark = stop - 0.19 * size
+  const start = -0.54 * size
+  const arrive = 0.255,
+    depart = 0.735
+  if (p < arrive) {
+    const x = mix(start, mark, travel(p / arrive, false, true))
+    walk(s, x, mark, { stride: strideFor(s, size, mark - start, arrive) })
+    return
+  }
+  if (p > depart) {
+    // Let the fox follow the spark into the fir instead of sprinting
+    // through the whole opposite clearing in the last three seconds.
+    const exit = beat(p, depart, 1)
+    const end = cover(s, mark)
+    const x = mix(mark, end, travel(exit, true, false))
+    walk(s, x, mark, {
+      stride: strideFor(s, size, end - mark, 1 - depart),
+      opacity: 1 - ease(beat(exit, 0.85, 1)),
+    })
+  } else {
+    const drop = beat(p, 0.255, 0.452)
+    const fall = 1 - ease(drop)
+    const rise = beat(p, 0.535, 0.717)
+    const fly = ease(rise)
+    const attention = ease(beat(p, arrive, 0.28)) * (1 - ease(beat(p, 0.704, depart)))
+    // Approach from outside the muzzle. Land in the centre of the lantern
+    // and stay attached as its owner absorbs the catch, then tip it up.
+    const right = (0.16 + 0.1 * drop) * ease(fall * 5) + 0.28 * arc(fly) + 0.4 * fly
+    const room = headroom(s, mark)
+    const up = Math.min(1.7, room) * fall + Math.min(1.93, room) * fly
+    const recoil = 3.2 * arc(beat(p, 0.442, 0.505)) - 3.4 * arc(beat(p, 0.523, 0.603))
+    const point = watch(s, mark, right, up, attention, recoil)
+    const [lx, ly] = point(255, 216)
+    s.prop(
+      'star',
+      'top-gold',
+      lx + size * right,
+      ly - size * up,
+      size * (0.19 + 0.07 * arc(beat(p, 0.45, 0.54)) + 0.1 * arc(rise)),
+      360 * (drop + rise),
+      ease(drop * 5) * (1 - ease(beat(p, 0.67, 0.717))),
+      point(160, 160)[0],
+    )
+  }
+  s.cue('star', 0.692)
+}
+
+export function hide(s) {
+  const { p, size, stop, floor } = s
+  const width = Math.min(size, stop * 1.38)
+  const fox = width * 0.69
+  const ground = floor - width * 0.042
+  const alpha = fade(p)
+  const peek = (t) => ease(beat(t, 0.26, 0.34)) * (1 - ease(beat(t, 0.412, 0.477)))
+  const reveal = peek(p) - peek(p - 0.248)
+  const arrive = 0.232,
+    depart = 0.752
+  if (p < arrive || p > depart) {
+    const entering = p < arrive
+    const time = entering ? arrive : 1 - depart
+    const path = cover(s, stop) - stop
+    const t = entering ? (arrive - p) / time : (p - depart) / time
+    walk(s, stop + path * travel(t, true, false), stop, {
+      face: entering ? -1 : 1,
+      width: fox,
+      ground,
+      opacity: alpha,
+      stride: strideFor(s, fox, path, time),
+    })
+  } else {
+    const face = p < 0.5 ? 1 : -1
+    const step = Math.min(stop - fox * 0.46, width * 0.424)
+    const x = stop + step * reveal
+    const lean = 6 * reveal + 1.65 * Math.sin(s.time * 6.8) * Math.abs(reveal)
+    // Take a short step out, meet the player’s eyes, blink and retreat.
+    // All three changes of direction happen under opaque snow.
+    if (reveal === 0 || Math.abs(reveal) >= 0.963) {
+      const blink = (p >= 0.391 && p < 0.403) || (p >= 0.622 && p < 0.634)
+      const frame = reveal === 0 ? 4 : blink ? 9 : 8
+      pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face)
+    } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
+  }
+
+  // Tilt the snowman a little after the peek, around its contact patch.
+  const d = 1.23 * width
+  const angle = -3.1 * (peek(p - 0.017) - peek(p - 0.265))
+  const rad = (angle * turn) / 360
+  const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
+  const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
+  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, cx)
+  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha)
+  s.cue('warm', 0.374)
+}
+
+export function lantern(s) {
+  const { p, size, stop, w, floor } = s
+  const start = -0.54 * size,
+    end = w + 0.54 * size
+  const first = stop - 0.19 * size,
+    last = w - stop - 0.19 * size
+  // Give each clearing its own moment. Scale the three walks by distance,
+  // so pausing to light the lantern costs no dash on the way out.
+  const hold = 0.096
+  const speed = (end - start) / (1 - 2 * hold)
+  const a = (first - start) / speed
+  const b = (last - start) / speed + hold
+  let watching = false
+  for (const [i, mark, at] of [
+    [0, first, a],
+    [1, last, b],
+  ]) {
+    const t = (p - at) / hold
+    if (t < 0 || t >= 1.7) continue
+    const height = Math.min(1.11, headroom(s, mark))
+    const spread = clamp(((w - mark) / size - 0.45) / 0.57)
+    const scale = mix(0.75, 1, clamp((height - 0.46) * 2))
+    let targetX, targetY
+    for (let j = 0; j < 3; j++) {
+      const age = t - 0.11 - j * 0.18
+      const lift = ease(age / 0.66)
+      const dx = spread * ((0.25 + 0.16 * j) * lift + 0.15 * arc(lift))
+      const dy = (height - 0.15 * j + 0.055 * Math.sin(turn * (t + j / 3))) * lift
+      if (j === 0) {
+        targetX = dx
+        targetY = dy
+      }
+      if (age <= 0 || age > 1.22) continue
+      const opacity = ease(age * 7) * (1 - ease(beat(age, 0.79, 1.22))) * fade(p)
+      s.prop(
+        'spark' + i + j,
+        'top-gold',
+        mark + size * (0.3 + dx),
+        floor - size * (0.26 + dy),
+        size * scale * (0.154 + 0.064 * arc(lift)),
+        360 * lift,
+        opacity,
+        mark,
+      )
+    }
+    if (t <= 1) {
+      watch(s, mark, targetX, targetY, ease(t * 11) * (1 - ease(beat(t, 0.83, 1))))
+      watching = true
+    }
+  }
+  if (p >= a + 0.16 * hold) s.cue('warm', 0)
+  if (watching) return
+  const stride = strideFor(s, size, end - start, 1 - 2 * hold)
+  if (p < a) walk(s, mix(start, first, travel(p / a, false, true)), first, { stride })
+  else if (p > b) walk(s, mix(last, end, travel(beat(p, b + hold, 1), true, false)), last, { stride })
+  else {
+    const path = travel(beat(p, a + hold, b), true, true)
+    const behind = 0.18 * clamp(((s.treeWidth ?? 0) / w - 0.36) * 2)
+    const t = mix(path, ease(beat(path, 0.34, 0.66)), behind)
+    const steps = Math.max(1, Math.round((last - first) / stride))
+    walk(s, mix(first, last, t), first, { stride: (last - first) / steps })
+  }
+}

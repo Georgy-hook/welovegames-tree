@@ -87,57 +87,17 @@ html[data-motion='off'] .game *::after {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Existing cut-glass snowflakes, two depths. Only transforms and opacity
-     animate. Freeze the panorama whenever a window covers the scene. */
   .falling-snow {
-    display: flex;
-    justify-content: space-around;
-    align-items: flex-start;
-    inset: -24px 0 0;
+    display: block;
     contain: strict;
   }
   .falling-snow img {
-    --fall: 23s;
-    --breeze: 15px;
-    --strength: 0.42;
-    width: 9px;
-    height: 10px;
+    position: absolute;
+    top: 0;
+    aspect-ratio: 1;
+    max-width: 5.2vmin;
     opacity: 0;
-    animation: drifting-crystal var(--fall) linear infinite;
   }
-  .falling-snow img:nth-child(even) {
-    --breeze: -24px;
-    --fall: 17s;
-    --strength: 0.57;
-    width: 14px;
-    height: 15px;
-  }
-  .falling-snow img:nth-child(3n) {
-    --breeze: 33px;
-    --fall: 14s;
-    width: 18px;
-    height: 19px;
-  }
-  .falling-snow img:nth-child(5n) {
-    --fall: 27s;
-    --strength: 0.32;
-  }
-  .falling-snow img:nth-child(5n + 1) {
-    animation-delay: -8.5s;
-  }
-  .falling-snow img:nth-child(5n + 2) {
-    animation-delay: -16.5s;
-  }
-  .falling-snow img:nth-child(5n + 3) {
-    animation-delay: -4s;
-  }
-  .falling-snow img:nth-child(5n + 4) {
-    animation-delay: -11s;
-  }
-  .falling-snow img:nth-child(5n) {
-    animation-delay: -23s;
-  }
-  .falling-snow[data-still] img,
   .game:has(> .shade) :is(.winter-bulb, .hourly.ready > img, .music-radio > img, .shop-reward-badge) {
     animation-play-state: paused;
   }
@@ -285,29 +245,6 @@ html[data-motion='off'] .game *::after {
     animation: wait-text 750ms ease-in-out alternate infinite;
   }
 
-  @keyframes drifting-crystal {
-    0% {
-      transform: translate3d(0, 0, 0) rotateZ(0deg);
-      opacity: 0;
-    }
-    12%,
-    78% {
-      opacity: var(--strength);
-    }
-    23% {
-      transform: translate3d(var(--breeze), 24dvh, 0) rotateZ(47deg) rotateY(44deg);
-    }
-    46% {
-      transform: translate3d(0, 48dvh, 0) rotateZ(105deg) rotateY(-27deg);
-    }
-    70% {
-      transform: translate3d(calc(-1 * var(--breeze)), 73dvh, 0) rotateZ(165deg) rotateY(29deg);
-    }
-    100% {
-      transform: translate3d(0, calc(100dvh + 36px), 0) rotateZ(228deg);
-      opacity: 0;
-    }
-  }
   @keyframes winter-loader {
     to {
       transform: translateY(-7px) rotate(4deg);

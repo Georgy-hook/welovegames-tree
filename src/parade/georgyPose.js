@@ -1,20 +1,8 @@
-import { Euler, Group, Quaternion } from 'three'
+import { Euler, Group, Quaternion, Vector3 } from 'three'
 import { ease } from './math.js'
+import { limitTurn, pivot, sightLine } from './gaze.js'
 
-// The mixer may skip a track when sampling the same time twice. Keep all
-// corrections on separate pivots, leaving the authored local pose intact.
-function pivot(node) {
-  const offset = new Group()
-  node.parent.add(offset)
-  offset.add(node)
-  return (rotation, lift = 0) => {
-    offset.quaternion.copy(rotation)
-    offset.position.copy(node.position).applyQuaternion(rotation).negate().add(node.position)
-    offset.position.y += lift
-  }
-}
-
-export function createGeorgyPose(body) {
+export function createGeorgyPose(body, side) {
   const find = (name) => body.getObjectByName(name)
   const hip = find('Hip')
   const chest = find('ChestBone')
@@ -24,13 +12,21 @@ export function createGeorgyPose(body) {
 
   // The GLB keys the glass as an independent root, exactly aligned at
   // bind time. Preserve that grip even between 25 fps samples.
-  grip.attach(find('Glass'))
+  const glass = find('Glass')
+  grip.attach(glass)
 
   const upper = pivot(shoulder)
   const forearm = pivot(elbow)
   const hand = pivot(grip)
   const free = pivot(find('Relax'))
-  const head = pivot(find('Headwear').parent)
+  const skull = find('Headwear').parent
+  // When mounted, the upper body and head share the waist pivot. Sample
+  // this frame's bank before measuring the rim, even when seeking backwards.
+  const waist = skull.parent === body ? null : skull.parent.parent
+  const head = pivot(skull)
+  const line = sightLine(skull, side, 3.95)
+  const origin = new Vector3()
+  const neck = new Vector3()
   const tassel = pivot(find('Pom').parent)
   const eyes = [pivot(find('Eye______L')), pivot(find('Eye______R'))]
   // Lift just the ribcage and the separate head. Keep the belt on the
@@ -60,7 +56,8 @@ export function createGeorgyPose(body) {
     previous.copy(rotation).invert()
   }
 
-  return (clip, t, seconds = t, pitch = 0, yaw = 0, roll = 0) => {
+  return (clip, t, seconds = t, pitch = 0, yaw = 0, roll = 0, focus) => {
+    waist?.rotation.set(pitch, yaw, roll, 'ZXY')
     const toast = clip === 'Toast'
     const look = clip === 'Look'
     const nod = clip === 'Nod'
@@ -117,26 +114,37 @@ export function createGeorgyPose(body) {
       -0.92 * roll + 0.016 * inhale,
     )
 
-    // The eyes acquire the comet ahead of the neck. As the cloud banks,
-    // the head and hanging pompom each settle toward vertical.
-    const seek = look ? -ease(t / 0.18) + 2 * ease((t - 0.39) / 0.97) - ease((t - 1.67) / 0.35) : 0
-    const glance = toast ? ease(t / 0.22) * ease((1.12 - t) / 0.6) : 0
-    head(
-      turn(
-        -0.44 * pitch + 0.024 * float + 0.082 * glance - 0.089 * reply,
-        -0.086 * glance + 0.05 * seek + 0.096 * reply,
-        -0.62 * roll - 0.047 * raise + 0.018 * inhale,
-      ),
-      ribs.position.z,
-    )
-    for (const eye of eyes)
-      eye(
-        turn(
-          0.12 * glance - 0.08 * turnBack + 0.05 * bow,
-          0.17 * seek - 0.14 * glance + 0.062 * reach + 0.073 * reply,
-          0,
-        ),
-      )
+    // Let the passenger balance the bank first. Aim in that moving frame
+    // so the cloud's bob never drags the gaze away from a rising heart.
+    basis.copy(turn(-0.44 * pitch + 0.024 * float, 0, -0.62 * roll - 0.047 * raise + 0.018 * inhale))
+    // Pivot inside the collar. The animated GLB node is near the ears,
+    // so using that origin would send the base of the neck through the hood.
+    neck.set(0, -12.5, -1.3).applyQuaternion(skull.quaternion).add(skull.position)
+    head(basis, ribs.position.z, neck)
+    let weight = focus?.weight ?? 0
+    if (toast) {
+      // Check the rim just before lifting the glass, then toast the viewer.
+      // The glass is in hand space, so follow its actual tilt and reach.
+      weight = ease((seconds - 0.77) / 0.57) * ease((1.27 - t) / 0.58)
+      glass.localToWorld(line.ray.set(0, 16.41, 0))
+      line.ray.sub(skull.getWorldPosition(origin))
+      line.ray.y -= 3.95
+    } else if (focus) line.screen(focus, look ? 0.53 : 0.43)
+    // The eyes move first and continue to hold the target as the neck
+    // starts to release. Limit the correction relative to the keyed nod.
+    line.angles()
+    const follow = weight * weight
+    const tilt = limitTurn(line.pitch, 0.34) * follow
+    const swivel = limitTurn(line.yaw, nod ? 0.69 : 0.38) * follow
+    basis.multiply(skull.quaternion).multiply(turn(tilt, swivel, 0))
+    basis.multiply(previous.copy(skull.quaternion).invert())
+    head(basis, ribs.position.z, neck)
+    const lead = ease(1.48 * weight)
+    const toChat = 1 - lead
+    line.angles()
+    const eyePitch = limitTurn(line.pitch, 0.24) * lead + 0.05 * bow * toChat
+    const eyeYaw = limitTurn(line.yaw, 0.29) * lead + 0.062 * reach * toChat
+    for (const eye of eyes) eye(turn(eyePitch, eyeYaw, 0))
     tassel(
       turn(-0.12 * float - 0.2 * pitch, 0, 0.13 * Math.sin(seconds * 2.35) - 0.42 * roll + 0.15 * bow),
     )

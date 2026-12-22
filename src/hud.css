@@ -470,7 +470,9 @@
   }
   .game .camera {
     top: auto;
-    bottom: var(--floor);
+    /* Keep zoom above the snow path. Reserve space below the gift for
+       the second button so the zoom target stays put in detail mode. */
+    bottom: max(var(--floor), min(46dvh, calc(100% - var(--sky) - 164px)));
     translate: none;
     gap: 5px;
   }

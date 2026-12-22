@@ -89,7 +89,7 @@ test('The fox turns behind opaque snow, then shows its face and lantern on both 
       .raw()
       .toBuffer()
   const snow = await alpha('art/snow-friend.webp')
-  const coat = await alpha('parade/fox/1.webp')
+  const coat = await alpha('parade/fox/4.webp')
   for (const [w, stop, size] of [
     [320, 46, 46],
     [1366, 424, 121],
@@ -97,6 +97,7 @@ test('The fox turns behind opaque snow, then shows its face and lantern on both 
   ]) {
     for (const p of [0.24, 0.38, 0.499, 0.5, 0.61, 0.74]) {
       let fox, man
+      const peeking = p === 0.38 || p === 0.61
       playForest({
         ...scene,
         w,
@@ -106,7 +107,7 @@ test('The fox turns behind opaque snow, then shows its face and lantern on both 
         floor: 440,
         time: (p * scene.duration) / 1000,
         sprite(key, actor, frame, x, y, width, angle, alpha, face) {
-          assert.equal(frame, 1)
+          assert.equal(frame, peeking ? 8 : 4)
           fox = { x, y, width, a: (angle * Math.PI) / 180, face }
         },
         prop(key, art, x, y, width, angle) {
@@ -125,9 +126,9 @@ test('The fox turns behind opaque snow, then shows its face and lantern on both 
         const sy = Math.floor(160 + (320 * (y * Math.cos(man.a) - x * Math.sin(man.a))) / man.width)
         return sx >= 0 && sx < 320 && sy >= 0 && sy < 320 && snow[sy * 320 + sx] > 200
       }
-      if (p === 0.38 || p === 0.61) {
+      if (peeking) {
         assert.equal(fox.face, p === 0.38 ? 1 : -1)
-        assert.ok(!covered(204, 104) && !covered(256, 218))
+        assert.ok(!covered(177, 112) && !covered(220, 112) && !covered(255, 217))
       } else {
         for (let i = 0; i < coat.length; i++)
           if (coat[i] > 128)

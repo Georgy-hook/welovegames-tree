@@ -11,30 +11,72 @@ const reach = {
   'fox-star': [0.68, 0.51, 1.19],
 }
 
-export function visitorStop(id, side, layout, { rail, treeWidth, gramophone, dock }) {
+// Height above the path in sprite widths. For a chase the large jump
+// happens on one bank only, so the low pass can stay close to the houses.
+const crossings = {
+  'fox-star': [0.97, 0],
+  'fox-lantern': [0.98, 0.98],
+  'cat-paw': [0.96, 0],
+  'cat-ambush': [1.58, 0.45],
+  'cat-chase': [0.97, 0.97],
+  'rabbit-hurdles': [1.54, 1.75],
+  'rabbit-leaf': [1.57, 1.13],
+  'penguin-bells': [1.22, 1.22],
+  'penguin-race': [1.19, 2.08],
+  'penguin-avalanche': [0.97, 2.01],
+  'elf-juggle': [2.03, 0.98],
+  'elf-mail': [1.68, 0.98],
+  'elf-gifts': [1.45, 0.98],
+}
+
+function snowLane(id, side, layout, gramophone) {
+  const { h, top, size, floor, slope, stop, rail } = layout
+  const heights = crossings[id]
+  if (!heights || !gramophone?.right || !size) return
+  const bottom = gramophone.bottom - top
+  // In landscape the main action often clears the horn horizontally.
+  // Don't change the scale to make room for a leap on the other side.
+  const clearance = heights[side === 'left' ? 0 : 1]
+  const tall = stop - size * 0.54 > gramophone.right ? Math.min(1.13, clearance) : clearance
+  if (!tall || floor >= bottom + size * tall + 4) return
+  // In landscape on a phone the central play area stops above the action
+  // buttons. There's still a strip of unobstructed snow beside them.
+  const apron =
+    rail && layout.mapHeight < 500
+      ? Math.min(size * 0.66, Math.max(0, layout.mapHeight - top - h - 24))
+      : 0
+  const limit = h - Math.max(6, size * 0.075) + apron
+  const width = Math.max(size * (rail ? 0.69 : 0.78), Math.min(size, (limit - bottom - 4) / tall))
+  const shift = Math.min(limit, bottom + width * tall + 4) - floor
+  if (shift <= 0) return
+  // On a phone the whole path can move forward. The ball, the paw and
+  // the landing mark keep the same horizon even through a long leap.
+  if (!rail) return { size: width, floor: floor + shift }
+  // Start the bend behind the bush when the horn is close to the rail.
+  // A steep lip here would lift the hind paws midway through landing.
+  const start = Math.max(width, gramophone.left - width * 0.12)
+  const bush = Math.max(0, Math.min(layout.w * 0.098, start - width * 1.06))
+  const end = gramophone.right + width * 0.58
+  return {
+    size: width,
+    slope(x) {
+      const base = slope(x)
+      const into = ease((x - bush) / (start - bush))
+      const out = 1 - ease((x - end) / (2 * width))
+      return base + Math.max(0, shift - base) * into * out
+    },
+  }
+}
+
+export function visitorStop(id, side, layout, obstacles) {
+  const spot = stoppingPoint(id, side, layout, obstacles)
+  const lane = snowLane(id, side, { ...layout, ...spot }, obstacles.gramophone)
+  return lane ? { ...spot, ...lane } : spot
+}
+
+function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) {
   const { w, h, top, floor, stop, size, slope: path } = layout
   const original = { stop, size, floor }
-  if (id === 'fox-lantern' && size && gramophone?.right > gramophone?.left) {
-    // The lantern crosses both banks in either direction. A local bend
-    // passes the horn, returning to the painted path before the far bank.
-    const bottom = gramophone.bottom - top
-    const room = h - bottom - 10
-    if (bottom + size > floor && room > 0) {
-      const width = Math.max(size * 0.8, Math.min(size, room))
-      const rise = Math.min(width * 0.45, bottom + width - floor)
-      const bush = rail ? w * 0.098 : 0
-      return {
-        ...original,
-        size: width,
-        slope(x) {
-          const slope = path(x)
-          const into = ease((x - bush) / Math.max(width, gramophone.left - bush))
-          const out = ease((gramophone.right + 1.7 * width - x) / (1.45 * width))
-          return slope + into * out * Math.max(0, Math.min(rise, h - 6 - floor - slope))
-        },
-      }
-    }
-  }
   if (!Object.hasOwn(reach, id) || !size) return original
   const [outside, inside, tall] = reach[id]
   const gap = Math.min(7, size * 0.08)

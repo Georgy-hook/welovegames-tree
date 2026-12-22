@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { createKeeperContacts } from './keeperContacts.js'
-import { createKeeperPose } from './keeperPose.js'
+import { createKeeperGaze, createKeeperPose } from './keeperPose.js'
 import { createGeorgyPose } from './georgyPose.js'
+import { createFlamingoGaze } from './gaze.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
@@ -143,6 +144,8 @@ export async function createActor(canvas, actor, signal) {
   const framing = cast[actor]
   let { side, y } = framing
   const keeperContacts = keeperPose && createKeeperContacts(body, side)
+  const keeperGaze = keeperPose && createKeeperGaze(body, side)
+  const birdGaze = bill && createFlamingoGaze(body, side)
   let waist, riderPose
   if (actor === 'georgy') {
     // Resolve the complete skeleton before measuring the sleeve and glass.
@@ -168,7 +171,7 @@ export async function createActor(canvas, actor, signal) {
     }
     waist.add(upper)
     body.add(waist)
-    riderPose = createGeorgyPose(body)
+    riderPose = createGeorgyPose(body, side)
     const key = new THREE.DirectionalLight(0xffead0, 3.2)
     key.position.set(-4, 7, 5)
     const rim = new THREE.DirectionalLight(0x9bdcff, 3.75)
@@ -199,6 +202,7 @@ export async function createActor(canvas, actor, signal) {
     roll = 0,
     seconds = timeSeconds,
     bank = 0,
+    focus,
   ) {
     if (disposed) return
     const action = actions.get(clip) || actions.values().next().value
@@ -216,14 +220,9 @@ export async function createActor(canvas, actor, signal) {
       mixer.update(0)
       keeperPose?.(active.getClip().name, active.time)
     }
-    if (waist) {
-      waist.rotation.set(pitch, angle, roll, 'ZXY')
-      riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll)
-      angle = pitch = roll = 0
-    }
     const windowWalk = actor === 'keeper' && clip === 'Window'
     let dx = 0
-    const yaw = (windowWalk ? -0.09 : framing.yaw) + angle
+    const yaw = (windowWalk ? -0.09 : framing.yaw) + (waist ? 0 : angle)
     if (actor === 'keeper') {
       // Split out the exact ground-plane translation keyed in the GLB.
       // Keep side-to-side weight shifts and the heel pivot in the canvas.
@@ -233,7 +232,17 @@ export async function createActor(canvas, actor, signal) {
       dx = ((windowWalk ? miro.position.x * Math.cos(yaw) : 0) + miro.position.z * Math.sin(yaw)) / side
     }
     body.position.y = -y
-    pivot.rotation.set(framing.pitch + pitch, yaw, roll + bank, 'ZXY')
+    // Measure targets after posing the camera but before reflecting the
+    // stage. In particular, do not inherit a previous frame's negative X.
+    scene.scale.x = 1
+    if (waist) {
+      pivot.rotation.set(framing.pitch, yaw, bank, 'ZXY')
+      riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll, focus)
+    } else {
+      pivot.rotation.set(framing.pitch + pitch, yaw, roll + bank, 'ZXY')
+      keeperGaze?.(clip, active?.time ?? timeSeconds, dx, focus)
+      birdGaze?.(focus)
+    }
     scene.scale.x = facing < 0 ? -1 : 1
     renderer.render(scene, camera)
     if (bill) {

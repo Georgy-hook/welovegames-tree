@@ -66,7 +66,22 @@ try {
   await page.goto('http://georgy.invalid/')
   await page.evaluate(async (size) => {
     const { createActor } = await import('/src/parade/actors.js')
-    const { georgyPoseAt } = await import('/src/parade/cloudFlight.js')
+    const { playVisitors } = await import('/src/parade/visitors.js')
+    const { scenes } = await import('/src/parade/catalog.js')
+    const stage = {
+      w: 1366,
+      h: 610,
+      stop: 300,
+      size: 144,
+      floor: 570,
+      prop() {},
+      cue() {},
+      model(x, y, d, t, yaw, pitch, roll, alpha, bank, focus) {
+        if (![t, yaw, pitch, roll, bank, ...Object.values(focus ?? {})].every(Number.isFinite))
+          throw Error('Invalid pose: ' + this.clip)
+        window.actor.pose(this.clip, t, 1, yaw, pitch, roll, this.time, bank, focus)
+      },
+    }
     const canvas = document.querySelector('canvas')
     window.prepare = async (pixels) => {
       // The game renders at 1.5x when devicePixelRatio is one.
@@ -76,10 +91,8 @@ try {
         throw Error('Actor camera resolution changed')
     }
     window.capture = (clip, seconds) => {
-      const { clipTime, yaw, pitch, roll, bank } = georgyPoseAt(clip, seconds)
-      if (![clipTime, yaw, pitch, roll, bank].every(Number.isFinite))
-        throw Error('Invalid pose: ' + clip)
-      window.actor.pose(clip, clipTime, 1, yaw, pitch, roll, seconds, bank)
+      // Use the live flight path, including the leading spark and hearts.
+      playVisitors({ ...stage, ...scenes.find((s) => s.clip === clip), time: seconds })
       return canvas.toDataURL().split(',')[1]
     }
     await window.prepare(size)
