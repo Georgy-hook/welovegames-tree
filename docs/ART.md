@@ -40,15 +40,32 @@ Style is luxurious hand-painted 2.5D casual game HUD art, soft volume with crisp
 
 ## Снежная лотерея
 
-Встроенный Image Gen создал два исходника. Из прозрачного листа 2×2 вырезаны мешочек с монетами, билет, шар для розыгрыша и лисёнок. Для прилавка используется отдельная панорама. Сохранили исходные рисунки в WebP. Подписи, шансы и таймеры выводятся в игре на выбранном языке.
+Встроенный Image Gen создал лист значков, панораму прилавка, билет с тремя окошками и серебристую снежинку. Из прозрачного листа 2×2 вырезаны мешочек с монетами, значок билета, шар для розыгрыша и лисёнок. Подписи, шансы и таймеры выводятся в игре на выбранном языке.
 
 | Файл в проекте | Где используется |
 | --- | --- |
 | `public/art/draw/pouch.webp` | Получение монет, главный приз |
 | `public/art/draw/ticket.webp` | Кнопка лотереи, открытие билета |
-| `public/art/draw/globe.webp` | До розыгрыша |
+| `public/art/draw/card.webp` | Лицевая сторона билета |
+| `public/art/draw/foil.webp` | Стираемое покрытие каждого окошка |
+| `public/art/coin.webp` | Курсор на билете и значок выигрыша |
+| `public/art/draw/globe.webp` | Один из разных значков на пустом билете при полном рюкзаке |
 | `public/art/draw/fox.webp` | Билет без приза |
 | `public/art/draw/stall.webp` | Фон прилавка |
+
+### Билет и снежинка
+
+Ориентиром для обоих рисунков послужил игровой значок `ticket.webp`. У билета и снежинки сохранён прозрачный фон. На каждом окошке лежит отдельная копия покрытия. При движении монеты `src/scratchSurface.js` стирает альфа-канал только вдоль штриха. Когда игрок стёр 54% покрытия, остаток исчезает. При повороте экрана меняется размер билета, а стёртые участки остаются на месте.
+
+Запросы к Image Gen для `card.webp` и `foil.webp`
+
+```text
+Use the provided small holiday ticket icon as art direction, design a NEW usable FRONT face of a horizontal, very wide Christmas scratch-off lottery ticket for a charming polished winter game. In a wide landscape output the complete ticket silhouette itself is about 3.40 times wider than tall, including a little space around it on transparent background. ONE perfectly level, straight, orthographic front view, centered both vertically and horizontally. NO tilt, NO perspective. Like the reference, saturated velvet scarlet-red ticket stock, a continuous slim sculpted bright golden border with a gleaming edge, subtle highlights at the top, and a short semi-circular cutout in EACH end, crisp dark outline. A small dash of piled white snow on the two outside upper corners only. The ONLY features inside the red ticket are THREE very large equally spaced, identical, perfectly round inset midnight blue BLANK wells with beveled polished gold rings, centered in one straight horizontal line. All 3 circles are the SAME SIZE. Their diameter including the rim should be 79% of ticket height. Centers at approximately 21.5%, 50%, 78.5% of the ticket width, half height. Each inner blue circle is empty and clean, softly lit navy, no illustration in it. The game places the interactive scratch seals inside these circles later. Keep the wells clearly separated. Subtle tiny gold diamond accents in gaps on the red paper. Same confident illustrative shading and soft highlights as the icon. Clean colorful rounded edges, legible at game scale. Preserve generous width so the whole ticket is about 3.4:1. No folded corner, NO symbols in wells, no numbers, no text, no writing of any sort, NO logo or watermark, no animals, no characters, no scene or outside background, no cast shadow. Transparent background.
+```
+
+```text
+Use the ticket's chunky white six-armed snowflake as a visual reference only. Create the following different asset for the holiday game's scratch lottery interface: one circular SILVER scratch-off foil sticker, perfect unbroken circle facing straight forward, perfectly centered in a square transparent canvas. A large, bold, six-armed rounded intricate but very legible slightly raised brilliant white frosty snowflake embossed on a very lightly brushed metallic pale icy silver-blue foil disc, like a scratch lottery panel. One darker blue-silver undercut shadow on the snowflake for contrast. Make the snowflake about 70% of the disc's diameter. Restrained soft diagonal reflection bands sweeping across silver foil. Gentle blue-violet and aqua reflections, a few tiny star glints, saturated cyan at the lower right, thin slim silver bevel glint tracing the exterior. The silver foil is bright and COMPLETELY OPAQUE, well defined all around, to be scratched off by the player. Bright playful hand-painted casual Christmas game UI matching the reference. Graphic shading, not photoreal. Single isolated clean circular scratch field taking up 93% of the square, with FULL transparency outside, no cast shadow. No ticket, no words, no numbers, no gold, no red, no table, no other art or objects; only this ONE round shiny silver field with the raised snowflake.
+```
 
 ### Лист значков
 

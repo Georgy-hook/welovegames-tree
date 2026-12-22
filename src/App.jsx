@@ -79,7 +79,11 @@ export default function App() {
   const [screening, requestScene] = useState(null)
   const reduced = systemReduced || motion === 'off'
   useLayoutEffect(() => applyMotion(reduced), [reduced])
-  const festivities = useFestivities(data?.me, reduced)
+  // A ticket pays on the first stroke. Keep the two visible balances and
+  // the coin flight in sync with the reveal, without touching session data.
+  const [ticketWallet, setTicketWallet] = useState(null)
+  const balance = ticketWallet && ticketWallet.id === data?.me?.id ? ticketWallet.coins : data?.me?.coins
+  const festivities = useFestivities(balance, reduced)
   const [cover, setCover] = usePreference('snow-cover', snowLevels)
   const snow = Number(cover) / 100
   const setSnow = (value) => setCover(String(Math.min(100, Math.max(0, Math.round(value * 100)))))
@@ -398,7 +402,7 @@ export default function App() {
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
-    shop: [t('Магазин', 'Shop'), <Shop ctx={ctx} initial={extra} />],
+    shop: [t('Магазин', 'Shop'), <Shop ctx={{ ...ctx, setTicketWallet }} initial={extra} />],
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} draft={extra} />],
     studio: [t('Примерочная', 'Dressing room'), <Studio ctx={ctx} initial={extra} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
@@ -479,14 +483,14 @@ export default function App() {
         <div className="userbar row">
           <button
             className="glass purse"
-            data-long={me.coins >= 100000 || undefined}
+            data-long={balance >= 100000 || undefined}
             aria-label={
-              t('Монеты', 'Coins') + ' ' + me.coins + '. ' + t('Заработать монеты', 'Earn coins')
+              t('Монеты', 'Coins') + ' ' + balance + '. ' + t('Заработать монеты', 'Earn coins')
             }
             onClick={() => open('games')}
             title={t('Заработать монеты', 'Earn coins')}
           >
-            <Coins value={me.coins} />
+            <Coins value={balance} />
             <Plus size={19} />
           </button>
           <ShopButton ctx={ctx} preload={Shop.preload} />

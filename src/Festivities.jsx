@@ -104,10 +104,10 @@ function transfer(host, name, from, to, count) {
   }
 }
 
-export function useFestivities(me, reduced) {
+export function useFestivities(balance, reduced) {
   const flights = useRef(null)
   const last = useRef(null)
-  const previous = useRef(me?.coins)
+  const previous = useRef(balance)
   function capture(event) {
     if (reduced) return
     const button = event.target.closest('button')
@@ -167,8 +167,7 @@ export function useFestivities(me, reduced) {
     )
   }
   useLayoutEffect(() => {
-    const balance = me?.coins,
-      prior = previous.current
+    const prior = previous.current
     previous.current = balance
     const host = flights.current
     if (reduced) host?.replaceChildren()
@@ -188,6 +187,7 @@ export function useFestivities(me, reduced) {
     const press = action && performance.now() - action.at < 2200 ? action.point : null
     const other =
       center(gameResult) ||
+      center(game.querySelector('.draw-scene[data-reveal] .draw-object')) ||
       press ||
       center(game.querySelector('.shade .dialog') || game.querySelector('.view'), 0.56)
     const coin = center(target)
@@ -206,7 +206,7 @@ export function useFestivities(me, reduced) {
       ],
       { duration: 300, delay: earn ? 360 : 0, easing: 'ease-out' },
     )
-  }, [me?.coins, reduced])
+  }, [balance, reduced])
   useEffect(() => {
     function clear() {
       flights.current?.replaceChildren()

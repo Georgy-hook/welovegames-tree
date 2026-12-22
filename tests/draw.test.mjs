@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createStore } from '../server/store.mjs'
 import { DRAW } from '../shared/draw.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { ticketSymbols } from '../src/scratchSurface.js'
 
 const hour = 3_600_000
 const start = 1_800_000_123_456
@@ -87,6 +88,16 @@ test('all 100 rolls pay the advertised odds and ignore client-selected rewards',
     assert.equal(result.at, start + n * hour)
     assert.equal(me.lotteryAt, result.at + hour)
     assert.deepEqual(me.lastDraw, result)
+    const symbols = ticketSymbols(result)
+    assert.equal(symbols.length, 3)
+    if (kind === 'miss') {
+      assert.equal(new Set(symbols).size, 3)
+      assert.equal(new Set(ticketSymbols(result, true)).size, 3)
+      assert.ok(!ticketSymbols(result, true).includes('gift'))
+    } else {
+      const symbol = { coins: 'coin', gift: 'gift', jackpot: 'draw/pouch' }[kind]
+      assert.deepEqual(symbols, [symbol, symbol, symbol])
+    }
     assert.equal(me.coins, before.coins + coins)
     assert.equal(events.publicIds.size, 0)
     if (kind === 'gift') {
@@ -167,6 +178,7 @@ test('legacy accounts keep receipts across restart and convert only full-bag gif
   time += hour
   const converted = s.act(id, draw).result
   assert.deepEqual(converted, { kind: 'gift', coins: 100, at: time })
+  assert.deepEqual(ticketSymbols(converted, true), ['coin', 'coin', 'coin'])
   assert.deepEqual(s.me(id).lastDraw, converted)
   assert.equal(s.me(id).coins, after.coins + 100)
   assert.deepEqual(s.me(id).items, after.items)

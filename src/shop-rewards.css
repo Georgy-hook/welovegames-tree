@@ -59,15 +59,194 @@
   transform: none;
 }
 
-/* Place the machine or the actual prize on the painted counter. */
+/* Use the same painted counter for the ticket and its prize. */
 .modal-shop .draw-panel {
   gap: 14px;
 }
+.draw-panel > [aria-live] {
+  container-type: inline-size;
+}
 .draw-stage {
+  display: grid;
+  min-height: clamp(168px, 30.2cqi + 87px, 231px);
   border-radius: 20px;
   overflow: hidden;
   border: 1px solid #968a69;
   background: #10224c url('/art/draw/stall.webp') center / 100% 100% no-repeat;
+}
+.scratch-stage {
+  align-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 22px 0 8px;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 2px 4px #04132f;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.scratch-hint h3 {
+  font-size: clamp(16px, 5.3cqi, 24px);
+  color: #ffdf79;
+  line-height: 1.16;
+}
+.scratch-hint p {
+  margin: 3px 4px 0;
+  line-height: 1.25;
+  font-size: clamp(11px, 4cqi, 15px);
+}
+.scratch-card {
+  position: relative;
+  width: min(92%, 438px);
+  margin: 5px auto 0;
+  aspect-ratio: 1096 / 359;
+  -webkit-touch-callout: none;
+}
+.scratch-card[data-enabled] {
+  touch-action: none;
+  cursor: crosshair;
+}
+.scratch-card * {
+  pointer-events: none;
+}
+.scratch-print,
+.scratch-card canvas,
+.scratch-icon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.scratch-print {
+  filter: drop-shadow(0 4px 3px #040d2a80);
+}
+/* The punched holes are part of the ticket print. Keep their registration
+   in image space so a phone rotation never requires redrawing the foil. */
+[data-scratch-cell] {
+  position: absolute;
+  top: 51.2%;
+  left: 21.55%;
+  width: 21.25%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+[data-scratch-cell='1'] {
+  left: 49.62%;
+}
+[data-scratch-cell='2'] {
+  left: 77.82%;
+}
+.scratch-icon {
+  width: 80%;
+  height: 80%;
+  inset: 10%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px #081632a8);
+}
+.scratch-card canvas[data-loading] {
+  background: url('/art/draw/foil.webp') center / contain no-repeat;
+}
+[data-scratch-cell][data-cleared] canvas {
+  opacity: 0;
+}
+[data-scratch-coin] {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: clamp(34px, 8.5cqi, 46px);
+  aspect-ratio: 1;
+  will-change: transform;
+}
+.scratch-card[data-enabled][data-pointing] {
+  cursor: none;
+}
+.scratch-card[data-enabled][data-pointing] [data-scratch-coin] {
+  display: block;
+}
+[data-scratch-coin] img {
+  width: 100%;
+  height: 100%;
+  transform: translate(-49%, -73%) rotate(16deg) scaleX(0.85);
+  filter: drop-shadow(0 4px 2px #08163288);
+}
+.scratch-card[data-rubbing] [data-scratch-coin] img {
+  transform: translate(-48%, -75%) rotate(31deg) scaleX(0.64);
+  filter: drop-shadow(0 2px 1px #081632a8);
+}
+.scratch-card[data-rubbing='touch'] [data-scratch-coin] img {
+  transform: translate(-48%, -96%) rotate(31deg) scaleX(0.72);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion='on'] .scratch-card[data-enabled]:not([data-rubbing]) canvas {
+    animation: scratch-glint 4.8s ease-in-out infinite;
+  }
+  html[data-motion='on'] [data-scratch-cell='1'] canvas {
+    animation-delay: 150ms;
+  }
+  html[data-motion='on'] [data-scratch-cell='2'] canvas {
+    animation-delay: 300ms;
+  }
+  html[data-motion='on'] [data-scratch-coin] img {
+    transition: transform 110ms ease-out;
+  }
+  html[data-motion='on'] [data-scratch-cell][data-cleared] .scratch-icon {
+    animation: scratch-pop 350ms ease-out;
+  }
+  html[data-motion='on'] [data-scratch-cell][data-cleared] canvas {
+    transition: opacity 155ms ease-out;
+  }
+}
+@keyframes scratch-glint {
+  0%,
+  15%,
+  100% {
+    filter: brightness(1);
+  }
+  7% {
+    filter: brightness(1.23);
+  }
+}
+@keyframes scratch-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  50% {
+    transform: scale(1.13) rotate(-6deg);
+  }
+}
+@media (max-width: 460px), (max-height: 640px) {
+  .scratch-stage {
+    padding: 15px 0 5px;
+  }
+  .scratch-card {
+    margin-top: 3px;
+  }
+}
+@media (max-height: 640px) {
+  .draw-stage {
+    min-height: clamp(130px, 30.2cqi + 63px, 159px);
+  }
+  .scratch-hint h3 {
+    font-size: clamp(15px, 5.5cqi, 18px);
+  }
+  .scratch-hint p {
+    margin-top: 1px;
+    font-size: clamp(11px, 4.4cqi, 13px);
+  }
+  .scratch-card {
+    max-width: 290px;
+  }
+}
+@media (max-height: 520px) {
+  .draw-stage {
+    min-height: min(135px, 30.2cqi + 54px);
+  }
+  .scratch-stage {
+    padding: 12px 0 4px;
+  }
+  .scratch-card {
+    max-width: 237px;
+  }
 }
 .draw-scene {
   position: relative;
@@ -363,6 +542,26 @@
 @media (max-width: 354px), (min-width: 470px) and (max-width: 540px) and (max-height: 520px) {
   .draw-odds li svg {
     display: none;
+  }
+}
+@media (max-width: 305px) {
+  .draw-odds > .spread {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .draw-odds > .spread small {
+    font-size: 11px;
+  }
+}
+@media (min-width: 470px) and (max-height: 302px) {
+  .scratch-card {
+    max-width: 192px;
+  }
+  .draw-stage {
+    min-height: 118px;
+  }
+  .game .modal-shop .dialog .draw-panel {
+    row-gap: 2px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

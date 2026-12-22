@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Clock3 } from 'lucide-react'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
@@ -6,6 +6,7 @@ import { art, clock, fallback } from './session'
 import { useClock } from './Clock'
 import { rarityName } from './collection'
 import { Coins } from './Wardrobe'
+import { ScratchTicket } from './ScratchTicket'
 import './shop-rewards.css'
 
 const coins = (amount, t) => amount + t(' монет', ' coins')
@@ -25,18 +26,19 @@ function useClaim({ act, me, status, clockOffset }, type) {
   const [pending, setPending] = useState(false)
   const lock = useRef(false)
   const disabled = !!remaining || pending || status !== 'online'
-  async function claim(event) {
-    if (disabled || lock.current || event.detail > 1) return
+  function claim(event) {
+    if (disabled || lock.current || event?.detail > 1) return false
     lock.current = true
     setPending(true)
-    try {
-      await act({ type })
-    } catch {
-      // useSession reports connection and server errors.
-    } finally {
-      lock.current = false
-      setPending(false)
-    }
+    act({ type })
+      .catch(() => {
+        // useSession reports connection and server errors.
+      })
+      .finally(() => {
+        lock.current = false
+        setPending(false)
+      })
+    return true
   }
   return { remaining, pending, disabled, claim }
 }
@@ -113,7 +115,7 @@ export function ShopRewards({ ctx, busy, enter }) {
               </>
             ) : (
               <>
-                <span className="perk-wide">{t('Бесплатный билет', 'Free ticket')}</span>
+                <span className="perk-wide">{t('Билет раз в час', 'One free ticket per hour')}</span>
                 <span className="perk-narrow">{t('Бесплатно', 'Free ticket')}</span>
               </>
             )}
@@ -127,19 +129,14 @@ export function ShopRewards({ ctx, busy, enter }) {
   )
 }
 
-function DrawStage({ ctx, result }) {
+function DrawStage({ ctx, result, reveal }) {
   const { t, me, lookup, open } = ctx
-  const initial = useRef(result?.at)
-  const reveal = !!result && result.at !== initial.current
-  const gift = result?.item
+  const gift = result.item
   const entry = gift && lookup(gift)
   const own = gift && me.items.some((item) => item.id === gift.id)
-  const miss = result?.kind === 'miss'
-  const converted = result?.kind === 'gift' && !gift
-  let image = art('draw/globe')
-  let title = t('Снежная лотерея', 'Snowfall lottery')
-  let subtitle = t('Один бесплатный билет в час', 'One free ticket every hour')
-  if (miss) {
+  const converted = result.kind === 'gift' && !gift
+  let image, title, subtitle
+  if (result.kind === 'miss') {
     image = art('draw/fox')
     title = t('В этот раз без приза', 'No prize this time')
     subtitle = t('Монеты остались у вас', 'You kept all your coins')
@@ -149,7 +146,7 @@ function DrawStage({ ctx, result }) {
     subtitle = own
       ? rarityName(entry, t) + t(' игрушка', ' ornament') + (entry.animated ? ' · GIF' : '')
       : t('Этой игрушки уже нет в рюкзаке', 'This prize is no longer in your bag')
-  } else if (result) {
+  } else {
     image = art('draw/pouch')
     title = '+' + coins(result.coins, t)
     subtitle = converted
@@ -164,10 +161,9 @@ function DrawStage({ ctx, result }) {
   return (
     <div className="draw-stage">
       <div
-        key={result?.at ?? 'ready'}
         className="draw-scene"
-        data-draw-result={result ? '' : undefined}
-        data-kind={result?.kind}
+        data-draw-result=""
+        data-kind={result.kind}
         data-reveal={reveal || undefined}
       >
         {reveal && <img className="draw-flip" src={art('draw/ticket')} alt="" />}
@@ -235,14 +231,51 @@ function DrawOdds({ full, result, t }) {
 }
 
 export function Draw({ ctx, back }) {
-  const { me, t } = ctx
+  const { me, t, setTicketWallet } = ctx
   const { remaining, pending, disabled, claim } = useClaim(ctx, 'lottery')
-  const result = remaining ? me.lastDraw : null
+  const ticket = remaining ? me.lastDraw : null
+  const initial = useRef(ticket?.at)
+  const [scratch, setScratch] = useState(null)
+  const [revision, reset] = useState(0)
+  const activeTicket = useRef(null)
+  const result = scratch ? null : ticket
+  // Keep the previous receipt in place as the server replaces me.lastDraw.
+  // Removing its line would move the ticket beneath the player's pointer.
+  const previous = scratch ? scratch.previous : me.lastDraw
+  const full =
+    scratch?.full ?? (result?.kind === 'gift' ? !result.item : me.items.length >= BAG_CAPACITY)
+  const finish = useCallback(() => setScratch(null), [])
   const trigger = useRef(null)
+
+  function begin() {
+    if (scratch) return true
+    if (!claim()) return false
+    setScratch({ id: me.id, coins: me.coins, full, previous })
+    return true
+  }
+  useLayoutEffect(() => {
+    if (!scratch) return
+    setTicketWallet(scratch)
+    return () => setTicketWallet(null)
+  }, [scratch, setTicketWallet])
+  useLayoutEffect(() => {
+    // The state normally arrives before the acknowledgement. Recoat only
+    // on failure or when the next hour begins, never during the gesture.
+    if (!scratch) {
+      activeTicket.current = null
+      return
+    }
+    if (ticket) activeTicket.current ??= ticket.at
+    if ((!pending && !ticket) || (ticket && activeTicket.current !== ticket.at)) {
+      finish()
+      reset((n) => n + 1)
+    }
+  }, [scratch, pending, ticket, finish])
   useLayoutEffect(() => {
     // On short screens players can scroll below the counter to reach the ticket.
     // Bring the prize back into view without waiting for a network acknowledgement.
     trigger.current.closest('.dialog').scrollTop = 0
+    if (result) trigger.current.focus({ preventScroll: true })
   }, [result?.at])
   useLayoutEffect(() => {
     const button = trigger.current
@@ -260,6 +293,11 @@ export function Draw({ ctx, back }) {
   return (
     <div
       className="stack collection draw-panel"
+      role="group"
+      aria-label={t(
+        'Снежная лотерея. Бесплатный билет раз в час.',
+        'Snowfall lottery. One free ticket per hour.',
+      )}
       onKeyDown={(e) => {
         if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
       }}
@@ -269,25 +307,34 @@ export function Draw({ ctx, back }) {
           <ArrowLeft size={18} aria-hidden="true" />
           {t('К товарам', 'Back to shop')}
         </button>
-        <Coins value={me.coins} />
+        <Coins value={scratch?.coins ?? me.coins} />
       </div>
       <div aria-live="polite" aria-atomic="true">
-        <DrawStage ctx={ctx} result={result} />
+        {result ? (
+          <DrawStage ctx={ctx} result={result} reveal={result.at !== initial.current} />
+        ) : (
+          <ScratchTicket
+            key={revision}
+            t={t}
+            result={ticket}
+            full={full}
+            begin={begin}
+            finish={finish}
+            waiting={pending && !ticket}
+            disabled={!scratch && disabled}
+          />
+        )}
       </div>
-      <DrawOdds
-        result={result}
-        full={result?.kind === 'gift' ? !result.item : me.items.length >= BAG_CAPACITY}
-        t={t}
-      />
+      <DrawOdds result={result} full={full} t={t} />
       <button
         type="button"
         className="btn draw-play"
         data-draw-ticket=""
-        onClick={claim}
-        aria-disabled={disabled}
-        data-wait={!!remaining || undefined}
+        onClick={scratch ? (ticket ? finish : undefined) : claim}
+        aria-disabled={scratch ? !ticket : disabled}
+        data-wait={(!scratch && !!remaining) || undefined}
       >
-        {remaining ? (
+        {!scratch && remaining ? (
           <>
             <Clock3 size={19} aria-hidden="true" /> {t('Новый билет через', 'Next ticket in')}{' '}
             <b>{clock(remaining)}</b>
@@ -295,17 +342,19 @@ export function Draw({ ctx, back }) {
         ) : (
           <>
             <img src={art('draw/ticket')} alt="" />
-            {pending ? t('Проверяем билет…', 'Checking ticket…') : t('Открыть билет', 'Open ticket')}
+            {pending && !ticket
+              ? t('Проверяем билет…', 'Checking ticket…')
+              : t('Открыть сразу', 'Reveal now')}
           </>
         )}
       </button>
-      {!remaining && me.lastDraw && (
+      {!result && previous && (
         <small className="draw-history">
           {t('Прошлый билет', 'Last ticket')} ·{' '}
-          {me.lastDraw.item
-            ? ctx.lookup(me.lastDraw.item).name
-            : me.lastDraw.coins
-              ? '+' + coins(me.lastDraw.coins, t)
+          {previous.item
+            ? ctx.lookup(previous.item).name
+            : previous.coins
+              ? '+' + coins(previous.coins, t)
               : t('без приза', 'no prize')}
         </small>
       )}

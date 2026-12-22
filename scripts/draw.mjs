@@ -31,6 +31,9 @@ async function tab(mobile, session = token, simulateTime = false) {
   page.setDefaultTimeout(7500)
   if (simulateTime) await page.clock.install({ time: new Date(Date.now() - 3_600_000) })
   page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+  )
   await page.context().addCookies([{ name: 'wlgtree', value: session, url, httpOnly: true }])
   if (mobile)
     await page.addInitScript(() => {
@@ -82,6 +85,190 @@ async function countdown(button) {
 }
 async function fits(shop) {
   await expect.poll(() => shop.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+}
+
+// The shop can animate the payout. Retry until both counters agree in the
+// same render, excluding coin icons and numbers on other shop controls.
+async function balances(page, amount) {
+  const value = String(amount)
+  await expect(page.locator('.purse .coins, .draw-panel > .spread .coins')).toHaveText([value, value])
+}
+
+// Real pointer events, including capture and cancellation. Re-read the cell after
+// every pause or rotation. The gesture is relative to the visible scratch surface.
+async function stroke(page, cell, touch, onFirstMove) {
+  await cell.scrollIntoViewIfNeeded()
+  await expect(cell).toBeInViewport({ ratio: 0.98 })
+  const box = await cell.boundingBox()
+  const send = async (type, u, v) => {
+    const x = box.x + box.width * u
+    const y = box.y + box.height * v
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }],
+      })
+    } else if (type === 'touchStart') {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+    } else if (type === 'touchMove') await page.mouse.move(x, y, { steps: 3 })
+    else await page.mouse.up()
+  }
+  await send('touchStart', 0.15, 0.2)
+  try {
+    await send('touchMove', 0.55, 0.2)
+    if (onFirstMove) await onFirstMove()
+    else {
+      for (const [x, y] of [
+        [0.85, 0.2],
+        [0.85, 0.5],
+        [0.15, 0.5],
+        [0.15, 0.8],
+        [0.85, 0.8],
+      ]) {
+        await send('touchMove', x, y)
+      }
+    }
+  } finally {
+    await send(touch && onFirstMove ? 'touchCancel' : 'touchEnd')
+  }
+}
+
+async function checkScratch(mobile, revealByKey = false) {
+  const guest = app.store.login().result
+  const initialCoins = app.store.me(guest.id).coins
+  // Model a returning player. The previous receipt must stay below the
+  // ticket during the first stroke, even after the new draw is committed.
+  const read = app.store.me
+  if (revealByKey) {
+    const lastDraw = { at: Date.now() - 3_601_000, kind: 'coins', coins: 100 }
+    app.store.me = (id, ...args) => {
+      const view = read(id, ...args)
+      return id === guest.id && !view.lastDraw ? { ...view, lastDraw } : view
+    }
+  }
+  const page = await tab(mobile, guest.token)
+  const touch = mobile ? await page.context().newCDPSession(page) : null
+  const start = requests.length
+  const { draw, shop, ticket, result, back } = await open(page)
+  const card = shop.locator('[data-scratch-card]')
+  const cells = card.locator('[data-scratch-cell]')
+  const cleared = card.locator('[data-scratch-cell][data-cleared=true]')
+  const concealed = async (count) => {
+    await expect(cleared).toHaveCount(count)
+    await balances(page, initialCoins)
+    await expect(result).toBeHidden()
+    await expect(shop.locator('.draw-odds [aria-current=true]')).toHaveCount(0)
+    await expect(ticket).toBeEnabled()
+  }
+  if (mobile) await draw.tap()
+  else await draw.press('Enter')
+  await expect(card).toHaveAttribute('data-enabled', 'true')
+  await expect(cells).toHaveCount(3)
+  app.store.me = read
+  if (revealByKey) await expect(shop.locator('.draw-history')).toContainText('+100')
+  await fits(shop)
+  await card.scrollIntoViewIfNeeded()
+  const first = cells.nth(1)
+  // The card owns pointer events. Its decorative windows intentionally
+  // ignore hits, and the coin's transform origin marks the contact point.
+  const coin = card.locator('[data-scratch-coin]')
+  await coin.locator('img').evaluate((img) => img.decode())
+  async function contact(u, v) {
+    await expect(coin).toBeVisible()
+    const pointer = await coin.boundingBox()
+    const box = await first.boundingBox()
+    expect(
+      Math.hypot(pointer.x - box.x - box.width * u, pointer.y - box.y - box.height * v),
+    ).toBeLessThan(box.width / 10)
+  }
+  if (mobile) {
+    await card.tap()
+    await expect(coin).toBeHidden()
+  } else {
+    await card.hover()
+    await contact(0.5, 0.5)
+    await card.click({ button: 'right' })
+    await card.click()
+    // A real drag through the printed margin must not consume the ticket.
+    const box = await card.boundingBox()
+    await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.06)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.06, { steps: 6 })
+    await page.mouse.up()
+  }
+  await concealed(0)
+  expect(requests.slice(start)).toEqual([])
+  expect(app.store.me(guest.id).lastDraw).toBeNull()
+
+  // Another open shop sees the committed draw without waiting for local scratching.
+  const second = mobile ? await tab(false, guest.token) : null
+  const mirror = second && (await open(second))
+  if (mirror) await mirror.draw.press('Enter')
+
+  // The first deliberate stroke commits the draw, even if the pointer is
+  // interrupted. Do not spend a second ticket to reveal that stored result.
+  const coating = () =>
+    first
+      .locator('canvas')
+      .evaluate(
+        (canvas) =>
+          canvas.getContext('2d').getImageData(canvas.width * 0.55, canvas.height * 0.2, 1, 1).data[3],
+      )
+  expect(await coating()).toBeGreaterThan(0)
+  await stroke(page, first, touch, async () => {
+    await expect.poll(() => requests.slice(start)).toEqual(['lottery'])
+    await contact(0.55, 0.2)
+  })
+  expect(await coating()).toBe(0)
+  const { lastDraw: saved, coins: finalCoins } = app.store.me(guest.id)
+  expect(finalCoins).toBe(initialCoins + saved.coins)
+  await badge(page, 'coins')
+  if (mirror) {
+    await expect(mirror.result).toHaveAttribute('data-kind', saved.kind)
+    await countdown(mirror.ticket)
+    await balances(second, finalCoins)
+    await second.close()
+  }
+  await concealed(0)
+  if (revealByKey) {
+    await expect(shop.locator('.draw-history')).toContainText('+100')
+    await ticket.press('Enter')
+  } else {
+    await stroke(page, first, touch)
+    await expect(first).toHaveAttribute('data-cleared', 'true')
+    await concealed(1)
+    if (mobile) {
+      await page.setViewportSize({ width: 568, height: 320 })
+      await fits(shop)
+      await expect(first).toHaveAttribute('data-cleared', 'true')
+    }
+    await stroke(page, cells.last(), touch)
+    await concealed(2)
+    if (mobile) await page.setViewportSize({ width: 320, height: 480 })
+    await stroke(page, cells.first(), touch)
+  }
+  await expect(result).toBeVisible()
+  await expect(shop.locator('.draw-history')).toHaveCount(0)
+  await expect(result).toHaveAttribute('data-kind', saved.kind)
+  await balances(page, finalCoins)
+  await expect(result.locator('h3')).toBeInViewport()
+  await countdown(ticket)
+  if (mobile) {
+    // The first tap after a rapid scratch must go straight back to Supplies.
+    await back.tap()
+    await draw.tap()
+  } else {
+    await back.click()
+    await draw.click()
+  }
+  await expect(result).toHaveAttribute('data-kind', saved.kind)
+  await balances(page, finalCoins)
+  await countdown(ticket)
+  expect(app.store.me(guest.id).lastDraw).toEqual(saved)
+  expect(requests.slice(start)).toEqual(['lottery'])
+  await touch?.detach()
+  await page.close()
 }
 
 // Two server deadlines, no further actions or reloads. The browser clock is
@@ -151,6 +338,7 @@ try {
     await expect(view.result).toHaveAttribute('data-kind', kind)
     if (coins) await expect(view.result).toContainText('+' + coins)
     await countdown(view.ticket)
+    await balances(view.shop.page(), after.coins)
   }
   await Promise.all([badge(desktop), badge(phone)])
   // The ticket can require scrolling on short screens. A visible result below
@@ -193,10 +381,13 @@ try {
   await expect(reverse.shop).toHaveCount(0)
   await badge(other, 'coins')
   await badge(desktop)
+  await checkScratch(false)
+  await checkScratch(true)
+  await checkScratch(false, true)
   await checkReminderTimers()
   expect(errors).toEqual([])
   console.log(
-    'Shop rewards passed: reminders, two views, double click, keyboard, touch, reload and rotation',
+    'Shop rewards passed: reminders, two views, double click, keyboard, scratch, touch cancellation, reload and rotation',
   )
 } finally {
   await browser.close()

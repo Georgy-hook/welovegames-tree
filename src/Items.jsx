@@ -361,7 +361,7 @@ export function Shop({ ctx, initial }) {
     returnToTicket.current = true
     set('supplies')
   }, [])
-  if (tab === 'draw') return <Draw ctx={ctx} back={backToShop} />
+  if (tab === 'draw') return <Draw key={me.id} ctx={ctx} back={backToShop} />
   return (
     <div
       className="stack collection"
