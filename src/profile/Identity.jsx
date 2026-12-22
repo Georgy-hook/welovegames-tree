@@ -1,27 +1,32 @@
 import React from 'react'
 import { byId } from '../../shared/cosmetics.mjs'
+import { FlipIcon } from '../FlipIcon'
 import './identity.css'
 
 const fox = '/hud/avatar.webp'
 
 export const labelOf = (item, t) => t(item.ru, item.en)
 
-export function Portrait({ player, lazy = false }) {
+export function Portrait({ player, lazy = false, interactive = false }) {
   const { portrait, frame } = player.style || {}
   const ring = byId.get(frame)
   const src = byId.get(portrait)?.image || player.avatar || fox
   return (
     <span className={'look-portrait' + (ring ? ' is-framed' : '')} aria-hidden="true">
-      <img
-        className="look-photo"
-        alt=""
-        draggable="false"
-        loading={lazy ? 'lazy' : 'eager'}
-        src={src}
-        onError={(e) => {
-          if (e.currentTarget.getAttribute('src') !== fox) e.currentTarget.src = fox
-        }}
-      />
+      {interactive && src === fox ? (
+        <FlipIcon className="look-photo" name="avatar" src={fox} />
+      ) : (
+        <img
+          className="look-photo"
+          alt=""
+          draggable="false"
+          loading={lazy ? 'lazy' : 'eager'}
+          src={src}
+          onError={(e) => {
+            if (e.currentTarget.getAttribute('src') !== fox) e.currentTarget.src = fox
+          }}
+        />
+      )}
       {ring && (
         <img
           className="look-ring"

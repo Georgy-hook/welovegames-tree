@@ -176,6 +176,18 @@
   top: calc(var(--sky) + (100% - var(--sky) - var(--floor)) * 0.56);
   translate: 0 -50%;
 }
+/* The lifted bow needs clearance below the account and its sign-in label.
+   The whole button stays in place during the animation. */
+@media (min-width: 541px) {
+  .game .shortcut.hourly {
+    margin-top: clamp(7px, 1.35dvh, 15px);
+  }
+}
+@media (min-height: 651px) and (min-width: 781px) {
+  .game .top:has(.signin) ~ .shortcut.hourly {
+    margin-top: clamp(18px, 2.8dvh, 30px);
+  }
+}
 /* Above the dock the camera stays beside the gift, including before opening.
    Short windows instead leave a vertical strip for these controls. */
 @media (min-width: 1041px) and (min-height: 560px) {
@@ -482,7 +494,7 @@
     --side: clamp(6px, 2vw, 11px);
     --head: calc(var(--safe-top, 0px) + clamp(6px, 1.8dvh, 20px));
     --bottom: calc(var(--safe-bottom, 0px) + clamp(7px, 2dvh, 22px));
-    --row-y: calc(var(--head) + 99px);
+    --row-y: calc(var(--head) + 101px + 0.25 * var(--icon));
     --icon: clamp(38px, 7dvh, 62px);
     --sky: calc(var(--row-y) + var(--icon) + 29px);
     --action-h: clamp(49px, 7.6dvh, 65px);

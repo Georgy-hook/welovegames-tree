@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { FlipIcon } from '../FlipIcon'
 import { tracks, pulseMs } from './tracks'
 import './music.css'
 
@@ -92,23 +93,22 @@ function Library({ player, t, title, label, skip, album, close }) {
           aria-label={t('Закрыть', 'Close')}
           onClick={dismiss}
         >
-          <img alt="" src="/hud/close.webp" />
+          <FlipIcon name="close" src="/hud/close.webp" />
         </button>
       </div>
       <div className="music-desk">
         <div className="music-deck" data-playing={on && !loading}>
-          <div className="music-sleeve" aria-hidden="true">
+          <div className="music-sleeve" key={current?.id} aria-hidden="true">
             <img className="music-disc" src={art('vinyl')} alt="" />
             <img
               className="music-cover"
               src={art(current ? current.id : 'gramophone')}
               alt=""
               data-art={current ? 'cover' : 'horn'}
-              key={current?.id}
             />
           </div>
           <div className="music-info">
-            <strong aria-live="polite">
+            <strong aria-live="polite" aria-atomic="true">
               {error
                 ? t('Не удалось включить музыку', 'Couldn’t play music')
                 : title || t('10 треков · 21 мин', '10 tracks · 21 min')}
@@ -133,10 +133,10 @@ function Library({ player, t, title, label, skip, album, close }) {
               aria-busy={loading}
               title={label}
             >
-              <img alt="" src={art(on ? 'pause' : 'play')} />
+              <FlipIcon key={String(on)} name={on ? 'pause' : 'play'} src={art(on ? 'pause' : 'play')} />
             </button>
             <button type="button" className="music-skip" onClick={next} aria-label={skip} title={skip}>
-              <img alt="" src={art('next')} />
+              <FlipIcon name="next" src={art('next')} />
             </button>
           </div>
         </div>
@@ -188,23 +188,19 @@ export default function MusicButton({ player, t, notify }) {
         type="button"
         className="music-toggle"
         aria-label={label}
-        aria-description={title || undefined}
-        title={title ? label + ' · ' + title : label}
+        aria-description={title || album}
         aria-pressed={on}
         aria-busy={loading}
         onClick={toggle}
       >
         <span className="music-radio">
-          <img src={art('radio')} alt="" />
-          <img src={art(on ? 'pause' : 'play')} alt="" />
+          <FlipIcon name="radio" src={art('radio')} />
+          <FlipIcon key={String(on)} name={on ? 'pause' : 'play'} src={art(on ? 'pause' : 'play')} />
         </span>
-        <span className="music-title">{title || album}</span>
+        <span className="music-title" aria-hidden="true">
+          <span>{title || album}</span>
+        </span>
       </button>
-      {on && (
-        <button type="button" className="music-next" aria-label={skip} title={skip} onClick={next}>
-          <img alt="" src={art('next')} />
-        </button>
-      )}
       <button
         type="button"
         className="music-library"
@@ -214,8 +210,13 @@ export default function MusicButton({ player, t, notify }) {
         aria-expanded={open}
         onClick={() => show(true)}
       >
-        <img alt="" src={art('list')} />
+        <FlipIcon name="list" src={art('list')} />
       </button>
+      {on && (
+        <button type="button" className="music-next" aria-label={skip} title={skip} onClick={next}>
+          <FlipIcon name="next" src={art('next')} />
+        </button>
+      )}
       {open && <Library {...{ player, t, title, label, skip, album }} close={() => show(false)} />}
     </div>
   )

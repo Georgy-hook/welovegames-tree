@@ -1,4 +1,5 @@
 import TapButton from '../TapButton'
+import { FlipIcon } from '../FlipIcon'
 import { prefs } from '../prefs'
 import React, { useCallback, useEffect, useState } from 'react'
 
@@ -45,7 +46,7 @@ export function PadSwitch({ pad, togglePad, t, compact = false }) {
       aria-keyshortcuts={compact ? 'G' : undefined}
       onClick={togglePad}
     >
-      <img alt="" src="/art/joystick.webp" />
+      <FlipIcon name="joystick" src="/art/joystick.webp" />
       <span>{label}</span>
       <i aria-hidden="true" />
     </TapButton>

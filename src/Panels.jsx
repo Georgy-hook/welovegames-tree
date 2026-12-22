@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, ExternalLink, Code2, Copy, Check } from 'lucid
 import { art, hud } from './session'
 import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
+import { FlipIcon } from './FlipIcon'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
@@ -149,7 +150,7 @@ export function Modal({ title, close, kind, t, children }) {
         <header className="spread">
           <h2 id="modalHeading">{title}</h2>
           <button type="button" className="close" onClick={dismiss} aria-label={t('Закрыть', 'Close')}>
-            <img alt="" src={hud('close')} />
+            <FlipIcon name="close" src={hud('close')} />
           </button>
         </header>
         {children}
@@ -204,7 +205,7 @@ function Share({ ctx: { t, shared, guest, shareUrl } }) {
   return (
     <>
       <button type="button" onClick={copy} className="share-tree">
-        <img src={art('link')} alt="" />
+        <FlipIcon name="link" src={art('link')} />
         {label}
         {state === 'copied' ? <Check size={18} /> : <Copy size={17} />}
       </button>
@@ -249,21 +250,35 @@ export function Menu({ ctx }) {
       <div className="menu-preferences">
         <div className="switch" role="group" aria-label={t('Тема', 'Theme')}>
           <button aria-pressed={!day} onClick={() => theme(false)}>
-            <img src={hud('moon')} alt="" />
+            <FlipIcon name="moon" src={hud('moon')} />
             {t('Ночь', 'Night')}
           </button>
           <button aria-pressed={day} onClick={() => theme(true)}>
-            <img src={hud('sun')} alt="" />
+            <FlipIcon name="sun" src={hud('sun')} />
             {t('День', 'Day')}
           </button>
         </div>
         <div className="switch" role="group" aria-label={t('Язык', 'Language')}>
-          <button lang="ru" aria-pressed={lang === 'ru'} onClick={() => language('ru')}>
-            Русский
-          </button>
-          <button lang="en" aria-pressed={lang === 'en'} onClick={() => language('en')}>
-            English
-          </button>
+          {[
+            ['ru', 'Русский'],
+            ['en', 'English'],
+          ].map(([code, name]) => (
+            <button
+              key={code}
+              lang={code}
+              aria-label={name}
+              aria-pressed={lang === code}
+              onClick={() => language(code)}
+            >
+              <span aria-hidden="true" className="language-name">
+                {Array.from(name, (letter, i) => (
+                  <span key={i} style={{ '--letter': i }}>
+                    {letter}
+                  </span>
+                ))}
+              </span>
+            </button>
+          ))}
         </div>
         <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
         <button
@@ -274,7 +289,7 @@ export function Menu({ ctx }) {
           disabled={ctx.systemReduced}
           onClick={ctx.toggleMotion}
         >
-          <img alt="" src={hud('snow')} />
+          <FlipIcon name="snow" src={hud('snow')} />
           <span>
             {t('Анимации', 'Animations')}
             {ctx.systemReduced && <small>{t('Отключены в системе', 'Off in system settings')}</small>}
@@ -297,7 +312,7 @@ export function Menu({ ctx }) {
             data-parade={k === 'parade' || undefined}
             onClick={() => open(k, tab)}
           >
-            <img src={art(Icon)} alt="" />
+            <FlipIcon name={Icon} src={art(Icon)} />
             {label}
             <ChevronRight />
           </button>

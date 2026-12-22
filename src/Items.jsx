@@ -6,6 +6,7 @@ import { art, fallback } from './session'
 import { collectionIndex, frameShape, inventoryIndex, rarityName, slotKey } from './collection'
 import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
+import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
 import './collection.css'
 import './collection-motion.css'
@@ -409,7 +410,7 @@ export function Shop({ ctx, initial }) {
         <>
           {supplies.map((entry) => (
             <div key={entry.key} className="row product">
-              <img alt="" src={art(entry.key)} width="62" />
+              <FlipIcon name={entry.key} src={art(entry.key)} width="62" />
               {delivery?.key === entry.key && (
                 <span key={delivery.balance} aria-hidden="true" className="delivery">
                   +1
@@ -428,7 +429,7 @@ export function Shop({ ctx, initial }) {
                 onClick={(event) => event.detail <= 1 && buy(entry)}
                 aria-label={t('Купить ', 'Buy ') + entry.name + ' · ' + entry.price}
               >
-                <Coins value={entry.price} />
+                <Coins value={entry.price} animated />
               </button>
             </div>
           ))}
@@ -446,7 +447,7 @@ export function Shop({ ctx, initial }) {
               <b>{t('Примерочная', 'Dressing room')}</b>
               <small>{t('Аватары, рамки и стиль ника', 'Avatars, frames and name colors')}</small>
             </span>
-            <Pic name="profile/f4" />
+            <FlipIcon className="ui-icon" name="frame" src={art('profile/f4')} />
           </button>
           <details>
             <summary>{t('Что в коробке?', 'What’s in the box?')}</summary>

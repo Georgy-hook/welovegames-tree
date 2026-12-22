@@ -76,9 +76,12 @@
     --air: clamp(790ms, var(--jazz-pulse, 1125ms), 1280ms);
   }
   .gramophone-place[data-mode='playing'] .gramophone-sounds img {
+    filter: hue-rotate(calc(var(--note-hue, 0deg) + var(--base-hue, 0deg)));
     animation: horn-phrase calc(3 * var(--air)) ease-out infinite;
   }
   .gramophone-place[data-mode='playing'] .gramophone-sounds img:nth-child(2) {
+    /* Match the red pair to the gold single note before shifting both. */
+    --base-hue: 43deg;
     animation-delay: var(--air);
     --drift: 12%;
   }
@@ -97,7 +100,8 @@
   }
 }
 @keyframes horn-phrase {
-  0% {
+  0%,
+  2% {
     opacity: 0;
     transform: translate(-50%, -50%) rotate(-24deg) scale(0.22);
   }

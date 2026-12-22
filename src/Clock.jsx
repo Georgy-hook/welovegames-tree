@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { HOURLY_COINS } from '../shared/draw.mjs'
 import { hud, clock } from './session'
+import { FlipIcon } from './FlipIcon'
 
 // A hidden tab or a page in the back-forward cache can miss a whole hour.
 // On resume, read the current time and only schedule the next visible change.
@@ -84,7 +85,7 @@ export function ShopButton({ ctx, preload }) {
       aria-description={hint}
       title={hint}
     >
-      <img alt="" src={hud('shop')} />
+      <FlipIcon name="shop" src={hud('shop')} />
       <span>{label}</span>
       {count > 0 && (
         <b
@@ -127,7 +128,7 @@ export function Hourly({ due, gift, waiting, notify, t }) {
       disabled={waiting}
       aria-label={label + ' · ' + t('Часовой подарок', 'Hourly gift')}
     >
-      <img alt="" src={hud('gift')} />
+      <FlipIcon name="gift" src={hud('gift')} />
       <span>{label}</span>
       {ready && <b className="badge">!</b>}
     </button>

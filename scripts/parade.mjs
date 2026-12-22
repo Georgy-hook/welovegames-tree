@@ -79,7 +79,13 @@ try {
   await find('.camera button').last().tap()
   await expect(find('.view[data-detail]')).toBeVisible()
   await idle()
+  // An old tab may open Winter scenes for the first time after deployment.
+  // The dialog, including its styles, must be available without another chunk.
+  const chunks = /\/assets\/[^/]+\.(?:js|css)$/
+  const missing = (route) => route.fulfill({ status: 404 })
+  await page.route(chunks, missing)
   await open()
+  await page.unroute(chunks, missing)
   await expect(mode('normal')).toHaveAttribute('aria-pressed', 'true')
   expect(await ids()).toEqual(scenes.map((s) => s.id))
   const dialog = page.getByRole('dialog')

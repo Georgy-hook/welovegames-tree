@@ -56,7 +56,7 @@
 }
 :is(.wg-pad-switch, .motion-switch) img {
   width: 29px;
-  height: 30px;
+  height: auto;
   flex-shrink: 0;
 }
 :is(.wg-pad-switch, .motion-switch) i {
@@ -362,7 +362,6 @@
   }
   .game .modal-menu .menu-preferences :is(.wg-pad-switch, .motion-switch) img {
     width: 21px;
-    height: 23px;
   }
   .game .modal-menu .menulist {
     grid-auto-rows: minmax(49px, auto);

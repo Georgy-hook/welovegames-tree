@@ -64,6 +64,7 @@ async function check(origin, phone) {
     }
   }, phone)
   const toggle = page.locator('.music-toggle')
+  const plaque = page.locator('.music-title')
   const horn = page.locator('.gramophone')
   const body = page.locator('.gramophone-body')
   const next = page.locator('.music-next')
@@ -91,7 +92,7 @@ async function check(origin, phone) {
   async function silent() {
     await expect(page.locator('.avatar')).toBeVisible()
     await button(false)
-    await expect(toggle).toHaveAttribute('title', labels[0])
+    await expect(toggle).toHaveAccessibleDescription(phone ? 'Holiday jazz' : 'Новогодний джаз')
     expect(await page.evaluate(() => players.size)).toBe(0)
     expect(requests).toEqual([])
   }
@@ -119,9 +120,8 @@ async function check(origin, phone) {
         await expect(next).toBeEnabled()
         await expect(next).toHaveAccessibleName(phone ? 'Next track' : 'Следующий трек')
       }
-      expect(await toggle.getAttribute('title')).toContain(title)
       await expect(toggle).toHaveAccessibleDescription(title)
-      if (!phone) await expect(toggle).toContainText(title)
+      await expect(plaque).toHaveText(title)
     }
     const { bars, beats, bpm } = playlist.get(path)
     const duration = await page.evaluate(() => track.duration)
@@ -218,6 +218,26 @@ async function check(origin, phone) {
 
   await page.goto(origin)
   await silent()
+  await expect(plaque).toBeHidden()
+  const stable = [toggle, library, page.locator('.tree-tabs')]
+  const boxes = () => Promise.all(stable.map((el) => el.boundingBox()))
+  const baseline = await boxes()
+  if (!phone) {
+    await toggle.hover()
+    await expect(plaque).toBeVisible()
+    const box = await plaque.boundingBox()
+    expect(box.x).toBeGreaterThan(baseline[1].x)
+    expect(box.x + box.width).toBeLessThan(baseline[2].x)
+    await page.mouse.move(0, 0)
+    await expect(plaque).toBeHidden()
+  }
+  await page.keyboard.press('Tab')
+  await toggle.focus()
+  await expect(plaque).toBeInViewport({ ratio: 0.99 })
+  await expect(plaque).toBeVisible()
+  await expect.poll(boxes).toEqual(baseline)
+  await page.locator('.avatar').focus()
+  await expect(plaque).toBeHidden()
   await browseSilently()
   failure = 'slow'
   if (phone) await toggle.tap()
@@ -226,6 +246,8 @@ async function check(origin, phone) {
   await expect.poll(() => requests.length).toBeGreaterThan(0)
   await button(true)
   await expect(toggle).toHaveAttribute('aria-busy', 'true')
+  await expect.poll(boxes).toEqual(baseline)
+  if (phone) await expect(plaque).toBeHidden()
   await activate()
   await button(false)
   await paused()
@@ -244,7 +266,7 @@ async function check(origin, phone) {
   await expect(page.locator('.toast')).toContainText(phone ? 'Tap again' : 'Нажмите ещё раз')
   await button(false)
   await paused()
-  await expect(toggle).toHaveAttribute('title', labels[0])
+  await expect(toggle).toHaveAccessibleDescription(phone ? 'Holiday jazz' : 'Новогодний джаз')
   expect(new Set(requests)).toEqual(new Set(playlist.keys()))
   expect(await page.evaluate(() => attempts.slice().sort())).toEqual([...playlist.keys()].sort())
   failure = null
@@ -303,7 +325,7 @@ async function check(origin, phone) {
   await hide(false)
   await button(false)
   await paused()
-  expect(await toggle.getAttribute('title')).toContain(playlist.get(current)[phone ? 'en' : 'ru'])
+  await expect(toggle).toHaveAccessibleDescription(playlist.get(current)[phone ? 'en' : 'ru'])
   const resumed = await time()
   await activate()
   expect(await playing('', resumed)).toBe(current)
@@ -386,6 +408,22 @@ async function check(origin, phone) {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(body.locator('img[src$="/sleep.webp"]')).toHaveCount(3)
   await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'sleeping')
+  // Sample real animation boundaries, including a second launch of every
+  // sprite. Only the note beginning its next flight should change colour.
+  await page.evaluate(() => {
+    window.flights = []
+    function record(event) {
+      if (event.animationName !== 'horn-phrase') return
+      const { target } = event
+      const notes = [...target.parentNode.children]
+      flights.push({
+        colours: notes.map((note) => getComputedStyle(note).filter),
+        node: notes.indexOf(target),
+      })
+    }
+    document.addEventListener('animationstart', record)
+    document.addEventListener('animationiteration', record)
+  })
   const held = await time()
   if (phone) await horn.tap()
   else await horn.press('Enter')
@@ -393,6 +431,15 @@ async function check(origin, phone) {
   await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'playing')
   await expect(body.locator('img[src$="/note.webp"]')).toHaveCount(2)
   await expect(body.locator('img[src$="/sleep.webp"]')).toHaveCount(0)
+  await page.waitForFunction(() => flights.length >= 6, null, { timeout: 12000 })
+  const flights = await page.evaluate(() => window.flights.slice(0, 6))
+  expect(flights.map((item) => item.node)).toEqual([0, 1, 2, 0, 1, 2])
+  expect(new Set(flights.map(({ colours, node }) => colours[node])).size).toBe(6)
+  for (const [i, { colours, node }] of flights.entries()) {
+    if (!i) continue
+    for (let j = 0; j < colours.length; j++)
+      if (j !== node) expect(colours[j]).toBe(flights[i - 1].colours[j])
+  }
   await activate()
   await paused()
   await button(false)

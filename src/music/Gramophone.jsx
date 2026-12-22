@@ -112,6 +112,15 @@ function Instrument({ playing, day, reduced }) {
   const canvas = useRef(null)
   const display = useRef(null)
   const renderer = useRef(null)
+  // Keep the colour sequence through pauses, retries and track changes.
+  // Change only the note that has just launched, while it is transparent.
+  const hue = useRef(0)
+  function tint(event) {
+    if (event.animationName !== 'horn-phrase') return
+    const note = event.target
+    note.style.setProperty('--note-hue', hue.current + 'deg')
+    hue.current = (hue.current + 137) % 360
+  }
   const [ready, setReady] = useState(false)
   const ground = useRef(null)
   useGround(ground, ready)
@@ -170,7 +179,12 @@ function Instrument({ playing, day, reduced }) {
       <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" />
       <canvas ref={canvas} />
       {!reduced && (
-        <div className="gramophone-sounds" key={playing ? 'notes' : 'sleep'}>
+        <div
+          className="gramophone-sounds"
+          key={playing ? 'notes' : 'sleep'}
+          onAnimationStart={tint}
+          onAnimationIteration={tint}
+        >
           {(playing ? ['note', 'pair', 'note'] : ['sleep', 'sleep', 'sleep']).map((id, i) => (
             <img key={i} alt="" src={'/music/art/' + id + '.webp'} />
           ))}

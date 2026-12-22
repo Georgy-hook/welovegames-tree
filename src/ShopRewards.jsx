@@ -7,6 +7,7 @@ import { useClock } from './Clock'
 import { rarityName } from './collection'
 import { Coins } from './Wardrobe'
 import { ScratchTicket } from './ScratchTicket'
+import { FlipIcon } from './FlipIcon'
 import './shop-rewards.css'
 
 const coins = (amount, t) => amount + t(' монет', ' coins')
@@ -65,7 +66,7 @@ export function ShopRewards({ ctx, busy, enter }) {
         }
         onClick={(event) => !busy && cash.claim(event)}
       >
-        <img src={art('draw/pouch')} alt="" />
+        <FlipIcon name="pouch" src={art('draw/pouch')} />
         <span>
           <b>
             {!cash.remaining && <span className="perk-wide">{t('Забрать ', 'Claim ')}</span>}
@@ -102,7 +103,7 @@ export function ShopRewards({ ctx, busy, enter }) {
         disabled={busy}
         onClick={enter}
       >
-        <img src={art('draw/ticket')} alt="" />
+        <FlipIcon name="ticket" src={art('draw/ticket')} />
         <span>
           <b>
             {t('Лотерея', 'Lottery')} <ChevronRight size={17} aria-hidden="true" />

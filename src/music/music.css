@@ -3,6 +3,9 @@
 }
 .soundtrack {
   --key-size: 42px;
+  /* Reserve the skip slot so playback never moves the playlist or tabs. */
+  --buttons: 2;
+  min-width: calc(var(--key-size) * var(--buttons));
   flex: none;
   display: flex;
   align-items: center;
@@ -45,17 +48,70 @@
   right: -3%;
   bottom: -12%;
 }
+.music-radio > img[data-flip='radio'] + img {
+  bottom: 3%;
+  right: -1%;
+}
 .music-library img,
 .music-next img {
   width: calc(100% - 5px);
   display: block;
 }
+/* Reveal the plaque from its left edge. The text keeps its final line
+   breaks throughout and never stretches with the panel. */
 .soundtrack .music-title {
-  display: none;
+  position: absolute;
+  pointer-events: none;
+  top: calc(100% + 2px);
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: min(220px, 62vw);
+  min-height: 53px;
+  padding: 8px 26px;
+  color: #fff8d8;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: normal;
+  text-wrap: balance;
+  text-shadow: 0 2px 3px #070921;
+  background: url('/music/art/plaque.webp') center / 100% 100% no-repeat;
+  visibility: var(--song-visibility, hidden);
+  opacity: var(--song-open, 0);
+  clip-path: inset(0 calc(100% - var(--song-open, 0) * 100%) 0 0);
+  transition:
+    left 230ms ease-out,
+    clip-path 340ms cubic-bezier(0.2, 0.84, 0.25, 1),
+    opacity 190ms,
+    visibility 230ms;
+}
+.soundtrack .music-title > span {
+  translate: calc(var(--song-open, 0) * 9px - 9px) 0;
+  opacity: var(--song-open, 0);
+  transition:
+    translate 260ms ease-out 65ms,
+    opacity 165ms 65ms;
+}
+/* Both input modes share reveal timing. Touch never latches a hover. */
+.soundtrack:has(> button:focus-visible):not(:has(dialog)) .music-title {
+  --song-visibility: visible;
+  --song-open: 1;
+}
+@media (hover: hover) {
+  .soundtrack:has(> button:hover):not(:has(dialog)) .music-title {
+    --song-visibility: visible;
+    --song-open: 1;
+  }
 }
 @media (max-width: 739px) {
   .soundtrack > .music-next {
     display: none;
+  }
+}
+@media (min-width: 740px) {
+  .soundtrack {
+    --buttons: 3;
   }
 }
 @media (min-width: 861px) and (min-height: 701px) {
@@ -65,42 +121,47 @@
 }
 @media (min-width: 1100px) and (min-height: 561px) {
   .soundtrack {
-    --key-size: 41px;
-    width: clamp(249px, 50vw - 325px, 302px);
-    padding-right: 10px;
+    --key-size: 49px;
     margin-left: 6px;
   }
-  .soundtrack::before {
-    content: '';
-    position: absolute;
-    inset: -13px -13px -13px -10px;
-    background: url('/music/art/plaque.webp') center / 100% 100% no-repeat;
-    filter: drop-shadow(0 3px 4px #0e0a3180);
-    pointer-events: none;
-  }
-  .soundtrack > .music-toggle {
-    flex: 1;
-    min-width: 0;
-    border-radius: 15px;
-    gap: 5px;
-  }
   .music-radio {
-    width: clamp(49px, 4.5vw, 65px);
-    margin-left: -6px;
+    width: 54px;
+    margin-left: -5px;
+  }
+}
+/* The short portrait toolbar occupies a second row. Keep its tabs and
+   chat button uncovered, including when a keyboard is used on a tablet. */
+@media (max-width: 452px), (max-width: 540px) and (min-height: 456px) {
+  .soundtrack .music-title {
+    top: calc(var(--sky) - var(--head) + 2px);
+  }
+}
+/* Short landscape windows have only 4px above the toolbar. Leave room
+   for the last frame's notes and clear the shortcut below the radio. */
+@media (max-height: 455px) {
+  .music-radio {
+    width: 38px;
+    top: 3px;
   }
   .soundtrack .music-title {
-    flex: 1;
-    display: block;
-    text-align: center;
-    font-size: 14px;
-    line-height: 1.06;
-    font-weight: 900;
-    text-wrap: balance;
-    color: #fff8d8;
-    text-shadow: 0 2px 3px #070921;
+    left: var(--key-size);
+  }
+}
+@media (max-width: 452px) and (max-height: 455px) {
+  .soundtrack .music-title {
+    left: calc(var(--lane) - 44px);
+    width: min(220px, 100vw - 2 * (var(--lane) + var(--left-edge)));
+  }
+}
+@media (min-width: 1280px) {
+  .soundtrack .music-title {
+    top: 50%;
+    width: clamp(177px, 47.6vw - 434px, 220px);
+    translate: 0 -50%;
+    left: calc(2 * var(--key-size));
   }
   .music-toggle[aria-pressed='true'] .music-title {
-    color: white;
+    left: calc(3 * var(--key-size));
   }
 }
 @media (max-width: 580px) {
@@ -319,6 +380,7 @@
   align-items: center;
   gap: 10px;
   min-height: 46px;
+  flex-shrink: 0;
   padding: 4px 11px 4px 5px;
   text-align: left;
   font-size: 15px;
@@ -335,6 +397,8 @@
 }
 .music-song span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .music-song time {
   color: var(--ice);
@@ -436,12 +500,60 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .music-dialog[open],
-  .music-cover {
+  .music-dialog[open] {
     animation: record-arrive 0.24s ease-out;
   }
+  .music-disc {
+    translate: -15% 0;
+    transition: translate 480ms cubic-bezier(0.15, 0.83, 0.26, 1);
+    animation: turn-record 3.2s linear infinite paused;
+  }
   .music-deck[data-playing='true'] .music-disc {
-    animation: turn-record 3.2s linear infinite;
+    translate: 0;
+    animation-play-state: running;
+  }
+  .music-cover {
+    animation: sleeve-land 480ms ease-out;
+    transition:
+      rotate 320ms ease-out,
+      translate 320ms ease-out;
+  }
+  .music-song > img:first-child {
+    transition:
+      translate 230ms ease-out,
+      scale 230ms ease-out;
+  }
+  .music-radio > img:last-child,
+  .music-next img,
+  .music-song .music-current {
+    animation: dial-click 360ms ease-out;
+  }
+  .music-song[aria-current] > img:first-child {
+    animation: sleeve-land 390ms ease-out;
+  }
+  @media (hover: hover) {
+    html:not([data-motion='off']) .music-deck:hover .music-cover {
+      rotate: -1deg;
+      translate: -3% -1%;
+    }
+    html:not([data-motion='off']) .music-deck:hover .music-disc {
+      translate: 4% 0;
+    }
+    html:not([data-motion='off']) .music-song:hover > img:first-child {
+      translate: 2px 0;
+      scale: 1.08;
+    }
+    .music-toggle:hover .music-radio {
+      animation: radio-tune 550ms ease-out;
+    }
+    :is(.music-controls button, .music-library, .music-next):hover img {
+      animation: dial-lift 460ms ease-out both;
+    }
+  }
+  /* The beat uses the image transform only. Frame selection stays
+     independent, so a pointer can tune the radio during playback. */
+  .music-toggle[aria-pressed='true'][aria-busy='false'] .music-radio > img:first-child {
+    animation: swing-radio var(--pulse-time, 1125ms) ease-in-out infinite;
   }
   .music-toggle[aria-busy='true'] .music-radio {
     animation: tuning-radio 1s ease-in-out infinite alternate;
@@ -461,5 +573,84 @@
 @keyframes tuning-radio {
   to {
     opacity: 0.6;
+  }
+}
+
+@keyframes radio-tune {
+  18% {
+    translate: 0 1px;
+    scale: 1.03 0.95;
+  }
+  46% {
+    translate: 0 -3px;
+    scale: 1.04 1.08;
+  }
+  71% {
+    translate: 0 0;
+    scale: 1.02 0.98;
+  }
+  88% {
+    translate: 0 -1px;
+  }
+}
+@keyframes dial-click {
+  0% {
+    opacity: 0;
+    scale: 0.68;
+    rotate: -17deg;
+  }
+  56% {
+    opacity: 1;
+    scale: 1.08;
+    rotate: 5deg;
+  }
+  80% {
+    scale: 0.97;
+    rotate: -2deg;
+  }
+}
+@keyframes dial-lift {
+  25% {
+    translate: 0 1px;
+    scale: 0.96;
+  }
+  62% {
+    translate: 0 -3px;
+    scale: 1.08;
+  }
+  100% {
+    translate: 0 -1px;
+    scale: 1.04;
+  }
+}
+@keyframes sleeve-land {
+  0% {
+    opacity: 0;
+    translate: -8% 7%;
+    rotate: -11deg;
+  }
+  62% {
+    opacity: 1;
+    translate: 1% -2%;
+    rotate: -2deg;
+  }
+  84% {
+    translate: 0 1%;
+  }
+}
+
+@keyframes swing-radio {
+  0%,
+  38%,
+  52%,
+  91%,
+  100% {
+    transform: none;
+  }
+  13% {
+    transform: rotate(-4deg) scale(1.055);
+  }
+  67% {
+    transform: rotate(3deg) scale(1.035);
   }
 }

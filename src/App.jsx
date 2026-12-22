@@ -5,7 +5,9 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
+import { FlipIcon, touchIcon } from './FlipIcon'
 import Parade from './parade/Parade'
+import Showcase from './parade/Showcase'
 import { applyMotion } from './motion'
 import { useFestivities, Snowfall, Scenery } from './Festivities'
 import { deferred } from './deferred'
@@ -43,7 +45,6 @@ const Inventory = deferred(loadItems, 'Inventory')
 const Prize = deferred(loadItems, 'Prize')
 const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
-const Showcase = deferred(() => import('./parade/Showcase'))
 const Social = deferred(() => import('./social/Social'))
 const Studio = deferred(() => import('./profile/Studio'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
@@ -447,6 +448,7 @@ export default function App() {
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       onClickCapture={festivities.capture}
+      onPointerDownCapture={touchIcon}
     >
       <Scenery day={day} />
       {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
@@ -463,7 +465,7 @@ export default function App() {
       <header className="top">
         <div className="identity row">
           <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
-            <img alt="" src={hud('menu')} />
+            <FlipIcon name="menu" src={hud('menu')} />
           </button>
           <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
             <img alt="WELOVEGAMES" src="/welovegames.png" />
@@ -472,11 +474,11 @@ export default function App() {
         </div>
         <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
           <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
-            <img alt="" src={hud('my-tree')} />
+            <FlipIcon name="my-tree" src={hud('my-tree')} />
             {t('Моя ёлка', 'My tree')}
           </button>
           <button aria-pressed={shared} onClick={() => showTree(true)}>
-            <img alt="" src={hud('forest')} />
+            <FlipIcon name="forest" src={hud('forest')} />
             {t('Общая', 'Shared')}
           </button>
         </nav>
@@ -490,7 +492,7 @@ export default function App() {
             onClick={() => open('games')}
             title={t('Заработать монеты', 'Earn coins')}
           >
-            <Coins value={balance} />
+            <Coins value={balance} animated />
             <Plus size={19} />
           </button>
           <ShopButton ctx={ctx} preload={Shop.preload} />
@@ -502,7 +504,7 @@ export default function App() {
             onClick={() => open('profile')}
             title={me.name}
           >
-            <Portrait player={me} />
+            <Portrait player={me} interactive />
             {!me.registered && <span className="signin">{t('Войти', 'Sign in')}</span>}
           </button>
         </div>
@@ -520,7 +522,7 @@ export default function App() {
             onFocus={preload[k]}
             onClick={() => open(k, k === 'social' && pending ? 'offers' : undefined)}
           >
-            <img alt="" src={hud(pic)} />
+            <FlipIcon name={pic} src={hud(pic)} />
             <span>{label}</span>
             {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
           </button>
@@ -553,7 +555,7 @@ export default function App() {
               onClick={() => toggleDock(false)}
               aria-label={t('Закрыть чат', 'Close chat')}
             >
-              <img alt="" src={hud('close')} />
+              <FlipIcon name="close" src={hud('close')} />
             </button>
           </header>
           <Chat ctx={ctx} />
@@ -570,7 +572,7 @@ export default function App() {
           }
           onClick={() => open('chat')}
         >
-          <img src={hud('chat')} alt="" />
+          <FlipIcon name="chat" src={hud('chat')} />
           <span>{t('Чат', 'Chat')}</span>
           <i />
           {world.online}
@@ -582,18 +584,18 @@ export default function App() {
           {guest ? (
             <>
               <button className="gamebtn emerald" onClick={() => showTree(false)}>
-                <img alt="" src={hud('home')} />
+                <FlipIcon name="home" src={hud('home')} />
                 {t('К себе', 'Home')}
               </button>
               <button className="gamebtn azure" onClick={() => open('social', guest.id)}>
-                <img alt="" src={hud('profile')} />
+                <FlipIcon name="profile" src={hud('profile')} />
                 {t('К игроку', 'Player')}
               </button>
             </>
           ) : (
             <>
               <button className="gamebtn emerald" onClick={feed} disabled={waiting}>
-                <img alt="" src={hud('food')} />
+                <FlipIcon name="food" src={hud('food')} />
                 {me.food ? t('Подкормить', 'Feed') : t('За подкормкой', 'Buy food')}
                 <strong>{me.food}</strong>
               </button>
@@ -603,7 +605,7 @@ export default function App() {
                 onFocus={Inventory.preload}
                 onClick={() => open('bag')}
               >
-                <img alt="" src={hud('heart-toy')} />
+                <FlipIcon name="heart-toy" src={hud('heart-toy')} />
                 {t('Нарядить', 'Decorate')}
               </button>
             </>

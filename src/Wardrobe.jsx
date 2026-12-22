@@ -1,14 +1,16 @@
 import React, { useRef, useState } from 'react'
 import { art, hud } from './session'
 import { toppers } from './toppers'
+import { FlipIcon } from './FlipIcon'
 
 export function Pic({ name }) {
-  return <img alt="" className="ui-icon" src={art(name)} />
+  if (name.startsWith('top-')) return <img alt="" className="ui-icon" src={art(name)} />
+  return <FlipIcon name={name === 'play' ? 'earn' : name} src={art(name)} className="ui-icon" />
 }
-export function Coins({ value }) {
+export function Coins({ value, animated = false }) {
   return (
     <span className="coins">
-      <img src={hud('coin')} alt="" />
+      {animated ? <FlipIcon name="coin" src={hud('coin')} /> : <img src={hud('coin')} alt="" />}
       {value}
     </span>
   )

@@ -1,0 +1,164 @@
+/* Each cell is square, with room for e.g. the bobble or the lid to lift.
+   Integer frames keep a rapid reversal on a cell, even halfway through. */
+@property --icon-frame {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --peek {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 0;
+}
+
+.game img[data-flip] {
+  --frame-fit: 1.055;
+  --frame-anchor: 50%;
+  --frames: 4;
+  --timing: 325ms;
+  aspect-ratio: 1;
+  object-fit: cover;
+  object-position: calc(25% * var(--icon-frame, 0)) 50%;
+  overflow: clip;
+  flex: none;
+  pointer-events: none;
+  scale: calc(var(--frame-fit) * var(--pop, 1));
+  transform-origin: 50% var(--frame-anchor);
+}
+
+.game img:is([data-flip='games'], [data-flip='cup'], [data-flip='bag'], [data-flip='gift']) {
+  --frame-fit: 1.16;
+  --frame-anchor: 99%;
+  --timing: 370ms;
+}
+.game img[data-flip='bag'] {
+  --frame-fit: 1.1;
+}
+.game img[data-flip='gift'] {
+  --frame-fit: 1.26;
+  --timing: 390ms;
+  object-position: calc(25% * max(var(--icon-frame, 0), var(--peek, 0))) 50%;
+}
+.game img[data-flip='cup'] {
+  --frame-fit: 1.17;
+}
+.game img[data-flip='chat'] {
+  --frame-fit: 1.11;
+  --timing: 290ms;
+}
+.game img:is([data-flip='lab'], [data-flip='book'], [data-flip='coin']) {
+  --frame-fit: 1.15;
+  --frame-anchor: 97%;
+}
+.game img:is([data-flip='shield'], [data-flip='sun'], [data-flip='link']) {
+  --frame-fit: 1.17;
+}
+.game img:is([data-flip='snow'], [data-flip='close']) {
+  --frame-fit: 1.12;
+}
+/* Finish the frost flourish on the familiar close symbol. */
+.game img[data-flip='close'] {
+  --frames: 8;
+  --timing: 630ms;
+  object-position: calc(25% * min(var(--icon-frame, 0), 8 - var(--icon-frame, 0))) 50%;
+}
+.game img[data-flip='radio'] {
+  --frame-fit: 1.08;
+  translate: 0 -9%;
+}
+.game img[data-flip='avatar'] {
+  --frame-fit: 1;
+}
+.game img:is([data-flip='joystick'], [data-flip='pouch']) {
+  --frame-fit: 1.12;
+  --frame-anchor: 94%;
+}
+.game .shop-perk img[data-flip] {
+  max-width: 66px;
+  height: auto;
+}
+@media (max-height: 560px), (min-width: 541px) and (max-width: 740px) {
+  .game .rail .shortcut img[data-flip] {
+    --frame-fit: 1.055;
+  }
+}
+@media (max-height: 455px) and (max-width: 540px) {
+  .game .hourly img[data-flip] {
+    --frame-fit: 1.08;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The reminder can lift the lid a fraction but never overrule a hover. */
+  .game .hourly.ready > img[data-flip] {
+    animation: gift-peek 9s ease-in-out 2.4s infinite;
+  }
+  @keyframes gift-peek {
+    0%,
+    9%,
+    100% {
+      --peek: 0;
+    }
+    4% {
+      --peek: 2;
+    }
+  }
+  .menu-preferences .language-name span {
+    display: inline-block;
+  }
+  .menu-preferences button:is(:focus-visible, :active) .language-name span {
+    animation: say-hello 335ms ease-in-out calc(var(--letter) * 32ms);
+  }
+  @keyframes say-hello {
+    36% {
+      translate: 0 -3px;
+    }
+    72% {
+      translate: 0 1px;
+    }
+  }
+  .menu-meta a:is(:focus-visible, :hover) svg:last-child {
+    animation: open-repository 490ms ease-out;
+  }
+  @keyframes open-repository {
+    33% {
+      translate: 3px -3px;
+      opacity: 0.3;
+    }
+    45% {
+      opacity: 0;
+    }
+    50% {
+      translate: -2px 2px;
+      opacity: 0;
+    }
+  }
+  html:not([data-motion='off']) .game img[data-flip] {
+    transition:
+      --icon-frame 265ms ease-in-out,
+      scale 215ms ease-out;
+  }
+  html:not([data-motion='off'])
+    .game
+    :is(button:enabled:focus-visible, .search-toys:focus-within, .product:has(:focus-visible))
+    img[data-flip] {
+    --icon-frame: var(--frames);
+    --pop: 1.045;
+    transition-duration: var(--timing), 330ms;
+  }
+  @media (hover: hover) {
+    .menu-preferences button:hover .language-name span {
+      animation: say-hello 335ms ease-in-out calc(var(--letter) * 32ms);
+    }
+    html:not([data-motion='off'])
+      .game
+      :is(button:enabled:not([aria-disabled='true']), .search-toys, .product):hover
+      img[data-flip] {
+      --icon-frame: var(--frames);
+      --pop: 1.045;
+      transition:
+        --icon-frame var(--timing) cubic-bezier(0.28, 0.1, 0.34, 1),
+        scale 390ms cubic-bezier(0.3, 1.7, 0.4, 1);
+    }
+  }
+}

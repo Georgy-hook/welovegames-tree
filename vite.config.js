@@ -2,7 +2,8 @@ import { defineConfig, loadEnv } from 'vite'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { previousAssets } from './scripts/previous-assets.mjs'
 import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
 
@@ -12,16 +13,24 @@ const compress = promisify(gzip)
 export default defineConfig(({ mode }) => {
   const { PORT } = loadEnv(mode, process.cwd(), '')
   const target = 'http://127.0.0.1:' + (PORT || 4321)
+  let output, restore
   return {
     plugins: [
       react(),
       {
         name: 'precompress-game-assets',
         apply: 'build',
+        configResolved(config) {
+          output = resolve(config.root, config.build.outDir)
+        },
+        async buildStart() {
+          restore = await previousAssets(output)
+        },
         async writeBundle({ dir }, bundle) {
           // Pay the compression cost once, not for each viewer joining the stream.
           // Vite copies public models into the output without adding them to the bundle.
           const files = Object.keys(bundle).filter((name) => /\.(js|css)$/.test(name))
+          if (restore && resolve(dir) === output) files.push(...(await restore(files)))
           for (const name of await readdir(join(dir, 'parade'))) {
             if (/^[\w.-]+\.glb$/.test(name)) files.push(join('parade', name))
           }
