@@ -475,6 +475,7 @@ export default function App() {
         <div className="userbar row">
           <button
             className="glass purse"
+            data-long={me.coins >= 100000 || undefined}
             aria-label={
               t('Монеты', 'Coins') + ' ' + me.coins + '. ' + t('Заработать монеты', 'Earn coins')
             }

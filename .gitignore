@@ -5,6 +5,7 @@ dist/
 !.env.example
 data/
 work/
+__pycache__/
 *.sqlite*
 *.log
 test-results/

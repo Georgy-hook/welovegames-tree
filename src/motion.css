@@ -209,7 +209,7 @@ html[data-motion='off'] .game *::after {
     animation: winter-loader 1.4s ease-in-out infinite alternate;
   }
   .game .music-toggle[aria-pressed='true']:not([aria-busy='true']) svg {
-    animation: jazz-beat 1125ms ease-in-out infinite;
+    animation: jazz-beat var(--pulse-time, 1125ms) ease-in-out infinite;
   }
   .top .tree-tabs [aria-pressed='true'] img,
   .menu-preferences .switch [aria-pressed='true'] img,
