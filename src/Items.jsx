@@ -308,6 +308,7 @@ export function Shop({ ctx, initial }) {
       )
       return
     }
+    if (entry.key === 'box') ctx.prepareGift?.()
     wait(true)
     try {
       const item = await act({ type: 'buy', key: entry.key })
@@ -840,7 +841,15 @@ export function Prize({ ctx, item }) {
     </>
   )
   return cover ? (
-    <BoxOpening key={item.id} cover={cover} entry={e} reduced={ctx.reduced} t={t} reward={reward}>
+    <BoxOpening
+      key={item.id}
+      cover={cover}
+      entry={e}
+      sounds={ctx.giftSounds}
+      reduced={ctx.reduced}
+      t={t}
+      reward={reward}
+    >
       {actions}
     </BoxOpening>
   ) : (

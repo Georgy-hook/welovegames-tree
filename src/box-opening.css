@@ -184,21 +184,96 @@
   background: radial-gradient(ellipse 48% 18% at 50% 51%, #fff 4%, var(--glow) 24%, transparent);
   opacity: 0;
 }
+/* Anchor the second phrase to the same destination measured for the toy.
+   The short landscape layout sends it left instead of up. */
+.prize-burst {
+  --orbit: min(32cqmin, var(--postcard) * 0.41, 90px);
+  --reach: min(42cqmin, 170px);
+  overflow: visible;
+}
 .prize-burst > i {
   position: absolute;
   inset: 50% auto auto 50%;
-  width: clamp(12px, 5cqw, 23px);
+  translate: -50% -50%;
+  width: clamp(16px, 7cqmin, 28px);
   aspect-ratio: 1;
   background: center / contain no-repeat;
   opacity: 0;
-  --reach: 45cqmin;
+  --side: 1;
 }
 .prize-burst > i:nth-child(even) {
-  width: clamp(13px, 6cqw, 27px);
-  --reach: 36cqmin;
+  --side: -1;
 }
 .prize-burst > i:nth-child(3n) {
-  --reach: 51cqmin;
+  width: clamp(11px, 4.5cqmin, 18px);
+}
+.snow-puff {
+  --flight: snow-puff 540ms ease-out;
+}
+.snow-puff > i {
+  --start: calc(1010ms + var(--i) * 13ms);
+  --angle: calc(-113deg + 45deg * var(--i));
+}
+.ice-chime {
+  --flight: ice-chime 408ms ease-out;
+}
+.ice-chime > i {
+  --start: calc(1000ms + var(--i) * 37ms);
+  --x: calc(var(--side) * var(--orbit) * (1.55 - var(--i) * 0.06));
+  --y: calc(var(--orbit) * (0.96 - var(--i) * 0.19));
+  filter: brightness(1.3) drop-shadow(0 0 5px var(--glow));
+}
+/* The last celesta note lands after the rising run. */
+.ice-chime > i:nth-last-child(-n + 2) {
+  --flight: ice-chime 240ms ease-out;
+  --start: 1508ms;
+  --y: calc(-0.74 * var(--orbit));
+}
+.snow-swirl {
+  --flight: snow-swirl 496ms linear;
+}
+.snow-swirl > i {
+  --start: calc(1000ms + var(--i) * 18ms);
+  --angle: calc(90deg * var(--side));
+  filter: sepia(0.35) hue-rotate(235deg) saturate(3) drop-shadow(0 0 4px var(--glow));
+}
+.star-echo {
+  --flight: star-echo 300ms ease-out;
+}
+.star-echo > i {
+  --start: calc(1220ms + var(--i) * 46ms);
+  --angle: calc(28deg + var(--i) * 60deg);
+  filter: brightness(1.45) hue-rotate(240deg) drop-shadow(0 0 5px var(--glow));
+}
+.gold-salute,
+.snow-dust {
+  --flight: gold-salute 606ms cubic-bezier(0.15, 0.64, 0.27, 1);
+}
+.gold-salute > i {
+  --start: calc(1000ms + var(--i) * 6ms);
+  --angle: calc(14deg + var(--i) * 30deg);
+  filter: brightness(1.28) drop-shadow(0 0 4px #ffae26);
+}
+.snow-dust > i {
+  --start: calc(1080ms + var(--i) * 6ms);
+  --angle: calc(40deg * var(--i));
+  --reach: 34cqmin;
+  width: clamp(10px, 4cqmin, 16px);
+  filter: sepia(1) brightness(1.4);
+}
+.star-crown {
+  --flight: star-crown 366ms ease-out;
+}
+.star-crown > i {
+  --angle: calc((var(--i) - 3) * 34deg);
+  --start: calc(1240ms + min(var(--i), 6 - var(--i)) * 44ms);
+  filter: brightness(1.32) drop-shadow(0 0 5px var(--glow));
+}
+/* The top star holds on the final brass chord at 1617ms. */
+.star-crown > i:nth-child(4) {
+  --flight: star-crown 300ms ease-out;
+  --start: 1440ms;
+  width: clamp(24px, 10cqmin, 40px);
 }
 
 /* On a low-power device, open the matching still from the game's Blender
@@ -249,7 +324,10 @@
     animation: parcel-column 510ms ease-out 985ms both;
   }
   .prize-body[data-playing] .prize-burst > i {
-    animation: burst-fly 657ms cubic-bezier(0.11, 0.62, 0.26, 1) calc(1010ms + var(--delay)) both;
+    animation: var(--flight) var(--start) both;
+  }
+  .prize-body[data-playing] :is(.ice-chime, .snow-swirl, .star-echo, .star-crown) {
+    animation: follow-prize 365ms ease-out 1040ms both;
   }
   .prize-body[data-playing] .parcel-still {
     animation: parcel-windup 1000ms linear both;
@@ -339,21 +417,91 @@
     scale: 1.15 1.75;
   }
 }
-@keyframes burst-fly {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(0) scale(0.25);
+@keyframes follow-prize {
+  to {
+    transform: translate(calc(-1 * var(--from-x)), calc(-1 * var(--from-y)));
   }
-  15% {
+}
+@keyframes snow-puff {
+  from {
+    transform: rotate(var(--angle)) translateY(0) scale(0.3);
+  }
+  24%,
+  60% {
     opacity: 1;
   }
-  68% {
-    opacity: 0.95;
+  to {
+    transform: rotate(var(--angle)) translateY(calc(-0.88 * var(--reach))) rotate(105deg);
   }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(calc(-1 * var(--reach)))
-      rotate(163deg) scale(0.65);
+}
+@keyframes ice-chime {
+  from {
+    transform: translate(calc(var(--x) * 0.35), calc(var(--y) + var(--orbit))) scale(0.3);
+  }
+  34%,
+  62% {
+    opacity: 1;
+  }
+  54% {
+    transform: translate(var(--x), var(--y)) scale(1.13) rotate(45deg);
+  }
+  to {
+    transform: translate(var(--x), calc(var(--y) - 0.31 * var(--orbit))) scale(0.5) rotate(90deg);
+  }
+}
+@keyframes snow-swirl {
+  from {
+    transform: rotate(var(--angle)) translateY(0) scale(0.3);
+  }
+  22%,
+  72% {
+    opacity: 1;
+  }
+  50% {
+    transform: rotate(calc(var(--angle) + 78deg)) translateY(calc(-1.01 * var(--orbit))) scale(1);
+  }
+  to {
+    transform: rotate(calc(var(--angle) + 187deg)) translateY(calc(-1.13 * var(--orbit))) scale(0.4);
+  }
+}
+@keyframes star-echo {
+  from {
+    transform: rotate(var(--angle)) translateY(calc(-0.78 * var(--orbit))) scale(0.1);
+  }
+  42% {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(calc(-1.04 * var(--orbit))) scale(1.18);
+  }
+  to {
+    transform: rotate(var(--angle)) translateY(calc(-1.14 * var(--orbit))) scale(0.12);
+  }
+}
+@keyframes gold-salute {
+  from {
+    transform: rotate(var(--angle)) translateY(0) rotate(0) scale(0.2);
+  }
+  18%,
+  60% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.6;
+  }
+  to {
+    transform: rotate(var(--angle)) translateY(calc(-1 * var(--reach))) rotate(126deg) scale(0.93);
+  }
+}
+@keyframes star-crown {
+  from {
+    transform: rotate(var(--angle)) translateY(calc(-0.74 * var(--orbit))) scale(0.15);
+  }
+  32%,
+  60% {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateY(calc(-1 * var(--orbit))) scale(1.06);
+  }
+  to {
+    transform: rotate(var(--angle)) translateY(calc(-1.05 * var(--orbit))) scale(0.48);
   }
 }
 @keyframes parcel-windup {

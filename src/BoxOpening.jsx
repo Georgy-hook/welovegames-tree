@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronsRight } from 'lucide-react'
 import { rarityName } from './collection'
 import { motionAllowed } from './motion'
+import { PrizeBurst } from './PrizeBurst'
 import './box-opening.css'
 
 const light = { common: '#a5faff', rare: '#58adff', epic: '#df8bff', legendary: '#ffc34c' }
@@ -17,7 +18,7 @@ function aim(root) {
   root.style.setProperty('--from-y', dy + 'px')
 }
 
-function OpeningStage({ cover, glow, finish, t }) {
+function OpeningStage({ cover, glow, tier, sounds, finish, t }) {
   const canvas = useRef(null)
   useLayoutEffect(() => {
     const surface = canvas.current
@@ -44,11 +45,13 @@ function OpeningStage({ cover, glow, finish, t }) {
       aim(host)
       host.dataset.playing = rig ? 'model' : 'sprite'
       started = performance.now()
+      sounds.play(tier, started)
       frame = requestAnimationFrame(tick)
     }
     function tick(now) {
       const ms = Math.max(0, now - started)
-      if (ms >= 1760 || !motionAllowed()) return finish()
+      if (!motionAllowed()) return finish()
+      if (ms >= 1760) return finish(true)
       if (ms >= 1520) release()
       if (model) {
         try {
@@ -79,20 +82,15 @@ function OpeningStage({ cover, glow, finish, t }) {
     const observer = new ResizeObserver(() => aim(host))
     observer.observe(host)
     observer.observe(host.querySelector('.reward'))
-    const hide = () => {
-      if (document.hidden) finish()
-    }
-    document.addEventListener('visibilitychange', hide)
     return () => {
       controller.abort()
-      document.removeEventListener('visibilitychange', hide)
       observer.disconnect()
       clearTimeout(deadline)
       cancelAnimationFrame(frame)
       release()
       delete host.dataset.playing
     }
-  }, [cover, glow, finish])
+  }, [cover, glow, tier, sounds, finish])
   return (
     <>
       <div className="unwrap" aria-hidden="true">
@@ -109,21 +107,9 @@ function OpeningStage({ cover, glow, finish, t }) {
             <span className="parcel-flash" />
           </div>
         </div>
-        <span className="prize-burst">
-          {Array.from({ length: 14 }, (_, i) => (
-            <i
-              key={i}
-              style={{
-                '--angle': (360 * i) / 14 - 9 + 'deg',
-                '--delay': (i % 3) * 28 + 'ms',
-                backgroundImage:
-                  i % 2 ? 'url(/hud/flakes/' + (i % 6) + '.webp)' : 'url(/tree/star.webp)',
-              }}
-            />
-          ))}
-        </span>
+        <PrizeBurst tier={tier} />
       </div>
-      <button type="button" className="prize-skip" onClick={finish}>
+      <button type="button" className="prize-skip" onClick={() => finish()}>
         <span>
           {t('Пропустить', 'Skip')}
           <ChevronsRight size={17} aria-hidden="true" />
@@ -133,17 +119,40 @@ function OpeningStage({ cover, glow, finish, t }) {
   )
 }
 
-export function BoxOpening({ cover, entry, t, reduced, reward, children }) {
+export function BoxOpening({ cover, entry, sounds, t, reduced, reward, children }) {
   const root = useRef(null)
-  const [opening, setOpening] = useState(() => !reduced && motionAllowed())
+  const [instant] = useState(() => reduced || !motionAllowed())
+  const [opening, setOpening] = useState(!instant)
   const glow = light[entry.rarity] || light.common
-  const finish = useCallback(() => {
-    const host = root.current
-    if (host?.querySelector('.prize-skip') === document.activeElement) {
-      host.closest('.dialog')?.focus({ preventScroll: true })
+  const finish = useCallback(
+    (natural = false) => {
+      if (!natural) sounds.stop()
+      const host = root.current
+      if (host?.querySelector('.prize-skip') === document.activeElement) {
+        host.closest('.dialog')?.focus({ preventScroll: true })
+      }
+      setOpening(false)
+    },
+    [sounds],
+  )
+  // The last notes ring out past the end of the animation. Their lifetime
+  // belongs to the prize dialog, including its 120 ms closing transition.
+  useLayoutEffect(() => {
+    const dialog = root.current.closest('.dialog')
+    if (instant) sounds.play(entry.rarity, performance.now(), true)
+    const hide = () => {
+      if (document.hidden) finish()
     }
-    setOpening(false)
-  }, [])
+    dialog.addEventListener('cancel', sounds.stop)
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', sounds.stop)
+    return () => {
+      dialog.removeEventListener('cancel', sounds.stop)
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', sounds.stop)
+      sounds.stop()
+    }
+  }, [sounds, instant, entry.rarity, finish])
   useLayoutEffect(() => {
     if (!opening) return
     if (reduced) return finish()
@@ -162,6 +171,7 @@ export function BoxOpening({ cover, entry, t, reduced, reward, children }) {
       ref={root}
       className="stack prize-body"
       data-surprise={cover}
+      data-rarity={entry.rarity}
       data-opening={opening || undefined}
       style={{ '--glow': glow }}
     >
@@ -169,7 +179,7 @@ export function BoxOpening({ cover, entry, t, reduced, reward, children }) {
       <div className="prize-actions" inert={opening}>
         {children}
       </div>
-      {opening && <OpeningStage {...{ cover, glow, finish, t }} />}
+      {opening && <OpeningStage tier={entry.rarity} {...{ cover, glow, sounds, finish, t }} />}
       <span className="sr-only" role="status">
         {!opening && entry.name + ' · ' + rarityName(entry, t)}
       </span>

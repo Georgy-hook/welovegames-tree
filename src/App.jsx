@@ -29,6 +29,8 @@ import './winter.css'
 import MusicButton from './music/MusicButton'
 import Gramophone from './music/Gramophone'
 import { useMusic } from './music/useMusic'
+import { createGiftSounds } from './music/giftSounds'
+import { GiftSoundButton } from './music/GiftSoundButton'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { prefs } from './prefs'
@@ -59,6 +61,12 @@ export default function App() {
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const day = lighting === 'day'
   const music = useMusic(t)
+  const [giftSounds] = useState(createGiftSounds)
+  const [giftSound, setGiftSound] = usePreference('giftSound', ['on', 'off'])
+  const prepareGift = giftSound === 'on' ? giftSounds.prepare : undefined
+  useLayoutEffect(() => {
+    if (giftSound === 'off') giftSounds.stop()
+  }, [giftSounds, giftSound])
   const [toast, say] = useState(''),
     timer = useRef()
   const [feedback, mark] = useState('')
@@ -298,6 +306,7 @@ export default function App() {
   }
   async function runTask(type) {
     if (pendingTask.current) return
+    if (type === 'hourly') prepareGift?.()
     pendingTask.current = true
     wait(true)
     const screen = generation.current
@@ -347,6 +356,8 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    giftSounds,
+    prepareGift,
     topperChoice,
     previewTopper,
     status,
@@ -644,6 +655,15 @@ export default function App() {
           key={kind}
           kind={kind}
           t={t}
+          tools={
+            (kind === 'shop' || (kind === 'prize' && (!extra?.shop || extra.shop.key === 'box'))) && (
+              <GiftSoundButton
+                t={t}
+                enabled={giftSound === 'on'}
+                toggle={() => setGiftSound(giftSound === 'on' ? 'off' : 'on')}
+              />
+            )
+          }
           close={() => {
             if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)

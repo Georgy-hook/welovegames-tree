@@ -6,7 +6,7 @@ import { PadSwitch } from './games/PadSwitch'
 import { CloseIcon, FlipIcon } from './FlipIcon'
 import './github-banner.css'
 
-export function Modal({ title, close, kind, t, children }) {
+export function Modal({ title, close, kind, t, tools, children }) {
   const box = useRef(null)
   const latest = useRef(close)
   latest.current = close
@@ -153,6 +153,7 @@ export function Modal({ title, close, kind, t, children }) {
           <button type="button" className="close" onClick={dismiss} aria-label={t('Закрыть', 'Close')}>
             <CloseIcon />
           </button>
+          {tools}
         </header>
         {children}
       </section>

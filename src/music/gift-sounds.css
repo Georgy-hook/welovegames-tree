@@ -1,0 +1,49 @@
+.game .shade .dialog > header:has(.gift-sound) > .close {
+  top: auto;
+}
+.dialog > header > .gift-sound {
+  position: absolute;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #ffeaab;
+  border-radius: 50%;
+  isolation: isolate;
+}
+.gift-sound::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  background:
+    linear-gradient(#5798c8, #2e558b 42%, #142e59 85%) padding-box,
+    linear-gradient(135deg, #fff4ad 12%, #f6be57 47%, #a6581d 75%, #ffde82 94%) border-box;
+  box-shadow:
+    inset 0 2px 1px #e9fcff65,
+    inset 0 -2px 2px #091c4b;
+  filter: drop-shadow(0 2px 1px #081534a8);
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+.gift-sound[aria-pressed='false'] {
+  color: #e5f1ff;
+}
+.gift-sound[aria-pressed='false']::before {
+  border-color: #9daec6;
+  background: #233658;
+}
+.gift-sound:is(:hover, :focus-visible)::before {
+  border-color: #fff3c6;
+}
+.gift-sound:active {
+  translate: 0 1px;
+}
+@media (max-width: 355px) {
+  .game .shade .dialog > header:has(.gift-sound) > h2 {
+    margin-right: 0;
+    max-width: calc(100% - 88px);
+  }
+}
