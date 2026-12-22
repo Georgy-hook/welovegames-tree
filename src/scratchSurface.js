@@ -36,7 +36,7 @@ function coating(canvas, foil) {
 
 // Scan each touched seal at most once per paint. Measuring actual alpha means
 // repeated strokes in the same groove do not advance the other fields.
-export function scratchSurface(board, foil, onProgress) {
+export function scratchSurface(board, foil, onProgress, onContact) {
   const cells = Array.from(board.querySelectorAll('canvas'), (node) => coating(node, foil))
   const coin = board.querySelector('[data-scratch-coin]')
   const icon = coin.firstElementChild
@@ -70,6 +70,7 @@ export function scratchSurface(board, foil, onProgress) {
     if (pointer || !event.isPrimary || event.button !== 0 || count === cells.length) return
     board.setPointerCapture(event.pointerId)
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+    onContact(true)
     board.dataset.rubbing = event.pointerType
     cursor(event, board.getBoundingClientRect())
   }
@@ -126,6 +127,7 @@ export function scratchSurface(board, foil, onProgress) {
     const tap = !started && !pointer.moved
     const { id } = pointer
     pointer = null
+    onContact(false)
     if (board.hasPointerCapture(id)) board.releasePointerCapture(id)
     delete board.dataset.rubbing
     if (event?.type !== 'pointerup' || event.pointerType === 'touch') leave()

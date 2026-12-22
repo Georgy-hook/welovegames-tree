@@ -1,17 +1,48 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { art } from './session'
 import { scratchSurface, ticketSymbols } from './scratchSurface'
 
-export function ScratchTicket({ t, result, full, begin, finish, disabled, waiting }) {
+// Use the very same printed ticket, symbols and registration on the receipt.
+export function TicketPrint({ symbols, cleared, ready }) {
+  return (
+    <>
+      <img className="scratch-print" alt="" draggable="false" src={art('draw/card')} />
+      {[0, 1, 2].map((index) => (
+        <span key={index} data-scratch-cell={index} data-cleared={cleared?.includes(index) || undefined}>
+          {symbols[index] && (
+            <img className="scratch-icon" alt="" src={art(symbols[index])} draggable="false" />
+          )}
+          {cleared && <canvas width="160" height="160" data-loading={ready !== 'ready' || undefined} />}
+        </span>
+      ))}
+    </>
+  )
+}
+
+export function ScratchTicket({ t, result, full, origin, begin, finish, disabled, waiting }) {
   const root = useRef(null)
   const surface = useRef(null)
   const [ready, setReady] = useState('loading')
   const [cleared, setCleared] = useState([])
+  const [holding, setHolding] = useState(false)
   const [tap, setTap] = useState(null)
   const count = cleared.length
   const complete = count === 3 && !!result
   const symbols = ticketSymbols(result, full)
   const available = !disabled && ready === 'ready' && !complete
+
+  useLayoutEffect(() => {
+    const card = root.current
+    // Measure on departure so rotation or a previous receipt changing the
+    // dialog height cannot send the ticket flying from an old position.
+    return () => {
+      origin.current = {
+        x: card.offsetLeft + card.offsetWidth / 2,
+        y: card.offsetTop + card.offsetHeight / 2,
+        width: card.offsetWidth,
+      }
+    }
+  }, [origin])
 
   useEffect(() => {
     const image = new Image()
@@ -19,8 +50,11 @@ export function ScratchTicket({ t, result, full, begin, finish, disabled, waitin
     image.onerror = fail
     image.onload = () => {
       try {
-        surface.current = scratchSurface(root.current, image, (index) =>
-          setCleared((prev) => [...prev, index]),
+        surface.current = scratchSurface(
+          root.current,
+          image,
+          (index) => setCleared((prev) => [...prev, index]),
+          setHolding,
         )
         setReady('ready')
       } catch {
@@ -37,11 +71,21 @@ export function ScratchTicket({ t, result, full, begin, finish, disabled, waitin
   }, [])
 
   useEffect(() => {
-    if (!complete) return
-    // Leave the combination visible for a beat before showing the prize.
-    const timer = setTimeout(finish, 720)
-    return () => clearTimeout(timer)
-  }, [complete, finish])
+    if (!complete || holding) return
+    // A finger can still cover the last seal. Give the player a full
+    // reading interval on release, including after switching tabs.
+    let timer
+    const read = () => {
+      clearTimeout(timer)
+      if (!document.hidden) timer = setTimeout(finish, 2600)
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [complete, holding, finish])
 
   let hint = t('Сотрите снежинки', 'Scratch the snowflakes')
   if (waiting) hint = t('Проверяем билет…', 'Checking ticket…')
@@ -52,17 +96,24 @@ export function ScratchTicket({ t, result, full, begin, finish, disabled, waitin
       result.kind === 'miss' ? t('Значки разные', 'No match') : t('Три одинаковых!', 'Three of a kind!')
   } else if (count) hint = t(`Открыто ${count} из 3`, `${count} of 3 revealed`)
 
+  let detail = t('Три одинаковых значка — приз!', 'Match three symbols to win!')
+  if (complete) {
+    detail =
+      result.kind === 'miss'
+        ? t('В этот раз без приза', 'No prize this time')
+        : t('Вы выиграли!', 'You won!')
+  } else if (tap && !waiting && !count && !result) {
+    detail =
+      tap === 'touch'
+        ? t('Потрите снежинки пальцем', 'Rub the snowflakes with your finger')
+        : t('Зажмите кнопку мыши и потрите', 'Hold down and drag the coin')
+  }
+
   return (
     <div className="draw-stage scratch-stage">
       <div className="scratch-hint">
         <h3>{hint}</h3>
-        <p>
-          {tap && !waiting && !count && !result
-            ? tap === 'touch'
-              ? t('Потрите снежинки пальцем', 'Rub the snowflakes with your finger')
-              : t('Зажмите кнопку мыши и потрите', 'Hold down and drag the coin')
-            : t('Три одинаковых значка — приз!', 'Match three symbols to win!')}
-        </p>
+        <p>{detail}</p>
       </div>
       <div
         ref={root}
@@ -80,19 +131,7 @@ export function ScratchTicket({ t, result, full, begin, finish, disabled, waitin
         onPointerLeave={() => surface.current?.leave()}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <img className="scratch-print" alt="" draggable="false" src={art('draw/card')} />
-        {[0, 1, 2].map((index) => (
-          <span
-            key={index}
-            data-scratch-cell={index}
-            data-cleared={cleared.includes(index) || undefined}
-          >
-            {symbols[index] && (
-              <img className="scratch-icon" alt="" src={art(symbols[index])} draggable="false" />
-            )}
-            <canvas width="160" height="160" data-loading={ready !== 'ready' || undefined} />
-          </span>
-        ))}
+        <TicketPrint symbols={symbols} cleared={cleared} ready={ready} />
         <span data-scratch-coin="">
           <img alt="" src={art('coin')} draggable="false" />
         </span>

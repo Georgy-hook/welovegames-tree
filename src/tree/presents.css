@@ -50,6 +50,7 @@
   overflow: hidden;
   translate: -50% 0;
   transform-origin: 50% 84.375%;
+  filter: saturate(1.34) contrast(1.08) brightness(1.08);
   pointer-events: none;
 }
 .still-present img {
@@ -59,7 +60,7 @@
   height: 100%;
 }
 .day .still-present {
-  filter: brightness(1.13);
+  filter: saturate(1.34) contrast(1.08) brightness(1.17);
 }
 .game .plant .present-target {
   position: absolute;

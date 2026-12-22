@@ -155,14 +155,15 @@ export async function preparePrizeBox(canvas, cover, glow, signal) {
     openCarton(gift.getObjectByName('Cube_Paper'))
     const charge = { value: 0 }
     for (const mesh of gift.children) lightEdge(mesh.material, glow, charge)
-    const key = new DirectionalLight(0xffedd7, 3.1)
+    const key = new DirectionalLight(0xfff0df, 2.45)
     key.position.set(-5, 6, 4)
-    const rim = new DirectionalLight(0xffdb9e, 4.4)
+    const rim = new DirectionalLight(0xffdfb1, 3.65)
     rim.position.set(2, 3, -4)
-    const fill = new DirectionalLight(0xffefd7, 1.15)
-    fill.position.set(4, 1, 3)
+    // Low bounce from the snow sweeps across the vertical ribbon as the box turns.
+    const fill = new PointLight(0xfff3e5, 1.8, 2.6)
+    fill.position.set(0.94, -0.21, 1.37)
     const spark = new PointLight(glow, 0, 2.2)
-    scene.add(key, rim, fill, spark, new HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.48))
+    scene.add(key, rim, fill, spark, new HemisphereLight(0xe4f8ff, 0xd3c0ff, 1.34))
 
     function render(ms) {
       if (disposed) return
@@ -222,7 +223,7 @@ export async function preparePrizeBox(canvas, cover, glow, signal) {
         build * (1.1 - 0.72 * smooth(ms, 1090, 1270) + 0.3 * shake * Math.cos(phase)) + 4 * flash
       spark.position.set(0.48 - 0.74 * build, 0.7, 0.85)
       spark.intensity = build * 0.23 + 2 * flash
-      rim.intensity = 4.4 + 8 * flash
+      rim.intensity = 3.65 + 8 * flash
       renderer.render(scene, camera)
     }
     render(0)

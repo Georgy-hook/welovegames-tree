@@ -67,6 +67,7 @@
   container-type: inline-size;
 }
 .draw-stage {
+  position: relative;
   display: grid;
   min-height: clamp(168px, 30.2cqi + 87px, 231px);
   border-radius: 20px;
@@ -100,6 +101,78 @@
   margin: 5px auto 0;
   aspect-ratio: 1096 / 359;
   -webkit-touch-callout: none;
+}
+/* The full ticket overlays the same counter. Reserve its small footprint
+   below the prize to keep the dialog and countdown still. */
+.draw-scene[data-enlarged] .draw-payout::after {
+  content: '';
+}
+.draw-receipt,
+.draw-scene[data-enlarged] .draw-payout::after {
+  display: block;
+  position: relative;
+  width: min(100%, 168px);
+  aspect-ratio: 1096 / 359;
+  pointer-events: none;
+}
+.ticket-view {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  padding: 0;
+  color: #b6fff5;
+  cursor: zoom-in;
+}
+.ticket-view[inert] {
+  cursor: default;
+}
+.ticket-view[aria-expanded='false'] .draw-receipt::after {
+  content: '';
+  position: absolute;
+  pointer-events: auto;
+  inset: -10px 0;
+}
+.ticket-zoom {
+  position: absolute;
+  bottom: -1px;
+  right: -9px;
+  padding: 2px;
+  color: #ffeaab;
+  background: #122a51;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #ffcf78;
+}
+.ticket-view:is(:hover, :focus-visible) .ticket-zoom {
+  color: #10224c;
+  background: #ffda7d;
+}
+.draw-scene[data-enlarged] :is(.draw-caption, .draw-object) {
+  visibility: hidden;
+}
+.ticket-view[aria-expanded='true'] {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  gap: 5px;
+  padding-top: 6px;
+  cursor: zoom-out;
+}
+.ticket-view[aria-expanded='true'] .draw-receipt {
+  width: min(92%, 438px, 61dvh);
+  max-width: none;
+}
+.ticket-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 16px;
+  padding: 3px 11px;
+  background: #10224cde;
+  font-weight: 900;
+  font-size: clamp(13px, 4cqi, 16px);
+  text-shadow:
+    0 1px 3px #04132f,
+    0 0 4px #04132f;
 }
 .scratch-card[data-enabled] {
   touch-action: none;
@@ -177,23 +250,27 @@
   transform: translate(-48%, -96%) rotate(31deg) scaleX(0.72);
 }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-motion='on'] .scratch-card[data-enabled]:not([data-rubbing]) canvas {
-    animation: scratch-glint 4.8s ease-in-out infinite;
+  html[data-motion='on']
+    .scratch-card[data-enabled]:not([data-rubbing])
+    [data-scratch-cell]:not([data-cleared])
+    canvas {
+    animation: scratch-glint 5.8s ease-in-out infinite;
+    animation-delay: var(--glint-delay, 0ms);
   }
-  html[data-motion='on'] [data-scratch-cell='1'] canvas {
-    animation-delay: 150ms;
+  [data-scratch-cell='1'] {
+    --glint-delay: 280ms;
   }
-  html[data-motion='on'] [data-scratch-cell='2'] canvas {
-    animation-delay: 300ms;
+  [data-scratch-cell='2'] {
+    --glint-delay: 560ms;
   }
   html[data-motion='on'] [data-scratch-coin] img {
-    transition: transform 110ms ease-out;
+    transition: transform 180ms ease-out;
   }
   html[data-motion='on'] [data-scratch-cell][data-cleared] .scratch-icon {
-    animation: scratch-pop 350ms ease-out;
+    animation: scratch-pop 640ms ease-in-out;
   }
   html[data-motion='on'] [data-scratch-cell][data-cleared] canvas {
-    transition: opacity 155ms ease-out;
+    transition: opacity 310ms ease-out;
   }
 }
 @keyframes scratch-glint {
@@ -208,10 +285,13 @@
 }
 @keyframes scratch-pop {
   0% {
-    transform: scale(0.85);
+    transform: scale(0.94);
   }
-  50% {
-    transform: scale(1.13) rotate(-6deg);
+  45% {
+    transform: scale(1.12) rotate(-5deg);
+  }
+  75% {
+    transform: scale(1.02) rotate(2deg);
   }
 }
 @media (max-width: 460px), (max-height: 640px) {
@@ -260,23 +340,27 @@
   align-items: center;
   text-align: center;
 }
-.draw-flip {
-  display: none;
+.draw-payout {
+  display: grid;
+  align-self: stretch;
+  grid-template-rows: 1fr auto;
+  place-items: end center;
+  min-width: 0;
+  gap: 3px;
 }
 .draw-object {
   width: 100%;
-  height: 166px;
+  height: 128px;
+  object-fit: contain;
   align-self: end;
   object-position: center bottom;
   filter: drop-shadow(0 4px 2px #0a122f7d);
   transform-origin: center bottom;
 }
-.draw-scene[data-kind='gift'] .draw-object {
-  height: 134px;
-}
 .draw-caption {
   padding-bottom: 6px;
   text-wrap: balance;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 .draw-caption h3 {
@@ -292,6 +376,9 @@
   display: inline-flex;
   align-items: center;
   color: #9cfff2;
+  text-shadow:
+    0 1px 3px #04132f,
+    0 0 4px #04132f;
   min-height: 44px;
   font-weight: 900;
 }
@@ -383,9 +470,8 @@
   .draw-stage {
     background-size: cover;
   }
-  .draw-object,
-  .draw-scene[data-kind='gift'] .draw-object {
-    height: 130px;
+  .draw-object {
+    height: clamp(90px, 30vw, 124px);
   }
   .draw-caption h3 {
     font-size: clamp(18px, 5.4vw, 23px);
@@ -438,9 +524,12 @@
     min-height: 128px;
     padding-block: 16px 9px;
   }
-  .draw-object,
-  .draw-scene[data-kind='gift'] .draw-object {
-    height: 103px;
+  .draw-object {
+    height: 78px;
+  }
+  .draw-receipt,
+  .draw-scene[data-enlarged] .draw-payout::after {
+    max-width: 121px;
   }
   .draw-caption h3 {
     font-size: 18px;
@@ -515,9 +604,8 @@
   .draw-inspect {
     font-size: 13px;
   }
-  .draw-object,
-  .draw-scene[data-kind='gift'] .draw-object {
-    height: 94px;
+  .draw-object {
+    height: 70px;
   }
   .draw-prizes li {
     margin-inline: 8px;
@@ -538,6 +626,21 @@
     font-size: 11px;
   }
 }
+/* The lottery can be half of a landscape dialog. Size long Twitch names
+   against that column, preserving the full name and the 44px bag action. */
+@container (max-width: 330px) {
+  .draw-caption[data-long-name] {
+    padding-bottom: 0;
+  }
+  .draw-caption[data-long-name] h3 {
+    font-size: clamp(14px, 5.85cqi, 18px);
+    line-height: 1.08;
+  }
+  .draw-caption[data-long-name] p {
+    font-size: clamp(12px, 4.95cqi, 14px);
+    line-height: 1.16;
+  }
+}
 @media (min-width: 470px) and (max-height: 302px) {
   .scratch-card {
     max-width: 192px;
@@ -554,50 +657,47 @@
     animation: perk-hello 470ms cubic-bezier(0.15, 0.83, 0.3, 1.3) backwards;
   }
   .shop-perk[data-open-draw] img {
-    animation-delay: 80ms;
+    animation-duration: 720ms;
+    animation-delay: 120ms;
+    --timing: 185ms;
+    --icon-settle: calc(175ms + 85ms * var(--icon-active));
   }
   .shop-perk[data-wait='credited'] img {
     animation: perk-hello 470ms cubic-bezier(0.15, 0.83, 0.3, 1.3);
   }
-  .draw-object {
-    animation: draw-land 480ms cubic-bezier(0.19, 0.85, 0.25, 1.18) backwards;
+  html[data-motion='on'] .draw-scene[data-reveal] .draw-receipt {
+    animation: file-ticket 1190ms cubic-bezier(0.4, 0, 0.18, 1) backwards;
   }
-  html[data-motion='on'] .draw-flip {
-    display: block;
-    pointer-events: none;
-    position: absolute;
-    width: 29%;
-    height: 69%;
-    top: 16%;
-    left: 7%;
-    opacity: 0;
-    animation: ticket-flip 410ms ease-in-out;
+  html[data-motion='on'] .draw-scene[data-enlarged] .draw-receipt {
+    animation: inspect-ticket 480ms cubic-bezier(0.17, 0.7, 0.31, 1) backwards;
   }
-  .draw-scene[data-reveal] .draw-object {
-    animation-delay: 325ms;
+  html[data-motion='on'] .draw-scene[data-reveal] .draw-object {
+    animation: draw-land 1080ms 720ms ease-in-out backwards;
   }
-  .draw-scene[data-reveal] .draw-caption {
-    animation: ticket-caption 290ms 350ms ease-out backwards;
+  html[data-motion='on'] .draw-scene[data-reveal] .draw-caption {
+    animation: ticket-caption 620ms 840ms ease-out backwards;
   }
-  .draw-scene[data-kind='jackpot'] .draw-object {
-    animation-duration: 660ms;
+  html[data-motion='on'] .draw-scene[data-reveal][data-kind='jackpot'] .draw-object {
+    animation-duration: 1270ms;
   }
 }
-@keyframes ticket-flip {
-  0% {
-    opacity: 0;
-    transform: perspective(460px) translateY(36%) rotate(-24deg) scale(0.5);
+@keyframes inspect-ticket {
+  from {
+    transform: translateY(6px) scale(0.8);
+    opacity: 0.35;
   }
-  24% {
-    opacity: 1;
+}
+@keyframes file-ticket {
+  0%,
+  15% {
+    transform: translate(var(--ticket-x), var(--ticket-y)) scale(var(--ticket-scale));
   }
-  60% {
-    transform: perspective(460px) translateY(-12%) rotateY(180deg);
-    opacity: 1;
+  64% {
+    transform: translate(calc(var(--ticket-x) * 0.32), calc(var(--ticket-y) * 0.9 - 10px))
+      scale(calc(0.68 + var(--ticket-scale) * 0.32)) rotate(-7deg) rotateX(24deg);
   }
-  100% {
-    transform: perspective(460px) rotateY(260deg) scale(0.85);
-    opacity: 0;
+  89% {
+    transform: translateY(2px) scale(0.98) rotate(1deg);
   }
 }
 @keyframes perk-hello {
@@ -611,20 +711,24 @@
 @keyframes draw-land {
   0% {
     opacity: 0;
-    transform: translateY(5px) scale(0.5) rotate(-12deg);
+    transform: translateY(12px) scale(0.56) rotate(-9deg);
   }
-  55% {
+  45% {
     opacity: 1;
-    transform: translateY(-4px) scale(1.02) rotate(4deg);
+    transform: translateY(-7px) scale(1.04) rotate(3deg);
   }
-  80% {
-    transform: rotate(-2deg);
+  72% {
+    transform: translateY(1px) scale(0.98) rotate(-1.5deg);
   }
 }
 @keyframes ticket-caption {
   from {
     opacity: 0;
+    visibility: hidden;
     transform: translateY(8px);
+  }
+  to {
+    visibility: visible;
   }
 }
 @media (forced-colors: active) {

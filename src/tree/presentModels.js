@@ -4,12 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 // Complementary paper, satin and printing ink. One warm, one cold and
 // one contrasting accent per tree. A solid lid keeps the bow legible.
 const schemes = [
-  [0xe31133, 0xffb225, 0xffdfaf],
-  [0x104bd2, 0xffcd6c, 0xb9edff],
-  [0x009074, 0xff5353, 0xbffff1],
-  [0xe93f18, 0xffdf8a, 0xffdf8d],
-  [0x7525a9, 0xffab3d, 0xffd9fb],
-  [0xffb036, 0xd61542, 0xfff0a9],
+  [0xfa0024, 0xffb400, 0xffebaa],
+  [0x0044ff, 0xffce44, 0xc3f4ff],
+  [0x00ad79, 0xff1837, 0xc3fff4],
+  [0xff4100, 0xffdc68, 0xffed75],
+  [0x7900d8, 0xffad00, 0xffdaff],
+  [0xffac00, 0xe5002d, 0xfffdb0],
 ]
 
 let library
@@ -36,6 +36,7 @@ function paper(material, texture, ink, shape, pattern) {
     if (shape === 'Wide') map.offset.x = -0.325
   }
   material.map = map
+  // Keep the low-coverage mip texels from turning the whole paper pastel.
   const print = { value: new Color(ink) }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.printColor = print
@@ -43,7 +44,7 @@ function paper(material, texture, ink, shape, pattern) {
       'uniform vec3 printColor;\n' +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
-        'diffuseColor.rgb = mix(diffuseColor.rgb, printColor, texture2D(map, vMapUv).r * .47);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, printColor, smoothstep(.12, .94, texture2D(map, vMapUv).r) * .74);',
       )
   }
 }
@@ -59,11 +60,14 @@ export function wrapPresent({ scene, ink }, { shape, palette, pattern }, day) {
     const kind = mat.name
     if (kind === 'Paper' || kind === 'Lid') {
       mat.color.setHex(base)
+      mat.roughness = kind === 'Paper' ? 0.59 : 0.37
       if (kind === 'Paper') paper(mat, ink[pattern], print, shape, pattern)
       else mat.color.multiplyScalar(1.14)
     } else if (kind !== 'Gold') {
       mat.color.setHex(ribbon)
-      mat.roughness = 0.255
+      mat.roughness = 0.295
+      mat.metalness = 0.24
+      mat.emissive.copy(mat.color).multiplyScalar(0.12)
       if (kind === 'Bow') mat.color.multiplyScalar(1.13)
     }
     mesh.userData.tint = mat.color.clone()
@@ -75,7 +79,7 @@ export function wrapPresent({ scene, ink }, { shape, palette, pattern }, day) {
 export function presentLight(gift, day) {
   for (const mesh of gift.children) {
     const color = mesh.material.color.copy(mesh.userData.tint)
-    if (!day) color.multiplyScalar(0.78)
+    if (!day) color.multiplyScalar(0.88)
   }
 }
 

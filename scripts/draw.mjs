@@ -97,7 +97,7 @@ async function balances(page, amount) {
 
 // Real pointer events, including capture and cancellation. Re-read the cell after
 // every pause or rotation. The gesture is relative to the visible scratch surface.
-async function stroke(page, cell, touch, onFirstMove) {
+async function stroke(page, cell, touch, onFirstMove, beforeRelease) {
   await cell.scrollIntoViewIfNeeded()
   await expect(cell).toBeInViewport({ ratio: 0.98 })
   const box = await cell.boundingBox()
@@ -129,6 +129,7 @@ async function stroke(page, cell, touch, onFirstMove) {
       ]) {
         await send('touchMove', x, y)
       }
+      await beforeRelease?.()
     }
   } finally {
     await send(touch && onFirstMove ? 'touchCancel' : 'touchEnd')
@@ -239,6 +240,10 @@ async function checkScratch(mobile, revealByKey = false) {
   })
   expect(await coating()).toBe(0)
   const { lastDraw: saved, coins: finalCoins } = app.store.me(guest.id)
+  const symbols = (scope) =>
+    scope.locator('.scratch-icon').evaluateAll((nodes) => nodes.map((n) => n.src))
+  await expect(card.locator('.scratch-icon')).toHaveCount(3)
+  const printed = await symbols(card)
   expect(finalCoins).toBe(initialCoins + saved.coins)
   await badge(page, 'coins')
   if (mirror) {
@@ -263,14 +268,55 @@ async function checkScratch(mobile, revealByKey = false) {
     await stroke(page, cells.last(), touch)
     await concealed(2)
     if (mobile) await page.setViewportSize({ width: 320, height: 480 })
-    await stroke(page, cells.first(), touch)
+    await stroke(page, cells.first(), touch, null, async () => {
+      await concealed(3)
+      await expect(ticket).toHaveAccessibleName(mobile ? 'Show result' : 'Показать результат')
+      if (!mobile) {
+        // Hold the final seal longer than the automatic reveal interval.
+        await page.waitForTimeout(2800)
+        await concealed(3)
+      }
+    })
+    if (mobile) {
+      const hide = (hidden) =>
+        page.evaluate((hidden) => {
+          Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }, hidden)
+      await hide(true)
+      await page.waitForTimeout(2800)
+      await concealed(3)
+      await hide(false)
+    }
+    const released = await page.evaluate(() => performance.now())
+    await expect(result).toBeVisible()
+    expect((await page.evaluate(() => performance.now())) - released).toBeGreaterThan(2300)
   }
   await expect(result).toBeVisible()
+  expect(await symbols(result)).toEqual(printed)
+  await expect(result.locator('canvas')).toHaveCount(0)
+  if (mobile) await expect(result).not.toHaveAttribute('data-reveal', 'true')
   await expect(shop.locator('.draw-history')).toHaveCount(0)
   await expect(result).toHaveAttribute('data-kind', saved.kind)
+  await expect(result.locator('h3')).toBeVisible()
   await balances(page, finalCoins)
   await expect(result.locator('h3')).toBeInViewport()
   await countdown(ticket)
+  const inspect = result.locator('.ticket-view')
+  await expect(inspect).not.toHaveAttribute('inert')
+  await expect(inspect).toHaveAccessibleName(mobile ? 'Enlarge ticket' : 'Рассмотреть билет')
+  const stub = result.locator('.draw-receipt')
+  const small = await stub.boundingBox()
+  if (mobile) await inspect.tap()
+  else await inspect.press('Enter')
+  await expect(inspect).toHaveAttribute('aria-expanded', 'true')
+  await expect(stub).toBeInViewport({ ratio: 0.98 })
+  expect((await stub.boundingBox()).width).toBeGreaterThan(small.width * 1.6)
+  expect(await symbols(result)).toEqual(printed)
+  if (mobile) await inspect.tap()
+  else await page.keyboard.press('Escape')
+  await expect(inspect).toHaveAttribute('aria-expanded', 'false')
+  await expect(result.locator('h3')).toBeVisible()
   if (mobile) {
     // The first tap after a rapid scratch must go straight back to Supplies.
     await back.tap()
@@ -280,6 +326,11 @@ async function checkScratch(mobile, revealByKey = false) {
     await draw.click()
   }
   await expect(result).toHaveAttribute('data-kind', saved.kind)
+  expect(await symbols(result)).toEqual(printed)
+  await expect(result).not.toHaveAttribute('data-reveal', 'true')
+  expect(
+    await result.evaluate((node) => node.getAnimations({ subtree: true }).map((a) => a.animationName)),
+  ).not.toContain('draw-land')
   await balances(page, finalCoins)
   await countdown(ticket)
   expect(app.store.me(guest.id).lastDraw).toEqual(saved)
@@ -408,7 +459,7 @@ try {
   await checkReminderTimers()
   expect(errors).toEqual([])
   console.log(
-    'Shop rewards passed: reminders, two views, double click, keyboard, scratch, touch cancellation, reload and rotation',
+    'Shop rewards passed: reminders, two views, double click, keyboard, scratching, hold, tab visibility, receipts, reload and rotation',
   )
 } finally {
   await browser.close()

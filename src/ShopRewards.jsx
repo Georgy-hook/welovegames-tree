@@ -1,12 +1,14 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronRight, Clock3 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Clock3, ZoomIn } from 'lucide-react'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { art, clock, fallback } from './session'
 import { useClock } from './Clock'
 import { rarityName } from './collection'
 import { Coins } from './Wardrobe'
-import { ScratchTicket } from './ScratchTicket'
+import { ScratchTicket, TicketPrint } from './ScratchTicket'
+import { ticketSymbols } from './scratchSurface'
+import { motionAllowed } from './motion'
 import { FlipIcon } from './FlipIcon'
 import './shop-rewards.css'
 
@@ -129,8 +131,24 @@ export function ShopRewards({ ctx, busy, enter }) {
   )
 }
 
-function DrawStage({ ctx, result, reveal }) {
+function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge }) {
   const { t, me, lookup, open } = ctx
+  const receipt = useRef(null)
+  const [entering, setEntering] = useState(() => reveal && motionAllowed())
+  useLayoutEffect(() => {
+    if (!entering) return
+    if (ctx.reduced) {
+      setEntering(false)
+      return
+    }
+    const node = receipt.current
+    const start = origin.current
+    if (start?.width && node.offsetWidth) {
+      node.style.setProperty('--ticket-x', start.x - node.offsetLeft - node.offsetWidth / 2 + 'px')
+      node.style.setProperty('--ticket-y', start.y - node.offsetTop - node.offsetHeight / 2 + 'px')
+      node.style.setProperty('--ticket-scale', start.width / node.offsetWidth)
+    }
+  }, [origin, entering, ctx.reduced])
   const gift = result.item
   const entry = gift && lookup(gift)
   const own = gift && me.items.some((item) => item.id === gift.id)
@@ -142,7 +160,8 @@ function DrawStage({ ctx, result, reveal }) {
     subtitle = t('Монеты остались у вас', 'You kept all your coins')
   } else if (gift) {
     image = entry.image
-    title = entry.name
+    // The subtitle already identifies animated emotes.
+    title = entry.name.replace(/ ✦$/, '')
     subtitle = own
       ? rarityName(entry, t) + t(' игрушка', ' ornament') + (entry.animated ? ' · GIF' : '')
       : t('Этой игрушки уже нет в рюкзаке', 'This prize is no longer in your bag')
@@ -164,11 +183,43 @@ function DrawStage({ ctx, result, reveal }) {
         className="draw-scene"
         data-draw-result=""
         data-kind={result.kind}
-        data-reveal={reveal || undefined}
+        data-reveal={entering || undefined}
+        data-enlarged={enlarged || undefined}
       >
-        {reveal && <img className="draw-flip" src={art('draw/ticket')} alt="" />}
-        <img className="draw-object" src={image} alt="" onError={gift ? fallback : undefined} />
-        <div className="draw-caption">
+        <div className="draw-payout">
+          <img
+            className="draw-object"
+            src={image}
+            alt=""
+            onError={gift ? fallback : undefined}
+            onAnimationEnd={(event) => {
+              if (event.animationName === 'draw-land') setEntering(false)
+            }}
+          />
+          <button
+            type="button"
+            className="ticket-view"
+            aria-expanded={enlarged}
+            inert={entering}
+            aria-label={
+              enlarged ? t('К результату', 'Back to result') : t('Рассмотреть билет', 'Enlarge ticket')
+            }
+            title={enlarged ? undefined : t('Рассмотреть билет', 'Enlarge ticket')}
+            onClick={() => enlarge(!enlarged)}
+          >
+            <span className="draw-receipt" ref={receipt} aria-hidden="true">
+              <TicketPrint symbols={ticketSymbols(result, full)} />
+              {!entering && !enlarged && <ZoomIn className="ticket-zoom" size={18} />}
+            </span>
+            {enlarged && (
+              <span className="ticket-return">
+                <ArrowLeft size={17} aria-hidden="true" />
+                {t('К результату', 'Back to result')}
+              </span>
+            )}
+          </button>
+        </div>
+        <div className="draw-caption" data-long-name={(gift && title.length > 12) || undefined}>
           <h3>{title}</h3>
           <p>{subtitle}</p>
           {own && (
@@ -227,23 +278,28 @@ export function Draw({ ctx, back }) {
   const { me, t, setTicketWallet } = ctx
   const { remaining, pending, disabled, claim } = useClaim(ctx, 'lottery')
   const ticket = remaining ? me.lastDraw : null
-  const initial = useRef(ticket?.at)
+  const origin = useRef(null)
+  const [enlarged, enlarge] = useState(false)
   const [scratch, setScratch] = useState(null)
   const [revision, reset] = useState(0)
   const activeTicket = useRef(null)
-  const result = scratch ? null : ticket
+  const covered = scratch && !scratch.revealing
+  const result = covered ? null : ticket
+  const countdown = !covered && !!remaining
   // Keep the previous receipt in place as the server replaces me.lastDraw.
   // Removing its line would move the ticket beneath the player's pointer.
   const previous = scratch ? scratch.previous : me.lastDraw
   const full =
     scratch?.full ?? (result?.kind === 'gift' ? !result.item : me.items.length >= BAG_CAPACITY)
-  const finish = useCallback(() => setScratch(null), [])
+  const finish = useCallback(() => {
+    setScratch((current) => current && { ...current, revealing: true })
+  }, [])
   const trigger = useRef(null)
 
-  function begin() {
+  function begin(revealing = false, event) {
     if (scratch) return true
-    if (!claim()) return false
-    setScratch({ id: me.id, coins: me.coins, full, previous })
+    if (!claim(event)) return false
+    setScratch({ id: me.id, coins: me.coins, full, previous, revealing })
     return true
   }
   useLayoutEffect(() => {
@@ -260,29 +316,45 @@ export function Draw({ ctx, back }) {
     }
     if (ticket) activeTicket.current ??= ticket.at
     if ((!pending && !ticket) || (ticket && activeTicket.current !== ticket.at)) {
-      finish()
+      setScratch(null)
       reset((n) => n + 1)
     }
-  }, [scratch, pending, ticket, finish])
+  }, [scratch, pending, ticket])
+  useLayoutEffect(() => {
+    if (!scratch || !result) return
+    // Both balances and the short flight to the purse follow the caption.
+    // Only the presentation waits. The server has already paid the ticket.
+    const settle = () => setScratch(null)
+    if (!result.coins || ctx.reduced || !motionAllowed()) return settle()
+    const timer = setTimeout(settle, 1450)
+    const hide = () => {
+      if (document.hidden) settle()
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [scratch, result?.at, result?.coins, ctx.reduced])
   useLayoutEffect(() => {
     // On short screens players can scroll below the counter to reach the ticket.
     // Bring the prize back into view without waiting for a network acknowledgement.
+    enlarge(false)
     trigger.current.closest('.dialog').scrollTop = 0
-    if (result) trigger.current.focus({ preventScroll: true })
+    trigger.current.focus({ preventScroll: true })
   }, [result?.at])
   useLayoutEffect(() => {
-    const button = trigger.current
-    const dialog = button.closest('.dialog')
-    button.focus({ preventScroll: true })
+    const dialog = trigger.current.closest('.dialog')
     function cancel(event) {
       // Escape and a phone's Back button return to Supplies. The X exits the shop.
       if (event.detail === 'click') return
       event.preventDefault()
-      back()
+      if (enlarged) enlarge(false)
+      else back()
     }
     dialog.addEventListener('cancel', cancel)
     return () => dialog.removeEventListener('cancel', cancel)
-  }, [back])
+  }, [back, enlarged])
   return (
     <div
       className="stack collection draw-panel"
@@ -304,17 +376,27 @@ export function Draw({ ctx, back }) {
       </div>
       <div aria-live="polite" aria-atomic="true">
         {result ? (
-          <DrawStage ctx={ctx} result={result} reveal={result.at !== initial.current} />
+          <DrawStage
+            key={result.at}
+            ctx={ctx}
+            result={result}
+            full={full}
+            origin={origin}
+            reveal={!!scratch}
+            enlarged={enlarged}
+            enlarge={enlarge}
+          />
         ) : (
           <ScratchTicket
             key={revision}
             t={t}
             result={ticket}
             full={full}
+            origin={origin}
             begin={begin}
             finish={finish}
             waiting={pending && !ticket}
-            disabled={!scratch && disabled}
+            disabled={scratch?.revealing || (!scratch && disabled)}
           />
         )}
       </div>
@@ -323,11 +405,11 @@ export function Draw({ ctx, back }) {
         type="button"
         className="btn draw-play"
         data-draw-ticket=""
-        onClick={scratch ? (ticket ? finish : undefined) : claim}
-        aria-disabled={scratch ? !ticket : disabled}
-        data-wait={(!scratch && !!remaining) || undefined}
+        onClick={covered ? (ticket ? finish : undefined) : (event) => begin(true, event)}
+        aria-disabled={covered ? !ticket : disabled}
+        data-wait={countdown || undefined}
       >
-        {!scratch && remaining ? (
+        {countdown ? (
           <>
             <Clock3 size={19} aria-hidden="true" /> {t('Новый билет через', 'Next ticket in')}{' '}
             <b>{clock(remaining)}</b>
@@ -337,7 +419,9 @@ export function Draw({ ctx, back }) {
             <img src={art('draw/ticket')} alt="" />
             {pending && !ticket
               ? t('Проверяем билет…', 'Checking ticket…')
-              : t('Открыть сразу', 'Reveal now')}
+              : scratch && ticket
+                ? t('Показать результат', 'Show result')
+                : t('Открыть сразу', 'Reveal now')}
           </>
         )}
       </button>

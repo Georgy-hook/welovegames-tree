@@ -283,6 +283,7 @@
   width: 62%;
   height: 62%;
   transform-origin: 50% 92%;
+  filter: saturate(1.35) contrast(1.08) brightness(1.15);
 }
 .prize-rig .parcel-still i {
   background: url(/tree/presents/Cube-4.webp) 66.667% center / 400% auto no-repeat;

@@ -51,9 +51,9 @@ export function createPresentStage(scene, plant, schedule, onReady) {
   group.rotation.x = pitch
   group.position.y = snowLine
   scene.add(group)
-  // Warm light from the lowest bulbs catches the moving satin.
+  // Snow bounces the warm light of the lowest bulbs onto the satin.
   const glow = new PointLight(0xffdfae, 0, 29, 2)
-  glow.position.set(-4.2, 10.1, 24.3)
+  glow.position.set(0, 0.6, 24.3)
   scene.add(glow)
   let template,
     currentSeed,
@@ -151,7 +151,7 @@ export function createPresentStage(scene, plant, schedule, onReady) {
       )
       uniforms.parcelRoll.value.setComponent(i, Math.tan(pose.angle) * Math.cos(pitch))
     }
-    glow.intensity = (day ? 85 : 156) + energy * 660
+    glow.intensity = (day ? 96 : 122) + energy * 405
     daylight = day
     return moving
   }

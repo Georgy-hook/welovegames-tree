@@ -69,14 +69,14 @@ function center(node, y = 0.5) {
 }
 
 // A single reward can replace the previous flight. The game never waits for it.
-function transfer(host, name, from, to, count) {
+function transfer(host, name, from, to, count, lottery = false) {
   if (!host || !from || !to || !motionAllowed() || !host.animate) return
   host.replaceChildren()
   const leaf = name === 'leaf'
   const width = leaf ? 44 : 28
   const distance = Math.hypot(to.x - from.x, to.y - from.y)
   if (distance < 22) return
-  const duration = leaf ? 385 : Math.min(540, 320 + distance * 0.32)
+  const duration = leaf ? 385 : lottery ? 830 : Math.min(540, 320 + distance * 0.32)
   for (let i = 0; i < count; i++) {
     const token = new Image(width, width)
     token.src = hud(name)
@@ -101,7 +101,7 @@ function transfer(host, name, from, to, count) {
         opacity: Math.min(1, progress * 8, (1 - progress) * 5),
       })
     }
-    const anim = token.animate(frames, { duration, delay: i * 58, fill: 'both' })
+    const anim = token.animate(frames, { duration, delay: i * (lottery ? 115 : 58), fill: 'both' })
     const release = () => token.remove()
     anim.finished.then(release, release)
   }
@@ -187,10 +187,11 @@ export function useFestivities(balance, reduced) {
     last.current = null
     const earn = balance > prior
     const gameResult = game.querySelector('.modal-games .wg-center')
+    const prize = earn ? game.querySelector('.draw-scene[data-reveal] .draw-object') : null
     const press = action && performance.now() - action.at < 2200 ? action.point : null
     const other =
       center(gameResult) ||
-      center(game.querySelector('.draw-scene[data-reveal] .draw-object')) ||
+      center(prize) ||
       press ||
       center(game.querySelector('.shade .dialog') || game.querySelector('.view'), 0.56)
     const coin = center(target)
@@ -200,6 +201,7 @@ export function useFestivities(balance, reduced) {
       earn ? other : coin,
       earn ? coin : other,
       Math.min(3, Math.abs(balance - prior)),
+      !!prize,
     )
     target?.animate?.(
       [
@@ -207,7 +209,7 @@ export function useFestivities(balance, reduced) {
         { transform: 'scale(1.34) rotate(-17deg)' },
         { transform: 'scale(1)' },
       ],
-      { duration: 300, delay: earn ? 360 : 0, easing: 'ease-out' },
+      { duration: 300, delay: prize ? 740 : earn ? 360 : 0, easing: 'ease-out' },
     )
   }, [balance, reduced])
   useEffect(() => {
