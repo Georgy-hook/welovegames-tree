@@ -99,6 +99,7 @@ try {
   await page.close()
   console.log('Back, closed storage, sharing and invalid links passed')
   const friend = app.store.login().result
+  const other = app.store.login().result
   const neighbor = await client(friend.token)
   const visitor = await tab()
   const visitLink = origin + '/?tree=' + friend.id
@@ -120,6 +121,51 @@ try {
   await visitor.reload()
   await ready(visitor)
   await expect(visitor.locator('.view')).toHaveAttribute('data-view', 'my')
+  // Hold a real response until the player has left the screen that requested it.
+  async function delayTree() {
+    const gate = Promise.withResolvers()
+    await visitor.route(
+      '**/api/tree/' + friend.id,
+      async (route) => {
+        const response = await route.fetch()
+        await gate.promise
+        await route.fulfill({ response })
+      },
+      { times: 1 },
+    )
+    return gate.resolve
+  }
+  const view = visitor.locator('.view')
+  for (const [tab, key] of [
+    [0, 'my'],
+    [1, 'world'],
+  ]) {
+    const release = await delayTree()
+    await visitor.goto(visitLink + '&tag=winter#test')
+    await ready(visitor)
+    await expect(visitor.locator('.toast')).toContainText('Открываем ёлку')
+    await visitor.locator('.tree-tabs button').nth(tab).tap()
+    release()
+    await expect(visitor).toHaveURL(origin + '/?tag=winter#test')
+    await expect(view).toHaveAttribute('data-view', key)
+  }
+  await visitor.reload()
+  await ready(visitor)
+  await expect(view).toHaveAttribute('data-view', 'my')
+  const release = await delayTree()
+  await visitor.locator('.shortcut.social').tap()
+  const profile = (id) => visitor.locator('.soc-row[data-player="' + id + '"]').tap()
+  const visit = visitor.getByRole('button', { name: 'Посмотреть ёлку', exact: true })
+  await profile(friend.id)
+  await visit.tap()
+  await expect(visitor.locator('.toast')).toContainText('Открываем ёлку')
+  await visitor.locator('.social > .soc-link').tap()
+  await profile(other.id)
+  await expect(visitor.locator('.toast')).toHaveCount(0)
+  release()
+  await visit.tap()
+  await expect(view).toHaveAttribute('data-view', other.id)
+  await expect(visitor).toHaveURL(origin + '/?tag=winter&tree=' + other.id + '#test')
   await visitor.close()
   console.log('Live tree updates and returning from a link passed')
   // Drop only the response to a paid operation, after SQLite has committed.

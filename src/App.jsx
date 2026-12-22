@@ -134,7 +134,7 @@ export default function App() {
     visit: fetchGuest,
     visiting,
     home,
-    cancel,
+    cancel: cancelFlight,
   } = useGuestTree(
     data,
     status,
@@ -147,6 +147,10 @@ export default function App() {
   const pending = useIncoming(data?.me, data?.clockOffset)
   // A shared tree stays reloadable until the player explicitly switches trees.
   const followLink = useRef(false)
+  function cancel() {
+    // An invite can still be loading when the player chooses the already active tab.
+    if (cancelFlight()) followLink.current = true
+  }
   useEffect(() => {
     function updateUrl() {
       const url = new URL(location.href)
@@ -160,7 +164,7 @@ export default function App() {
     updateUrl()
     window.addEventListener('popstate', updateUrl)
     return () => window.removeEventListener('popstate', updateUrl)
-  }, [guest?.id, shared])
+  }, [guest?.id, shared, visiting])
   const [selected, select] = useState(null)
   const [topperChoice, previewTopper] = useState(null)
   const [waiting, wait] = useState(false)
@@ -444,6 +448,7 @@ export default function App() {
         onTitle={setSocialTitle}
         initial={extra || 'height'}
         visit={inContext(visit)}
+        cancelVisit={cancel}
         close={() => open(null)}
       />,
     ],

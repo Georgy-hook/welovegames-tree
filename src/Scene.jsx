@@ -123,12 +123,13 @@ function Scene({ ctx }) {
   )
   const decorations = useMemo(
     () => ({
+      treeKey: key,
       topper: shared && !guest ? 'community' : topper,
       items: ghost ? [...fitted, ghost] : fitted,
       diameter,
       surface,
     }),
-    [shared, guest, topper, fitted, ghost, diameter, surface],
+    [key, shared, guest, topper, fitted, ghost, diameter, surface],
   )
   const ornaments = useMemo(() => {
     // Keep the entire community collection at one Tab stop. Copy order stays
@@ -379,18 +380,20 @@ function Scene({ ctx }) {
             onSurface={capture}
             decorations={decorations}
           />
-          <Topper
-            surface={surface}
-            shared={shared && !guest}
-            value={topper}
-            anchor={star}
-            t={t}
-            expanded={choosing}
-            reveal={() => reveal(0)}
-            toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
-          />
-          <Presents seed={seed} t={t} locked={!!selected || choosing} reveal={reveal} />
-          {ornaments}
+          <React.Fragment key={key}>
+            <Topper
+              surface={surface}
+              shared={shared && !guest}
+              value={topper}
+              anchor={star}
+              t={t}
+              expanded={choosing}
+              reveal={() => reveal(0)}
+              toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
+            />
+            <Presents seed={seed} t={t} locked={!!selected || choosing} reveal={reveal} />
+            {ornaments}
+          </React.Fragment>
           {preview && (
             <>
               <button

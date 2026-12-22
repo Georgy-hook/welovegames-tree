@@ -51,10 +51,11 @@ export function useGuestTree(data, status, onVisit, onFailure) {
   const id = guest?.id
   const revision = id ? data.players.find((p) => p.id === id)?.treeRevision : undefined
   function cancel() {
-    if (!flight.current) return
+    if (!flight.current) return false
     flight.current.abort()
     flight.current = null
     setVisiting(null)
+    return true
   }
   function home() {
     cancel()

@@ -708,8 +708,17 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   return {
     decorate: fittings.decorate,
     render(seed, model, day, amount) {
+      if (disposed) return
       pending = [seed, model, day, amount]
-      if (loaded) schedule()
+      // Input can arrive inside a frame. Waiting for the next RAF would
+      // composite the previous player's glass over the new tree's buttons.
+      // Keep ordinary growth, camera motion and item changes coalesced.
+      if (loaded && !document.hidden && fir.prior && fir.prior.treeKey !== model.treeKey) {
+        if (fir.prior.seed === model.seed) presents.reset()
+        cancelAnimationFrame(frame)
+        animating = false
+        step(performance.now())
+      } else schedule()
     },
     dispose() {
       cancelAnimationFrame(frame)

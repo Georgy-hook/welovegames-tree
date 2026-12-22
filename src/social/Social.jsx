@@ -385,6 +385,8 @@ export default function Social({
   open,
   lang,
   visit,
+  visiting,
+  cancelVisit,
   initial = 'height',
   shop,
   earn,
@@ -414,6 +416,15 @@ export default function Social({
   }, [notice, inLab])
   const [busy, setBusy] = useState(false)
   const container = useRef(null)
+  const lastControl = useRef(null)
+  function trackAction(event) {
+    // Profiles, rankings and trades share one dialog. Only a repeat on the
+    // same control should keep a pending visit alive.
+    const control = event.target.closest('button, input')
+    if (!control) return
+    if (visiting && lastControl.current !== control) cancelVisit()
+    lastControl.current = control
+  }
   const previous = useRef(null)
   const fromPinned = useRef(false)
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
@@ -504,7 +515,7 @@ export default function Social({
     </div>
   )
   return (
-    <section ref={container} className="social">
+    <section ref={container} className="social" onClickCapture={trackAction}>
       {selected || inLab ? (
         <button className="soc-link" disabled={busy} onClick={() => back()}>
           <ArrowLeft size={17} />

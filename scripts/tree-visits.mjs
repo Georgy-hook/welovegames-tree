@@ -137,14 +137,10 @@ try {
     }
     await expect(view.locator('.winter-trunk')).toBeVisible()
     await expect(canvas).toBeHidden()
-    await expect(view.locator('.winter-fir > img').first()).toBeVisible()
-    await expect
-      .poll(() =>
-        view
-          .locator('.winter-fir > img')
-          .evaluateAll((imgs) => imgs.filter((img) => img.naturalWidth).length),
-      )
-      .toBeGreaterThan(5)
+    const pine = view.locator('.winter-fir > img')
+    await expect(pine).toBeVisible()
+    await expect.poll(() => pine.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+    await expect(view.locator('.winter-shoot').first()).toHaveCSS('background-image', /pine-.*webp/)
     await expect(topper.locator('.topper-art')).toBeVisible()
     await expect(view.locator('.hanging .bauble-glass')).toBeVisible()
     const state = await frame(id)

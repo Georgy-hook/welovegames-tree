@@ -157,6 +157,8 @@ export function createFittings(renderer, scene, fir, root, schedule) {
   group.add(solids, glimmer)
   scene.add(group)
   const assets = {}
+  const failed = {}
+  let visit = 0
   const swings = new Map()
   const batches = new Map()
   const tops = new Map()
@@ -177,12 +179,22 @@ export function createFittings(renderer, scene, fir, root, schedule) {
     button,
     seated
   function request(kind) {
-    if (kind in assets) return
+    if (kind in assets || failed[kind] === visit) return
+    const started = visit
     assets[kind] = null
     load(kind).then((library) => {
       if (disposed) return
       if (!library) {
-        if (kind === 'baubles-small') request('baubles')
+        delete assets[kind]
+        failed[kind] = started
+        // A pending download can span visits. Retry only if still needed.
+        if (started !== visit) {
+          const wanted =
+            selectedLOD === 'baubles-small' && failed[selectedLOD] === visit ? 'baubles' : selectedLOD
+          if (kind === wanted || (kind === 'toppers' && config?.topper)) request(kind)
+          return
+        }
+        if (kind === 'baubles-small' && selectedLOD === kind) request('baubles')
         return
       }
       assets[kind] = library
@@ -272,7 +284,12 @@ export function createFittings(renderer, scene, fir, root, schedule) {
               : entry?.key === 'toy2'
                 ? blue
                 : neutral
-        if (toy.point !== point || toy.surface !== surface || toy.diameter !== config.diameter) {
+        if (
+          !toy.mount ||
+          toy.point !== point ||
+          toy.surface !== surface ||
+          toy.diameter !== config.diameter
+        ) {
           const nextMount = mounting(surface, point, config.diameter)
           if (
             toy.mount &&
@@ -399,6 +416,15 @@ export function createFittings(renderer, scene, fir, root, schedule) {
     detail,
     decorate(next) {
       if (disposed || next === config) return
+      if (config && config.treeKey !== next?.treeKey) {
+        visit++
+        selectedLOD = undefined
+        highlight = seated = -Infinity
+        for (const { motion } of swings.values()) motion.cancel()
+        swings.clear()
+        // Retain decoded artwork, but never fly a reused id across trees.
+        for (const toy of toys.values()) toy.from = toy.mount = null
+      }
       config = next
       if (next?.topper) request('toppers')
       detail(cssHeight ?? root.clientHeight)

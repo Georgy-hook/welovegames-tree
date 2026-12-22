@@ -29,7 +29,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   return (
     <>
       <i className="winter-trunk" />
-      {gifts && <Wrapped seed={model.seed} />}
+      {gifts && <Wrapped key={model.treeKey} seed={model.seed} />}
       {boughs.map(({ yaw, pitch, length, needles, origin, tint, id, exposure }) => {
         const x = Math.sin(yaw) * Math.sin(pitch),
           up = Math.cos(pitch)
@@ -41,31 +41,29 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
           depth > 0.3
             ? ` drop-shadow(${-Math.sin(angle) * depth}cqw ${-Math.cos(angle) * depth}cqw 0 ${day ? '#e1f4ff' : '#b5d5ff'})`
             : ''
-        return (
-          <img
-            key={id}
-            onLoad={id === 0 ? onPaint : undefined}
-            onError={id === 0 ? onPaint : undefined}
-            alt=""
-            crossOrigin="anonymous"
-            src={pine}
-            style={{
-              position: 'absolute',
-              bottom: origin + (pitch > 1 ? 1.6 : 0) + '%',
-              left: 50 - width * 0.625 + '%',
-              width: width * 1.25 + '%',
-              height: h + '%',
-              transformOrigin: 'bottom center',
-              transform: 'rotate(' + angle + 'rad)',
-              filter:
-                'hue-rotate(' +
-                (filters[tint] ?? filters.green) +
-                'deg) brightness(' +
-                (0.64 + 0.27 * Math.cos(yaw) + (day ? 0.22 : 0)) +
-                ')' +
-                frost,
-            }}
-          />
+        const style = {
+          position: 'absolute',
+          bottom: origin + (pitch > 1 ? 1.6 : 0) + '%',
+          left: 50 - width * 0.625 + '%',
+          width: width * 1.25 + '%',
+          height: h + '%',
+          transformOrigin: 'bottom center',
+          transform: 'rotate(' + angle + 'rad)',
+          filter:
+            'hue-rotate(' +
+            (filters[tint] ?? filters.green) +
+            'deg) brightness(' +
+            (0.64 + 0.27 * Math.cos(yaw) + (day ? 0.22 : 0)) +
+            ')' +
+            frost,
+        }
+        // Keep one real branch as a load signal. All other boughs share
+        // one CSS image, even when a taller tree adds hundreds of nodes
+        // while the network is stalled or the HTTP cache is disabled.
+        return id === 0 && onPaint ? (
+          <img key={id} onLoad={onPaint} onError={onPaint} alt="" src={pine} style={style} />
+        ) : (
+          <i className="winter-shoot" key={id} style={style} />
         )
       })}
     </>
@@ -164,12 +162,14 @@ function Tree({
         context.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }, [fallbackOnly])
-  useEffect(() => {
-    view?.render(model.seed ?? seed, model, day, snow)
-  }, [seed, model, day, view, snow])
-  useEffect(() => {
+  // Submit the new ornaments before the owner switch draws its first frame.
+  // Both layers must match the committed buttons before the browser paints.
+  useLayoutEffect(() => {
     view?.decorate(decorations)
   }, [decorations, view])
+  useLayoutEffect(() => {
+    view?.render(model.seed ?? seed, model, day, snow)
+  }, [seed, model, day, view, snow])
   const revealed = ready || (view === null && fallbackReady)
   useEffect(() => {
     // Let the garland follow the same wave, after React has mounted its bulbs.
@@ -182,9 +182,13 @@ function Tree({
       data-presents={view === null || presents === false ? 'still' : presents ? 'solid' : undefined}
       aria-hidden="true"
     >
-      {view && presents === false && <Wrapped layer="back" seed={model.seed} />}
+      {view && presents === false && (
+        <Wrapped key={'back:' + model.treeKey} layer="back" seed={model.seed} />
+      )}
       <canvas key={fallbackOnly ? 'still' : 'gpu'} ref={canvas} hidden={view === null} />
-      {view && presents === false && <Wrapped layer="front" seed={model.seed} />}
+      {view && presents === false && (
+        <Wrapped key={'front:' + model.treeKey} layer="front" seed={model.seed} />
+      )}
       {(view === null || (!ready && delayed)) && (
         <Silhouette
           model={model}
