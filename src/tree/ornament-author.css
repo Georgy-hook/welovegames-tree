@@ -1,0 +1,31 @@
+.modal-ornament .dialog {
+  max-width: 416px;
+}
+.ornament-author > p {
+  text-align: center;
+}
+.ornament-story {
+  gap: 14px;
+  padding-inline: 8px;
+}
+.ornament-story .bauble {
+  width: clamp(52px, 12dvh, 76px);
+  height: auto;
+  filter: drop-shadow(0 3px 4px #08153642);
+}
+.ornament-story small {
+  margin-top: 3px;
+}
+@media (max-height: 420px) {
+  .modal-ornament .ornament-author {
+    gap: 8px;
+  }
+  .ornament-author .look-card {
+    padding-block: 8px;
+    min-height: 74px;
+  }
+  .ornament-author .look-face {
+    width: 54px;
+    height: 54px;
+  }
+}

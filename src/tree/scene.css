@@ -125,6 +125,51 @@
   background: #147452;
   color: white;
 }
+.game .view .hanging.preview[data-offered] {
+  border-radius: 50%;
+  outline: 2px solid #fff3a7;
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 6px #0f725ba6,
+    0 0 16px 5px #fff3a789;
+}
+.game .place-help .branch-hint {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  padding: 6px 12px;
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  border-radius: 15px;
+  pointer-events: none;
+}
+.game .place-help:has(.branch-hint) .hang-yes {
+  display: flex;
+  width: auto;
+  padding: 0 12px 0 8px;
+  gap: 3px;
+  align-items: center;
+  border-radius: 22px;
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game .view .hanging.preview[data-offered] {
+    animation: branch-halo 1.15s ease-out 3;
+  }
+}
+@keyframes branch-halo {
+  50% {
+    outline-offset: 6px;
+    box-shadow:
+      0 0 0 8px #0f725b80,
+      0 0 22px 8px #fff3a7aa;
+  }
+}
 .game .shape-picker {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -180,6 +225,11 @@
   }
 }
 @media (max-width: 540px) and (min-height: 456px) {
+  .game .place-help .branch-hint {
+    max-width: calc(100vw - 118px);
+    padding: 5px 8px;
+    font-size: 13px;
+  }
   .game > .view[data-detail] {
     left: 0;
     right: 0;
@@ -314,7 +364,7 @@
     z-index: 3;
   }
   .game .view button.hanging:hover .bauble {
-    scale: 1.26;
+    scale: 1.05;
   }
   .game .shape-picker button:hover {
     box-shadow: inset 0 0 0 2px var(--line);

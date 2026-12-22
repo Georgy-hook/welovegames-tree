@@ -1,3 +1,5 @@
+import { clearance, neighbourhood } from './perches.js'
+
 // The depth map is an exact camera projection of the current fir. It includes
 // the bends, scale-to-fit transform, alpha cutouts and the terminal bud.
 export function depthAt(map, x, y) {
@@ -68,7 +70,13 @@ export function attach(map, point, diameter, occupied) {
   let best = Infinity,
     match
   const reach = Math.ceil(Math.max(8, side * 0.95))
-  const gap = diameter * 0.0084
+  // A move onto a real needle must respect the same neighbour rules as
+  // the projected branches, including the other half of a close pair.
+  const clear = clearance(
+    occupied.filter((q) => q !== point),
+    (diameter * 0.0084) ** 2,
+    neighbourhood(diameter) ** 2,
+  )
   for (let dy = -reach; dy <= reach; dy++) {
     if (dy * dy >= best) continue
     for (let dx = -reach; dx <= reach; dx++) {
@@ -77,8 +85,7 @@ export function attach(map, point, diameter, occupied) {
       const u = (x + dx + 0.5) / map.width,
         v = (y + dy + 0.5 + side / 2) / map.height
       if (v < 0.162 || v > 0.89) continue
-      if (occupied.some((q) => q !== point && ((q.x - u) * 0.8) ** 2 + (q.y - v) ** 2 < gap * gap))
-        continue
+      if (!clear({ x: u, y: v })) continue
       best = d
       match = { ...point, x: u, y: v }
     }

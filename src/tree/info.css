@@ -145,7 +145,7 @@
 .fir-stats .fir-tall {
   font-size: clamp(16px, 3.5vw, 22px);
 }
-@media (max-height: 350px) and (min-width: 530px) {
+@media (max-height: 350px) and (min-width: 530px), (max-height: 510px) and (max-width: 529px) {
   .game .modal-tree .dialog > header {
     min-height: 48px;
     padding-block: 0;
@@ -161,6 +161,16 @@
   }
   .fir-goal progress {
     margin-block: 4px;
+  }
+  .fir-stats strong {
+    margin-bottom: 0;
+  }
+  .fir-snow {
+    padding-top: 4px;
+  }
+  .fir-stats,
+  .fir-stage {
+    row-gap: 2px;
   }
 }
 @media (min-width: 530px) and (max-width: 610px) and (max-height: 440px) {

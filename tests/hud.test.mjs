@@ -18,7 +18,8 @@ test('Stacked toys remain individually reachable on both full trees without edit
       assert.ok(y >= 0.17 && y <= 0.87 && Math.abs(0.5 - x) <= reach(y))
       for (let j = 0; j < i; j++) {
         const p = positions[j].point
-        assert.ok(Math.hypot((x - p.x) * 0.8, y - p.y) >= diameter * 0.00799)
+        const distance = Math.hypot((x - p.x) * 0.8, y - p.y)
+        assert.ok(distance / (diameter * 0.008) - 0.16 >= 0.7 - 1e-10)
       }
     }
   }
@@ -72,7 +73,7 @@ test('A saved centre keeps its front bough when new whorls emerge and the camera
   }
 })
 
-test('Full trees leave a free hook on each page even when every save points at the leader', () => {
+test('Even legacy stacks have a valid reachable replacement for every move', () => {
   for (const [seed, species, height, count] of [
     [6, 'spruce', 110, 500],
     [30814134, 'fir', 2500, 150],
@@ -91,7 +92,8 @@ test('Full trees leave a free hook on each page even when every save points at t
     for (const page of [0, 1]) {
       const allowed = (p) => visiblePosition(p, 1.69, page, true).y === p.y
       const p = moving.nearest({ x: 0.5, y: page ? 0.87 : 0.17 }, allowed)
-      assert.ok(allowed(p))
+      assert.ok(allowed(p) || visiblePosition(p, 1.69, 1 - page, true).y === p.y)
+      assert.ok(!moving.blocked(p))
       assert.deepEqual(moving.nearest(p, allowed), p)
       const next = items.slice()
       next[index] = { id: index, x: p.x, y: p.y, placedHeight: height }
@@ -101,26 +103,39 @@ test('Full trees leave a free hook on each page even when every save points at t
         const a = saved.positions[i].point
         assert.ok(a.scale >= 0.9 && a.scale <= 1)
         assert.ok(Math.abs(a.x - 0.5) <= reach(a.y))
-        for (let j = 0; j < i; j++) {
+        let close = 0
+        for (let j = 0; j < count; j++) {
+          if (j === i) continue
           const b = saved.positions[j].point
-          assert.ok(Math.hypot((a.x - b.x) * 0.8, a.y - b.y) >= saved.diameter * 0.0088)
+          const ratio = Math.hypot((a.x - b.x) * 0.8, a.y - b.y) / (saved.diameter * 0.008)
+          assert.ok(ratio - 0.16 >= 0.7 - 1e-10)
+          if (ratio < 1.45) close++
         }
+        assert.ok(close <= 1)
       }
     }
   }
 })
 
-test('Repeatedly filling the same zoom page keeps each newly confirmed hook after reload', () => {
+test('A full zoom page offers the other half without displacing existing ornaments on confirmation', () => {
   const tree = { height: 110, seed: 0, species: 'spruce' }
   const items = []
+  let switched = false
   for (let id = 0; id < 18; id++) {
     const preview = arrange(items, 110, { id }, growth(tree))
     const p = preview.nearest({ x: 0.5, y: 0.23 }, (q) => q.y <= 0.51)
-    assert.ok(p.y <= 0.51)
+    if (p.y > 0.51) {
+      switched = true
+      const upper = seats(growth(tree), preview.diameter).filter((q) => q.y <= 0.51)
+      assert.ok(upper.every(preview.blocked))
+    }
+    assert.ok(!preview.blocked(p))
     items.unshift({ id, x: p.x, y: p.y, placedHeight: 110 })
     const after = arrange(items, 110, null, growth(tree))
     assert.deepEqual(after.positions[0].point, p)
+    assert.deepEqual(after.positions.slice(1), preview.positions)
   }
+  assert.ok(switched)
 })
 
 test('Packing agrees with an exhaustive search after removing hooks across cell boundaries', () => {
@@ -134,11 +149,29 @@ test('Packing agrees with an exhaustive search after removing hooks across cell 
     }))
     const { diameter, positions } = arrange(items, 880, null, model)
     let free = seats(model, diameter)
+    const spacing = diameter * 0.008
+    const paired = new Set()
+    const nearby = new Map()
+    const used = []
     for (const { item, point } of positions) {
       const target = anchor(item, 880)
       const best = free.reduce((a, b) => (distance2(a, target) <= distance2(b, target) ? a : b))
       assert.deepEqual(point, best)
-      free = free.filter((p) => distance2(best, p) >= (diameter * 0.0089) ** 2)
+      const close = (p) => distance2(best, p) < (spacing * 1.45) ** 2
+      const other = used.find(close)
+      if (other) {
+        paired.add(other)
+        paired.add(best)
+      }
+      used.push(best)
+      free = free.filter((p) => {
+        if (distance2(best, p) < (spacing * 0.86) ** 2) return false
+        if (paired.has(nearby.get(p))) return false
+        if (!close(p)) return true
+        if (nearby.has(p) || other) return false
+        nearby.set(p, best)
+        return true
+      })
     }
   }
 })

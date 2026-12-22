@@ -363,8 +363,8 @@ export function About({ ctx: { t, open } }) {
       <h3>{t('Что видно другим', 'What others see')}</h3>
       <p>
         {t(
-          'Ваш ник, аватар, ёлку, место в рейтинге и сообщения видят другие игроки. В игровом чате храним последние 50 сообщений. Ник и аватар могут попасть в эфир. Чат Twitch открывается отдельно и работает по правилам Twitch.',
-          'Your name, avatar, tree, rank and messages are visible to other players and may appear on stream. We keep the last 50 game chat messages. The embedded Twitch chat follows Twitch’s rules.',
+          'Другие игроки видят ваш ник, аватар, ёлку, место в рейтинге и сообщения. На общей ёлке видно, кто повесил игрушку. Всё это может попасть в эфир. В игровом чате храним последние 50 сообщений. Чат Twitch работает по правилам Twitch.',
+          'Others can see your name, avatar, tree, rank, messages and the ornaments you hang on the shared tree. These may appear on stream. We keep the last 50 game chat messages. Twitch chat follows Twitch’s rules.',
         )}
       </p>
       <h3>{t('Вход и сохранение', 'Signing in and saving')}</h3>

@@ -1,5 +1,6 @@
 import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { treeSpace } from '../shared/ornaments.mjs'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
@@ -562,15 +563,19 @@ export function createStore(
         const stats = { ...current.stats }
         let { items, encoded } = current
         if (i) {
+          const world = { ...stats, items }
+          check(!treeSpace(world).full, 'WORLD_FULL')
           const copy = {
             ...i,
             id: uuid(),
+            authorId: p.id,
+            authorName: p.name,
             placedHeight: stats.height,
-            ...findRoom(i, { ...stats, items }, p.height),
+            ...findRoom(world),
           }
           events.worldItems = true
-          items = [...items.slice(-149), copy]
-          encoded = [...encoded.slice(-149), JSON.stringify(copy)]
+          items = [...items, copy]
+          encoded = [...encoded, JSON.stringify(copy)]
         } else stats.height += 10
         stats.contribution++
         p.contribution++
@@ -690,14 +695,22 @@ export function createStore(
           break
         }
         case 'place': {
+          const i = owned()
+          // Block an extra ornament before checking the requested branch.
+          // A move, a reshape or a removal consumes no additional slot.
+          check(i.x != null || !treeSpace(p).full, 'TREE_FULL')
           check([a.x, a.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
           check(a.y >= 0.14 && a.y <= 0.9 && Math.abs(a.x - 0.5) <= 0.075 + 0.44 * a.y + 1e-10)
           check(a.shape === undefined || shapes.includes(a.shape))
-          const i = owned()
+          const point = branchPoint(p, i, a)
+          check(point, 'BRANCH_BUSY')
           // Older clients move an ornament without specifying a new shape.
           if (a.shape !== undefined) i.shape = a.shape
           events.decor.add(id)
-          Object.assign(i, branchPoint(a), { placedHeight: p.height })
+          for (const { item, point: hook } of point.repairs) {
+            Object.assign(item, { x: hook.x, y: hook.y, placedHeight: p.height })
+          }
+          Object.assign(i, { x: point.x, y: point.y, placedHeight: p.height })
           break
         }
         case 'remove':

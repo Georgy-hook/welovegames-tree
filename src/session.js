@@ -12,6 +12,10 @@ const errors = {
   SYRINGE: ['Купите шприц в магазине', 'Buy a syringe at the shop'],
   ITEM: ['Игрушка уже не в рюкзаке', 'That ornament is no longer in your bag'],
   SHARED: ['Эта игрушка уже была на общей ёлке', 'Already added to the shared tree'],
+  WORLD_FULL: [
+    'На общей ёлке достигнут лимит игрушек. Копия не отправлена.',
+    'The shared tree is full. Your copy wasn’t sent.',
+  ],
   VOTED: ['Вы уже голосовали за эту ёлку', 'You already voted for this tree'],
   COOLDOWN: ['Ещё рано. Проверьте таймер.', 'Check the timer and try again later.'],
   TARGET: ['Не удалось найти игрока', 'Player not found'],
@@ -222,7 +226,9 @@ export function useSession(t, notify) {
       return res.result
     } catch (e) {
       if (e.message === 'SESSION') connect('expired')
-      notify(t(...(errors[e.message] || errors.SERVER)))
+      // The branch picker handles these in place, keeping the toy selected.
+      if (payload.type !== 'place' || !['TREE_FULL', 'BRANCH_BUSY'].includes(e.message))
+        notify(t(...(errors[e.message] || errors.SERVER)))
       throw e
     }
   }

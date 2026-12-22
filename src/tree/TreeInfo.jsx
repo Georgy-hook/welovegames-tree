@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
 import { art } from '../session'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
@@ -20,6 +21,14 @@ function foodCount(n, t) {
   return t('Ещё ' + n + ' ' + ru[form], n + (n === 1 ? ' feeding left' : ' feedings left'))
 }
 
+function extraSpots(space, t) {
+  const capacity = treeLimit(space.next)
+  if (space.count > space.limit) return t('Лимит ', 'Limit ') + capacity
+  const n = capacity - space.limit
+  const ru = { one: 'место', few: 'места', many: 'мест' }
+  return '+' + n + ' ' + t(ru[plural.select(n)], n === 1 ? 'spot' : 'spots')
+}
+
 export default function TreeInfo({ ctx }) {
   const { tree, day, snow, setSnow, t, lang, lookup } = ctx
   const { height } = tree
@@ -29,16 +38,23 @@ export default function TreeInfo({ ctx }) {
   const host = useStageMotion(step)
   const preview = step !== index
   const shown = preview ? stages[step].from : height
+  const space = treeSpace(tree)
+  const capacity = treeLimit(shown)
   const chooseStage = (i) => pick(i === index ? null : i)
   const { seed, species, color, secondary } = tree
   const model = useMemo(
     () => growth({ height: shown, seed, species, color, secondary }),
     [shown, seed, species, color, secondary],
   )
-  const { positions, diameter } = useMemo(
-    () => arrange(tree.items, shown, null, model),
-    [tree.items, shown, model],
-  )
+  const { positions, diameter } = useMemo(() => {
+    // A preview of a younger tree shows only what would fit at that stage.
+    // Never hide existing ornaments on the actual tree, including old saves.
+    const items =
+      preview && space.count > capacity
+        ? tree.items.filter((item) => item.x != null).slice(0, capacity)
+        : tree.items
+    return arrange(items, shown, null, model)
+  }, [tree.items, shown, model, preview, space.count, capacity])
   const { surface, capture, mounted } = useCanopy(model, positions, diameter)
   const topper = ctx.shared && !ctx.guest ? 'community' : tree.topper || 'gold'
   const decorations = useMemo(
@@ -102,6 +118,11 @@ export default function TreeInfo({ ctx }) {
             {shown}
             {cm}
           </strong>
+          <small className="fir-capacity">
+            {preview
+              ? t(`До ${capacity} игрушек`, `Up to ${capacity} ornaments`)
+              : t('Игрушки', 'Ornaments') + ' · ' + space.count + ' / ' + space.limit}
+          </small>
         </div>
         <Genes tree={tree} t={t} />
         <div>
@@ -160,6 +181,7 @@ export default function TreeInfo({ ctx }) {
           <div>
             <img src={art('food')} width="30" height="30" alt="" />
             {foodCount(Math.ceil((next - height) / 10), t)}
+            <span>{extraSpots(space, t)}</span>
           </div>
         </div>
       ) : (
@@ -167,6 +189,14 @@ export default function TreeInfo({ ctx }) {
           {t(
             'Все стадии пройдены! Каждая подкормка даёт ещё 10 см.',
             'All stages reached. Each feeding still adds 10 cm.',
+          )}
+          {space.next && (
+            <div>
+              {t('При росте ', 'At ')}
+              {space.next}
+              {cm}
+              <span>{extraSpots(space, t)}</span>
+            </div>
           )}
         </div>
       )}

@@ -4,12 +4,42 @@ import assert from 'node:assert/strict'
 import { createStore } from '../server/store.mjs'
 import { hybrid } from '../src/social/directory.js'
 import { shapes } from '../shared/baubles.mjs'
+import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
+import { arrange } from '../src/tree/layout.js'
+import { growth } from '../src/tree/growth.js'
 
 function setup(t, rolls) {
   const store = createStore(':memory:', [], undefined, undefined, rolls && (() => rolls.shift()))
   t.after(() => store.close())
   return { store, a: store.login().result.id, b: store.login().result.id }
 }
+
+test('stage limits count only hanging decorations and keep growing past the final stage', () => {
+  const tiers = [
+    [110, 12],
+    [150, 20],
+    [220, 32],
+    [440, 48],
+    [880, 72],
+    [1760, 100],
+    [2200, 110],
+    [2640, 120],
+    [3080, 130],
+    [3520, 140],
+    [3960, 150],
+  ]
+  for (const [i, [from, limit]] of tiers.entries()) {
+    const next = tiers[i + 1]?.[0] ?? null
+    for (const height of [from, next ? next - 1 : Number.MAX_SAFE_INTEGER]) {
+      const items = Array.from({ length: limit }, () => ({ x: 0.5, y: 0.5 }))
+      items.push({ x: null, y: null })
+      assert.equal(treeLimit(height), limit)
+      assert.deepEqual(treeSpace({ height, items }), { count: limit, limit, full: true, next })
+      items.shift()
+      assert.deepEqual(treeSpace({ height, items }), { count: limit - 1, limit, full: false, next })
+    }
+  }
+})
 
 test('shapes belong to individual ornaments, survive transfers and never change earlier copies', (t) => {
   const { store, a, b } = setup(t)
@@ -84,7 +114,7 @@ test('mutation thresholds and graft preview use frozen donor genes and current r
   assert.equal(store.world().height, 140)
 })
 
-test('legacy edges stay on branches and a full world retires exactly one copy per contribution', (t) => {
+test('legacy edges stay on branches and a full world keeps every copy until more hooks grow', (t) => {
   const { store, a } = setup(t)
   const { id } = store.me(a).items[0]
   for (const [x, y] of [
@@ -97,17 +127,121 @@ test('legacy edges stay on branches and a full world retires exactly one copy pe
     assert.ok(Math.abs(item.x - 0.5) <= reach(item.y) + 1e-10)
   }
   store.act(a, { type: 'share', id })
-  const oldest = store.world().items[0]
-  for (let n = 0; n < 50; n++) {
+  const [oldest] = store.world().items
+  const limit = treeLimit(store.world().height)
+  for (let n = 1; n < limit; n++) {
     const player = store.login().result.id
-    for (const ornament of store.me(player).items) store.act(player, { type: 'share', id: ornament.id })
+    store.act(player, { type: 'share', id: store.me(player).items[0].id })
   }
   const world = store.world()
-  assert.equal(world.contribution, 151)
+  assert.equal(world.contribution, limit)
   assert.equal(world.height, 110)
-  assert.equal(world.items.length, 150)
-  assert.equal(new Set(world.items.map((i) => i.id)).size, 150)
-  assert.ok(!world.items.some((i) => i.id === oldest.id))
-  assert.throws(() => store.act(a, { type: 'share', id }), /SHARED/)
+  assert.equal(world.items.length, limit)
+  assert.equal(new Set(world.items.map((i) => i.id)).size, limit)
+  assert.deepEqual(world.items[0], oldest)
+  const me = store.me(a)
+  const pending = { type: 'share', id: me.items[1].id, requestId: 'wait-for-growth' }
+  assert.throws(() => store.act(a, pending), /WORLD_FULL/)
+  assert.deepEqual(store.me(a), me)
   assert.deepEqual(store.world(), world)
+  store.act(a, { type: 'place', id: pending.id, x: 0.5, y: 0.31 })
+  for (let i = 0; i < 3; i++) store.act(a, { type: 'feed' })
+  assert.throws(() => store.act(a, pending), /WORLD_FULL/)
+  store.act(a, { type: 'buy', key: 'food' })
+  store.act(a, { type: 'feed' })
+  assert.equal(store.world().height, 150)
+  assert.equal(treeSpace(store.world()).full, false)
+  store.act(a, pending)
+  assert.deepEqual(store.world().items.slice(0, -1), world.items)
+  assert.equal(store.world().items.length, limit + 1)
+  assert.equal(store.world().items.at(-1).placedHeight, 150)
+  assert.equal(store.me(a).items[1].shared, true)
+  assert.throws(() => store.act(a, { type: 'share', id }), /SHARED/)
+})
+
+test('the server credits the sender of a gifted item even after renames, resale and retries', (t) => {
+  const { store, a, b } = setup(t)
+  const [{ id, key }] = store.me(a).items
+  store.act(a, { type: 'give', id, target: b })
+  store.act(b, { type: 'profile', name: 'Лиса' })
+  const request = {
+    type: 'share',
+    id,
+    requestId: 'shared-gift',
+    authorId: a,
+    authorName: store.me(a).name,
+  }
+  const events = store.act(b, request)
+  const [copy] = events.worldSnapshot.items
+  assert.equal(copy.key, key)
+  assert.equal(copy.authorId, b)
+  assert.equal(copy.authorName, 'Лиса')
+  assert.equal(store.me(a).contribution, 0)
+  assert.equal(store.me(b).contribution, 1)
+  assert.ok(!('authorId' in store.me(b).items.at(-1)))
+  store.act(b, { type: 'profile', name: 'Заяц' })
+  store.act(a, { type: 'profile', name: 'Лиса' })
+  store.act(b, { type: 'sell', id })
+  assert.equal(store.act(b, request).ids.size, 0)
+  assert.equal(store.player(copy.authorId).name, 'Заяц')
+  assert.deepEqual(store.world().items, [copy])
+  assert.equal(store.world().contribution, 1)
+})
+
+// Exercise the actual browser suggestion, including growth and the footprint
+// released by an ornament being moved on a completely full tree.
+function suggested(me, item, target) {
+  const layout = arrange(me.items, me.height, item, growth(me))
+  const { x, y } = layout.nearest(target)
+  return { type: 'place', id: item.id, x, y }
+}
+
+test('a crowded hook has a usable alternative, but a full tree takes priority for new items', (t) => {
+  const { store, a } = setup(t)
+  const limit = treeLimit(store.me(a).height)
+  store.reward(a, 32 * limit)
+  while (store.me(a).items.length <= limit) store.act(a, { type: 'buy', key: 'toy1' })
+  assert.equal(treeSpace(store.me(a)).count, 0)
+  const [first, second] = store.me(a).items
+  const middle = { x: 0.5, y: 0.55 }
+  store.act(a, suggested(store.me(a), first, middle))
+  const before = store.me(a)
+  const { x, y } = store.tree(a).items[0]
+  const blocked = { type: 'place', id: second.id, x, y, shape: 'star' }
+  assert.throws(() => store.act(a, blocked), /BRANCH_BUSY/)
+  assert.deepEqual(store.me(a), before)
+  for (const item of before.items.slice(1, limit)) {
+    const request = suggested(store.me(a), item, { x, y })
+    store.act(a, request)
+    assert.ok(store.tree(a).items.some((i) => i.id === item.id))
+  }
+  const full = store.me(a)
+  assert.equal(treeSpace(full).full, true)
+  const extra = full.items.at(-1)
+  const taken = arrange(full.items, full.height, full.items[0], growth(full)).positions[0].point
+  const attempt = { ...blocked, id: extra.id, x: taken.x, y: taken.y, requestId: 'one-too-many' }
+  assert.throws(() => store.act(a, attempt), /TREE_FULL/)
+  assert.throws(() => store.act(a, { ...attempt, id: first.id }), /BRANCH_BUSY/)
+  assert.deepEqual(store.me(a), full)
+  assert.equal(store.tree(a).items.length, limit)
+  const move = suggested(full, full.items[0], { x: 0.5, y: 0.22 })
+  store.act(a, { ...move, shape: 'heart' })
+  assert.equal(store.tree(a).items[0].shape, 'heart')
+  assert.equal(store.tree(a).items.length, limit)
+  store.act(a, { type: 'share', id: extra.id })
+  assert.equal(store.world().items.length, 1)
+  store.act(a, { type: 'remove', id: first.id })
+  const retry = suggested(store.me(a), extra, middle)
+  const request = { ...retry, requestId: attempt.requestId }
+  store.act(a, request)
+  assert.equal(store.act(a, request).ids.size, 0)
+  assert.equal(store.tree(a).items.length, limit)
+  assert.equal(store.me(a).items.at(-1).shared, true)
+  store.act(a, { type: 'buy', key: 'food' })
+  for (let i = 0; i < 4; i++) store.act(a, { type: 'feed' })
+  const grown = store.me(a)
+  assert.equal(treeSpace(grown).full, false)
+  store.act(a, suggested(grown, grown.items[0], middle))
+  assert.equal(store.tree(a).items.length, limit + 1)
+  assert.equal(store.tree(a).items[0].placedHeight, grown.height)
 })

@@ -1,6 +1,15 @@
 import { anchor, reach } from './attachments.js'
 import { growth } from './growth.js'
-import { distance2, growthTargets, seats, inside, coverage } from './perches.js'
+import {
+  distance2,
+  growthTargets,
+  seats,
+  inside,
+  coverage,
+  clearance,
+  minGap,
+  neighbourhood,
+} from './perches.js'
 
 function closest(options, point, allowed) {
   let best,
@@ -18,9 +27,10 @@ function closest(options, point, allowed) {
 
 // Group hooks in 5 × 5 world-unit squares. Removal can swap indices
 // within a square because distance ties use the original sampling order.
-function hookGrid(options, gap2) {
+function hookGrid(options, gap2, neighbourhood2) {
   const cells = new Array(16 * 20)
   const active = []
+  const neighbours = new Uint8Array(options.length)
   for (let i = 0; i < options.length; i++) {
     const p = options[i]
     const x = Math.floor(p.x * 16)
@@ -33,8 +43,8 @@ function hookGrid(options, gap2) {
     }
     cells[key].indices.push(i)
   }
-  const radius = Math.ceil(Math.sqrt(gap2) * 20)
-  function remove(point) {
+  const radius = Math.ceil(Math.sqrt(neighbourhood2) * 20)
+  function remove(point, paired) {
     const x = Math.floor(point.x * 16)
     const y = Math.floor(point.y * 20)
     for (let row = Math.max(0, y - radius); row <= Math.min(19, y + radius); row++) {
@@ -43,10 +53,12 @@ function hookGrid(options, gap2) {
         if (!cell) continue
         const ids = cell.indices
         for (let i = ids.length - 1; i >= 0; i--) {
-          if (distance2(options[ids[i]], point) < gap2) {
+          const d = distance2(options[ids[i]], point)
+          if (d >= neighbourhood2) continue
+          if (paired || d < gap2 || neighbours[ids[i]]) {
             ids[i] = ids[ids.length - 1]
             ids.pop()
-          }
+          } else neighbours[ids[i]] = 1
         }
       }
     }
@@ -78,28 +90,41 @@ function hookGrid(options, gap2) {
   return { remove, find, remaining }
 }
 
+function availableHooks(options, diameter) {
+  const gap2 = minGap(diameter) ** 2
+  const neighbourhood2 = neighbourhood(diameter) ** 2
+  const occupied = []
+  const paired = new Set()
+  const grid = hookGrid(options, gap2, neighbourhood2)
+  const clear = clearance(occupied, gap2, neighbourhood2, paired)
+  function take(point) {
+    const other = occupied.find((p) => distance2(p, point) < neighbourhood2)
+    if (other) {
+      paired.add(other)
+      paired.add(point)
+      grid.remove(other, true)
+    }
+    occupied.push(point)
+    grid.remove(point, !!other)
+  }
+  return { ...grid, clear, take }
+}
+
 // Reuse the same free list throughout a drag. A move releases its old
 // footprint only after the other decorations have found their places.
 function pack(hanging, targets, selected, options, diameter, legacy) {
-  // 80% width, plus room for independent sway of 5% per bauble.
-  const gap2 = (diameter * 0.0089) ** 2
-  const occupied = []
-  const grid = hookGrid(options, gap2)
-  const clear = (p) => occupied.every((q) => distance2(p, q) >= gap2)
-  function take(point) {
-    occupied.push(point)
-    grid.remove(point)
-  }
+  let grid = availableHooks(options, diameter)
   // An exact saved spot wins over automatic repairs to old or stacked
   // placements, including when a new item precedes them in inventory.
   const positions = hanging.map((item) => ({ item }))
+  const repairs = []
   const priority = targets.map((_, i) => i)
   const error = (i) => distance2(targets[i], hanging[i])
   if (!legacy) priority.sort((a, b) => error(a) - error(b))
   for (const i of priority) {
     const point = targets[i]
-    if ((legacy || (point.branchIndex != null && inside(point))) && clear(point)) {
-      take(point)
+    if ((legacy || (point.branchIndex != null && inside(point))) && grid.clear(point)) {
+      grid.take(point)
       positions[i].point = point
     }
   }
@@ -107,41 +132,67 @@ function pack(hanging, targets, selected, options, diameter, legacy) {
     if (positions[i].point) continue
     const point = grid.find(targets[i])
     if (!point) return
-    take(point)
+    grid.take(point)
     positions[i].point = point
+    if (selected && selected.id !== hanging[i].id) repairs.push(positions[i])
   }
 
-  const free = grid.remaining()
-  // Only when a whole camera page is full, relocate its least faithful
-  // match to the other page. Leave the released hook for the preview.
-  for (const visible of [(p) => p.y <= 0.51, (p) => p.y >= 0.49]) {
-    if (free.some(visible)) continue
-    const index = priority.findLast((i) => visible(positions[i].point))
-    if (index == null) return
-    const release = positions[index].point
-    const replacement = closest(free, release)
-    if (!replacement) return
-    occupied.splice(occupied.indexOf(release), 1)
-    occupied.push(replacement)
-    let n = 0
-    for (const q of free) if (distance2(q, replacement) >= gap2) free[n++] = q
-    free.length = n
-    positions[index].point = replacement
-    free.push(release)
-  }
-  if (!free.some((p) => p.y <= 0.51)) return
+  // A full camera page is not a full tree. Show the closest available
+  // branch on the other page rather than moving an existing ornament.
   let start
   if (selected) {
     const index = positions.findIndex(({ item }) => item.id === selected.id)
     if (index >= 0) {
       start = positions[index].point
       positions.splice(index, 1)
-      occupied.splice(occupied.indexOf(start), 1)
-      for (const p of options) if (distance2(p, start) < gap2 && clear(p)) free.push(p)
-      free.push(start)
+      grid = availableHooks(options, diameter)
+      for (const { point } of positions) grid.take(point)
     }
   }
-  return { diameter, positions, nearest: preview(free, legacy && clear), start }
+  const free = grid.remaining()
+  if (start) free.push(start)
+  // An idle tree needs no spare hook. In particular, storing the last
+  // preview cannot force a smaller diameter just to reserve another spot.
+  if (selected && !free.length) return
+  const nearest = preview(free, legacy && grid.clear)
+  const clear = grid.clear
+  // Give the glowing ring breathing room, even if a tight manual placement
+  // would fit. Once the tree is crowded, any legal branch is a useful hint.
+  function alternative(point, allowed) {
+    const margin2 = (diameter * 0.008 * 1.65) ** 2
+    const roomy = (p) =>
+      (!allowed || allowed(p)) && positions.every(({ point }) => distance2(p, point) >= margin2)
+    return closest(free, point, roomy) ?? nearest(point, allowed)
+  }
+  // The same branch query serves the browser and the server. An empty
+  // space between shoots can snap, but an occupied shoot needs consent.
+  function blocked(point) {
+    if (!clear(point)) return true
+    const hook = nearest(point)
+    if (!hook) return true
+    if (distance2(hook, point) < 1e-14) return false
+    const intended = closest(options, point)
+    return !clear(intended) && distance2(intended, hook) > (diameter * 0.003) ** 2
+  }
+  function suggest(allowed) {
+    if (!positions.length) return nearest({ x: 0.5, y: 0.55 }, allowed)
+    let best,
+      score = -1
+    for (const p of free) {
+      if (allowed && !allowed(p)) continue
+      let space = Infinity
+      for (const { point } of positions) {
+        space = Math.min(space, distance2(p, point))
+        if (space <= score) break
+      }
+      if (space > score) {
+        best = p
+        score = space
+      }
+    }
+    return best ?? (allowed ? suggest() : undefined)
+  }
+  return { diameter, positions, nearest, start, blocked, suggest, alternative, repairs }
 }
 
 // Only keep the final list during pointer moves, not the packing grid.
@@ -162,9 +213,17 @@ export function arrange(items, height, selected, model) {
   // Estimate the area from the projected canopy, so the narrowest
   // saplings need not squeeze as many ornaments into the same row.
   if (!areas.has(tree)) areas.set(tree, coverage(tree))
-  const size = Math.min(44, Math.sqrt(areas.get(tree)) * 0.68)
+  // Keep the first few ornaments large. As more tiers fill, reserve enough
+  // slack that a move won't cause a sudden change in everyone else's size.
+  const fill = Math.max(0, Math.min(1, (count - 30) / 50))
+  const size = Math.min(44, Math.sqrt(areas.get(tree)) * (0.68 - 0.09 * fill))
   let diameter = Math.min(10.2 - Math.min(20, count) * 0.04, size / Math.sqrt(Math.max(1, count)))
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    // At 0.25 a neighbourhood spans < 0.008 in each direction including
+    // the depth offset. It can cover at most four sampled cells. Even the
+    // narrowest saplings have more than 4 × 150 cells. This last pass also
+    // protects migrated saves, whose old bag could hold 500 decorations.
+    if (attempt === 15) diameter = Math.min(diameter, 0.25)
     const targets = model
       ? growthTargets(hanging, model, diameter)
       : hanging.map((item) => anchor(item, height))
@@ -180,7 +239,7 @@ export function arrange(items, height, selected, model) {
     if (result) return result
     diameter *= 0.88
   }
-  throw new RangeError('No visible branch space for this inventory')
+  throw new RangeError('Invalid canopy or inventory outside the supported tree sizes')
 }
 
 export function visiblePosition(pos, size, page, detail) {

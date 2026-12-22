@@ -17,16 +17,16 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Подкормите ёлку', 'Feed your tree'),
       t(
-        'На старте у вас три подкормки и три игрушки. Нажмите «Подкормить», и обе ёлки вырастут на 10 см. Иногда хвоя меняет цвет!',
-        'You start with three bags of food and three ornaments. Tap Feed to grow both trees by 10 cm. The needles may change color!',
+        'У вас три подкормки и три игрушки. Каждая подкормка даёт обеим ёлкам по 10 см. Чем выше ёлка, тем больше на ней мест. Раз в час забирайте подарок.',
+        'You start with three bags of food and three ornaments. Tap Feed to grow both trees by 10 cm. Taller trees hold more ornaments. Claim a free gift every hour.',
       ),
       'food',
     ],
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        'Нажмите «Нарядить», выберите игрушку и коснитесь ветки. Коснитесь верхушки, чтобы сменить её. Раз в час забирайте подарок.',
-        'Tap Decorate, pick an ornament and tap a branch. Tap the topper to change it. Claim a free gift every hour.',
+        'Нажмите «Нарядить», выберите игрушку и коснитесь ветки. Если там тесно, нажмите «Сюда» или выберите другую ветку. Звезду можно сменить, нажав на неё.',
+        'Tap Decorate, pick an ornament and tap a branch. If it’s crowded, tap Here to use the highlighted spot or pick another branch. Tap the topper to change it.',
       ),
       'bag',
     ],
@@ -41,8 +41,8 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Загляните к соседям', 'Meet the neighbors'),
       t(
-        'Найдите друга в разделе «Лидеры», подарите игрушку или предложите обмен генами. На общую ёлку можно повесить копию каждой игрушки.',
-        'Find a friend in Rankings to send a gift or offer a gene trade. You can also add a copy of each ornament to the shared tree.',
+        'На общей ёлке нажмите на игрушку, чтобы узнать, кто её повесил. Свою копию отправьте из рюкзака. В разделе «Лидеры» можно дарить игрушки и меняться генами.',
+        'Tap an ornament on the shared tree to see who hung it. Send a copy of yours from the bag. Open Rankings to send gifts or trade genes.',
       ),
       'friend',
     ],

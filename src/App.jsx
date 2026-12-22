@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { WORLD_TREE } from '../shared/ornaments.mjs'
 import { Plus, WifiOff } from 'lucide-react'
 import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
@@ -18,6 +19,7 @@ import './games/controls.css'
 import './games/match.css'
 import './games/games.css'
 import Scene from './Scene'
+import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
@@ -354,7 +356,7 @@ export default function App() {
       open(null)
       requestScene({ id })
     },
-    tree: guest || (shared ? { ...world, color: 'green', species: 'fir', seed: 30814134 } : me),
+    tree: guest || (shared ? { ...world, ...WORLD_TREE } : me),
     reduced,
     systemReduced,
     toggleMotion: () => setMotion(reduced ? 'on' : 'off'),
@@ -434,6 +436,10 @@ export default function App() {
       />,
     ],
     bag: [t('Рюкзак', 'Bag'), <Inventory ctx={ctx} initial={extra} />],
+    ornament: [
+      t('Кто повесил?', 'Who hung it?'),
+      <OrnamentAuthor ctx={ctx} id={extra} visit={inContext(visit)} />,
+    ],
     prize: [t('Новая игрушка!', 'New ornament!'), <Prize ctx={ctx} item={extra} />],
   }
   const valid = !!activeItem

@@ -1,8 +1,9 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
 import { HOURLY_COINS } from '../shared/draw.mjs'
-import { art, fallback } from './session'
+import { art, fallback, meter } from './session'
 import { collectionIndex, frameShape, inventoryIndex, rarityName, slotKey } from './collection'
 import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
@@ -74,14 +75,8 @@ function Reward({ item, entry, t, prize = false, cover, hint = false }) {
       {hint && (
         <small className="shape-hint">
           {item.x === null
-            ? t(
-                'Когда вешаете игрушку, можно бесплатно выбрать форму.',
-                'Change the shape for free when you hang it.',
-              )
-            : t(
-                'Когда перевешиваете игрушку, можно бесплатно сменить форму.',
-                'Change the shape for free when you move it.',
-              )}
+            ? t('Форму можно выбрать бесплатно.', 'Pick a shape for free when you hang it.')
+            : t('Форму можно сменить бесплатно.', 'Change the shape for free when you move it.')}
         </small>
       )}
     </div>
@@ -478,8 +473,66 @@ export function Shop({ ctx, initial }) {
     </div>
   )
 }
+function fullTreeHint({ count, next, limit }, shared, t) {
+  // Old saves can exceed several stages' limits. Only promise a spot when
+  // there is room for one more item, even if the tree grew several times.
+  while (next && treeLimit(next) <= count) next = treeSpace({ height: next, items: [] }).next
+  const unlock = next && meter(next, t).replace(' ', ' ')
+  if (shared) {
+    return unlock
+      ? t(
+          `Общая ёлка заполнена. Вырастите её до ${unlock}.`,
+          `The shared tree is full. Feed it to reach ${unlock}.`,
+        )
+      : t(
+          'На общей ёлке заняты все места. Игрушка останется у вас.',
+          'The shared tree is full. You keep the ornament.',
+        )
+  }
+  if (count > limit)
+    return t(
+      'Лимит на вашей ёлке превышен. Снимите часть игрушек.',
+      'Your tree is over its limit. Take down some ornaments.',
+    )
+  if (unlock)
+    return t(
+      `Нет мест. Снимите игрушку или вырастите ёлку до ${unlock}.`,
+      `Your tree is full. Remove an ornament or grow the tree to ${unlock}.`,
+    )
+  return t(
+    'На вашей ёлке нет мест. Снимите одну из игрушек.',
+    'Your tree is full. Take down an ornament to make room.',
+  )
+}
+
+function TreeAction({ t, space, shared, moving, soft, busy, onClick, children }) {
+  const { count, limit, full } = space
+  const hint = full && !moving ? fullTreeHint(space, shared, t) : null
+  return (
+    <div className="tree-action" data-full={hint ? true : undefined}>
+      <button
+        className={soft ? 'btn soft' : 'btn'}
+        disabled={busy || !!hint}
+        aria-description={
+          hint || t(`Занято мест · ${count} из ${limit}`, `${count} of ${limit} spots used`)
+        }
+        onClick={onClick}
+      >
+        {children}
+        <span className="branch-count" aria-hidden="true">
+          {count} / {limit}
+        </span>
+      </button>
+      {hint && <small role="status">{hint}</small>}
+    </div>
+  )
+}
+
 export function Inventory({ ctx, initial }) {
   const { t, me, open, act, notify, choose, lookup, shared } = ctx
+  const ownSpace = treeSpace(me)
+  const worldSpace = treeSpace(ctx.world)
+  const current = shared ? worldSpace : ownSpace
   const [tab, set] = useState(initial === 'tops' ? 'tops' : 'toys')
   const [id, select] = useState(initial === 'tops' ? null : initial || null),
     [confirm, ask] = useState(false),
@@ -514,7 +567,8 @@ export function Inventory({ ctx, initial }) {
       const next = confirm ? keep.current : cancel.current ? sell.current : detail.current
       cancel.current = false
       next?.focus({ preventScroll: true })
-      next?.scrollIntoView({ block: next === detail.current ? 'start' : 'nearest' })
+      if (next && next === detail.current) next.closest('.dialog')?.scrollTo(0, 0)
+      else next?.scrollIntoView({ block: 'nearest' })
     } else if (previous.current) {
       // Selling the first copy promotes a different id, possibly further down the list.
       const rows = Array.from(grid.current?.querySelectorAll('[data-item]') || [])
@@ -575,7 +629,12 @@ export function Inventory({ ctx, initial }) {
         <ArrowLeft size={17} />
         {t('Все игрушки', 'All ornaments')}
       </button>
-      <Reward item={item} entry={entry} t={t} hint={!shared && !confirm} />
+      <Reward
+        item={item}
+        entry={entry}
+        t={t}
+        hint={!shared && !confirm && (!ownSpace.full || item.x !== null)}
+      />
       {confirm ? (
         <>
           <p>
@@ -603,7 +662,13 @@ export function Inventory({ ctx, initial }) {
       ) : (
         <>
           {!shared && (
-            <button className="btn" disabled={busy} onClick={() => choose(item)}>
+            <TreeAction
+              t={t}
+              space={ownSpace}
+              moving={item.x !== null}
+              busy={busy}
+              onClick={() => choose(item)}
+            >
               {item.x === null ? (
                 <>
                   <Pic name="my-tree" />
@@ -615,32 +680,40 @@ export function Inventory({ ctx, initial }) {
                   {t('Перевесить', 'Move')}
                 </>
               )}
-            </button>
+            </TreeAction>
           )}
           {item.x !== null && (
             <button className="btn soft" disabled={busy} onClick={() => change('remove')}>
               <MinusCircle size={18} />
-              {t('Снять', 'Take down')}
+              {shared ? t('Снять с моей ёлки', 'Take down from my tree') : t('Снять', 'Take down')}
             </button>
           )}
-          <button
-            className={shared ? 'btn' : 'btn soft'}
-            disabled={busy || item.shared}
-            onClick={() => change('share')}
-          >
-            {item.shared ? (
-              <>
-                <Check size={18} />
-                {t('Копия уже отправлена', 'Already shared')}
-              </>
-            ) : (
-              <>
-                <Pic name="forest" />
-                {t('Копия для общей ёлки', 'Copy to shared tree')}
-              </>
-            )}
-          </button>
-          {shared && <small>{t('Оригинал останется у вас.', 'You keep the original.')}</small>}
+          {item.shared ? (
+            <button className="btn soft" disabled>
+              <Check size={18} />
+              {t('Копия уже отправлена', 'Already shared')}
+            </button>
+          ) : (
+            <TreeAction
+              t={t}
+              space={worldSpace}
+              shared
+              soft={!shared}
+              busy={busy}
+              onClick={() => change('share')}
+            >
+              <Pic name="forest" />
+              {t('Копия для общей ёлки', 'Copy to shared tree')}
+            </TreeAction>
+          )}
+          {shared && !item.shared && !worldSpace.full && (
+            <small className="copy-hint">
+              {t(
+                'Игра выберет свободную ветку. Оригинал останется у вас.',
+                'The game picks a free branch. You keep the original.',
+              )}
+            </small>
+          )}
           <button ref={sell} className="textbtn center" disabled={busy} onClick={() => ask(true)}>
             {t('Продать за', 'Sell for')} <Coins value={Math.floor(entry.price / 2)} />
           </button>
@@ -667,17 +740,31 @@ export function Inventory({ ctx, initial }) {
         <Wardrobe ctx={ctx} />
       ) : (
         <>
-          {me.items.length > 0 && (
-            <small className="bag-hint">
-              {shared
-                ? t(
-                    'Выберите игрушку, чтобы добавить копию на общую ёлку.',
-                    'Pick an ornament to copy to the shared tree.',
-                  )
-                : t(
-                    `В рюкзаке и на ёлке · ${me.items.length} из ${BAG_CAPACITY}`,
-                    `In your bag and on the tree · ${me.items.length} of ${BAG_CAPACITY}`,
-                  )}
+          <small className="bag-hint">
+            <span>
+              {t('Всего', 'Total')}{' '}
+              <b>
+                {me.items.length} / {BAG_CAPACITY}
+              </b>
+            </span>
+            <span data-full={current.full || undefined}>
+              {shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree')}{' '}
+              <b>
+                {current.count} / {current.limit}
+              </b>
+            </span>
+          </small>
+          {shared && !current.full && !!me.items.length && (
+            <small>
+              {t(
+                'Выберите игрушку, чтобы добавить копию на общую ёлку.',
+                'Pick an ornament to copy to the shared tree.',
+              )}
+            </small>
+          )}
+          {current.full && (
+            <small className="branch-limit" role="status">
+              {fullTreeHint(current, shared, t)}
             </small>
           )}
           {me.items.length > 0 && <Filters t={t} shelf={shelf} />}
@@ -720,13 +807,19 @@ export function Prize({ ctx, item }) {
       <Reward item={live || item} entry={e} t={t} prize cover={cover} />
       {live ? (
         <>
-          <button className="btn" onClick={() => (shared ? open('bag', live.id) : choose(live))}>
+          <TreeAction
+            t={t}
+            space={treeSpace(shared ? ctx.world : me)}
+            shared={shared}
+            moving={!shared && live.x !== null}
+            onClick={() => (shared ? open('bag', live.id) : choose(live))}
+          >
             {shared
               ? t('К общей ёлке', 'To the shared tree')
               : live.x !== null
                 ? t('Перевесить', 'Move')
                 : t('Повесить на ёлку', 'Hang on tree')}
-          </button>
+          </TreeAction>
           <button className="btn soft" onClick={() => open(null)}>
             {live.x !== null
               ? t('Оставить на ёлке', 'Keep on tree')

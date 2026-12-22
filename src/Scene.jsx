@@ -2,8 +2,10 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'lucide-react'
 import TapButton from './TapButton'
 import Tree from './tree/Tree'
-import { anchor, reach } from './tree/attachments'
+import { reach } from './tree/attachments'
 import { arrange, visiblePosition } from './tree/layout'
+import { distance2, MAX_OVERLAP } from './tree/perches'
+import { treeSpace } from '../shared/ornaments.mjs'
 import { hud, meter } from './session'
 import TopperPicker from './tree/TopperPicker'
 import { Topper, useCanopy } from './tree/Canopy'
@@ -49,7 +51,12 @@ function Scene({ ctx }) {
   const key = guest?.id || (shared ? 'world' : 'my')
   const view = useRef(null)
   const ref = useRef()
-  const [cursor, aim] = useState({ x: 0.5, y: 0.55 })
+  const [cursor, setCursor] = useState({ x: 0.5, y: 0.55 })
+  const [offered, offer] = useState(false)
+  function aim(point) {
+    offer(false)
+    setCursor(point)
+  }
   const [shape, reshape] = useState('classic')
   const [busy, wait] = useState(false)
   const { detail, page, move, size, edge, reveal, side, travel, toggle, panTo, style } = useCamera(
@@ -61,8 +68,8 @@ function Scene({ ctx }) {
   const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
   const showSpot = useRef(reveal)
   showSpot.current = reveal
-  const openBag = useRef(open)
-  openBag.current = open
+  const openPanel = useRef(open)
+  openPanel.current = open
   const placing = useRef(null)
   const pending = useRef(false)
   const activeSelection = useRef({ selected })
@@ -80,18 +87,20 @@ function Scene({ ctx }) {
       focusPicker()
     }
   }
-  const { positions, diameter, nearest, start } = useMemo(
-    () => arrange(tree.items, height, selected, model),
-    [tree.items, height, selected, model],
+  const full = useMemo(
+    () => !!selected && selected.x == null && treeSpace(tree).full,
+    [tree.items, height, selected],
   )
-  function target(point) {
-    return nearest(
-      visiblePosition(point, size, page, detail),
-      (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge),
-    )
-  }
-  const preview = selected ? target(cursor) : null
+  const { positions, diameter, nearest, start, blocked, suggest, alternative } = useMemo(
+    () => arrange(tree.items, height, full ? null : selected, model),
+    [tree.items, height, selected, full, model],
+  )
+  const onPage = (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge)
+  const requested = visiblePosition(cursor, size, page, detail)
+  const preview = selected && !full ? nearest(requested, onPage) : null
   const own = !guest && !shared
+  const community = !guest && shared
+  const [lastCopy, rememberCopy] = useState(null)
   const star = useRef(null)
   const { topperChoice, previewTopper } = ctx
   const choosing = own && !selected && !!topperChoice
@@ -120,42 +129,69 @@ function Scene({ ctx }) {
     }),
     [shared, guest, topper, fitted, ghost, diameter, surface],
   )
-  const ornaments = useMemo(
-    () =>
-      mounted.map(({ item: i, point }) => {
-        const e = lookup(i)
-        const attrs = {
-          className: 'hanging',
-          style: styleFor(point, diameter),
-          'data-shape': i.shape || 'classic',
-          'data-ornament': i.id,
-          title: e.name,
-          onPointerEnter: (event) => {
-            if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
-          },
-        }
-        const bauble = <Bauble entry={e} shape={i.shape} />
-        return own && !selected ? (
-          <button
-            {...attrs}
-            key={i.id}
-            type="button"
-            onFocus={(event) => {
-              if (event.currentTarget.matches(':focus-visible')) showSpot.current(point.y, point.x)
-            }}
-            onClick={() => openBag.current('bag', i.id)}
-            aria-label={e.name}
-          >
-            {bauble}
-          </button>
-        ) : (
-          <span {...attrs} key={i.id}>
-            {bauble}
-          </span>
-        )
-      }),
-    [mounted, lookup, diameter, own, !!selected],
-  )
+  const ornaments = useMemo(() => {
+    // Keep the entire community collection at one Tab stop. Copy order stays
+    // stable when the tree grows or other players send more ornaments.
+    const current = mounted.findIndex(({ item }) => item.id === lastCopy)
+    function browse(event, index) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const count = mounted.length
+      const next = {
+        ArrowLeft: (index + count - 1) % count,
+        ArrowRight: (index + 1) % count,
+        Home: 0,
+        End: count - 1,
+      }[event.key]
+      if (!Number.isInteger(next)) return
+      event.preventDefault()
+      ref.current.querySelectorAll('button.hanging')[next]?.focus({ preventScroll: true })
+    }
+    return mounted.map(({ item: i, point }, index) => {
+      const e = lookup(i)
+      const attrs = {
+        className: 'hanging',
+        style: styleFor(point, diameter),
+        'data-shape': i.shape || 'classic',
+        'data-ornament': i.id,
+        title: e.name,
+        onPointerEnter: (event) => {
+          if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
+        },
+      }
+      const bauble = <Bauble entry={e} shape={i.shape} />
+      return (own || community) && !selected ? (
+        <button
+          {...attrs}
+          key={i.id}
+          type="button"
+          tabIndex={community && index !== Math.max(current, 0) ? -1 : 0}
+          onKeyDown={community ? (event) => browse(event, index) : undefined}
+          aria-keyshortcuts={community ? 'ArrowLeft ArrowRight Home End' : undefined}
+          aria-description={
+            community
+              ? t(
+                  'Стрелки влево и вправо выбирают игрушку. Enter покажет автора.',
+                  'Use Left and Right to select an ornament. Press Enter to see who hung it.',
+                )
+              : undefined
+          }
+          onFocus={(event) => {
+            if (community) rememberCopy(i.id)
+            if (event.currentTarget.matches(':focus-visible')) showSpot.current(point.y, point.x)
+          }}
+          onClick={() => openPanel.current(community ? 'ornament' : 'bag', i.id)}
+          aria-haspopup="dialog"
+          aria-label={community ? e.name + ' · ' + t('Кто повесил?', 'Who hung it?') : e.name}
+        >
+          {bauble}
+        </button>
+      ) : (
+        <span {...attrs} key={i.id}>
+          {bauble}
+        </span>
+      )
+    })
+  }, [mounted, lookup, diameter, own, community, !!selected, t, lastCopy])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -190,6 +226,11 @@ function Scene({ ctx }) {
     previous.current = me
   }, [me.id, me.color, me.species, me.secondary, me.height])
   const returning = useRef(null)
+  // A second tab may take the last place while this picker is open.
+  // Reopen the same item with its updated capacity and no competing hint.
+  useLayoutEffect(() => {
+    if (full) open('bag', selected.id)
+  }, [full, selected?.id])
   useLayoutEffect(() => {
     if (!selected) {
       const last = returning.current
@@ -209,21 +250,24 @@ function Scene({ ctx }) {
       }
       return
     }
+    if (full) return
     returning.current = { id: selected.id, key }
     reshape(selected.shape || 'classic')
-    const initial =
-      start ??
-      (selected.x == null
-        ? { x: 0.5 + side, y: page && detail ? 0.36 : 0.55 }
-        : anchor(selected, height))
+    const initial = start ?? suggest(onPage)
     aim(initial)
     reveal(initial.y, initial.x)
     focusPicker()
   }, [selected?.id, key])
   useLayoutEffect(() => {
     if (!preview || !detail) return
+    // The upper part can fill up long before the wider base. Don't let
+    // keyboard confirmation place a hidden ornament on the opposite page.
+    if (!onPage(preview)) {
+      highlight()
+      return
+    }
     if (Math.abs(preview.x - 0.5 - side) > 0.44 - travel) panTo(preview.x)
-  }, [preview?.x, travel, detail, page])
+  }, [preview?.x, preview?.y, travel, edge, detail, page])
   const { index, from, next } = stageFor(height)
   const stage = stages[index][lang]
   const progress = next ? Math.round((100 * (height - from)) / (next - from)) : 100
@@ -234,7 +278,7 @@ function Scene({ ctx }) {
   }
   // Expand small targets into empty space, never over a neighbouring toy.
   function pickNearby(e) {
-    if (!own || selected || e.target.closest('button')) return
+    if ((!own && !community) || selected || e.target.closest('button')) return
     const box = ref.current.getBoundingClientRect()
     let nearestItem,
       best = 17
@@ -248,22 +292,36 @@ function Scene({ ctx }) {
         nearestItem = item
       }
     }
-    if (nearestItem) open('bag', nearestItem.id)
+    if (nearestItem) open(community ? 'ornament' : 'bag', nearestItem.id)
   }
-  async function place(pos) {
-    if (pending.current || !selected) return
+  function highlight() {
+    const spot = alternative(requested, onPage)
+    offer(true)
+    setCursor(spot)
+    reveal(spot.y, spot.x)
+    focusPicker()
+  }
+  async function place() {
+    if (pending.current || !preview) return
+    const gap = diameter * 0.008 * (1 - MAX_OVERLAP)
+    const onToy = mounted.some(({ point }) => distance2(point, requested) < gap ** 2)
+    if (!onPage(preview) || (!offered && (onToy || blocked(requested)))) {
+      highlight()
+      return
+    }
     const request = activeSelection.current
-    pos = target(pos)
-    aim(pos)
     pending.current = true
     wait(true)
     try {
-      await act({ type: 'place', id: selected.id, x: pos.x, y: pos.y, shape })
+      await act({ type: 'place', id: selected.id, x: preview.x, y: preview.y, shape })
       if (activeSelection.current !== request) return
       if (returning.current) returning.current.confirmed = true
       choose(null)
       notify(t('Игрушка на ветке!', 'Ornament placed!'), 'placed')
-    } catch {
+    } catch (error) {
+      if (activeSelection.current !== request) return
+      if (error.message === 'BRANCH_BUSY') highlight()
+      if (error.message === 'TREE_FULL') open('bag', selected.id)
     } finally {
       pending.current = false
       wait(false)
@@ -273,7 +331,7 @@ function Scene({ ctx }) {
     if (pending.current) return
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault()
-      if (!e.repeat) place(preview)
+      if (!e.repeat) place()
       return
     }
     if (detail && (e.key === 'PageUp' || e.key === 'PageDown')) {
@@ -336,7 +394,7 @@ function Scene({ ctx }) {
             <img src={hud('gift')} alt="" />
           </div>
           {ornaments}
-          {selected && (
+          {preview && (
             <>
               <button
                 ref={placing}
@@ -350,17 +408,27 @@ function Scene({ ctx }) {
                 className="place"
                 onKeyDown={steer}
                 onPointerDown={(e) => {
-                  if (!busy) aim(point(e))
+                  if (busy) return
+                  const p = point(e)
+                  // A second tap on the illuminated ornament confirms that
+                  // exact hook, even after its wire snapped to a real needle.
+                  if (offered && distance2(p, ghost.point) < (diameter * 0.004) ** 2) return
+                  aim(p)
                 }}
                 onPointerMove={(e) => {
-                  if (!busy && (e.pointerType === 'touch' || e.buttons || e.movementX || e.movementY))
+                  if (
+                    !busy &&
+                    (!offered || e.buttons) &&
+                    (e.pointerType === 'touch' || e.buttons || e.movementX || e.movementY)
+                  )
                     aim(point(e))
                 }}
-                onClick={() => place(preview)}
+                onClick={() => place()}
               />
               <div
                 className="hanging preview"
                 data-ornament="preview"
+                data-offered={offered || undefined}
                 data-shape={shape}
                 style={styleFor(ghost.point, diameter)}
               >
@@ -488,12 +556,12 @@ function Scene({ ctx }) {
         </button>
       ) : (
         <Shapes
-          {...{ shape, t, busy }}
+          {...{ shape, t, busy, offered }}
           entry={lookup(selected)}
           setShape={reshape}
           back={focusPicker}
           cancel={() => choose(null)}
-          confirm={() => place(preview)}
+          confirm={place}
         />
       )}
     </>

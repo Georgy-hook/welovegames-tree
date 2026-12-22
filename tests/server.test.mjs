@@ -6,7 +6,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
 import { DatabaseSync } from 'node:sqlite'
-import { findRoom } from '../server/placement.mjs'
+import { treeLimit } from '../shared/ornaments.mjs'
+import { inside } from '../src/tree/perches.js'
+import { arrange } from '../src/tree/layout.js'
+import { growth } from '../src/tree/growth.js'
 import { createStore } from '../server/store.mjs'
 import { createGameServer } from '../server/app.mjs'
 
@@ -80,7 +83,7 @@ test('placement, world copy and ownership transfer cannot duplicate an item', (t
   s.act(b, { type: 'feed' })
   assert.ok(!('coins' in s.tree(a)))
   s.act(a, { type: 'share', id })
-  assert.equal(s.world().items[0].x, 0.55)
+  assert.ok(inside(s.world().items[0]))
   s.act(a, { type: 'feed' })
   assert.equal(s.world().items[0].placedHeight, 130)
   assert.equal(s.world().height, 140)
@@ -175,6 +178,8 @@ test('guest persistence and Twitch identity survive restart without saved OAuth 
   assert.equal(s.world().height, 120)
   assert.equal(s.me(a.id).height, 120)
   assert.equal(s.world().items[0].shape, 'facet')
+  assert.equal(s.world().items[0].authorId, a.id)
+  assert.equal(s.world().items[0].authorName, 'Сова')
   assert.equal(s.tree(a.id).items[0].shape, 'facet')
   assert.ok(!s.hasTwitchSession(identity.id))
   const next = s.login(null, identity).result
@@ -228,6 +233,8 @@ test(
     assert.ok((await a.act({ type: 'place', id, x: 0.5, y: 0.5, shape: 'heart' })).ok)
     assert.ok((await a.act({ type: 'share', id })).ok)
     assert.equal(liveWorld.items[0].shape, 'heart')
+    assert.equal(liveWorld.items[0].authorId, a.me.id)
+    assert.equal(liveWorld.items[0].authorName, a.me.name)
     const guest = await (await fetch(url + '/api/tree/' + a.me.id)).json()
     assert.equal(guest.items[0].shape, 'heart')
     const next = once(b.socket, 'chat')
@@ -383,11 +390,120 @@ test('only changed public cards are broadcast, chat replay is idempotent', (t) =
   assert.equal(s.chat()[0].text, '5')
 })
 
-test('a retiring shared ornament frees up its branch', () => {
-  const position = { x: 0.5, y: 0.3 }
-  const items = [position, ...Array.from({ length: 149 }, () => ({ x: 0.5, y: 0.8 }))]
-  assert.deepEqual(findRoom(position, { height: 120, items }), position)
+test('upgrading overfull legacy trees keeps private ornaments and anonymous shared copies', (t) => {
+  const path = databaseFile(t)
+  const original = createStore(path)
+  const { id } = original.login().result
+  const [first, second] = original.me(id).items
+  original.act(id, { type: 'share', id: first.id })
+  const [copy] = original.world().items
+  delete copy.authorId
+  delete copy.authorName
+  original.close()
+  const legacy = {
+    height: 110,
+    contribution: 150,
+    items: Array.from({ length: 150 }, (_, i) => ({ ...copy, id: 'legacy-' + i })),
+  }
+  const db = new DatabaseSync(path)
+  db.prepare("UPDATE kv SET data=? WHERE key='world'").run(JSON.stringify(legacy))
+  const player = JSON.parse(db.prepare('SELECT data FROM players WHERE id=?').get(id).data)
+  const hanging = Array.from({ length: treeLimit(player.height) + 1 }, (_, i) => ({
+    ...copy,
+    id: 'my-old-' + i,
+    shared: false,
+  }))
+  player.items.push(...hanging)
+  db.prepare('UPDATE players SET data=? WHERE id=?').run(JSON.stringify(player), id)
+  db.close()
+  const store = createStore(path)
+  try {
+    assert.deepEqual(store.tree(id).items, hanging)
+    const place = { type: 'place', id: second.id, x: 0.5, y: 0.25 }
+    assert.throws(() => store.act(id, place), /TREE_FULL/)
+    store.act(id, { type: 'remove', id: hanging[0].id })
+    assert.deepEqual(store.tree(id).items, hanging.slice(1))
+    assert.throws(() => store.act(id, place), /TREE_FULL/)
+    assert.deepEqual(store.world(), legacy)
+    assert.throws(() => store.act(id, { type: 'share', id: second.id }), /WORLD_FULL/)
+    assert.deepEqual(store.world(), legacy)
+    assert.equal(store.me(id).items[1].shared, false)
+    // Releasing an old, formerly duplicated hook must leave every other
+    // ornament where the player saw it during the move.
+    const me = store.me(id)
+    const moving = arrange(me.items, me.height, hanging[1], growth(me))
+    const { x, y } = moving.suggest()
+    store.act(id, { type: 'place', id: hanging[1].id, x, y })
+    const final = store.me(id)
+    const after = arrange(final.items, final.height, null, growth(final))
+    assert.deepEqual(
+      after.positions.slice(1).map((p) => p.point),
+      moving.positions.map((p) => p.point),
+    )
+    assert.equal(after.positions[0].point.x, x)
+    assert.equal(after.positions[0].point.y, y)
+    store.act(id, { type: 'feed' })
+    assert.deepEqual(store.world().items, legacy.items)
+  } finally {
+    store.close()
+  }
 })
+
+test(
+  'two socket clients racing for the last shared hook commit only one contribution',
+  { timeout: 9000 },
+  async (t) => {
+    const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
+    const sockets = []
+    t.after(async () => {
+      for (const socket of sockets) socket.close()
+      await app.close()
+    })
+    const { store } = app
+    const limit = treeLimit(store.world().height)
+    const filler = store.login().result.id
+    store.reward(filler, 32 * limit)
+    for (let i = 0; i < limit - 1; i++) {
+      const { id } = store.act(filler, { type: 'buy', key: 'toy1' }).result
+      store.act(filler, { type: 'share', id })
+    }
+    const before = store.world()
+    app.server.listen(0, '127.0.0.1')
+    await once(app.server, 'listening')
+    const url = 'http://127.0.0.1:' + app.server.address().port
+    async function connect() {
+      const response = await fetch(url + '/api/session', { method: 'POST' })
+      const { world } = await response.json()
+      assert.deepEqual(world.items, before.items)
+      const socket = io(url, {
+        transports: ['websocket'],
+        extraHeaders: { Cookie: response.headers.get('set-cookie').split(';')[0] },
+      })
+      sockets.push(socket)
+      const [{ me }] = await once(socket, 'state')
+      const payload = { type: 'share', id: me.items[0].id, requestId: 'last-hook' }
+      return { me, send: () => socket.timeout(2000).emitWithAck('act', payload) }
+    }
+    const players = await Promise.all([connect(), connect()])
+    const replies = await Promise.all(players.map((p) => p.send()))
+    assert.equal(replies.filter((r) => r.ok).length, 1)
+    assert.equal(replies.find((r) => !r.ok).error, 'WORLD_FULL')
+    const winner = players[replies.findIndex((r) => r.ok)]
+    const loser = players[replies.findIndex((r) => !r.ok)]
+    const after = store.world()
+    assert.equal(after.items.length, limit)
+    assert.equal(after.contribution, before.contribution + 1)
+    assert.deepEqual(after.items.slice(0, -1), before.items)
+    assert.equal(after.items.at(-1).authorId, winner.me.id)
+    assert.equal(store.me(winner.me.id).contribution, 1)
+    assert.equal(store.me(winner.me.id).items[0].shared, true)
+    assert.deepEqual(store.me(loser.me.id), loser.me)
+    assert.equal((await winner.send()).ok, true)
+    assert.equal((await loser.send()).error, 'WORLD_FULL')
+    assert.deepEqual(store.world(), after)
+  },
+)
+
 test('requests with a reused ID must describe the same action and cannot move funds twice', (t) => {
   const { s, a, b, c, advance } = setup(t)
   const buy = { type: 'buy', key: 'food', requestId: 'same-buy' }
@@ -468,9 +584,10 @@ test('public revisions track visible changes, including theft or sale, and persi
   changed(a, { type: 'profile', name: 'Пингвин' })
   changed(a, { type: 'feed' })
   changed(b, { type: 'vote', target: a })
-  for (const { id } of items) changed(a, { type: 'place', id, x: 0.45, y: 0.5 })
+  for (const [i, { id }] of items.entries())
+    changed(a, { type: 'place', id, x: 0.5, y: 0.28 + i * 0.24 })
   changed(a, { type: 'remove', id: items[0].id })
-  changed(a, { type: 'place', id: items[0].id, x: 0.55, y: 0.5 })
+  changed(a, { type: 'place', id: items[0].id, x: 0.55, y: 0.26 })
   changed(a, { type: 'sell', id: items[0].id })
   changed(a, { type: 'give', id: items[1].id, target: b })
   changed(b, { type: 'steal', target: a })
@@ -490,17 +607,18 @@ test('joined emoji are accepted but invisible-only text and bidi overrides are r
     assert.throws(() => s.act(a, { type: 'profile', name: value }), /INVALID/)
   }
 })
-test('a shared ornament is copied from the current branch after a growth spurt', (t) => {
+test('sharing after growth uses the current world height and preserves the original hook', (t) => {
   const { s, a } = setup(t)
   const { id } = s.me(a).items[0]
   s.act(a, { type: 'place', id, x: 0.55, y: 0.25 })
   for (let i = 0; i < 3; i++) s.act(a, { type: 'feed' })
+  const original = s.tree(a).items[0]
   s.act(a, { type: 'share', id })
   const copy = s.world().items[0]
   assert.equal(copy.placedHeight, 140)
-  assert.ok(copy.y > 0.25)
-  assert.ok(copy.x > 0.55)
-  assert.equal(s.tree(a).items[0].y, 0.25)
+  assert.ok(inside(copy))
+  assert.equal(copy.key, original.key)
+  assert.deepEqual(s.tree(a).items[0], { ...original, shared: true })
 })
 test('invalid reward or balance overflow cannot corrupt an account or partially settle a sale', (t) => {
   const { s, a, b } = setup(t)
@@ -563,16 +681,16 @@ test(
     assert.equal(viewer.snapshots.length, 1)
     assert.deepEqual(viewer.counters.at(-1), { height: 120, contribution: 1, online: 3 })
     assert.equal(old.counters.length, 0)
-    async function share({ id }) {
-      await act({ type: 'place', id, x: 0.5, y: 0.55 })
+    async function share({ id }, y) {
+      await act({ type: 'place', id, x: 0.5, y })
       await act({ type: 'share', id })
     }
-    await share(player.me.items[0])
+    await share(player.me.items[0], 0.35)
     await waitFor(viewer.socket, 'world', () => viewer.snapshots.at(-1)?.items.length === 1)
     await waitFor(old.socket, 'world', () => old.snapshots.at(-1)?.items.length === 1)
     assert.deepEqual(viewer.snapshots.at(-1), old.snapshots.at(-1))
     viewer.socket.disconnect()
-    await share(player.me.items[1])
+    await share(player.me.items[1], 0.7)
     await waitFor(old.socket, 'world', () => old.snapshots.at(-1)?.items.length === 2)
     viewer.socket.connect()
     await once(viewer.socket, 'state')

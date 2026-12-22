@@ -5,6 +5,31 @@ import { anchor, reach } from './attachments.js'
 export const distance2 = (a, b) => ((a.x - b.x) * 0.8) ** 2 + (a.y - b.y) ** 2
 export const inside = ({ x, y }) => y >= 0.17 && y <= 0.87 && Math.abs(x - 0.5) <= reach(y)
 
+// Diameter is a percentage of the 80-unit-wide view. Reserve another 8%
+// per pendulum for the horizontal excursion of the body around its eyelet.
+export const MAX_OVERLAP = 0.3
+export const minGap = (diameter) => diameter * 0.008 * (1 - MAX_OVERLAP + 2 * 0.08)
+export const neighbourhood = (diameter) => diameter * 0.008 * 1.45
+
+// Two neighbours can hang close together. A third would form a clump,
+// even on the far side of the pair where it touches just one of them.
+export function clearance(occupied, gap2, neighbourhood2, paired) {
+  return (point) => {
+    let neighbour = false
+    for (const p of occupied) {
+      const d = distance2(point, p)
+      if (d >= neighbourhood2) continue
+      if (d < gap2 || neighbour) return false
+      const taken = paired
+        ? paired.has(p)
+        : occupied.some((q) => p !== q && distance2(p, q) < neighbourhood2)
+      if (taken) return false
+      neighbour = true
+    }
+    return true
+  }
+}
+
 // Sample the front of each whorl, including half a needle spray beyond
 // the wood. Each row is parallel to the spine, offset into its side shoots.
 // Keep the same fractions as the branch lengthens. A player may save a grown
@@ -123,7 +148,7 @@ function recover(item, past, diameter) {
   return best
 }
 
-// At most 150 shared ornaments can arrive from different growth stages.
+// Up to 150 shared ornaments can arrive from different growth stages.
 // Keep only projected boughs, independent of tint, day or player identity.
 const oldBoughs = new Map()
 function atHeight(model, height) {

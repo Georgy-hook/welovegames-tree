@@ -3,7 +3,7 @@ import { shapes } from '../../shared/baubles.mjs'
 import { Bauble, shapeNames } from './Bauble'
 import { ChevronUp, Check, X } from 'lucide-react'
 
-export default function Shapes({ shape, setShape, entry, t, back, confirm, cancel, busy }) {
+export default function Shapes({ shape, setShape, entry, t, back, confirm, cancel, busy, offered }) {
   const [expanded, show] = useState(false)
   const host = useRef(null)
   const toggle = useRef(null)
@@ -47,7 +47,16 @@ export default function Shapes({ shape, setShape, entry, t, back, confirm, cance
   const label = t('Форма', 'Shape')
   return (
     <div ref={host} className="place-help glass">
-      <span className="hang-instruction">{t('Нажмите на ветку', 'Tap a branch')}</span>
+      {offered && !expanded ? (
+        <span className="branch-hint glass" role="status">
+          {t(
+            'Здесь тесно. Свободная ветка подсвечена.',
+            'Too crowded here. Try the highlighted branch.',
+          )}
+        </span>
+      ) : (
+        <span className="hang-instruction">{t('Нажмите на ветку', 'Tap a branch')}</span>
+      )}
       <button
         ref={toggle}
         type="button"
@@ -66,9 +75,14 @@ export default function Shapes({ shape, setShape, entry, t, back, confirm, cance
         className="hang-yes"
         disabled={busy}
         onClick={confirm}
-        aria-label={t('Повесить', 'Place')}
+        aria-label={
+          offered
+            ? t('Повесить на подсвеченную ветку', 'Place on highlighted branch')
+            : t('Повесить', 'Place')
+        }
       >
-        <Check />
+        <Check size={offered ? 18 : 24} />
+        {offered && t('Сюда', 'Here')}
       </button>
       <button type="button" disabled={busy} onClick={cancel} aria-label={t('Отмена', 'Cancel')}>
         <X />

@@ -330,6 +330,10 @@ export function createGameServer({
         })
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
+        // A stale picker needs the winning layout before it can suggest another hook.
+        if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY')
+          s.emit('state', { me: store.me(id) })
+        if (e.message === 'WORLD_FULL') s.emit('world', world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
       } finally {
         if (turn) {

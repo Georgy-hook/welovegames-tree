@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
+import { distance2, minGap, neighbourhood } from '../src/tree/perches.js'
 
 if (!process.argv[2]) throw new Error('Pass the baseline checkout as the first argument')
 const { arrange: before } = await import(pathToFileURL(resolve(process.argv[2], 'src/tree/layout.js')))
@@ -12,16 +13,41 @@ function compare(items, spec, selected, legacy = false) {
   const model = legacy ? undefined : growth(spec)
   const a = before(items, spec.height, selected, model)
   const b = arrange(items, spec.height, selected, model)
-  assert.deepEqual(b.positions, a.positions)
-  assert.deepEqual(b.start, a.start)
-  assert.equal(b.diameter, a.diameter)
+  // Pre-limit builds used a different spacing rule and actively moved a
+  // neighbour to reserve a hook on each page. Compare the same inventory,
+  // then check today's spacing independently of those retired coordinates.
+  const sameRules = !!a.alternative
+  if (sameRules) {
+    assert.deepEqual(b.positions, a.positions)
+    assert.deepEqual(b.start, a.start)
+    assert.equal(b.diameter, a.diameter)
+  } else {
+    assert.deepEqual(
+      b.positions.map(({ item }) => item.id),
+      a.positions.map(({ item }) => item.id),
+    )
+    assert.equal(!!b.start, !!a.start)
+    const close = new Uint8Array(b.positions.length)
+    for (let i = 0; i < b.positions.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const d = distance2(b.positions[i].point, b.positions[j].point)
+        assert.ok(d >= minGap(b.diameter) ** 2)
+        if (d < neighbourhood(b.diameter) ** 2) {
+          assert.ok(++close[i] <= 1)
+          assert.ok(++close[j] <= 1)
+        }
+      }
+    }
+  }
   for (const point of [
     { x: 0.1, y: 0.17 },
     { x: 0.5, y: 0.55 },
     { x: 0.65, y: 0.87 },
   ]) {
     for (const allowed of [undefined, (p) => p.y >= 0.49, (p) => p.y <= 0.51, () => false]) {
-      assert.deepEqual(b.nearest(point, allowed), a.nearest(point, allowed))
+      const hook = b.nearest(point, allowed)
+      if (sameRules) assert.deepEqual(hook, a.nearest(point, allowed))
+      else if (selected) assert.ok(hook && !b.blocked(hook))
     }
   }
   return a.positions.map(({ item, point: { x, y } }) => ({
@@ -56,7 +82,7 @@ for (const [seed, species] of [
   }
 }
 compare(stacked(500), { height: 2100 }, { id: 26 }, true)
-console.log('All placements and previews matched.')
+console.log('All layouts and placement previews passed.')
 
 function measure(name, run) {
   const times = [[], []]

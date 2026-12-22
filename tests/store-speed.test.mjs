@@ -21,13 +21,17 @@ test('public snapshots stay isolated and reflect presence, sharing and transfers
   const tree = s.tree(a)
   assert.equal(tree.items.length, 1)
   assert.ok(!('coins' in tree))
+  const { x } = tree.items[0]
+  assert.ok(x > 0 && x < 1)
   tree.items[0].x = 0
-  assert.equal(s.tree(a).items[0].x, 0.5)
+  assert.equal(s.tree(a).items[0].x, x)
   const { worldSnapshot } = s.act(a, { type: 'share', id })
   assert.equal(s.tree(a).items[0].shared, true)
   const expected = s.world()
   worldSnapshot.items[0].shape = 'invalid'
+  worldSnapshot.items[0].authorId = b
   s.world().items[0].id = 'changed'
+  s.world().items[0].authorName = 'changed'
   assert.deepEqual(s.world(), expected)
   s.act(a, { type: 'give', id, target: b })
   assert.deepEqual(s.tree(a).items, [])
@@ -77,6 +81,7 @@ test('world and public ornaments see other commits and survive reopening', () =>
       writer.act(a, { type: 'share', id })
       assert.equal(reader.tree(a).items[0].shared, true)
       assert.equal(reader.world().items.length, 1)
+      assert.equal(reader.world().items[0].authorId, a)
     } finally {
       reader.close()
     }

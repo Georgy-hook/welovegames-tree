@@ -38,9 +38,97 @@
   width: 124px;
   height: 124px;
 }
-.reward .shape-hint {
+.reward .shape-hint,
+.tree-action small,
+.branch-limit,
+.copy-hint {
   text-align: center;
   text-wrap: balance;
+}
+.collection .bag-hint {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.collection .bag-hint b {
+  white-space: nowrap;
+  color: var(--ink);
+}
+.collection .bag-hint [data-full] b,
+.branch-limit,
+.tree-action small {
+  color: var(--gold);
+}
+.tree-action {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.tree-action[data-full] button {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--tile);
+  box-shadow: none;
+}
+.tree-action[data-full] .branch-count {
+  background: var(--panel);
+  color: var(--gold);
+}
+.game .shade .dialog .tree-action > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) auto;
+  padding-inline: 8px;
+  gap: 6px;
+  text-wrap: balance;
+}
+.modal-prize .dialog .tree-action > button.btn {
+  grid-template-columns: minmax(0, auto) auto;
+}
+.branch-count {
+  border-radius: 12px;
+  padding: 3px 7px;
+  background: #4227151f;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.btn.soft .branch-count {
+  background: var(--panel);
+}
+@media (max-width: 390px) {
+  .collection .bag-hint {
+    font-size: 13px;
+  }
+}
+@media (max-height: 500px), (max-width: 450px) and (max-height: 600px) {
+  .game .modal-bag .dialog {
+    padding-bottom: 8px;
+  }
+  .game .modal-bag .dialog > header {
+    min-height: 48px;
+    padding-block: 2px;
+  }
+  .game .modal-bag .dialog > header h2 {
+    height: 44px;
+  }
+  .game .modal-bag .dialog > header .close {
+    top: 2px;
+  }
+  .game .modal-bag .tree-action > button {
+    padding-block: 5px;
+  }
+  .tree-action {
+    gap: 4px;
+  }
+  .tree-action small,
+  .branch-limit,
+  .copy-hint {
+    font-size: 13px;
+    line-height: 1.22;
+  }
 }
 @media (max-height: 650px) {
   :is(.modal-bag, .modal-prize) .reward > .bauble {
@@ -74,7 +162,7 @@
     grid-row: 1 / -1;
     grid-column: 1;
   }
-  .modal-prize .prize-body > button {
+  .modal-prize .prize-body > :is(button, .tree-action) {
     grid-column: 2;
   }
   .modal-prize .prize-body {
@@ -88,7 +176,9 @@
   }
   .modal-bag .item-detail > .reward {
     grid-column: 1;
-    grid-row: 2 / span 4;
+    grid-row: 2 / span 3;
+    gap: 3px;
+    padding-block: 0;
   }
   .modal-bag .item-detail > :first-child {
     grid-column: 1;
@@ -158,9 +248,6 @@
     margin: 0;
     font-size: 16px;
   }
-  .modal-bag .collection .bag-hint {
-    display: none;
-  }
 }
 /* On a short portrait screen three starter ornaments fit as rows with full names. */
 @media (max-width: 450px) and (max-height: 600px) {
@@ -188,21 +275,27 @@
     justify-self: center;
     font-size: 13px;
   }
-  .game .modal-bag .dialog:has(.collection .filters) {
-    padding-bottom: 8px;
+}
+/* Keep the first row visible even with a full-tree notice in landscape. */
+@media (min-width: 561px) and (max-height: 400px) {
+  .game .modal-bag .dialog .collection:has(.bag-hint) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 12px;
   }
-  .game .modal-bag .dialog:has(.collection .filters) > header {
-    min-height: 48px;
-    padding-block: 2px;
+  .modal-bag .collection:has(.bag-hint) > :not(:first-child, .bag-hint) {
+    grid-column: 1 / -1;
   }
-  .game .modal-bag .dialog:has(.collection .filters) > header h2 {
-    height: 44px;
+  .modal-bag .collection .bag-hint {
+    grid-area: 1 / 2;
+    display: grid;
+    align-content: center;
+    gap: 0;
   }
-  .game .modal-bag .dialog:has(.collection .filters) > header .close {
-    top: 2px;
-  }
+}
+@media (max-width: 450px) and (max-height: 600px), (min-width: 561px) and (max-height: 400px) {
   .game .modal-bag .dialog .stack.collection {
-    gap: 4px;
+    row-gap: 4px;
   }
   .game .modal-bag .collection .switch.shelves button {
     flex-direction: row;
@@ -213,7 +306,7 @@
     height: 23px;
   }
   .game .modal-bag .collection .products:has([data-item]) {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 4px;
   }
   .game .modal-bag .collection .product-card[data-item] {
@@ -246,6 +339,10 @@
   }
   .game .modal-bag .collection .product-card[data-item]:has(.copies) {
     padding-right: 53px;
+  }
+  .game .modal-bag [data-item] > :is(img.placed, img.copied) {
+    width: 18px;
+    height: 18px;
   }
   .game .modal-bag .filters {
     gap: 5px;

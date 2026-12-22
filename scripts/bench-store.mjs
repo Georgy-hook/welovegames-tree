@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createStore } from '../server/store.mjs'
+import { treeSpace } from '../shared/ornaments.mjs'
 
 // Optional argument is a baseline store module from a separate checkout.
 const baseline = process.argv[2] && (await import(pathToFileURL(resolve(process.argv[2])))).createStore
@@ -15,13 +16,29 @@ function fixture(make) {
     () => 95,
   )
   const players = Array.from({ length: 300 }, () => store.login().result)
-  for (const { id } of players) {
+  // Measure the largest shared snapshot. Grow with purchased food so every
+  // player still has all three starter rations for the timed feed rounds.
+  let capacity = treeSpace(store.world())
+  for (let i = 0; capacity.next != null; i++) {
+    const { id } = players[i % players.length]
+    store.act(id, { type: 'buy', key: 'food' })
+    store.act(id, { type: 'feed' })
+    capacity = treeSpace(store.world())
+  }
+  for (const [i, { id }] of players.entries()) {
     online.add(id)
     const item = store.me(id).items[0]
     store.act(id, { type: 'place', id: item.id, x: 0.5, y: 0.6 })
-    store.act(id, { type: 'share', id: item.id })
+    try {
+      store.act(id, { type: 'share', id: item.id })
+      // Older baselines might replace the oldest copy instead of rejecting.
+      if (make === createStore && i >= capacity.limit) throw Error('World exceeded capacity')
+    } catch (error) {
+      if (i < capacity.limit || error.message !== 'WORLD_FULL') throw error
+    }
     store.act(id, { type: 'chat', text: 'Привет от ёлки' })
   }
+  if (store.world().items.length !== capacity.limit) throw Error('Incomplete benchmark tree')
   return {
     store,
     session: (i) => store.session(players[i % 300].token),

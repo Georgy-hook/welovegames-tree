@@ -7,6 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
 import { shapes } from '../shared/baubles.mjs'
+import { treeLimit } from '../shared/ornaments.mjs'
+import { growth } from '../src/tree/growth.js'
+import { arrange } from '../src/tree/layout.js'
 
 const count = 300
 const now = () => performance.now()
@@ -24,7 +27,7 @@ if (process.send && process.argv[2] === '--child') {
   const game = createGameServer({
     dbPath: process.argv[3],
     twitch: () => false,
-    extras: await twitchCatalog(),
+    extras: await twitchCatalog({ offline: true }),
   })
   game.server.listen(0, '127.0.0.1')
   await once(game.server, 'listening')
@@ -80,7 +83,9 @@ async function run() {
       )
       const matched = clients.filter((c) => {
         const { online, offers, ...personal } = c.me
-        return equal(rows.get(c.id), personal) && equal(c.world, { ...world, online: count })
+        // The shop exposes defaults until a player first claims coins or draws.
+        const saved = { coinsAt: 0, lotteryAt: 0, lastDraw: null, ...rows.get(c.id) }
+        return equal(saved, personal) && equal(c.world, { ...world, online: count })
       }).length
       const chatTail = equal(kv('chat'), clients[0].chat.slice(-50))
       const integrity = db.prepare('PRAGMA integrity_check').get().integrity_check
@@ -110,6 +115,7 @@ async function benchmark(url, clients) {
   const sessions = [],
     connects = [],
     actions = [],
+    full = [],
     chats = [],
     deliveries = [],
     sent = new Map()
@@ -186,83 +192,146 @@ async function benchmark(url, clients) {
   if (online() !== count || new Set(clients.map((c) => c.id)).size !== count)
     throw Error('Incomplete lobby')
 
+  // Send exactly the hook that the browser preview would select. Record the
+  // result before the next feed changes the shape and height of the canopy.
+  function moveTo(c, x, y, shape) {
+    const { items, height } = c.me
+    const selected = items.find((it) => it.id === c.item)
+    const point = arrange(items, height, selected, growth(c.me)).nearest({ x, y })
+    return { type: 'place', id: c.item, x: point.x, y: point.y, shape }
+  }
+  async function send(c, move, requestId) {
+    const chat = move.type === 'chat'
+    const t = now()
+    if (chat) sent.set(move.text, t)
+    try {
+      const ack = await c.socket.timeout(5000).emitWithAck('act', { ...move, requestId })
+      const elapsed = now() - t
+      const item = c.me.items.find((it) => it.id === c.item)
+      if (move.type === 'share' && ack?.ok === false && ack.error === 'WORLD_FULL') {
+        if (item.shared !== false || c.copy) throw Error('Rejected share marked as sent')
+        full.push(elapsed)
+        return 'full'
+      }
+      if (!ack?.ok) throw Error(ack?.error || 'No acknowledgement')
+      if (move.type === 'place') {
+        if (item.x !== move.x || item.y !== move.y || item.placedHeight !== c.me.height)
+          throw Error('Placement differs from preview')
+        c.spot = { ...move, height: c.me.height }
+      }
+      if (move.type === 'share') {
+        // The successful author should see their own copy before the room flush.
+        c.copy = c.world.items.find((it) => it.authorId === c.id)
+        if (
+          !item.shared ||
+          !c.copy ||
+          c.copy.id === item.id ||
+          c.copy.key !== item.key ||
+          c.copy.authorName !== c.me.name ||
+          c.copy.shape !== item.shape
+        )
+          throw Error('Missing or incorrect copy')
+      }
+      const samples = chat ? chats : actions
+      samples.push(elapsed)
+    } catch (e) {
+      const key = move.type + ' ' + e.message
+      failures[key] = (failures[key] ?? 0) + 1
+      if (chat) failedChat++
+      else failedActions++
+    }
+  }
+
+  const firstLimit = treeLimit(110 + 10 * count)
+  const height = 110 + 20 * count
+  const finalLimit = treeLimit(height)
   const begin = now()
   await Promise.all(
     clients.map(async (c, i) => {
+      const shape = shapes[i % shapes.length]
       const moves = [
         { type: 'feed' },
-        { type: 'place', id: c.item, x: 0.5, y: 0.6, shape: shapes[i % shapes.length] },
+        { type: 'place' },
         { type: 'buy', key: 'food' },
         { type: 'vote', target: clients[(i + 1) % count].id },
-        { type: 'hourly' },
         { type: 'share', id: c.item },
+        { type: 'hourly' },
         { type: 'feed' },
       ]
       // One chat per 80 ms across the room, one move per player every three seconds.
       moves.splice(Math.floor((i * 8) / count), 0, { type: 'chat', text: 'Привет от ёлки ' + i })
       for (const [j, move] of moves.entries()) {
         await sleep(Math.max(0, begin + j * 3000 + ((i * 80) % 3000) - now()))
-        const chat = move.type === 'chat'
-        const t = now()
-        if (chat) sent.set(move.text, t)
-        try {
-          const ack = await c.socket
-            .timeout(5000)
-            .emitWithAck('act', { ...move, requestId: 'load-' + j })
-          if (!ack?.ok) throw Error(ack?.error || 'No acknowledgement')
-          const samples = chat ? chats : actions
-          samples.push(now() - t)
-        } catch (e) {
-          const key = move.type + ' ' + e.message
-          failures[key] = (failures[key] ?? 0) + 1
-          if (chat) failedChat++
-          else failedActions++
-        }
+        const command = move.type === 'place' ? moveTo(c, 0.5, 0.6, shape) : move
+        const result = await send(c, command, 'load-' + j)
+        // A full shared tree must not block moving the original on a personal tree.
+        if (result === 'full') await send(c, moveTo(c, 0.61, 0.72, shape), 'move')
       }
     }),
   )
+  const firstShared = clients.filter((c) => c.copy).length
+  // After growth, race all rejected copies for the newly unlocked places.
+  // Existing authors simultaneously reshape their original, never the copy.
+  const commands = clients.map((c, i) =>
+    c.copy ? moveTo(c, 0.39, 0.72, shapes[(i + 1) % shapes.length]) : { type: 'share', id: c.item },
+  )
+  const rush = now()
+  await Promise.all(clients.map((c, i) => send(c, commands[i], 'rush')))
+  const rushMs = now() - rush
   const activeMs = now() - begin
   await sleep(1500)
   stopping = true
   const reference = clients[0].world
+  const byAuthor = new Map(reference.items.map((it) => [it.authorId, it]))
   const messages = clients[0].chat
   const byText = new Map(messages.map((m) => [m.text, m.playerId]))
   const chatOK = clients.filter((c) => c.chat.length === count && equal(c.chat, messages)).length
   const stateOK = clients.filter(
-    ({ id, item, me, states }, i) =>
-      states >= 9 &&
+    ({ id, item, me, states, copy, spot }, i) =>
+      states >= 9 + Number(!!copy) &&
       me.id === id &&
       me.height === 130 &&
       me.votes === 1 &&
-      me.contribution === 3 &&
+      me.contribution === 2 + Number(!!copy) &&
       me.coins === 125 &&
+      me.coinsAt === 0 &&
+      me.lotteryAt === 0 &&
+      me.lastDraw === null &&
       me.food === 2 &&
       me.items.length === 4 &&
       me.giftAt > 0 &&
+      spot &&
       me.items.some(
         (it) =>
           it.id === item &&
-          it.shared &&
-          it.x === 0.5 &&
-          it.y === 0.6 &&
-          it.shape === shapes[i % shapes.length],
+          it.shared === !!copy &&
+          it.x === spot.x &&
+          it.y === spot.y &&
+          it.placedHeight === spot.height &&
+          it.shape === spot.shape,
       ) &&
+      (!copy || (copy.shape === shapes[i % shapes.length] && equal(byAuthor.get(id), copy))) &&
       equal(me.voted, [clients[(i + 1) % count].id]) &&
       byText.get('Привет от ёлки ' + i) === id,
   ).length
   const publicOK = clients.filter(
     (c) =>
       c.players.size === count &&
-      clients.every(({ id }) => {
+      clients.every(({ id, copy }) => {
         const p = c.players.get(id)
-        return p?.online && p.height === 130 && p.votes === 1 && p.contribution === 3
+        return p?.online && p.height === 130 && p.votes === 1 && p.contribution === 2 + Number(!!copy)
       }),
   ).length
   const worldOK = clients.filter((c) => equal(c.world, reference)).length
+  const shared = clients.filter((c) => c.copy).length
   console.log({
     activeMs: round(activeMs),
-    ackPerSecond: round(((actions.length + chats.length) * 1000) / activeMs),
+    ackPerSecond: round(((actions.length + chats.length + full.length) * 1000) / activeMs),
     actionsMs: stats(actions),
+    worldFullMs: stats(full),
+    firstShared,
+    unlockedShared: shared - firstShared,
+    rushMs: round(rushMs),
     chatsMs: stats(chats),
     chatDeliveryMs: stats(deliveries),
     failedActions,
@@ -283,12 +352,18 @@ async function benchmark(url, clients) {
     disconnects ||
     failedActions ||
     failedChat ||
+    actions.length !== 7 * count + finalLimit ||
+    chats.length !== count ||
     deliveries.length !== count * count ||
-    reference.height !== 110 + 20 * count ||
-    reference.contribution !== 3 * count ||
-    reference.items.length !== 150 ||
+    firstShared !== firstLimit ||
+    shared !== finalLimit ||
+    full.length !== count - firstLimit + (count - finalLimit) ||
+    reference.height !== height ||
+    reference.contribution !== 2 * count + finalLimit ||
+    reference.items.length !== finalLimit ||
     !reference.items.every((it) => shapes.includes(it.shape)) ||
-    new Set(reference.items.map((i) => i.id)).size !== 150
+    new Set(reference.items.map((i) => i.id)).size !== finalLimit ||
+    byAuthor.size !== finalLimit
   )
     throw Error('Load test failed')
 }
