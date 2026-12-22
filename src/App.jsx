@@ -6,7 +6,7 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
-import { FlipIcon, touchIcon } from './FlipIcon'
+import { CloseIcon, FlipIcon, touchIcon } from './FlipIcon'
 import Parade from './parade/Parade'
 import Showcase from './parade/Showcase'
 import { applyMotion } from './motion'
@@ -561,7 +561,7 @@ export default function App() {
               onClick={() => toggleDock(false)}
               aria-label={t('Закрыть чат', 'Close chat')}
             >
-              <FlipIcon name="close" src={hud('close')} />
+              <CloseIcon />
             </button>
           </header>
           <Chat ctx={ctx} />

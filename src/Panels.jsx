@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useLayoutEffect, useState } from 'react'
-import { ArrowLeft, ChevronRight, ExternalLink, Code2, Copy, Check } from 'lucide-react'
+import { ArrowLeft, ChevronRight, ExternalLink, Copy, Check } from 'lucide-react'
 import { art, hud } from './session'
 import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
-import { FlipIcon } from './FlipIcon'
+import { CloseIcon, FlipIcon } from './FlipIcon'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
@@ -150,7 +150,7 @@ export function Modal({ title, close, kind, t, children }) {
         <header className="spread">
           <h2 id="modalHeading">{title}</h2>
           <button type="button" className="close" onClick={dismiss} aria-label={t('Закрыть', 'Close')}>
-            <FlipIcon name="close" src={hud('close')} />
+            <CloseIcon />
           </button>
         </header>
         {children}
@@ -245,17 +245,20 @@ function Share({ ctx: { t, shared, guest, shareUrl } }) {
 export function Menu({ ctx }) {
   const { t, open, day, theme, lang, language, world } = ctx
   const github = import.meta.env.VITE_GITHUB_URL || 'https://github.com/Georgy-hook/welovegames-tree'
+  const source = t('Исходный код игры', 'Game source code')
+  const nightLabel = t('Ночь', 'Night')
+  const dayLabel = t('День', 'Day')
   return (
     <div className="stack menu-layout">
       <div className="menu-preferences">
         <div className="switch" role="group" aria-label={t('Тема', 'Theme')}>
-          <button aria-pressed={!day} onClick={() => theme(false)}>
+          <button aria-label={nightLabel} aria-pressed={!day} onClick={() => theme(false)}>
             <FlipIcon name="moon" src={hud('moon')} />
-            {t('Ночь', 'Night')}
+            <span>{nightLabel}</span>
           </button>
-          <button aria-pressed={day} onClick={() => theme(true)}>
+          <button aria-label={dayLabel} aria-pressed={day} onClick={() => theme(true)}>
             <FlipIcon name="sun" src={hud('sun')} />
-            {t('День', 'Day')}
+            <span>{dayLabel}</span>
           </button>
         </div>
         <div className="switch" role="group" aria-label={t('Язык', 'Language')}>
@@ -317,21 +320,26 @@ export function Menu({ ctx }) {
             <ChevronRight />
           </button>
         ))}
+        <a
+          className="github-banner"
+          href={github}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={'GitHub · ' + source}
+          aria-description={t('Откроется в новой вкладке', 'Opens in a new tab')}
+        >
+          <span>
+            <strong>GitHub</strong>
+            <small>{source}</small>
+          </span>
+          <ExternalLink aria-hidden="true" />
+        </a>
       </nav>
       <div className="menu-meta">
-        {github ? (
-          <a href={github} target="_blank" rel="noreferrer">
-            <Code2 />
-            GitHub
-            <ExternalLink />
-          </a>
-        ) : null}
         <small>
           {t('Онлайн', 'Online')} · {world.online} · <LocalStamp lang={lang} />
         </small>
-        <small>
-          {t('Игра для конкурса ИИ-работ WELOVEGAMES', 'Made for the WELOVEGAMES AI contest')}
-        </small>
+        <small>{t('Для конкурса ИИ-работ WELOVEGAMES', 'For the WELOVEGAMES AI contest')}</small>
       </div>
     </div>
   )

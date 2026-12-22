@@ -71,12 +71,14 @@ try {
   const full = (name) => expect(icon(name)).toHaveCSS('object-position', '100% 50%')
   // Check the browser's actual transition budget, independent of load on
   // the test runner. The continuous motion should outlast the last cell.
-  const [pose, settle] = await icon('bag').evaluate((img) => {
-    const style = getComputedStyle(img)
-    const properties = style.transitionProperty.split(', ')
-    const seconds = style.transitionDuration.split(', ').map(parseFloat)
-    return ['--icon-frame', 'rotate'].map((k) => seconds[properties.indexOf(k)])
-  })
+  const timings = (name) =>
+    icon(name).evaluate((img) => {
+      const style = getComputedStyle(img)
+      const properties = style.transitionProperty.split(', ')
+      const seconds = style.transitionDuration.split(', ').map(parseFloat)
+      return ['--icon-frame', 'scale'].map((k) => seconds[properties.indexOf(k)])
+    })
+  const [pose, settle] = await timings('bag')
   expect(pose).toBeGreaterThan(0)
   expect(pose).toBeLessThanOrEqual(0.15)
   expect(settle).toBeGreaterThan(pose)
@@ -128,7 +130,23 @@ try {
   await page.mouse.move(1, 1)
   await returned(page)
   await expect(icon('bag')).toHaveCSS('rotate', '0deg')
-  for (const name of ['food', 'heart-toy', 'chat', 'list']) await hover(name)
+  for (const name of ['food', 'heart-toy', 'chat']) await hover(name)
+  for (const name of ['radio', 'list']) {
+    await page.mouse.move(1, 1)
+    expect(await timings(name)).toEqual([0.265, 0.215])
+    await hover(name)
+    expect(await timings(name)).toEqual([0.325, 0.39])
+  }
+  async function checkClose(selector) {
+    const close = page.locator(selector)
+    await close.hover()
+    await expect(close.locator('img')).toHaveAttribute('src', '/hud/close.webp')
+    await expect(close.locator('img')).not.toHaveAttribute('data-flip')
+    await expect(close.locator('img')).toHaveCSS('opacity', '1')
+  }
+  await button('list').click()
+  await checkClose('.music-close')
+  await page.locator('.music-close').click()
   const coin = page.locator('.purse .coins img')
   await expect(coin).toHaveAttribute('src', '/hud/coin.webp')
   await coin.evaluate((img) => {
@@ -173,7 +191,27 @@ try {
   await page.keyboard.press('Escape')
 
   await button('menu').click()
+  await checkClose('.modal-menu .close')
   for (const name of ['moon', 'sun', 'book', 'shield']) await hover(name)
+  expect(await timings('shield')).toEqual([0.155, 0.23])
+  const banner = page.locator('.github-banner')
+  await expect(banner).toHaveAccessibleName(/GitHub/)
+  await expect(banner).toHaveAttribute('target', '_blank')
+  const bounds = await banner.boundingBox()
+  for (let i = 0; i < 2; i++) {
+    await banner.hover()
+    // Catch even a single transparent keyframe on the icon or the link.
+    const opacity = await banner.evaluate((el) =>
+      el
+        .getAnimations({ subtree: true })
+        .flatMap((a) => a.effect.getKeyframes().map((key) => Number(key.opacity ?? 1))),
+    )
+    expect(opacity.every((value) => value === 1)).toBe(true)
+    await expect(banner.locator('svg')).toHaveCSS('opacity', '1')
+    expect(await banner.boundingBox()).toEqual(bounds)
+    await page.mouse.move(1, 1)
+  }
+  expect(await timings('shield')).toEqual([0.155, 0.165])
   const toggle = page.locator('[data-motion-toggle]')
   async function quiet() {
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
@@ -191,6 +229,29 @@ try {
   await page.close()
 
   const phone = await open(true)
+  // Seek the real tap animation to avoid timing assumptions on slow devices.
+  const playerTap = await phone.locator('.music-library').evaluate((el) => {
+    for (let i = 0; i < 2; i++) {
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'touch' }),
+      )
+    }
+    const img = el.querySelector('img')
+    const clips = img.getAnimations().filter((a) => a.id === 'player-tap')
+    const [clip] = clips
+    clip.pause()
+    const frames = Array.from({ length: 10 }, (_, i) => {
+      clip.currentTime = Math.min(540, 30 + 60 * i)
+      return getComputedStyle(img).objectPosition.split(' ')[0]
+    })
+    clip.finish()
+    return { frames, duration: clip.effect.getTiming().duration, count: clips.length }
+  })
+  expect(playerTap).toEqual({
+    count: 1,
+    duration: 540,
+    frames: ['0%', '25%', '50%', '75%', '100%', '100%', '75%', '50%', '25%', '0%'],
+  })
   const forest = phone.locator('.tree-tabs img[data-flip="forest"]')
   await watch(forest)
   await phone.locator('.tree-tabs button').last().tap()
@@ -210,7 +271,7 @@ try {
   await expect(home).toHaveCSS('object-position', '0% 50%')
   expect(errors).toEqual([])
   console.log(
-    'Icon motion passed: timing, layers, coin, reversal, keyboard, fallback, settings and touch',
+    'Icon motion passed: player, menu, close, GitHub, layers, coin, reversal, keyboard, fallback, settings and touch',
   )
 } finally {
   await browser.close()

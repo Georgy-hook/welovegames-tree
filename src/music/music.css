@@ -523,13 +523,25 @@
       translate 230ms ease-out,
       scale 230ms ease-out;
   }
-  .music-radio > img:last-child,
+  .music-radio > img:last-child {
+    animation: dial-click 360ms ease-out;
+  }
   .music-next img,
   .music-song .music-current {
     animation: dial-click 200ms ease-out;
   }
   .music-song[aria-current] > img:first-child {
     animation: sleeve-land 390ms ease-out;
+  }
+  /* Only the gramophone and playlist note keep the original five-pose rhythm. */
+  html:not([data-motion='off']) .game :is(.music-toggle, .music-library) img[data-flip] {
+    --icon-boost: 0.045;
+    transition:
+      --icon-frame 265ms ease-in-out,
+      scale 215ms ease-out;
+  }
+  html:not([data-motion='off']) .game :is(.music-toggle, .music-library):focus-visible img[data-flip] {
+    transition-duration: 325ms, 330ms;
   }
   @media (hover: hover) {
     html:not([data-motion='off']) .music-deck:hover .music-cover {
@@ -544,10 +556,18 @@
       scale: 1.08;
     }
     .music-toggle:hover .music-radio {
-      animation: radio-tune 245ms ease-out;
+      animation: radio-tune 550ms ease-out;
+    }
+    .music-library:hover img {
+      animation: dial-lift 460ms ease-out both;
+    }
+    html:not([data-motion='off']) .game :is(.music-toggle, .music-library):hover img[data-flip] {
+      transition:
+        --icon-frame 325ms cubic-bezier(0.28, 0.1, 0.34, 1),
+        scale 390ms cubic-bezier(0.3, 1.7, 0.4, 1);
     }
   }
-  :is(.music-controls button, .music-library, .music-next) img[data-flip] {
+  :is(.music-controls button, .music-next) img[data-flip] {
     translate: 0 calc(-2px * var(--icon-active));
   }
   /* The beat uses the image transform only. Frame selection stays
@@ -607,6 +627,20 @@
   80% {
     scale: 0.97;
     rotate: -2deg;
+  }
+}
+@keyframes dial-lift {
+  25% {
+    translate: 0 1px;
+    scale: 0.96;
+  }
+  62% {
+    translate: 0 -3px;
+    scale: 1.08;
+  }
+  100% {
+    translate: 0 -1px;
+    scale: 1.04;
   }
 }
 @keyframes sleeve-land {

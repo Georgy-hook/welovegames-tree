@@ -185,15 +185,76 @@
 .game .menu-meta small {
   font-size: 13px;
 }
-.game .menu-meta a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
+/* Keep the text on solid blue and use the square's existing day/night
+   panorama on the right. Only the arrow moves inside this fixed link. */
+.game .menulist .github-banner {
+  min-height: 54px;
+  margin-top: 6px;
+  padding: 6px 12px;
+  gap: 10px;
+  color: #fff;
+  border: 1px solid #e6b96d;
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, #0b1936 0%, #0b1936 41%, #0b1936db 53%, transparent 78%),
+    var(--village) right 36% / 76% auto no-repeat #0b1936;
+  box-shadow: inset 0 1px 0 #ffffff20;
+  filter: none;
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
 }
-.game .menu-meta a svg {
-  width: 18px;
-  height: 18px;
+.github-banner::before {
+  content: '';
+  width: 29px;
+  aspect-ratio: 1;
+  flex: none;
+  background: currentColor;
+  mask: url(/hud/octicons/mark-github-24.svg) center / contain no-repeat;
+}
+.github-banner strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.08;
+}
+.github-banner small {
+  color: #ffe3a3;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.game .github-banner > svg {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border-radius: 50%;
+  background: #0b1936e8;
+  color: currentColor;
+  pointer-events: none;
+}
+.game .menulist .github-banner:is(:hover, :focus-visible) {
+  border-color: #ffe6aa;
+  box-shadow: inset 0 0 0 1px #ffdb8d;
+}
+@media (max-aspect-ratio: 2/3) {
+  .game .menulist .github-banner {
+    background-position:
+      center,
+      right 32%;
+    background-size:
+      auto,
+      65% auto;
+  }
+}
+@media (forced-colors: active) {
+  .game .menulist .github-banner {
+    background: Canvas;
+    color: LinkText;
+    border-color: LinkText;
+  }
+  .github-banner::before {
+    forced-color-adjust: none;
+    background: LinkText;
+  }
 }
 .game .modal-menu .menulist .share-feedback {
   display: grid;
@@ -256,12 +317,35 @@
 .game .modal-about .reading h3 {
   color: var(--accent);
 }
-@media (max-height: 705px) {
+@media (min-height: 760px) and (max-height: 844px) {
+  .game .modal-menu .dialog {
+    padding-bottom: 12px;
+  }
+  .game .modal-menu .menu-layout {
+    gap: 4px;
+  }
+  .game .modal-menu .menu-preferences {
+    gap: 6px;
+  }
+  .game .modal-menu .menu-preferences .switch {
+    padding-block: 2px;
+  }
+  .game .modal-menu .menulist {
+    row-gap: 0;
+  }
+  .game .modal-menu .dialog .menulist > button {
+    padding-block: 4px;
+  }
+  .game .modal-menu .menu-meta {
+    padding-block: 0;
+  }
+}
+@media (max-height: 759px) {
   .game .modal-menu .dialog {
     padding-bottom: 10px;
   }
-  .game .modal-menu .menu-layout {
-    gap: 8px;
+  .game .modal-menu .dialog .menu-layout {
+    gap: 6px;
   }
   .game .modal-menu .menu-preferences {
     gap: 6px;
@@ -289,14 +373,44 @@
   .game .modal-menu .menulist button svg {
     display: none;
   }
+  .game .menulist .github-banner {
+    min-height: 47px;
+    margin: 0;
+    gap: 6px;
+    padding: 4px 7px;
+    border-radius: 12px;
+    background:
+      linear-gradient(90deg, #0b1936 12%, #0b1936e3 54%, #0b19363b),
+      var(--village) right 36% / cover no-repeat #0b1936;
+  }
+  .github-banner::before {
+    width: 22px;
+  }
+  .github-banner strong {
+    font-size: 15px;
+  }
+  .github-banner small {
+    display: none;
+  }
+  .game .github-banner > svg {
+    width: 22px;
+    height: 22px;
+    padding: 4px;
+  }
   .game .modal-menu .menu-meta {
     gap: 3px;
+    padding-block: 0;
   }
   .game .modal-menu .menu-meta small {
     font-size: 12px;
   }
 }
-@media (max-height: 540px) and (max-width: 479px) {
+@media (max-height: 600px) {
+  .game .modal-menu .menu-preferences .switch {
+    padding: 2px;
+  }
+}
+@media (max-height: 560px) and (max-width: 479px) {
   .game .modal-menu .dialog > header {
     min-height: 48px;
     padding: 3px 0;
@@ -309,11 +423,18 @@
     top: 2px;
     right: 0;
   }
-  .game .modal-menu .menu-preferences .switch {
-    padding: 2px;
+  .game .modal-menu .menu-preferences {
+    grid-template-columns: 94px minmax(0, 1fr);
+  }
+  .game .modal-menu .menu-preferences > button {
+    grid-column: 1 / -1;
+  }
+  .game .modal-menu .menu-preferences .switch:first-child span {
+    display: none;
   }
   .game .modal-menu .menu-preferences .switch button {
-    min-height: 40px;
+    padding-inline: 1px;
+    font-size: 13px;
   }
   .game .modal-menu .menulist button {
     font-size: 13px;
@@ -346,9 +467,6 @@
     align-items: start;
     gap: 9px;
   }
-  .game .modal-menu .menu-preferences .switch {
-    padding: 2px;
-  }
   .game .modal-menu .menu-preferences .switch button {
     padding-inline: 1px;
     gap: 2px;
@@ -378,6 +496,25 @@
   }
   .game .modal-menu .menu-meta small {
     max-width: 56%;
+  }
+}
+@media (max-width: 479px) and (max-height: 560px), (min-width: 480px) and (max-height: 350px) {
+  .game .modal-menu .dialog {
+    padding-bottom: 8px;
+  }
+  .game .modal-menu .dialog .menu-layout,
+  .game .modal-menu .menu-preferences {
+    gap: 4px;
+  }
+  .game .modal-menu .menu-preferences .switch {
+    padding-block: 1px;
+  }
+  .game .modal-menu .menulist {
+    grid-auto-rows: minmax(44px, auto);
+    gap: 3px;
+  }
+  .game .modal-menu .menulist > :is(button, a) {
+    min-height: 44px;
   }
 }
 @media (max-width: 355px) {

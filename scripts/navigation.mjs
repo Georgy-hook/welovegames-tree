@@ -76,7 +76,7 @@ try {
   expect(await find('.share-feedback input').evaluate((n) => n.selectionEnd - n.selectionStart)).toBe(
     url.length,
   )
-  await tap('.menulist button:last-child')
+  await page.getByRole('button', { name: 'Rules and privacy', exact: true }).tap()
   await expect(find('.modal-about')).toBeVisible()
   await page.goBack({ waitUntil: 'commit' })
   await expect(find('.shade')).toHaveCount(0)

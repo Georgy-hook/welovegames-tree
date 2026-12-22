@@ -31,8 +31,18 @@
   overflow: clip;
 }
 .game img[data-flip] {
-  --icon-frame: calc(var(--frames, 4) * var(--icon-active));
+  --icon-frame: calc(4 * var(--icon-active));
   object-position: calc(25% * var(--icon-frame, 0)) 50%;
+}
+
+/* Give the smaller menu drawings time to read without slowing the HUD. */
+.game .menu-layout [data-flip] {
+  --timing: 155ms;
+  --icon-settle: calc(165ms + 65ms * var(--icon-active));
+}
+.close-icon {
+  display: block;
+  pointer-events: none;
 }
 
 /* Cut through the transparent gap in the open pose. Only the hat/lid
@@ -89,14 +99,8 @@
 .game img:is([data-flip='shield'], [data-flip='sun'], [data-flip='link']) {
   --frame-fit: 1.17;
 }
-.game img:is([data-flip='snow'], [data-flip='close']) {
+.game img[data-flip='snow'] {
   --frame-fit: 1.12;
-}
-/* Finish the frost flourish on the familiar close symbol. */
-.game img[data-flip='close'] {
-  --frames: 8;
-  --timing: 240ms;
-  object-position: calc(25% * min(var(--icon-frame, 0), 8 - var(--icon-frame, 0))) 50%;
 }
 .game img[data-flip='radio'] {
   --frame-fit: 1.08;
@@ -155,7 +159,7 @@
     display: inline-block;
   }
   .menu-preferences button:is(:focus-visible, :active) .language-name span {
-    animation: say-hello 210ms ease-in-out calc(var(--letter) * 16ms);
+    animation: say-hello 250ms ease-in-out calc(var(--letter) * 20ms);
   }
   @keyframes say-hello {
     36% {
@@ -165,21 +169,15 @@
       translate: 0 1px;
     }
   }
-  .menu-meta a:is(:focus-visible, :hover) svg:last-child {
-    animation: open-repository 240ms ease-out;
+  .close-icon,
+  .github-banner > svg {
+    transition: transform 190ms ease-out;
   }
-  @keyframes open-repository {
-    33% {
-      translate: 3px -3px;
-      opacity: 0.3;
-    }
-    45% {
-      opacity: 0;
-    }
-    50% {
-      translate: -2px 2px;
-      opacity: 0;
-    }
+  html:not([data-motion='off']) button:focus-visible .close-icon {
+    transform: scale(1.055) rotate(-5deg);
+  }
+  html:not([data-motion='off']) .github-banner:focus-visible > svg {
+    transform: translate(1px, -1px);
   }
   html:not([data-motion='off']) .game [data-flip] {
     transition:
@@ -212,7 +210,13 @@
   }
   @media (hover: hover) {
     .menu-preferences button:hover .language-name span {
-      animation: say-hello 210ms ease-in-out calc(var(--letter) * 16ms);
+      animation: say-hello 250ms ease-in-out calc(var(--letter) * 20ms);
+    }
+    html:not([data-motion='off']) button:hover .close-icon {
+      transform: scale(1.055) rotate(-5deg);
+    }
+    html:not([data-motion='off']) .github-banner:hover > svg {
+      transform: translate(1px, -1px);
     }
     html:not([data-motion='off'])
       .game

@@ -61,6 +61,9 @@ async function checkMenu(width, height) {
   await press('Enter')
   await expect(menu).toBeVisible()
   expect(await menu.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  // Measure before Tab or Playwright can scroll the footer into view.
+  expect(await menu.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
+  await expect(menu.getByRole('link', { name: /GitHub/ })).toBeInViewport({ ratio: 0.99 })
   await press('Tab')
   await expect(close).toBeFocused()
   await press('Shift+Tab')
@@ -94,6 +97,7 @@ try {
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
   await expect(find('.chat-button')).toHaveAccessibleName(/Чат \d+/)
   await expect(find('.hourly')).toHaveAccessibleName(/Забрать/)
+  await checkMenu(320, 568)
   await checkMenu(320, 480)
   await find('.square').click()
   await button('День').click()
@@ -123,6 +127,7 @@ try {
   // A modal remains modal even if a responsive breakpoint mounts new controls.
   await find('.chat-button').click()
   await expect(find('.chat-dock')).toBeVisible()
+  await expect(find('.chat-dock .close img')).toHaveAttribute('src', '/hud/close.webp')
   await find('.market').click()
   await page.setViewportSize({ width: 375, height: 667 })
   await expect(find('.chat-button')).toHaveJSProperty('inert', true)

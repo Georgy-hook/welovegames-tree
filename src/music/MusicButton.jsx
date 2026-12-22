@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { FlipIcon } from '../FlipIcon'
+import { CloseIcon, FlipIcon } from '../FlipIcon'
 import { tracks, pulseMs } from './tracks'
 import './music.css'
 
@@ -93,7 +93,7 @@ function Library({ player, t, title, label, skip, album, close }) {
           aria-label={t('Закрыть', 'Close')}
           onClick={dismiss}
         >
-          <FlipIcon name="close" src="/hud/close.webp" />
+          <CloseIcon />
         </button>
       </div>
       <div className="music-desk">
