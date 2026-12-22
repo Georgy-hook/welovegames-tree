@@ -67,7 +67,7 @@ test('coins, draw and original gift each have a rolling hour per player, with no
   for (const action of [claim, draw]) assert.throws(() => s.act(a, action), /COOLDOWN/)
 })
 
-test('all 100 rolls pay the advertised odds and ignore client-selected rewards', (t) => {
+test('all 100 rolls retain their payouts and ignore client-selected rewards', (t) => {
   let n = 0
   const s = setup(
     t,
@@ -83,6 +83,10 @@ test('all 100 rolls pay the advertised odds and ignore client-selected rewards',
     const me = s.me(id)
     const kind = n < 8 ? 'coins' : n < 11 ? 'gift' : n === 11 ? 'jackpot' : 'miss'
     const coins = kind === 'coins' ? 100 : kind === 'jackpot' ? 500 : 0
+    assert.deepEqual(
+      Object.keys(result).sort(),
+      kind === 'gift' ? ['at', 'coins', 'item', 'kind'] : ['at', 'coins', 'kind'],
+    )
     assert.equal(result.kind, kind)
     assert.equal(result.coins, coins)
     assert.equal(result.at, start + n * hour)
@@ -112,7 +116,8 @@ test('all 100 rolls pay the advertised odds and ignore client-selected rewards',
     }
     counts[kind]++
   }
-  for (const [kind, count] of Object.entries(counts)) assert.equal(DRAW[kind].chance, count)
+  assert.deepEqual(counts, { coins: 8, gift: 3, jackpot: 1, miss: 88 })
+  for (const prize of Object.values(DRAW)) assert.deepEqual(Object.keys(prize), ['coins'])
   for (const card of [s.player(id), s.players()[0], s.tree(id)]) {
     for (const key of ['coins', 'coinsAt', 'lotteryAt', 'lastDraw']) assert.ok(!(key in card))
   }

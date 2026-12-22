@@ -76,7 +76,6 @@
     animation: hang-preview 390ms ease-out;
   }
   .item-detail .sale-choice,
-  .collection details[open] p,
   .collection .products + .stack {
     animation: shelf-label 190ms ease-out;
   }
@@ -157,7 +156,6 @@
   /* Share the toy's grid cell, including the compact landscape layout. */
   .prize-body .reward {
     --shine: #a2e8ff;
-    --wait: 0ms;
   }
   .prize-body .reward[data-tier='rare'] {
     --shine: #42abff;
@@ -168,18 +166,15 @@
   .prize-body .reward[data-tier='legendary'] {
     --shine: #ffc340;
   }
-  .prize-body .reward[data-cover] {
-    --wait: 280ms;
-  }
-  .prize-body .reward > :is(img, .bauble) {
+  .prize-body .reward:not([data-cover]) > :is(img, .bauble) {
     grid-area: 1/1;
-    animation: prize-lift 500ms cubic-bezier(0.19, 0.7, 0.25, 1) var(--wait) backwards;
+    animation: prize-lift 500ms cubic-bezier(0.19, 0.7, 0.25, 1) backwards;
   }
-  .prize-body .reward > h3 {
-    animation: shelf-label 230ms ease-out var(--wait) backwards;
+  .prize-body .reward:not([data-cover]) > h3 {
+    animation: shelf-label 230ms ease-out backwards;
   }
-  .prize-body .reward > .rarity {
-    animation: shelf-turn 300ms ease-out calc(var(--wait) + 115ms) backwards;
+  .prize-body .reward:not([data-cover]) > .rarity {
+    animation: shelf-turn 300ms ease-out 115ms backwards;
   }
   html:not([data-motion='off']) .reward .unwrap {
     display: block;
@@ -198,12 +193,7 @@
     opacity: 0;
     object-fit: contain;
     filter: drop-shadow(0 2px 5px var(--shine));
-    animation: prize-star 570ms ease-out calc(var(--wait) + 90ms);
-  }
-  .game .prize-body .unwrap > .wrap-cover {
-    width: auto;
-    height: 100%;
-    animation: prize-unbox 365ms ease-out;
+    animation: prize-star 570ms ease-out 90ms;
   }
   .unwrap .star-left {
     --x: -72px;
@@ -233,26 +223,6 @@
     100% {
       opacity: 0;
       transform: translate(var(--x), calc(var(--y) - 13px)) rotate(70deg) scale(0.25);
-    }
-  }
-  @keyframes prize-unbox {
-    0% {
-      opacity: 1;
-      transform: scale(0.75) rotate(-8deg);
-    }
-    32% {
-      transform: rotate(9deg);
-    }
-    52% {
-      transform: rotate(-9deg);
-    }
-    74% {
-      opacity: 1;
-      transform: translateY(5px) scale(1.06, 0.87);
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(-6px) scale(1.16);
     }
   }
   @keyframes prize-lift {

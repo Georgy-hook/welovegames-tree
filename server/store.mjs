@@ -93,11 +93,10 @@ export function check(condition, code = 'INVALID') {
 
 function drawKind(n) {
   check(Number.isInteger(n) && n >= 0 && n < 100)
-  for (const [kind, { chance }] of Object.entries(DRAW)) {
-    if (n < chance) return kind
-    n -= chance
-  }
-  throw new GameError('INVALID')
+  if (n < 8) return 'coins'
+  if (n < 11) return 'gift'
+  if (n === 11) return 'jackpot'
+  return 'miss'
 }
 
 // Bind a retry to the original action, even when JSON fields arrive in a different order.

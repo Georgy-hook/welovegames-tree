@@ -11,7 +11,6 @@ import { FlipIcon } from './FlipIcon'
 import './shop-rewards.css'
 
 const coins = (amount, t) => amount + t(' монет', ' coins')
-const chance = 100 - DRAW.miss.chance
 
 function useCountdown(deadline, offset = 0) {
   const local = (deadline || 0) - offset
@@ -184,7 +183,7 @@ function DrawStage({ ctx, result, reveal }) {
   )
 }
 
-function DrawOdds({ full, result, t }) {
+function DrawPrizes({ full, result, t }) {
   const merge = full && DRAW.coins.coins === DRAW.gift.coins
   const win = merge && result?.kind === 'gift' ? 'coins' : result?.kind
   const rows = [
@@ -198,24 +197,17 @@ function DrawOdds({ full, result, t }) {
     rows.splice(1, 0, ['gift', 'gift', gift])
   }
   return (
-    <div className="draw-odds">
+    <div className="draw-prizes">
       <div className="spread">
-        <b>
-          {t('Шанс выиграть', 'Chance to win')} {chance}%
-        </b>
-        <small>
-          {t('Без приза', 'No prize')} {DRAW.miss.chance}%
-        </small>
+        <b>{t('Призы', 'Prizes')}</b>
+        <small>{t('Билет может быть без приза', 'Some tickets have no prize')}</small>
       </div>
       <ul>
         {rows.map(([kind, icon, label]) => (
           <li key={kind} aria-current={win === kind || undefined}>
             <img src={art(icon)} alt="" />
             <span>{label}</span>
-            <b>
-              {win === kind && <Check size={18} aria-hidden="true" />}
-              {DRAW[kind].chance + (merge && kind === 'coins' ? DRAW.gift.chance : 0)}%
-            </b>
+            {win === kind && <Check size={18} aria-hidden="true" />}
           </li>
         ))}
       </ul>
@@ -326,7 +318,7 @@ export function Draw({ ctx, back }) {
           />
         )}
       </div>
-      <DrawOdds result={result} full={full} t={t} />
+      <DrawPrizes result={result} full={full} t={t} />
       <button
         type="button"
         className="btn draw-play"

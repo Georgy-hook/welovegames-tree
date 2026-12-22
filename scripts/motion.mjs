@@ -155,12 +155,38 @@ try {
   await expect(find('.game-flights img')).toHaveCount(0)
   await expect(find('.falling-snow img').first()).toBeVisible()
   await find('.hourly').click()
-  await expect(find('.prize-body .unwrap')).toHaveCount(1)
+  const parcel = find('.prize-body')
+  const skip = parcel.locator('.prize-skip')
+  const backToShop = parcel.locator('.prize-actions .textbtn')
+  await expect(parcel).toHaveAttribute('data-surprise', 'gift')
+  await expect(parcel).toHaveAttribute('data-playing', /model|sprite/)
+  await expect(skip).toHaveAccessibleName('Пропустить')
+  await expect(parcel.locator('h3')).toBeHidden()
+  await expect(parcel.locator('.prize-actions')).toHaveAttribute('inert')
+  await expect(skip).toHaveCount(0)
+  await expect(parcel.locator('.unwrap')).toHaveCount(0)
+  await expect(parcel.locator('h3')).toBeVisible()
   await find('.prize-body .btn').first().click()
   await expect(find('.place')).toBeFocused()
   await press('Escape')
   await expect(find('.preview')).toHaveCount(0)
   await expect(find('.stage-banner')).toHaveCount(0)
+
+  // Skipping changes only the presentation. Keep the same item, and
+  // return to the buy button without spending another 60 coins.
+  const box = find('[data-buy=box]')
+  await find('.market').click()
+  await box.press('Enter')
+  await expect(parcel).toHaveAttribute('data-surprise', 'box')
+  const prize = await parcel.locator('h3').textContent()
+  await skip.press('Enter')
+  await expect(dialog).toBeFocused()
+  await expect(parcel.locator('h3')).toHaveText(prize)
+  await expect(parcel.locator('h3')).toBeVisible()
+  await backToShop.click()
+  await expect(box).toBeFocused()
+  await press('Escape')
+  await expect(find('.purse')).toHaveText('65')
 
   // Interrupt entrances before they finish. Escape twice must neither reopen
   // a dismissed panel nor send subsequent keystrokes to detached controls.
@@ -211,6 +237,14 @@ try {
   await page.reload()
   await ready(false)
   await tour(false)
+  await find('.market').tap()
+  await box.tap()
+  await expect(parcel.locator('h3')).toBeVisible()
+  await expect(parcel.locator('.prize-stage')).toHaveCount(0)
+  await expect(skip).toHaveCount(0)
+  await quiet()
+  await press('Escape')
+  await expect(find('.purse')).toHaveText('5')
 
   // Reduced motion still permits starting a round and leaving it immediately.
   await find('.shortcut.games').tap()
@@ -235,7 +269,7 @@ try {
   await ready(true)
   expect(issues).toEqual([])
   console.log(
-    'Motion passed: entrances, focus, cancellation, system preferences, saved toggle and gameplay',
+    'Motion passed: entrances, animated and instant rewards, focus, cancellation, preferences and gameplay',
   )
 } finally {
   await browser.close()

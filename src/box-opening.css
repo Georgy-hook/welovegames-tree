@@ -1,0 +1,435 @@
+/* Reserve the final layout on the first frame. The opening and the result
+   share the same room, even with a long emote name or a full tree. */
+.modal-prize .prize-body[data-surprise] {
+  --postcard: clamp(120px, 30dvh, 216px);
+  --scenery: url(/hud/night.webp);
+  position: relative;
+  isolation: isolate;
+}
+.day .prize-body[data-surprise] {
+  --scenery: url(/hud/day.webp);
+}
+.modal-prize .prize-body .reward[data-cover] {
+  padding: 0;
+  grid-template-rows: var(--postcard) auto auto;
+  align-items: center;
+  gap: 5px;
+}
+.prize-actions {
+  display: contents;
+}
+/* One landscape contracts to the final card. Two dissolving photos would
+   produce a second horizon halfway through the flight. */
+.prize-body .reward[data-cover]::before,
+.prize-body .reward[data-cover]::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: var(--postcard);
+  z-index: -1;
+  border-radius: 19px;
+  pointer-events: none;
+}
+.prize-body .reward[data-cover]::before {
+  background:
+    linear-gradient(#07174232, transparent 56%, #16286348),
+    var(--scenery) center 46% / cover no-repeat #162858;
+  box-shadow:
+    inset 0 0 0 1px #e2eaff61,
+    inset 0 -12px 22px #12205530;
+}
+.prize-body .reward[data-cover]::after {
+  background:
+    radial-gradient(closest-side, color-mix(in srgb, var(--glow) 53%, transparent), transparent),
+    linear-gradient(#0914412e, #0b154974);
+}
+.modal-prize .prize-body .reward[data-cover] > :is(img, .bauble) {
+  grid-area: 1/1;
+  width: min(124px, var(--postcard) * 0.65);
+  height: min(124px, var(--postcard) * 0.65);
+  z-index: 3;
+  filter: drop-shadow(0 6px 6px #09113177) drop-shadow(0 0 14px var(--glow));
+}
+.modal-prize .prize-body .reward[data-cover] > h3 {
+  margin-top: 5px;
+  line-height: 1.15;
+}
+.prize-body[data-opening] .reward > :is(h3, .rarity),
+.prize-body[data-opening] .prize-actions > * {
+  visibility: hidden;
+}
+.prize-body[data-opening]:not([data-playing]) .reward > :is(img, .bauble) {
+  visibility: hidden;
+}
+@media (max-height: 600px) {
+  .modal-prize .prize-body[data-surprise] {
+    --postcard: clamp(92px, 100dvh - 351px, 160px);
+  }
+  .modal-prize .prize-body .reward[data-cover] > h3 {
+    font-size: 16px;
+  }
+}
+@media (max-height: 500px) and (min-width: 440px) {
+  .modal-prize .prize-body .reward[data-cover]::before,
+  .modal-prize .prize-body .reward[data-cover]::after {
+    width: 42%;
+  }
+  .modal-prize .prize-body[data-surprise] {
+    --postcard: clamp(95px, 100dvh - 207px, 155px);
+    display: grid;
+    grid-template-columns: 42% minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: start;
+  }
+  .modal-prize .prize-body[data-surprise] .reward {
+    grid-row: 1;
+  }
+  .modal-prize .prize-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    grid-column: 2;
+    align-self: center;
+  }
+}
+.prize-body[data-opening]:not([data-playing]) .reward[data-cover]::before {
+  width: 100%;
+  height: 100%;
+}
+.prize-body[data-opening]:not([data-playing]) .reward[data-cover]::after {
+  visibility: hidden;
+}
+
+/* The skip button covers the moving scene. Only its caption is painted. */
+.prize-body > .unwrap,
+.prize-body .prize-skip,
+.prize-stage,
+.prize-burst {
+  position: absolute;
+  inset: 0;
+  border-radius: 19px;
+  overflow: hidden;
+}
+.prize-body > .unwrap {
+  pointer-events: none;
+  container-type: size;
+  z-index: 2;
+}
+.prize-body .prize-skip {
+  z-index: 4;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  background: transparent;
+  padding: 0 10px 12px;
+}
+.prize-body .prize-skip span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: white;
+  font-size: 14px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 30px;
+  background: #112556db;
+  border: 1px solid #ffffff63;
+}
+.prize-body .prize-skip:focus-visible span {
+  outline: 2px solid #fff4ad;
+}
+@media (max-height: 500px) and (min-width: 440px) {
+  .prize-body .prize-skip {
+    justify-content: end;
+    padding: 8px;
+  }
+}
+
+.prize-rig {
+  width: min(104cqw, 96cqh, 420px);
+  aspect-ratio: 1;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+}
+.prize-rig canvas,
+.prize-rig > span,
+.prize-rig .parcel-still i {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.prize-rig .parcel-shadow {
+  background: radial-gradient(ellipse 29% 6% at 50% 75%, #161639cf 25%, transparent);
+  transform-origin: 50% 75%;
+}
+/* Overscan keeps the airborne lid visible right up to the edge of the snow. */
+.prize-rig canvas {
+  width: 150%;
+  height: 150%;
+  inset: -25%;
+}
+.prize-rig .parcel-light {
+  background: radial-gradient(closest-side, var(--glow), transparent 92%);
+  opacity: 0;
+}
+.prize-rig .parcel-beam {
+  background: radial-gradient(ellipse 19% 46% at 50% 44%, #fff 5%, var(--glow) 27%, transparent 85%);
+  opacity: 0;
+  transform-origin: 50% 58%;
+}
+.prize-rig .parcel-flash {
+  background: radial-gradient(ellipse 48% 18% at 50% 51%, #fff 4%, var(--glow) 24%, transparent);
+  opacity: 0;
+}
+.prize-burst > i {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: clamp(12px, 5cqw, 23px);
+  aspect-ratio: 1;
+  background: center / contain no-repeat;
+  opacity: 0;
+  --reach: 45cqmin;
+}
+.prize-burst > i:nth-child(even) {
+  width: clamp(13px, 6cqw, 27px);
+  --reach: 36cqmin;
+}
+.prize-burst > i:nth-child(3n) {
+  --reach: 51cqmin;
+}
+
+/* On a low-power device, open the matching still from the game's Blender
+   export along the seam below its lid. No WebGL context is required. */
+.prize-rig .parcel-still {
+  inset: 21% 19% auto;
+  width: 62%;
+  height: 62%;
+  transform-origin: 50% 92%;
+}
+.prize-rig .parcel-still i {
+  background: url(/tree/presents/Cube-4.webp) 66.667% center / 400% auto no-repeat;
+}
+[data-surprise='gift'] .parcel-still i {
+  background-image: url(/tree/presents/Cube-0.webp);
+  background-position-x: 0;
+}
+.parcel-still i:last-child {
+  clip-path: polygon(0 0, 100% 0, 100% 41%, 28% 47%, 0 28%);
+  opacity: 0;
+}
+.prize-body:not([data-playing='sprite']) .parcel-still,
+.prize-body:not([data-playing]) .parcel-shadow,
+.prize-body:not([data-playing='model']) .prize-rig canvas {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .prize-body[data-playing] .reward[data-cover]::before {
+    animation: settle-scenery 395ms cubic-bezier(0.38, 0, 0.21, 1) 1320ms backwards;
+  }
+  .prize-body[data-playing] .reward[data-cover]::after {
+    animation: stage-clear 270ms ease-out 1440ms backwards reverse;
+  }
+  .prize-body[data-playing] .prize-stage {
+    animation: stage-clear 240ms ease-in 1180ms both;
+  }
+  .prize-body[data-playing] .parcel-shadow {
+    animation: parcel-land 440ms ease-out both;
+  }
+  .prize-body[data-playing] .parcel-light {
+    animation: parcel-wake 1070ms ease-in-out 220ms both;
+  }
+  .prize-body[data-playing] .parcel-flash {
+    animation: parcel-shine 430ms ease-out 900ms both;
+  }
+  .prize-body[data-playing] .parcel-beam {
+    animation: parcel-column 510ms ease-out 985ms both;
+  }
+  .prize-body[data-playing] .prize-burst > i {
+    animation: burst-fly 657ms cubic-bezier(0.11, 0.62, 0.26, 1) calc(1010ms + var(--delay)) both;
+  }
+  .prize-body[data-playing] .parcel-still {
+    animation: parcel-windup 1000ms linear both;
+  }
+  .prize-body[data-playing] .parcel-still i:first-child {
+    animation: parcel-recoil 490ms ease-out 1000ms forwards;
+  }
+  .prize-body[data-playing] .parcel-still i:last-child {
+    animation: lid-flight 435ms ease-out 1000ms forwards;
+  }
+  .prize-body[data-playing] .prize-skip span {
+    animation: stage-clear 160ms ease-out 1000ms both;
+  }
+  .modal-prize .prize-body[data-playing] .reward > :is(img, .bauble) {
+    animation: ornament-flight 690ms ease-out 1040ms both;
+  }
+  .prize-body[data-surprise]:not([data-opening]) .reward > :is(h3, .rarity),
+  .prize-body[data-surprise]:not([data-opening]) .prize-actions > * {
+    animation: prize-arrival 190ms ease-out backwards;
+  }
+}
+@keyframes stage-clear {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes settle-scenery {
+  from {
+    width: 100%;
+    height: 100%;
+  }
+}
+@keyframes parcel-land {
+  0% {
+    opacity: 0.3;
+    scale: 0.6;
+  }
+  45% {
+    opacity: 1;
+    scale: 1.08;
+  }
+}
+@keyframes parcel-wake {
+  0%,
+  100% {
+    opacity: 0;
+    scale: 0.7;
+  }
+  65% {
+    opacity: 0.9;
+    scale: 1.15;
+  }
+  78% {
+    opacity: 1;
+    scale: 1.65;
+  }
+}
+@keyframes parcel-shine {
+  0% {
+    opacity: 0;
+    scale: 0.1 0.15;
+  }
+  27% {
+    opacity: 1;
+    scale: 1.25 0.85;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.6 1.45;
+  }
+}
+@keyframes parcel-column {
+  0% {
+    opacity: 0;
+    scale: 0.3 0.05;
+  }
+  25% {
+    opacity: 0.95;
+    scale: 0.85 1.1;
+  }
+  62% {
+    opacity: 0.88;
+    scale: 1.3 1.45;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.15 1.75;
+  }
+}
+@keyframes burst-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(0) scale(0.25);
+  }
+  15% {
+    opacity: 1;
+  }
+  68% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(calc(-1 * var(--reach)))
+      rotate(163deg) scale(0.65);
+  }
+}
+@keyframes parcel-windup {
+  0% {
+    transform: translateY(-30%) rotate(9deg);
+  }
+  20% {
+    transform: scale(1.09, 0.84);
+  }
+  29% {
+    transform: translateY(-3%) scale(0.97, 1.05);
+  }
+  40%,
+  61% {
+    transform: none;
+  }
+  51%,
+  72%,
+  84% {
+    transform: rotate(4deg);
+  }
+  67%,
+  78%,
+  90% {
+    transform: rotate(-4deg);
+  }
+  98% {
+    transform: scale(1.09, 0.89);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes parcel-recoil {
+  0%,
+  100% {
+    clip-path: polygon(0 28%, 28% 47%, 100% 41%, 100% 100%, 0 100%);
+  }
+  30% {
+    transform: translateY(5%) scale(1.1, 0.9);
+  }
+  100% {
+    transform: translateY(55%);
+    opacity: 0;
+  }
+}
+@keyframes lid-flight {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-78%, -66%) rotate(-58deg);
+    opacity: 0;
+  }
+}
+@keyframes ornament-flight {
+  0% {
+    opacity: 0;
+    transform: translate(var(--from-x), var(--from-y)) scale(0.09) rotate(-23deg);
+  }
+  23% {
+    opacity: 1;
+  }
+  53% {
+    transform: translate(calc(var(--from-x) * 0.22), -12%) scale(1.13) rotate(9deg);
+  }
+  76% {
+    transform: translate(0, 4%) scale(0.965) rotate(-4deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes prize-arrival {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+}

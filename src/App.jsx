@@ -440,7 +440,14 @@ export default function App() {
       t('Кто повесил?', 'Who hung it?'),
       <OrnamentAuthor ctx={ctx} id={extra} visit={inContext(visit)} />,
     ],
-    prize: [t('Новая игрушка!', 'New ornament!'), <Prize ctx={ctx} item={extra} />],
+    prize: [
+      extra?.shop?.key === 'box'
+        ? t('Сюрприз!', 'Mystery box')
+        : extra?.shop
+          ? t('Новая игрушка!', 'New ornament!')
+          : t('Ваш подарок', 'Your gift'),
+      <Prize ctx={ctx} item={extra} />,
+    ],
   }
   const valid = !!activeItem
   const reconnect = {

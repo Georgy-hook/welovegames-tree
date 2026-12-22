@@ -133,9 +133,6 @@
   padding-inline: 6px;
   gap: 5px;
 }
-.modal-shop summary {
-  padding-block: 12px;
-}
 
 /* The log shrinks first when the software keyboard opens. */
 .modal-chat {

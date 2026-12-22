@@ -9,6 +9,7 @@ import { Bauble, shapeNames } from './tree/Bauble'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
 import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
+import { BoxOpening } from './BoxOpening'
 import './collection.css'
 import './collection-motion.css'
 export { Coins }
@@ -21,10 +22,10 @@ function Rarity({ entry, t }) {
     </span>
   )
 }
-export function Toy({ entry, size = 56 }) {
+export function Toy({ entry, size = 56, eager = false }) {
   return (
     <img
-      loading="lazy"
+      loading={eager ? 'eager' : 'lazy'}
       src={entry?.image || art('toy1')}
       draggable={false}
       width={size}
@@ -44,11 +45,10 @@ function OwnedToy({ item, entry, t }) {
     </span>
   )
 }
-function Unwrap({ cover, rarity }) {
+function PrizeStars({ rarity }) {
   const special = rarity === 'epic' || rarity === 'legendary'
   return (
     <span className="unwrap" aria-hidden="true">
-      {cover && <img className="wrap-cover" alt="" src={art(cover)} />}
       <img className="star-left" alt="" src={art('top-gold')} />
       <img className="star-right" alt="" src={art('top-gold')} />
       {special && (
@@ -65,8 +65,12 @@ function Reward({ item, entry, t, prize = false, cover, hint = false }) {
   const shape = frameShape(item)
   return (
     <div className={prize ? 'reward prize' : 'reward'} data-tier={entry.rarity} data-cover={cover}>
-      {shape ? <Bauble entry={entry} shape={shape} /> : <Toy entry={entry} size={prize ? 124 : 104} />}
-      {prize && <Unwrap cover={cover} rarity={entry.rarity} />}
+      {shape ? (
+        <Bauble entry={entry} shape={shape} />
+      ) : (
+        <Toy entry={entry} size={prize ? 124 : 104} eager={prize} />
+      )}
+      {prize && !cover && <PrizeStars rarity={entry.rarity} />}
       <h3>
         {entry.name}
         {shape && ' · ' + t(...shapeNames[shape])}
@@ -444,15 +448,6 @@ export function Shop({ ctx, initial }) {
             </span>
             <FlipIcon className="ui-icon" name="frame" src={art('profile/f4')} />
           </button>
-          <details>
-            <summary>{t('Что в коробке?', 'What’s in the box?')}</summary>
-            <p>
-              {t(
-                'Шансы в коробке и часовом подарке одинаковые. Обычная игрушка — 60%, редкая — 28%, эпическая — 10%, легендарная — 2%. Если есть смайлики этой редкости, шанс получить один из них — 95%.',
-                'Odds are 60% common, 28% rare, 10% epic and 2% legendary. Hourly gifts have the same odds. If emotes exist at that tier, there’s a 95% chance of getting one.',
-              )}
-            </p>
-          </details>
         </>
       ) : (
         <>
@@ -802,9 +797,9 @@ export function Prize({ ctx, item }) {
     e = lookup(item)
   const live = me.items.find((i) => i.id === item.id)
   const cover = !item.shop ? 'gift' : item.shop.key === 'box' ? 'box' : undefined
-  return (
-    <div className="stack prize-body">
-      <Reward item={live || item} entry={e} t={t} prize cover={cover} />
+  const reward = <Reward item={live || item} entry={e} t={t} prize cover={cover} />
+  const actions = (
+    <>
       {live ? (
         <>
           <TreeAction
@@ -842,6 +837,16 @@ export function Prize({ ctx, item }) {
           {t('Вернуться в магазин', 'Back to shop')}
         </button>
       )}
+    </>
+  )
+  return cover ? (
+    <BoxOpening key={item.id} cover={cover} entry={e} reduced={ctx.reduced} t={t} reward={reward}>
+      {actions}
+    </BoxOpening>
+  ) : (
+    <div className="stack prize-body">
+      {reward}
+      {actions}
     </div>
   )
 }

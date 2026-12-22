@@ -4,6 +4,7 @@ import { art, hud } from './session'
 import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
 import { CloseIcon, FlipIcon } from './FlipIcon'
+import './github-banner.css'
 
 export function Modal({ title, close, kind, t, children }) {
   const box = useRef(null)
@@ -322,12 +323,30 @@ export function Menu({ ctx }) {
         ))}
         <a
           className="github-banner"
+          onTouchStart={(event) => event.currentTarget.setAttribute('data-pressed', '')}
+          onTouchEnd={(event) => event.currentTarget.removeAttribute('data-pressed')}
+          onTouchCancel={(event) => event.currentTarget.removeAttribute('data-pressed')}
           href={github}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={'GitHub · ' + source}
           aria-description={t('Откроется в новой вкладке', 'Opens in a new tab')}
         >
+          <span className="github-scene" aria-hidden="true">
+            <span className="github-village">
+              <span className="github-house" />
+              <span className="github-house" />
+            </span>
+            <span className="github-snow">
+              {[0, 1, 2, 3, 4, 5, 0, 2].map((flake, index) => (
+                <i
+                  key={index}
+                  className="github-flake"
+                  style={{ backgroundImage: `url(/hud/flakes/${flake}.webp)` }}
+                />
+              ))}
+            </span>
+          </span>
           <span>
             <strong>GitHub</strong>
             <small>{source}</small>

@@ -303,13 +303,6 @@ label > .field {
     transform: scale(1.14) rotate(4deg);
   }
 }
-details {
-  font-size: 14px;
-  color: var(--muted);
-}
-details p {
-  margin-top: 8px;
-}
 .chat-log,
 .twitch-chat {
   height: clamp(150px, 44dvh, 500px);

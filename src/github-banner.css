@@ -1,0 +1,165 @@
+.github-scene {
+  position: absolute;
+  inset: 1px;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+}
+.github-village {
+  position: absolute;
+  width: 76%;
+  aspect-ratio: var(--village-aspect);
+  right: 6%;
+  top: 39%;
+  transform: translateY(-39%);
+  background: var(--village) center / 100% 100%;
+  mask-image: linear-gradient(90deg, transparent 36%, black 62%, black 95%, transparent);
+}
+/* Both themes share the same window positions. Dim just the painted panes
+   and their reflections, then reveal the original light house by house. */
+.github-house {
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  filter: saturate(0.35) brightness(0.39);
+  mask-image:
+    radial-gradient(ellipse 4% 9% at 74.3% 47%, black 24%, transparent),
+    radial-gradient(ellipse 3% 6% at 79% 48%, black 20%, transparent);
+}
+.github-house + .github-house {
+  mask-image:
+    radial-gradient(ellipse 4% 6% at 89% 31%, black 30%, transparent),
+    radial-gradient(ellipse 6% 8% at 92.5% 45%, black 35%, transparent),
+    radial-gradient(ellipse 4% 6% at 84% 48%, black 25%, transparent);
+}
+.github-snow {
+  position: absolute;
+  inset: 0 0 0 max(50%, 174px);
+  overflow: hidden;
+}
+@media (max-height: 759px) {
+  .github-village {
+    width: 100%;
+    right: 11%;
+    mask-image: linear-gradient(90deg, transparent 60%, black 79%, black 95%, transparent);
+  }
+  .github-snow {
+    left: 90px;
+  }
+  .github-flake:nth-child(2n + 4) {
+    display: none;
+  }
+}
+/* In portrait the nearest cottages are on the left of the painting. */
+@media (max-aspect-ratio: 2/3) {
+  .github-village {
+    left: max(55%, 160px);
+    width: 75%;
+    top: 47%;
+    transform: translateY(-47%);
+    mask-image: linear-gradient(90deg, transparent, black 10%);
+  }
+  .github-house {
+    mask-image: radial-gradient(ellipse 7% 5% at 11% 46%, black 30%, transparent);
+  }
+  .github-house + .github-house {
+    mask-image: radial-gradient(ellipse 9% 5% at 28% 49%, black 30%, transparent);
+  }
+  @media (max-height: 759px) {
+    .github-village {
+      left: max(47%, 84px);
+      width: 94%;
+    }
+  }
+}
+@media (forced-colors: active) {
+  .github-scene {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .github-house {
+    display: none;
+  }
+}
+html[data-motion='off'] .github-house {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .github-flake {
+    position: absolute;
+    height: calc(100% + 12px);
+    top: -12px;
+    width: clamp(6px, 1vw, 10px);
+    background: center top / contain no-repeat;
+    animation: var(--snow, none) var(--fall, 2.45s) linear infinite;
+  }
+  .github-flake:nth-child(1) {
+    left: 3%;
+    animation-delay: -0.75s;
+  }
+  .github-flake:nth-child(2) {
+    left: 16%;
+    animation-delay: -2.7s;
+    width: 6px;
+  }
+  .github-flake:nth-child(3) {
+    left: 25%;
+    animation-delay: -1.85s;
+    width: 8px;
+  }
+  .github-flake:nth-child(4) {
+    left: 39%;
+    animation-delay: -1.1s;
+    width: 8px;
+  }
+  .github-flake:nth-child(5) {
+    left: 51%;
+    animation-delay: -0.2s;
+  }
+  .github-flake:nth-child(6) {
+    left: 61%;
+    animation-delay: -2.2s;
+    width: 7px;
+  }
+  .github-flake:nth-child(7) {
+    left: 77%;
+    animation-delay: -1.2s;
+    width: 7px;
+  }
+  .github-flake:nth-child(8) {
+    left: 92%;
+    animation-delay: -0.25s;
+    width: 6px;
+  }
+  .github-flake:nth-child(even) {
+    --drift: -7px;
+    --fall: 3.4s;
+  }
+  html:not([data-motion='off']) .github-banner:is(:focus-visible, :active, [data-pressed]) {
+    --lights: 0;
+    --snow: github-snowfall;
+  }
+  @media (hover: hover) {
+    html:not([data-motion='off']) .github-banner:hover {
+      --lights: 0;
+      --snow: github-snowfall;
+    }
+  }
+  .github-house {
+    opacity: var(--lights, 1);
+    transition: opacity 380ms ease-out;
+  }
+  .github-house + .github-house {
+    transition-delay: 150ms;
+  }
+}
+@keyframes github-snowfall {
+  50% {
+    transform: translate(var(--drift, 6px), 50%);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}

@@ -198,23 +198,54 @@ try {
   await expect(banner).toHaveAccessibleName(/GitHub/)
   await expect(banner).toHaveAttribute('target', '_blank')
   const bounds = await banner.boundingBox()
+  const mark = () =>
+    banner.evaluate((el) => {
+      const style = getComputedStyle(el, '::before')
+      return [
+        style.maskImage,
+        style.width,
+        style.height,
+        style.transform,
+        style.translate,
+        style.opacity,
+      ]
+    })
+  const restingMark = await mark()
+  expect(restingMark[0]).toContain('mark-github-24.svg')
+  const flake = banner.locator('.github-flake').first()
+  const windows = banner.locator('.github-house')
+  await expect(windows).toHaveCount(2)
+  await expect(flake).toHaveCSS('animation-name', 'none')
   for (let i = 0; i < 2; i++) {
     await banner.hover()
-    // Catch even a single transparent keyframe on the icon or the link.
+    // The village fades its window masks independently of the link.
     const opacity = await banner.evaluate((el) =>
       el
         .getAnimations({ subtree: true })
+        .filter((a) => !a.effect.target.closest('.github-scene'))
         .flatMap((a) => a.effect.getKeyframes().map((key) => Number(key.opacity ?? 1))),
     )
     expect(opacity.every((value) => value === 1)).toBe(true)
+    await expect(flake).toHaveCSS('animation-name', 'github-snowfall')
+    await expect(windows.last()).toHaveCSS('opacity', '0')
+    expect(await mark()).toEqual(restingMark)
     await expect(banner.locator('svg')).toHaveCSS('opacity', '1')
     expect(await banner.boundingBox()).toEqual(bounds)
     await page.mouse.move(1, 1)
+    await expect(flake).toHaveCSS('animation-name', 'none')
+    await expect(windows.first()).toHaveCSS('opacity', '1')
   }
+  await button('shield').press('Tab')
+  await expect(banner).toBeFocused()
+  await expect(flake).toHaveCSS('animation-name', 'github-snowfall')
+  expect(await mark()).toEqual(restingMark)
   expect(await timings('shield')).toEqual([0.155, 0.165])
   const toggle = page.locator('[data-motion-toggle]')
   async function quiet() {
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
+    await banner.hover()
+    await expect(flake).toHaveCSS('animation-name', 'none')
+    expect(await mark()).toEqual(restingMark)
     await button('book').hover()
     await expect(icon('book')).toHaveCSS('object-position', '0% 50%')
     expect(await icon('book').evaluate((img) => img.getAnimations().length)).toBe(0)

@@ -69,6 +69,7 @@ async function open(page, ready = 'both') {
   else await market.press('Enter')
   const shop = page.locator('.modal-shop .dialog')
   await expect(shop).toBeVisible()
+  await expect(shop).not.toContainText(/Что в коробке|What.s in the box|\d\s*%/i)
   return {
     shop,
     claim: shop.locator('[data-hourly-coins]'),
@@ -134,6 +135,22 @@ async function stroke(page, cell, touch, onFirstMove) {
   }
 }
 
+async function checkPrizes(shop, english) {
+  const panel = shop.locator('.draw-panel')
+  const prizes = panel.locator('.draw-prizes')
+  await expect(prizes.locator('li')).toHaveText(
+    english
+      ? ['100 coins', 'Rare or better ornament', '500 coins']
+      : ['100 монет', 'Редкая игрушка или лучше', '500 монет'],
+  )
+  await expect(prizes).toContainText(
+    english ? 'Some tickets have no prize' : 'Билет может быть без приза',
+  )
+  const odds = /%|шанс|вероятност|chance|odds|probability/i
+  await expect(panel).not.toContainText(odds)
+  expect(await panel.ariaSnapshot()).not.toMatch(odds)
+}
+
 async function checkScratch(mobile, revealByKey = false) {
   const guest = app.store.login().result
   const initialCoins = app.store.me(guest.id).coins
@@ -158,7 +175,7 @@ async function checkScratch(mobile, revealByKey = false) {
     await expect(cleared).toHaveCount(count)
     await balances(page, initialCoins)
     await expect(result).toBeHidden()
-    await expect(shop.locator('.draw-odds [aria-current=true]')).toHaveCount(0)
+    await expect(shop.locator('.draw-prizes [aria-current=true]')).toHaveCount(0)
     await expect(ticket).toBeEnabled()
   }
   if (mobile) await draw.tap()
@@ -317,8 +334,8 @@ try {
 
   await a.draw.press('Space')
   await b.draw.tap()
-  await expect(a.shop).toContainText('Шанс выиграть ' + (100 - DRAW.miss.chance) + '%')
-  await expect(b.shop).toContainText('Chance to win ' + (100 - DRAW.miss.chance) + '%')
+  await checkPrizes(a.shop, false)
+  await checkPrizes(b.shop, true)
   await expect(a.ticket).toBeEnabled()
   await expect(b.ticket).toBeEnabled()
   await fits(b.shop)
@@ -336,6 +353,10 @@ try {
   if (kind === 'gift') expect(after.items.at(-1)).toMatchObject(item)
   for (const view of [a, b]) {
     await expect(view.result).toHaveAttribute('data-kind', kind)
+    await checkPrizes(view.shop, view === b)
+    await expect(view.shop.locator('.draw-prizes [aria-current=true]')).toHaveCount(
+      kind === 'miss' ? 0 : 1,
+    )
     if (coins) await expect(view.result).toContainText('+' + coins)
     await countdown(view.ticket)
     await balances(view.shop.page(), after.coins)
