@@ -1,7 +1,8 @@
 import { motionAllowed } from '../motion.js'
-import { branchCapacity as capacity, growthFrame } from './growth'
+import { branchCapacity as capacity, growthFrame, sameTree } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
+import { needlePass, usableSurface, visibleNeedles } from './needlePass'
 import { createFittings } from './fittings.js'
 import { createPresentStage, seatTrunk } from './presentStage.js'
 import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
@@ -252,12 +253,11 @@ export class WinterFir extends Tree {
 
   build(seed, model, day, amount) {
     const prior = this.prior
-    if (
-      !prior ||
-      this.priorSeed !== seed ||
-      prior.profile !== model.profile ||
-      prior.branches.length !== model.branches.length
-    ) {
+    const differentTree = this.priorSeed !== seed || !sameTree(prior, model)
+    // Keep the canvas and the CPU arrays, but release the old tree's bindings
+    // and instance buffers. Only a growing tree should use incremental uploads.
+    if (prior && differentTree) this.leavesMesh.geometry.dispose()
+    if (!prior || differentTree || prior.branches.length !== model.branches.length) {
       this.rebuild(seed, model)
       this.priorSeed = seed
     } else if (prior.height !== model.height) {
@@ -284,9 +284,7 @@ export class WinterFir extends Tree {
     this.cursor = this.width = 0
     this.floor = Infinity
     this.prefix =
-      this.priorSeed === seed &&
-      this.prior?.profile === model.profile &&
-      this.base.length < model.branches.length
+      this.priorSeed === seed && sameTree(this.prior, model) && this.base.length < model.branches.length
         ? this.base.length - 1
         : 0
     this.whorls = model.branches.map((b, i) =>
@@ -379,12 +377,13 @@ export class WinterFir extends Tree {
   }
 }
 
-export function createView(canvas, context, onError, onReady, onSurface, onPresents) {
+export function createView(canvas, context, onError, onReady, onSurface, onPresents, onBare = onError) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
   camera.position.z = 120
   const fir = new WinterFir()
+  const checkFrame = needlePass(context, fir.leavesMesh, camera)
   const sunlight = new THREE.DirectionalLight(0xffe6cb, 3.2)
   sunlight.position.set(-50, 60, 40)
   // Cache a small, light-facing depth view of the gifts and the lowest
@@ -416,12 +415,13 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   let pending
   let needsSurface = false,
     surfaceTarget,
+    retried,
     sampleNumber = 0
   // A small, non-multisampled picking pass. Use the same positions, snow
   // shader and alpha cutoff as the visible tree, independent of CSS zoom.
   const pickingCamera = new THREE.OrthographicCamera(-40, 40, 0, 100, 0.1, 220)
   pickingCamera.position.z = 120
-  function readSurface() {
+  function readSurface(query) {
     needsSurface = false
     const width = 400,
       height = 500
@@ -429,6 +429,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
     const pixels = new Uint8Array(width * height * 4)
     const request = ++sampleNumber
     const model = fir.prior
+    const current = () =>
+      !disposed && request === sampleNumber && model === fir.prior && (!pending || pending[1] === model)
     const uniforms = fir.leavesMesh.material.uniforms
     const wave = uniforms.wave.value.clone()
     try {
@@ -441,12 +443,38 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       renderer.render(scene, pickingCamera)
       renderer
         .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
-        .then(() => {
-          if (!disposed && request === sampleNumber && model === fir.prior)
-            onSurface({ width, height, pixels, model })
+        .then(
+          () => ({ width, height, pixels, model }),
+          () => null,
+        )
+        .then(async (surface) => {
+          if (!current()) return
+          const visible = await visibleNeedles(context, query)
+          if (!current()) return
+          // A working picking pass doesn't guarantee a visible tree, nor
+          // should a failed readback alone disable a healthy screen draw.
+          const usable = surface && usableSurface(surface)
+          const bare = visible === false || (visible == null && usable === false)
+          if (!bare) {
+            retried = null
+            onSurface(usable ? surface : null)
+            return
+          }
+          // A lost upload need not raise a WebGL error. Give this model one
+          // clean draw with a fresh texture upload before using its 2D canopy.
+          if (retried === model) return onBare(model)
+          retried = model
+          fir.leavesMesh.geometry.dispose()
+          uniforms.pineMap.value.needsUpdate = true
+          shadowModel = null
+          needsSurface = true
+          schedule()
         })
         .catch(() => {
-          if (!disposed && request === sampleNumber) onSurface(null)
+          if (current()) onSurface(null)
+        })
+        .finally(() => {
+          if (query) context.deleteQuery(query)
         })
     } finally {
       fir.branchesMesh.visible = true
@@ -501,7 +529,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
         fir.build(...pending)
         needsSurface ||= !!onSurface && model !== previous
         pending = null
-        const changed = !previous || previous.seed !== seed || previous.profile !== model.profile
+        const changed = !sameTree(previous, model)
         const heightChange = changed ? 0 : model.height - previous.height
         const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= 1760
         const lightingChange = !changed && dayMode !== day
@@ -580,8 +608,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       wasRocking = rocking
       if (animating) schedule()
       const first = !lastHeight
-      redraw(true)
-      if (needsSurface && !effect?.grow) readSurface()
+      if (needsSurface && !effect?.grow) readSurface(checkFrame(() => redraw(true)))
+      else redraw(true)
       if (first) {
         observer.observe(canvas)
         onReady()

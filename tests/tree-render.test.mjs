@@ -13,6 +13,26 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
   t.after(() => vite.close())
   const { WinterFir } = await vite.ssrLoadModule('/src/tree/view.js')
   const { growth } = await vite.ssrLoadModule('/src/tree/growth.js')
+  await t.test('Only a different tree releases the previous needle buffers', () => {
+    const fir = new WinterFir()
+    const render = (treeKey, seed, height) => {
+      const model = { ...growth({ seed, height, species: 'pine', color: 'green' }), treeKey }
+      fir.build(seed, model, false)
+      assert.equal(fir.leavesMesh.geometry.instanceCount, model.branches.length * 16)
+    }
+    render('home', 33, 110)
+    let releases = 0
+    fir.leavesMesh.geometry.addEventListener('dispose', () => releases++)
+    render('home', 33, 120)
+    render('home', 33, 440)
+    assert.equal(releases, 0)
+    render('friend', 33, 440)
+    assert.equal(releases, 1)
+    render('friend', 33, 450)
+    assert.equal(releases, 1)
+    render('other', 55, 110)
+    assert.equal(releases, 2)
+  })
   // Compare against the actual installed library, independently of our
   // specialized loop. The trunk and billboard template are shared.
   const ezTree = Object.getPrototypeOf(WinterFir.prototype)

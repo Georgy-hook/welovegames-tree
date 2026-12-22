@@ -65,6 +65,17 @@ function lightWhorl(branches, start, bulbs, rand, i) {
   }
 }
 
+// A depth map and a growing set of shoots belong to one tree. Two players
+// can have the same seed, especially in saves from before seeds were stored.
+export function sameTree(previous, model) {
+  return (
+    !!previous &&
+    previous.treeKey === model.treeKey &&
+    previous.seed === model.seed &&
+    previous.profile === model.profile
+  )
+}
+
 export function growth({ seed = 1, species, height, color, secondary }) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
   const form = forms[crownFor({ seed }).id]

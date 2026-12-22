@@ -45,11 +45,11 @@ function Scene({ ctx }) {
     lang,
   } = ctx
   const { height, seed, species, color, secondary } = tree
-  const model = useMemo(
-    () => growth({ height, seed, species, color, secondary }),
-    [height, seed, species, color, secondary],
-  )
   const key = guest?.id || (shared ? 'world' : 'my')
+  const model = useMemo(
+    () => ({ ...growth({ height, seed, species, color, secondary }), treeKey: key }),
+    [key, height, seed, species, color, secondary],
+  )
   const view = useRef(null)
   const ref = useRef()
   const [cursor, setCursor] = useState({ x: 0.5, y: 0.55 })

@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import pine from './pine.webp'
-import { growth } from './growth'
+import { growth, sameTree } from './growth'
 import { Wrapped } from './Presents'
 import { snowAmount, snowExposure } from './needles'
 import './tree.css'
@@ -87,11 +87,20 @@ function Tree({
   const [view, setView] = useState()
   const [presents, setPresents] = useState()
   const [ready, setReady] = useState(false)
+  const [failedModel, setFailedModel] = useState(null)
   const model = useMemo(
     () => supplied ?? growth({ seed, height, color, secondary, species }),
     [supplied, seed, height, color, secondary, species],
   )
+  // A persistent upload failure only affects this visit. A new model can
+  // try 3D again, even if the previous canvas had to release its context.
+  const currentModel = useRef(model)
+  useLayoutEffect(() => {
+    currentModel.current = model
+  }, [model])
+  const fallbackOnly = sameTree(failedModel, model)
   useEffect(() => {
+    if (fallbackOnly) return
     let disposed = false,
       active
     const node = canvas.current
@@ -111,6 +120,10 @@ function Tree({
     const lost = () => {
       if (!disposed) {
         clearTimeout(fallbackTimer)
+        setFailedModel(currentModel.current)
+        setPresents(undefined)
+        setDelayed(true)
+        setReady(false)
         setView(null)
         onSurface?.(null)
         node.removeEventListener('webglcontextlost', lost)
@@ -128,10 +141,14 @@ function Tree({
             lost,
             () => {
               clearTimeout(fallbackTimer)
+              setFailedModel(null)
               setReady(true)
             },
             onSurface,
             setPresents,
+            (failed) => {
+              if (failed === currentModel.current) lost()
+            },
           )
           setView(active)
         }
@@ -143,9 +160,10 @@ function Tree({
       disposed = true
       node.removeEventListener('webglcontextlost', lost)
       active?.dispose()
-      if (!active && !node.isConnected) context.getExtension('WEBGL_lose_context')?.loseContext()
+      if (!active && !node.isConnected && !context.isContextLost())
+        context.getExtension('WEBGL_lose_context')?.loseContext()
     }
-  }, [])
+  }, [fallbackOnly])
   useEffect(() => {
     view?.render(model.seed ?? seed, model, day, snow)
   }, [seed, model, day, view, snow])
@@ -165,7 +183,7 @@ function Tree({
       aria-hidden="true"
     >
       {view && presents === false && <Wrapped layer="back" seed={model.seed} />}
-      <canvas ref={canvas} hidden={view === null} />
+      <canvas key={fallbackOnly ? 'still' : 'gpu'} ref={canvas} hidden={view === null} />
       {view && presents === false && <Wrapped layer="front" seed={model.seed} />}
       {(view === null || (!ready && delayed)) && (
         <Silhouette

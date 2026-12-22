@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { art, hud } from '../session'
 import { attach, leader } from './support'
+import { sameTree } from './growth'
 import { seatY, topperHeight } from './mounts'
 import './canopy.css'
 
@@ -8,8 +9,7 @@ export function useCanopy(model, positions, diameter) {
   const [sample, capture] = useState(null)
   // During growth the established leader remains attached until a newer
   // measurement is available. Never reuse another tree's map.
-  const surface =
-    sample?.model?.seed === model.seed && sample?.model?.species === model.species ? sample : null
+  const surface = sameTree(sample?.model, model) ? sample : null
   const mounted = useMemo(() => {
     if (!surface) return positions
     const occupied = positions.map((row) => row.point)
