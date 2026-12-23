@@ -10,6 +10,8 @@ import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
 import {
   growthCard,
+  growthRowsVersion,
+  packGrowth,
   packRoster,
   rosterVersion,
   worldDelta,
@@ -138,8 +140,10 @@ export function createGameServer({
   const legacy = 'world:full'
   const liveRoom = 'world:delta'
   const rowsRoom = 'world:rows'
-  const world = (tagged = false) => ({ ...store.world(tagged), online: connected.size })
-  let published = store.world().items.length
+  const growthRoom = 'players:growth'
+  let rosterSequence = 0
+  const world = (tagged = false) => ({ ...store.worldView(tagged), online: connected.size })
+  let published = store.worldView().items.length
   let queued = 0,
     afterRush
   function broadcastWorld(current) {
@@ -186,8 +190,8 @@ export function createGameServer({
     }
     // The contributor can open the shared tree immediately after the ack.
     // Keep room-wide broadcasts batched even during bursts of contributions.
-    if (ackId && events.worldSnapshot) {
-      const current = { ...events.worldSnapshot, online: connected.size }
+    if (ackId && events.worldView) {
+      const current = { ...events.worldView, online: connected.size }
       // Bound the unsent suffix even when a rush fills the tree in one turn
       // of the event loop. Share one encoded packet across the whole room.
       // In a crowded room two closely spaced batches can land between
@@ -255,11 +259,21 @@ export function createGameServer({
     if (!dirty.size) return
     const rooms = io.sockets.adapter.rooms
     const cards = Array.from(dirty.keys(), store.player)
-    if (rooms.has(liveRoom)) {
-      io.to(liveRoom).emit(
-        'updates',
-        cards.map((card) => (dirty.get(card.id) ? growthCard(card) : card)),
-      )
+    const compact = rooms.get(growthRoom)?.size ?? 0
+    if (compact) {
+      const changes = cards.map((card) => {
+        if (!dirty.get(card.id)) return card
+        return store.uniqueSeed(card) ? packGrowth(card) : growthCard(card)
+      })
+      io.to(growthRoom).emit('updates', changes, ++rosterSequence)
+    }
+    if (rooms.get(liveRoom)?.size > compact) {
+      io.to(liveRoom)
+        .except(growthRoom)
+        .emit(
+          'updates',
+          cards.map((card) => (dirty.get(card.id) ? growthCard(card) : card)),
+        )
     }
     if (rooms.has(legacy) || rooms.has(statsRoom)) io.to([legacy, statsRoom]).emit('updates', cards)
     dirty.clear()
@@ -512,6 +526,7 @@ export function createGameServer({
       sendWorld(s, current, resumeFrom(current, itemsTag, cursor))
     }
     let players = store.players()
+    const compactGrowth = s.data.live && s.handshake.auth?.growthRows === growthRowsVersion
     if (s.data.live && s.handshake.auth?.roster === rosterVersion && players.length >= 200) {
       const rows = packRoster(players)
       const { transport } = s.conn
@@ -522,11 +537,23 @@ export function createGameServer({
       // Include both protocol prefixes ("42") in the UTF-8 byte count.
       if (
         rows !== players &&
-        (!deflate || 2 + Buffer.byteLength(JSON.stringify(['players', rows])) >= compressAt)
+        (!deflate ||
+          2 +
+            Buffer.byteLength(
+              JSON.stringify(compactGrowth ? ['players', rows, rosterSequence] : ['players', rows]),
+            ) >=
+            compressAt)
       )
         players = rows
     }
-    s.emit('players', players)
+    if (compactGrowth) {
+      s.join(growthRoom)
+      s.emit('players', players, rosterSequence)
+      s.on('syncPlayers', () => {
+        if (!allow('roster:' + id, 8, 10)) return s.disconnect(true)
+        s.emit('players', store.players(), rosterSequence)
+      })
+    } else s.emit('players', players)
     s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
     s.on('disconnect', () => {
       const count = connected.get(id) - 1

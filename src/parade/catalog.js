@@ -27,8 +27,8 @@ export function smallCover({ id, actor, kind }) {
 export function sceneCover({ id, kind, actor }) {
   if (id === 'fox-hide') return '/parade/snowman-wink.webp'
   if (kind !== '3d') return '/parade/' + actor + '/' + portrait[actor] + '.webp'
-  const updated = actor === 'keeper' || actor === 'georgy' || actor === 'flamingo'
-  return '/parade/' + actor + '.webp' + (updated ? '?v=3' : '')
+  const updated = actor === 'georgy' || actor === 'flamingo'
+  return '/parade/' + actor + '.webp' + (updated ? '?v=4' : actor === 'keeper' ? '?v=3' : '')
 }
 
 export const scenes = [

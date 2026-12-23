@@ -47,9 +47,22 @@
 }
 /* A missing box must hide only its own snow, shadow and hit area.
    The same rule covers the two fallback layers on a working 3D tree. */
-.plant:has(> .winter-fir > [data-support='Cube'] > img:not([data-snow-ready])) [data-support='Cube'],
-.plant:has(> .winter-fir > [data-support='Wide'] > img:not([data-snow-ready])) [data-support='Wide'],
-.plant:has(> .winter-fir > [data-support='Round'] > img:not([data-snow-ready])) [data-support='Round'] {
+.winter-fir .still-present > img:not([data-snow-ready]),
+.winter-fir[data-presents='still']:has(> [data-support='Cube'] > img:not([data-snow-ready]))
+  ~ [data-support='Cube'],
+.winter-fir[data-presents='still']:has(> [data-support='Cube'] > img:not([data-snow-ready]))
+  ~ :is(.present-powder, .present-shadows)
+  > [data-support='Cube'],
+.winter-fir[data-presents='still']:has(> [data-support='Wide'] > img:not([data-snow-ready]))
+  ~ [data-support='Wide'],
+.winter-fir[data-presents='still']:has(> [data-support='Wide'] > img:not([data-snow-ready]))
+  ~ :is(.present-powder, .present-shadows)
+  > [data-support='Wide'],
+.winter-fir[data-presents='still']:has(> [data-support='Round'] > img:not([data-snow-ready]))
+  ~ [data-support='Round'],
+.winter-fir[data-presents='still']:has(> [data-support='Round'] > img:not([data-snow-ready]))
+  ~ :is(.present-powder, .present-shadows)
+  > [data-support='Round'] {
   visibility: hidden;
 }
 .winter-fir[data-presents='still'] .winter-trunk {

@@ -3,12 +3,11 @@ import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { twitchCatalog } from '../server/twitch.mjs'
-import { mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const extras = await twitchCatalog()
 assert(extras.length > 0, 'Enable Twitch emotes for this test.')
 const app = createGameServer({ dbPath: ':memory:', extras, twitch: () => false })
-await mkdir('work/v2', { recursive: true })
+const capture = process.argv.includes('--capture')
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r))
 const url = 'http://127.0.0.1:' + app.server.address().port
 const browser = await launchGraphics()
@@ -27,7 +26,7 @@ try {
     await expect(el).toBeVisible()
     const excess = await el.evaluate((x) => x.scrollWidth - x.clientWidth)
     assert(excess < 3, name + ' overflows ' + excess + 'px')
-    await el.screenshot({ path: 'work/v2/' + name + '.png' })
+    if (capture) await el.screenshot({ path: 'work/v2/' + name + '.png' })
   }
   const session = await (await p.request.post(url + '/api/session')).json()
   const me = session.me.id
@@ -102,7 +101,7 @@ try {
   await click('.square')
   await hit('Обмен генами')
   await shot('lab')
-  await p.screenshot({ path: 'work/v2/greenhouse.png' })
+  if (capture) await p.screenshot({ path: 'work/v2/greenhouse.png' })
   await close()
   await click('.shortcut.social')
   await shot('rank')
@@ -167,7 +166,7 @@ try {
     await get('.wg-choice').nth(i).click()
     await p.waitForTimeout(650)
     await shot(name)
-    if (i === 2) await p.screenshot({ path: 'work/v2/rink.png' })
+    if (capture && i === 2) await p.screenshot({ path: 'work/v2/rink.png' })
     await close()
     await click('.shortcut.games')
   }

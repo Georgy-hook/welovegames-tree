@@ -10,6 +10,7 @@ import {
   Vector3,
 } from 'three'
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
+import { inTreeWorker, treeImage } from './treeImages.js'
 import { remoteArt } from './remoteArt.js'
 
 // Same local frame for projected animated images and the static print on the GLB.
@@ -115,18 +116,20 @@ export function printMaterial(image) {
 }
 
 function loadPrint(urls) {
-  const image = new Image()
+  const image = inTreeWorker() ? null : new Image()
   // Match the native <img> fallback's request for the game's own files.
   // Mixing CORS modes here fetches another copy on a cold mobile visit.
   // Other URLs, including Twitch and mixed retry chains, still require CORS.
-  if (!urls.every((url) => /^\/(art|tree)\//.test(url))) {
+  const anonymous = !urls.every((url) => /^\/(art|tree)\//.test(url))
+  if (image && anonymous) {
     image.crossOrigin = 'anonymous'
     // Keep an entire catalogue of prints from queuing before the tree,
     // a manual guest or controls on a slow first visit.
     image.fetchPriority = 'low'
   }
-  image.decoding = 'async'
-  const entry = { image, users: 0, material: null, waiting: new Set() }
+  if (image) image.decoding = 'async'
+  const entry = { users: 0, material: null, waiting: new Set() }
+  let retired = false
   // One retry per shared print, including when online arrives just before
   // the failed response. A permanent 404 or CORS denial cannot loop.
   let index = 0,
@@ -134,7 +137,7 @@ function loadPrint(urls) {
     reconnected = false,
     retried = false
   function next() {
-    if (!image.onerror) return
+    if (retired || entry.material) return
     if (index >= urls.length) {
       failed = true
       if (!reconnected || retried) return
@@ -145,7 +148,12 @@ function loadPrint(urls) {
     try {
       entry.leave?.()
       const url = urls[index++]
-      if (/^https?:/.test(url) && image.addEventListener) entry.leave = remoteArt.load(image, url, next)
+      if (!image) {
+        const request = treeImage('print', url, anonymous)
+        entry.leave = request.cancel
+        request.promise.then(loaded, next)
+      } else if (/^https?:/.test(url) && image.addEventListener)
+        entry.leave = remoteArt.load(image, url, next)
       else image.src = url
     } catch {
       next()
@@ -156,14 +164,31 @@ function loadPrint(urls) {
     reconnected = true
     if (failed) next()
   }
-  image.onerror = next
-  image.onload = () => {
-    if (!image.onload) return
-    if (!image.naturalWidth || !image.naturalHeight) return image.onerror()
-    image.onload = image.onerror = null
-    entry.material = printMaterial(image)
+  function loaded(source) {
+    if (retired) return source.close?.()
+    entry.aspect = image ? image.naturalWidth / image.naturalHeight : source.width / source.height
+    entry.material = printMaterial(source)
     for (const ready of entry.waiting) ready()
     entry.waiting.clear()
+  }
+  if (image) {
+    image.onerror = next
+    image.onload = () => {
+      if (!image.onload) return
+      if (!image.naturalWidth || !image.naturalHeight) return image.onerror()
+      image.onload = image.onerror = null
+      loaded(image)
+    }
+  }
+  entry.dispose = () => {
+    retired = true
+    entry.leave?.()
+    if (image) image.onload = image.onerror = null
+    if (entry.material) {
+      entry.material.map.image.close?.()
+      entry.material.map.dispose()
+      entry.material.dispose()
+    } else image?.removeAttribute('src')
   }
   next()
   return entry
@@ -198,7 +223,7 @@ export function createDecals(invalidate) {
       if (!live.has(dispose)) return
       const { material } = entry
       if (material) {
-        const aspect = entry.image.naturalWidth / entry.image.naturalHeight
+        const aspect = entry.aspect
         const id = template.uuid + ':' + shape + ':' + aspect
         patch = patches.get(id) ?? { id, users: 0, pieces: project(template, shape, aspect) }
         patches.set(id, patch)
@@ -226,12 +251,7 @@ export function createDecals(invalidate) {
       }
       if (--entry.users) return
       prints.delete(key)
-      entry.leave?.()
-      entry.image.onload = entry.image.onerror = null
-      if (entry.material) {
-        entry.material.map.dispose()
-        entry.material.dispose()
-      } else entry.image.removeAttribute('src')
+      entry.dispose()
     }
     return { object, dispose }
   }

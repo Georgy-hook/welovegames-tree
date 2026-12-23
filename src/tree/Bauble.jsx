@@ -103,6 +103,7 @@ function TwitchFace({ entry, dense }) {
       draggable={false}
       alt=""
       key={revision + '/' + retry}
+      data-animated={!projected && !retry ? '' : undefined}
       crossOrigin={projected && !retry ? 'anonymous' : undefined}
       fetchPriority={dense ? 'low' : undefined}
       ref={dense ? assign : undefined}

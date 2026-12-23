@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { toppers } from '../toppers.js'
 import { motionAllowed } from '../motion.js'
-import { createDecals, decalFrame, printMaterial } from './decal.js'
+import { createDecals, printMaterial } from './decal.js'
 import {
   createPendantMotion,
   insertion,
@@ -16,7 +16,8 @@ import {
 import { createContact } from './contact.js'
 import { createReflections } from './reflections.js'
 import { createPrints, printBatch, uploadMatrices } from './prints.js'
-import { syncHitPose, resetHitPose } from './hitPose.js'
+import { coverLights, glassLayer } from './glassLayer.js'
+import { treeModel } from './treeImages.js'
 
 // Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
@@ -29,8 +30,7 @@ function validTop(scene, name) {
 }
 function load(kind) {
   if (!libraries.has(kind)) {
-    const file = new GLTFLoader()
-      .loadAsync('/tree/' + kind + '.glb')
+    const file = treeModel(new GLTFLoader(), '/tree/' + kind + '.glb')
       .then(({ scene }) => {
         if (kind.startsWith('top-') && !validTop(scene, kind.slice(4)))
           throw new Error('Empty tree topper')
@@ -170,18 +170,9 @@ function batchFor(parent, template, capacity, reflections) {
   }
 }
 
-function clearMark(node) {
-  if (!node) return
-  resetHitPose(node)
-  node.removeAttribute('data-solid')
-  node.removeAttribute('data-projected')
-  node.style.removeProperty('--print-size')
-  node.style.removeProperty('--print-y')
-}
-
-function swingAt({ motion, angles }) {
-  if (motion.playState === 'finished' || motion.playState === 'idle') return null
-  const i = (motion.currentTime ?? 0) * 0.03
+function swingAt({ motion, angles, start }, now) {
+  if (motion?.playState === 'finished' || motion?.playState === 'idle') return null
+  const i = (motion ? (motion.currentTime ?? 0) : Math.max(0, now - start)) * 0.03
   if (i < 0 || i >= angles.length - 1) return null
   const lower = Math.floor(i)
   return THREE.MathUtils.lerp(angles[lower], angles[lower + 1], i - lower)
@@ -243,6 +234,8 @@ function prepareGlass(renderer, scene, camera, contact, reflections, multiMap) {
     const batch = new THREE.InstancedMesh(geometry, printBatch(printMaterial(null)).material, 1)
     batch.setColorAt(0, neutral)
     samples.add(batch)
+    if (renderer.extensions?.has('WEBGL_multi_draw'))
+      samples.add(new THREE.BatchedMesh(1, 1, 0, printMaterial(null)))
   }
   const casters = new THREE.Group()
   casters.add(tinted.clone(), samples.children[1].clone())
@@ -269,11 +262,14 @@ function prepareGlass(renderer, scene, camera, contact, reflections, multiMap) {
   }
 }
 
-export function createFittings(renderer, scene, fir, root, schedule, camera, multiMap = true) {
+export function createFittings(renderer, scene, fir, root, schedule, camera, multiMap = true, host) {
+  const layer = host?.glass ?? glassLayer(root)
+  const animateHere = host?.animate ?? motionAllowed
   const group = new THREE.Group()
   const solids = new THREE.Group()
   const contact = createContact(renderer, scene, fir)
-  const reflections = createReflections(schedule)
+  const network = host?.connection ?? globalThis
+  const reflections = createReflections(schedule, host?.portrait, network)
   // The attachment map must use the final fit, even while the selected
   // ornament is arriving over the network or sliding down the leader.
   const restingSocket = new THREE.Vector4(0, 0, 0, 0)
@@ -296,13 +292,17 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   let pendant
   let newPrints = false,
     artTimer
-  const prints = createPrints(group, multiMap)
+  const prints = createPrints(group, multiMap, renderer, layer.project)
   const decals = createDecals((remote) => {
     newPrints = true
     // The aligned native face is already visible. Group new GPU transfers
     // during a performance instead of redrawing the entire fir per download.
     // Any other redraw (an interaction, a cue or a new toy) flushes them.
-    if (remote && toys.size >= 60 && root.ownerDocument?.querySelector('.parade[data-scene]')) {
+    if (
+      remote &&
+      toys.size >= 60 &&
+      (host?.parade ?? root?.ownerDocument?.querySelector('.parade[data-scene]'))
+    ) {
       artTimer ??= setTimeout(schedule, 480)
     } else schedule()
   })
@@ -346,6 +346,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         return
       }
       assets[kind] = library
+      if (host && kind.startsWith('baubles')) host.loaded(library)
       if (kind.startsWith('top-') && kind !== selectedTop) return
       dirty = true
       schedule()
@@ -375,24 +376,24 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     retryTop()
     decals.reconnect()
   }
-  globalThis.addEventListener?.('online', reconnect)
-  globalThis.addEventListener?.('offline', offline)
+  network.addEventListener?.('online', reconnect)
+  network.addEventListener?.('offline', offline)
   function swing(event) {
     const { id } = event.detail
     if (id == null) return
     swings.set(String(id), event.detail)
     schedule()
   }
-  root.addEventListener('fir-swing', swing)
+  root?.addEventListener('fir-swing', swing)
   function notice(event) {
-    if (event.target !== button || !button.matches('button') || !motionAllowed()) return
+    if (event.target !== button || !button.matches('button') || !animateHere()) return
     if (event.type === 'focusin' ? !button.matches(':focus-visible') : event.pointerType !== 'mouse')
       return
     highlight = performance.now()
     schedule()
   }
-  root.addEventListener('pointerover', notice)
-  root.addEventListener('focusin', notice)
+  root?.addEventListener('pointerover', notice)
+  root?.addEventListener('focusin', notice)
 
   function detail(height) {
     cssHeight = height
@@ -405,8 +406,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   }
 
   function setTop(now) {
-    const next = root.querySelector('.winter-star')
-    if (button !== next) clearMark(button)
+    const next = layer.star()
+    if (button !== next) layer.clear(button)
     button = next
     const template = selectedTop && validTop(assets[selectedTop] ?? legacyTops, config.topper)
     if (template?.name !== top?.name) {
@@ -418,8 +419,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       if (top) group.add(top)
       seated = now
     }
-    if (button && top) button.dataset.solid = config.topper
-    else clearMark(button)
+    layer.top(button, top ? config.topper : null)
   }
 
   function sync(now) {
@@ -439,13 +439,11 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     )
       request('baubles-small')
     setTop(now)
-    const nodes = new Map(
-      Array.from(root.querySelectorAll('[data-ornament]'), (node) => [node.dataset.ornament, node]),
-    )
+    const nodes = layer.nodes(config)
     const next = new Map()
     const counts = new Map()
     const surface = config?.surface
-    const ease = motionAllowed()
+    const ease = animateHere()
     const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
     if (surface && library) {
       for (const { id, shape, point, entry } of config.items) {
@@ -458,7 +456,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const still = entry?.staticImage
         if (toy && toy.template === template && toy.url === url && toy.still === still) {
           toys.delete(key)
-          if (toy.node !== node) clearMark(toy.node)
+          if (toy.node !== node) layer.clear(toy.node)
         } else {
           // Native animated Twitch images keep their animation clock in the
           // browser. Static emotes are printed onto the curved geometry.
@@ -504,7 +502,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       }
     }
     for (const toy of toys.values()) {
-      clearMark(toy.node)
+      layer.clear(toy.node)
       toy.decal.dispose()
     }
     toys = next
@@ -525,27 +523,12 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         )
         batches.set(shape, batch)
       }
-      const print = decalFrame(shape)
-      if (node.dataset.solid === shape) continue
-      node.dataset.solid = shape
-      node.style.setProperty('--print-size', print.size * 100 + '%')
-      node.style.setProperty('--print-y', -print.y * 100 + '%')
+      layer.show(node, shape)
     }
     for (const key of swings.keys()) if (!nodes.has(key)) swings.delete(key)
     for (const [shape, batch] of batches) batch.count = counts.get(shape) ?? 0
     // The garland is a CSS light layer. Never shine it through solid glass.
-    const active = [...toys.values()]
-    for (const bulb of root.querySelectorAll('.winter-bulb')) {
-      const x = parseFloat(bulb.style.left) * 0.8 - 40
-      const y = 100 - parseFloat(bulb.style.top)
-      bulb.toggleAttribute(
-        'data-covered',
-        active.some(
-          ({ mount: m }) => (m.x - x) ** 2 + (m.y - 0.58 * m.size - y) ** 2 < (0.47 * m.size) ** 2,
-        ) ||
-          (!!top && y > seatY - 1 && Math.abs(x) < 2),
-      )
-    }
+    coverLights(layer, toys, top)
   }
 
   const moved = new Set()
@@ -556,7 +539,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     const changed = dirty
     if (changed) sync(now)
     if (toys.size) reflections.select(day)
-    const motion = motionAllowed()
+    const motion = animateHere()
     const wave = uniforms.wave.value
     const origin = uniforms.touchPoint.value
     let moving = false
@@ -565,6 +548,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       const progress = motion ? Math.min(1, Math.max(0, (now - highlight) / 680)) : 1
       const glint = Math.sin(progress * Math.PI) ** 2
       const reach = wave.w ? Math.hypot(origin.x, seatY - origin.y) : seatY
+
       const crest = Math.max(0, 1 - Math.abs(wave.x - reach) / 18) * wave.y
       top.position.set(0, pose.y, 0)
       top.scale.setScalar(pose.height)
@@ -606,9 +590,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const m = followMount(toy, now)
         if (toy.from) moving = refit = true
         const swing = swings.get(id)
-        const angle = swing && motion ? swingAt(swing) : null
+        const angle = swing && motion ? swingAt(swing, now) : null
         if (angle == null) swings.delete(id)
-        else if (swing.motion.playState !== 'paused') moving = true
+        else if (swing.motion?.playState !== 'paused') moving = true
         const distance = pulsing ? Math.hypot(m.x - origin.x, m.y - origin.y) : Infinity
         const pulse =
           distance < 33
@@ -617,7 +601,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const tilt = (angle ?? 0) + (pulse ? pulse * Math.sign(m.x - origin.x) * 0.58 : 0)
         const pose = decal.object
         const reposition = toy.lastMount !== m || toy.tilt !== tilt
-        if (reposition || changed) syncHitPose(toy, m)
+        if (reposition || changed) layer.position(toy, m)
         if (reposition) {
           toy.lastMount = m
           toy.tilt = tilt
@@ -659,8 +643,21 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   return {
     group,
     restingSocket,
+    hasGlass(shape) {
+      const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
+      return !disposed && !!library?.getObjectByName('Orb_' + shape)
+    },
     update,
     detail,
+    swing(input) {
+      const id = String(input.id)
+      if (input.angles) swings.set(id, input)
+      else if (swings.get(id)?.token === input.token) {
+        // Keep the entry for one update, so the last tilt is cleared too.
+        swings.get(id).angles = []
+      }
+      schedule()
+    },
     decorate(next) {
       if (disposed || next === config) return
       if (config && config.treeKey !== next?.treeKey) {
@@ -669,7 +666,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         selectedLOD = undefined
         highlight = seated = -Infinity
         pendulum.reset()
-        for (const { motion } of swings.values()) motion.cancel()
+        for (const { motion } of swings.values()) motion?.cancel()
         swings.clear()
         // Retain decoded artwork, but never fly a reused id across trees.
         for (const toy of toys.values()) toy.from = toy.mount = null
@@ -685,23 +682,22 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       }
       config = next
       if (selectedTop && !validTop(legacyTops, name)) request(selectedTop)
-      detail(cssHeight ?? root.clientHeight)
+      detail(cssHeight ?? host?.height ?? root.clientHeight)
       dirty = true
       schedule()
     },
     dispose() {
       disposed = true
       clearTimeout(artTimer)
-      globalThis.removeEventListener?.('online', reconnect)
-      globalThis.removeEventListener?.('offline', offline)
-      root.removeEventListener('fir-swing', swing)
-      root.removeEventListener('pointerover', notice)
-      root.removeEventListener('focusin', notice)
+      network.removeEventListener?.('online', reconnect)
+      network.removeEventListener?.('offline', offline)
+      root?.removeEventListener('fir-swing', swing)
+      root?.removeEventListener('pointerover', notice)
+      root?.removeEventListener('focusin', notice)
       group.removeFromParent()
-      clearMark(button)
-      for (const toy of toys.values()) clearMark(toy.node)
-      for (const bulb of root.querySelectorAll('.winter-bulb[data-covered]'))
-        bulb.removeAttribute('data-covered')
+      layer.clear(button)
+      for (const toy of toys.values()) layer.clear(toy.node)
+      layer.reset()
       for (const batch of batches.values()) batch.dispose()
       for (const top of tops.values()) release(top)
       releasePrograms?.()

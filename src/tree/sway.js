@@ -36,7 +36,7 @@ export function nudge(element, velocity = 1.35) {
   const angles = []
   // A projected print moves with the GLB. A plain timeline keeps the
   // same cancellable clock without parsing 55 invisible CSS transforms.
-  const projected = element.hasAttribute?.('data-projected')
+  const projected = element.hasAttribute?.('data-projected') || target.classList?.contains('bauble-live')
   const frames = []
   for (let i = 0; i <= 54; i++) {
     const theta =

@@ -46,7 +46,12 @@ export default function Shapes({ shape, setShape, entry, t, back, confirm, cance
   }, [expanded])
   const label = t('Форма', 'Shape')
   return (
-    <div ref={host} className="place-help glass">
+    <div
+      ref={host}
+      className="place-help glass"
+      data-expanded={expanded || undefined}
+      data-offered={(offered && !expanded) || undefined}
+    >
       {offered && !expanded ? (
         <span className="branch-hint glass" role="status">
           {t(

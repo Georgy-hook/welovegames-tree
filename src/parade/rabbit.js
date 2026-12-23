@@ -36,7 +36,9 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
   // forepaw at x=196.5 and keep that print while the hind legs fold.
   const pad = phase < 2 ? -3.5 : 36.5
   const footprint = lift > 0 ? undefined : at + (pad * width) / 320
-  pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground, 1, 1, footprint)
+  // Pitch moves the canvas centre even when the paws are planted.
+  // Sample the bank at the stride position for the whole body and print.
+  pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground, 1, 1, footprint, at)
 }
 
 function run(s, start, end, steps, p, height, target) {
@@ -45,12 +47,15 @@ function run(s, start, end, steps, p, height, target) {
   const phase = p === 1 ? 1 : cycle(p * steps)
   const x = mix(start, end, p)
   let lean = 0
-  if (target) {
+  if (target && phase > 0.1 && phase < bound[5]) {
     // Follow the drifting leaf with the reach of the forepaws. Release the
     // tilt before looking down so neither planted foot slides on the snow.
     const air = beat(phase, 0.1, 0.86)
-    const dx = target.x - x - (air - phase) * stride - 0.22 * size
-    const dy = s.floor - (0.44 + height * arc(air)) * size - target.y
+    const at = x + (air - phase) * stride
+    const dx = target.x - at - 0.22 * size
+    const screen = (value) => (s.side === 'right' ? s.w - value : value)
+    const bank = s.slope ? s.slope(screen(at)) - s.slope(screen(target.lane)) : 0
+    const dy = s.floor - (0.44 + height * arc(air)) * size - target.y + bank
     const reach = arc(beat(phase, 0.1, bound[5]))
     lean = -10 * reach * beat(Math.atan2(dy, Math.max(dx, 0.24 * size)), 0.12, 1)
   }
@@ -160,10 +165,10 @@ export function leaf(s) {
   const lane = mix(x, origin, held)
   const leafX = fall < 1 ? driftPastHorn(s, x, y, d, mark + 0.38 * size, tipY, lane) : x
   const leafY = gust ? windRoute(s, x, y, d, lane) : y
-  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33, { x: leafX, y: leafY })
+  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33, { x: leafX, y: leafY, lane })
   else if (p >= chase) {
     const exit = Math.max(5, Math.min(10, Math.round((to - mark) / size / 1.61)))
-    run(s, mark, to, exit, wind, 0.39, { x: leafX, y: leafY })
+    run(s, mark, to, exit, wind, 0.39, { x: leafX, y: leafY, lane })
   }
   // The path bends near the gramophone. While attached, the leaf must
   // follow the slope at the rabbit, not the slope under its own centre.

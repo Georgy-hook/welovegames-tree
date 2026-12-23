@@ -514,7 +514,7 @@
 .game > div.offline {
   pointer-events: none;
 }
-.game:has(> .shade) > :is(.toast, .offline) {
+.game[data-modal] > :is(.toast, .offline) {
   top: calc(var(--visible-top, 0px) + max(var(--safe-top, 0px), 8px));
   left: 50%;
   min-width: 0;
@@ -524,7 +524,7 @@
   line-height: 1.2;
   padding: 7px 11px;
 }
-.game:has(> .shade) > button.offline {
+.game[data-modal] > button.offline {
   min-height: 44px;
 }
 .game .offline svg {

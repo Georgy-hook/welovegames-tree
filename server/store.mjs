@@ -1,3 +1,4 @@
+import { indexSeed } from '../shared/live-tree.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeSpace } from '../shared/ornaments.mjs'
@@ -243,7 +244,12 @@ export function createStore(
     return row ? JSON.parse(row.data) : fallback
   }
   function setJSON(key, json) {
-    sql('INSERT OR REPLACE INTO kv VALUES(?,?)').run(key, json)
+    // REPLACE deletes the row and allocates another one. Preserve the rowid
+    // so SQLite can skip unchanged overflow pages when only counters change.
+    sql('INSERT INTO kv(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data').run(
+      key,
+      json,
+    )
   }
   const catalog = new Map(basic.map((c) => [c.key, c]))
   for (const entry of [...get('catalog', []), ...extras]) {
@@ -269,6 +275,7 @@ export function createStore(
   const read = (row) => row && JSON.parse(row.data)
   const load = (id) => read(sql('SELECT data FROM players WHERE id=?').get(id))
   const players = new Map()
+  const seeds = new Map()
   const giftDeadlines = new Map()
   let nextDeadline = Infinity
   function trackPlayer(p) {
@@ -280,6 +287,7 @@ export function createStore(
   for (const row of sql('SELECT data FROM players').iterate()) {
     const p = read(row)
     players.set(p.id, publicData(p, false))
+    indexSeed(seeds, p)
     trackPlayer(p)
   }
   function player(id) {
@@ -341,6 +349,8 @@ export function createStore(
     if (!sharedTree) {
       const { items, ...stats } = get('world', { height: 110, contribution: 0, items: [] })
       // Cache the contents between the array brackets so feeds never rejoin the list.
+      for (const item of items) Object.freeze(item)
+      Object.freeze(items)
       sharedTree = { stats, items, encoded: JSON.stringify(items).slice(1, -1) }
     }
     return sharedTree
@@ -349,15 +359,19 @@ export function createStore(
   // Feeding only replaces the stats. Reuse the digest until another share
   // or an independent database write replaces the immutable item array.
   const worldTags = new WeakMap()
-  function world(tagged = false) {
+  function worldView(tagged = false) {
     const current = currentWorld()
-    const result = snapshot(current)
+    const result = { ...current.stats, items: current.items }
     if (tagged === true && current.items.length) {
       if (!worldTags.has(current.items))
         worldTags.set(current.items, digest('sha256', '[' + current.encoded + ']', 'base64url'))
       result.itemsTag = worldTags.get(current.items)
     }
     return result
+  }
+  function world(tagged = false) {
+    const view = worldView(tagged)
+    return { ...view, items: copyItems(view.items) }
   }
   let history = get('chat', [])
   let encodedHistory = history.map((message) => JSON.stringify(message))
@@ -414,6 +428,7 @@ export function createStore(
       events.ids.add(id)
       if (publicChanges.has(id)) {
         players.set(id, publicChanges.get(id))
+        indexSeed(seeds, p)
         events.public = true
         events.publicIds.add(id)
       }
@@ -586,7 +601,7 @@ export function createStore(
             ...findRoom(world),
           }
           events.worldItems = true
-          items = [...items, copy]
+          items = Object.freeze([...items, Object.freeze(copy)])
           encoded += (encoded ? ',' : '') + JSON.stringify(copy)
         } else stats.height += 10
         stats.contribution++
@@ -595,7 +610,14 @@ export function createStore(
         setJSON('world', prefix + ',"items":[' + encoded + ']}')
         events.world = true
         events.nextWorld = { stats, items, encoded }
-        events.worldSnapshot = snapshot(events.nextWorld)
+        // Network delivery shares the frozen append-only list. Store callers
+        // can still edit their private snapshot without touching that list.
+        const committed = events.nextWorld
+        events.worldView = { ...stats, items }
+        Object.defineProperty(events, 'worldSnapshot', {
+          enumerable: true,
+          get: () => snapshot(committed),
+        })
       }
       let result
       switch (a.type) {
@@ -844,9 +866,11 @@ export function createStore(
     hasTwitchSession,
     session,
     player,
+    uniqueSeed: ({ id, seed }) => seeds.get(seed) === id,
     tree,
     me,
     world,
+    worldView,
     chat,
     act,
     reward,

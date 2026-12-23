@@ -1,3 +1,4 @@
+import { plantedBounds } from './bounds.js'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
@@ -49,7 +50,7 @@ function Powder({ row }) {
     const rims = row.map((spec) => snowPatch(host, 'snow-rim', spec.shape))
     function place() {
       const area = game.getBoundingClientRect()
-      const box = plant.getBoundingClientRect()
+      const box = plantedBounds(plant)
       const unit = box.height / 100
       row.forEach(({ shape, width, x, yaw, bottom }, i) => {
         const halfFace = width * packages[shape].depth * 0.5

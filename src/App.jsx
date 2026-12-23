@@ -477,6 +477,8 @@ export default function App() {
   const game = (
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
+      data-modal={!!kind || undefined}
+      data-signin={!me.registered || undefined}
       onClickCapture={festivities.capture}
       onPointerDownCapture={touchIcon}
     >

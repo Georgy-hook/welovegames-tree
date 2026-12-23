@@ -2,11 +2,12 @@ import { webglOptions } from '../webglOptions.js'
 import * as THREE from 'three'
 import { keeperDrawing, mergeKeeperGeometry } from './keeperBatch.js'
 import { createKeeperContacts } from './keeperContacts.js'
-import { createKeeperGaze, createKeeperPose } from './keeperPose.js'
+import { createKeeperGaze, createKeeperPose, keeperMixerClip } from './keeperPose.js'
 import { createGeorgyPose } from './georgyPose.js'
 import { dressGeorgy } from './georgyLighting.js'
 import { georgyHeight, georgySoleY, prepareGeorgyBounds } from './georgyBounds.js'
 import { createFlamingoGaze } from './gaze.js'
+import { aviatorReflections } from './aviators.js'
 import { loadModel } from '../packedModel.js'
 import { compileActor, graphicsStages, prepareRider, yieldToGame } from './graphics.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -137,16 +138,34 @@ function batchCostume(scene, animations, merge) {
     parent.remove(...group)
     parent.add(new THREE.Mesh(geometry, material))
   }
+  return animated
 }
 
 export function dressCostume(scene, animations, actor) {
-  batchCostume(scene, animations, actor === 'keeper' ? mergeKeeperGeometry : mergeGeometries)
+  const animated = batchCostume(
+    scene,
+    animations,
+    actor === 'keeper' ? mergeKeeperGeometry : mergeGeometries,
+  )
   const wardrobe = new Map()
   scene.traverse((node) => {
     if (!node.isMesh) return
     const m = node.material
     if (!wardrobe.has(m)) wardrobe.set(m, costume(m, actor === 'airmail'))
     node.material = wardrobe.get(m)
+    // Rigid decorations inherit the moving joint's world matrix. Keep the
+    // eyes live: keeperGaze reparents the irises when mounting each clone.
+    if (
+      (actor === 'keeper' || actor === 'flamingo') &&
+      !node.children.length &&
+      !node.isSkinnedMesh &&
+      !node.morphTargetInfluences &&
+      node.parent.name !== 'Eyes' &&
+      !animated.has(node.name)
+    ) {
+      node.updateMatrix()
+      node.matrixAutoUpdate = false
+    }
   })
 }
 
@@ -156,7 +175,7 @@ async function modelFor(actor, signal, progress, interval) {
   const { scene, animations } = await loadModel('/parade/' + actor, signal, undefined, {
     // Keep an auxiliary download from moving the rider's indicator to 100%.
     progress: actor === 'cloud' && progress ? () => progress() : progress,
-    revision: actor === 'keeper' ? 3 : undefined,
+    revision: actor === 'keeper' ? 3 : actor === 'flamingo' ? 2 : undefined,
     interval,
   })
   signal?.throwIfAborted()
@@ -168,7 +187,8 @@ async function modelFor(actor, signal, progress, interval) {
     dressCostume(scene, animations, actor)
   }
   // Only keep the bundled GLBs. Never retain the parser or request.
-  models.set(actor, { scene, animations })
+  const clips = actor === 'keeper' ? animations.map((clip) => keeperMixerClip(scene, clip)) : animations
+  models.set(actor, { scene, animations, clips })
   return models.get(actor)
 }
 
@@ -222,7 +242,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
   }
   const keeperPose = actor === 'keeper' ? createKeeperPose(body, resource.animations) : null
   const mixer = new THREE.AnimationMixer(body)
-  const actions = new Map(resource.animations.map((clip) => [clip.name, mixer.clipAction(clip)]))
+  const actions = new Map(resource.clips.map((clip) => [clip.name, mixer.clipAction(clip)]))
   const scene = new THREE.Scene()
   const pivot = new THREE.Group()
   scene.add(pivot)
@@ -232,6 +252,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
   const keeperContacts = keeperPose && createKeeperContacts(body, side)
   const keeperGaze = keeperPose && createKeeperGaze(body, side)
   const birdGaze = bill && createFlamingoGaze(body, side)
+  const glasses = bill && aviatorReflections(body)
   let waist, riderPose
   if (actor === 'georgy') {
     // Both feet stay in the recesses of the same mesh as it banks. The
@@ -331,6 +352,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
       pivot.rotation.set(framing.pitch + pitch, yaw, roll + bank, 'ZXY')
       keeperGaze?.(clip, active?.time ?? timeSeconds, dx, focus)
       birdGaze?.(focus)
+      glasses?.(facing)
     }
     scene.scale.x = facing < 0 ? -1 : 1
     renderer.render(drawing, camera)

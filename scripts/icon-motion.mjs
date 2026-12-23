@@ -107,7 +107,7 @@ try {
       return ['--icon-frame', 'scale'].map((k) => seconds[properties.indexOf(k)])
     })
   const [pose, settle] = await timings('bag')
-  expect(pose).toBeGreaterThan(0)
+  expect(pose / 4).toBeGreaterThanOrEqual(1 / 30)
   expect(pose).toBeLessThanOrEqual(0.15)
   expect(settle).toBeGreaterThan(pose)
   async function hover(name) {
@@ -159,7 +159,11 @@ try {
   await page.mouse.move(1, 1)
   await returned(page)
   await expect(icon('bag')).toHaveCSS('rotate', '0deg')
-  for (const name of ['food', 'heart-toy', 'chat']) await hover(name)
+  await hover('food')
+  await hover('heart-toy')
+  await expect(icon('heart-toy')).toHaveCSS('rotate', '8deg')
+  await hover('chat')
+  await expect(icon('chat')).toHaveCSS('rotate', '-7deg')
   for (const name of ['radio', 'list']) {
     await page.mouse.move(1, 1)
     expect(await timings(name)).toEqual([0.265, 0.215])
@@ -222,7 +226,11 @@ try {
   await button('menu').click()
   await checkClose('.modal-menu .close')
   for (const name of ['moon', 'sun', 'book', 'shield']) await hover(name)
-  expect(await timings('shield')).toEqual([0.155, 0.23])
+  const [menuPose, menuSettle] = await timings('shield')
+  expect(menuPose).toBeGreaterThan(pose)
+  expect(menuPose).toBeLessThanOrEqual(pose * 1.25)
+  expect(menuSettle).toBeGreaterThan(menuPose)
+  await expect(icon('shield')).toHaveCSS('translate', '0px -5%')
   const banner = page.locator('.github-banner')
   await expect(banner).toHaveAccessibleName(/GitHub/)
   await expect(banner).toHaveAttribute('target', '_blank')
@@ -268,7 +276,10 @@ try {
   await expect(banner).toBeFocused()
   await expect(flake).toHaveCSS('animation-name', 'github-snowfall')
   expect(await mark()).toEqual(restingMark)
-  expect(await timings('shield')).toEqual([0.155, 0.165])
+  const [returnPose, returnSettle] = await timings('shield')
+  expect(returnPose).toBe(menuPose)
+  expect(returnSettle).toBeGreaterThan(returnPose)
+  expect(returnSettle).toBeLessThan(menuSettle)
   const toggle = page.locator('[data-motion-toggle]')
   async function quiet() {
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
@@ -289,6 +300,36 @@ try {
   await page.close()
 
   const phone = await open(true)
+  // Sample the real CSS transition rather than hoping that every refresh
+  // reaches the test runner. A second touch must keep the same transition.
+  const bag = phone.locator('.rail img[data-flip="bag"]')
+  const tap = await bag.evaluate((img) => {
+    const control = img.closest('button')
+    const press = () =>
+      control.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'touch' }),
+      )
+    const strip = () => img.getAnimations().find((a) => a.transitionProperty === '--icon-frame')
+    const idle = !strip()
+    press()
+    const animation = strip()
+    animation.pause()
+    const duration = animation.effect.getTiming().duration
+    const frames = [0, 0.25, 0.5, 0.75, 0.98].map((progress) => {
+      animation.currentTime = duration * progress
+      if (progress === 0.5) press()
+      return getComputedStyle(img).objectPosition.split(' ')[0]
+    })
+    const repeated = animation === strip()
+    animation.finish()
+    return { frames, repeated, idle }
+  })
+  expect(tap).toEqual({ frames: ['0%', '25%', '50%', '75%', '100%'], repeated: true, idle: true })
+  await expect(bag).toHaveCSS('object-position', '0% 50%')
+  await expect.poll(() => bag.evaluate((img) => img.getAnimations().length)).toBe(0)
+  const lid = phone.locator('.hourly.ready .flip-parts img').last()
+  await expect(lid).toHaveCSS('animation-name', 'gift-peek')
+  await expect(lid).toHaveCSS('animation-duration', '15s')
   // Seek the real tap animation to avoid timing assumptions on slow devices.
   const playerTap = await phone.locator('.music-library').evaluate((el) => {
     for (let i = 0; i < 2; i++) {
@@ -322,6 +363,7 @@ try {
   await phone.waitForFunction(() => document.querySelector('.tree-tabs [data-icon-press]'))
   await phone.emulateMedia({ reducedMotion: 'reduce' })
   await expect(phone.locator('html')).toHaveAttribute('data-motion', 'off')
+  await expect(lid).toHaveCSS('animation-name', 'none')
   await expect(forest).toHaveCSS('object-position', '0% 50%')
   await expect(phone.locator('[data-icon-press]')).toHaveCount(0)
   const home = phone.locator('.tree-tabs img[data-flip="my-tree"]')
@@ -394,6 +436,7 @@ try {
     '.actions .azure',
   ]
   try {
+    await expect(slow.locator('.hourly .flip-parts img').last()).toHaveCSS('animation-name', 'none')
     for (const selector of controls) {
       const button = slow.locator(selector)
       const hint = button.locator('.icon-hint')

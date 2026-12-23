@@ -2,16 +2,86 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+import { AnimationMixer, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { sceneCover, scenes } from '../src/parade/catalog.js'
+import { createFlamingoGaze } from '../src/parade/gaze.js'
 import { escortSheet, flamingoFrames } from '../src/parade/flamingoFrames.js'
 import { framesFor } from '../src/parade/sceneFrames.js'
 import { playSky } from '../src/parade/sky.js'
 
 const escort = scenes.find((scene) => scene.id === 'flamingo-santa')
-const url = '/parade/fallback/Escort-v1.webp'
+const url = '/parade/fallback/Escort-v1.webp?v=2'
 const load = async (urls) => urls.map((src) => ({ src }))
 const focus = (lookBack) => ({ x: -1.5, y: 0.78, weight: 1, lookBack })
 const file = (src) => readFile(new URL('../public' + src, import.meta.url))
+
+function flight(scene, layout, time) {
+  let pose
+  playSky({
+    ...scene,
+    ...layout,
+    time,
+    p: (time * 1000) / scene.duration,
+    sprite() {},
+    prop() {},
+    cue() {},
+    model(x, y, d, t, yaw, pitch, roll, alpha, bank, target) {
+      pose = { x, y, roll, target }
+    },
+  })
+  return pose
+}
+
+test('The bird follows the projected flight slope on both steep and shallow waves', () => {
+  const glide = scenes.find((scene) => scene.id === 'flamingo-glide')
+  for (const scene of [glide, escort]) {
+    for (const layout of [
+      { w: 390, h: 494, size: 88 },
+      { w: 844, h: 192, skyRoom: 80, size: 60 },
+    ]) {
+      for (let t = 1; t < 8; t += 0.25) {
+        const a = flight(scene, layout, t - 0.001)
+        const b = flight(scene, layout, t + 0.001)
+        const tangent = Math.atan2(a.y - b.y, b.x - a.x)
+        assert.ok(Math.abs(flight(scene, layout, t).roll - tangent) < 1e-5)
+      }
+    }
+  }
+})
+
+test('Both feet trail the dive about the hips without drifting on repeated or skipped frames', async () => {
+  const bytes = await file('/parade/flamingo.glb')
+  const { scene: body, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+  const mixer = new AnimationMixer(body)
+  const cruise = mixer.clipAction(animations.find((a) => a.name === 'Cruise')).play()
+  const aim = createFlamingoGaze(body, 3.69)
+  const dive = scenes.find((scene) => scene.id === 'flamingo-dive')
+  const layout = { w: 390, h: 494, size: 88, stop: 88 }
+  const feet = ['Webbed_foot', 'Webbed_foot001'].map((name) => {
+    const mesh = body.getObjectByName(name)
+    return { mesh, center: mesh.geometry.boundingBox.getCenter(new Vector3()) }
+  })
+  function sample(time, follow = true) {
+    const { target } = flight(dive, layout, time)
+    cruise.time = time
+    mixer.update(0)
+    aim(follow ? target : { ...target, trail: 0 })
+    return feet.map(({ mesh, center }) => {
+      const hip = mesh.parent.getWorldPosition(new Vector3())
+      return mesh.localToWorld(center.clone()).sub(hip)
+    })
+  }
+  const straight = sample(1.7, false)
+  const trailing = sample(1.7)
+  trailing.forEach((v, i) => {
+    assert.ok(v.y > straight[i].y + 0.1)
+    assert.ok(Math.abs(v.length() - straight[i].length()) < 1e-6)
+  })
+  sample(3.2)
+  assert.deepEqual(sample(1.7), trailing)
+  assert.deepEqual(sample(1.7), trailing)
+})
 
 test('The two glances back at Santa preserve the wing cycle and reverse without skipping a pose', async () => {
   const ordinary = await flamingoFrames(load)
@@ -45,7 +115,8 @@ test('The two glances back at Santa preserve the wing cycle and reverse without 
             const ahead = ordinary.frame(t, roll, target)
             if (!step) assert.deepEqual(frame, ahead)
             else {
-              const row = (ahead.src.endsWith('/1.webp') ? 4 : 0) + Math.floor(ahead.cell / 4)
+              const row =
+                (ahead.src.split('?')[0].endsWith('/1.webp') ? 4 : 0) + Math.floor(ahead.cell / 4)
               assert.equal(Math.floor(frame.cell / 4), row)
             }
             last = step

@@ -4,6 +4,7 @@ import {
   distance2,
   growthTargets,
   seats,
+  nearbySeats,
   inside,
   coverage,
   clearance,
@@ -90,30 +91,49 @@ function hookGrid(options, gap2, neighbourhood2) {
   return { remove, find, remaining }
 }
 
-function availableHooks(options, diameter) {
+function availableHooks(options, diameter, view) {
   const gap2 = minGap(diameter) ** 2
   const neighbourhood2 = neighbourhood(diameter) ** 2
   const occupied = []
   const paired = new Set()
-  const grid = hookGrid(options, gap2, neighbourhood2)
+  let grid = options && hookGrid(options, gap2, neighbourhood2)
   const clear = clearance(occupied, gap2, neighbourhood2, paired)
   function take(point) {
     const other = occupied.find((p) => distance2(p, point) < neighbourhood2)
     if (other) {
       paired.add(other)
       paired.add(point)
-      grid.remove(other, true)
+      grid?.remove(other, true)
     }
     occupied.push(point)
-    grid.remove(point, !!other)
+    grid?.remove(point, !!other)
   }
-  return { ...grid, clear, take }
+  if (!view) return { ...grid, clear, take }
+
+  // Watching a mature tree usually needs at most a couple of repairs.
+  // Search locally until a move crosses the window or too many toys moved.
+  let searches = 0
+  function find(target) {
+    if (!grid) {
+      if (++searches <= 3) {
+        const radius = 0.05
+        const local = closest(nearbySeats(view, diameter, target, radius), target, clear)
+        if (local && distance2(local, target) <= radius ** 2) return local
+      }
+      // A paired point removes its entire neighbourhood, so replay its
+      // final footprint once, in the same order as the initial reservations.
+      grid = hookGrid(seats(view, diameter), gap2, neighbourhood2)
+      for (const point of occupied) grid.remove(point, paired.has(point))
+    }
+    return grid.find(target)
+  }
+  return { find, clear, take }
 }
 
 // Reuse the same free list throughout a drag. A move releases its old
 // footprint only after the other decorations have found their places.
-function pack(hanging, targets, selected, options, diameter, legacy) {
-  let grid = availableHooks(options, diameter)
+function pack(hanging, targets, selected, options, diameter, legacy, view) {
+  let grid = availableHooks(options, diameter, view)
   // An exact saved spot wins over automatic repairs to old or stacked
   // placements, including when a new item precedes them in inventory.
   const positions = hanging.map((item) => ({ item }))
@@ -136,6 +156,8 @@ function pack(hanging, targets, selected, options, diameter, legacy) {
     positions[i].point = point
     if (selected && selected.id !== hanging[i].id) repairs.push(positions[i])
   }
+
+  if (view) return { diameter, positions }
 
   // A full camera page is not a full tree. Show the closest available
   // branch on the other page rather than moving an existing ornament.
@@ -206,9 +228,22 @@ function preview(free, clear) {
 const areas = new WeakMap()
 
 export function arrange(items, height, selected, model) {
+  return layout(items, height, selected, model)
+}
+
+// Spectators need identical hanging positions, without the spare hooks
+// and placement queries kept alive for a drag.
+export function arrangeView(items, model) {
+  return layout(items, model.height, null, model, true)
+}
+
+function layout(items, height, selected, model, viewOnly = false) {
   const hanging = items.filter((item) => item.x != null)
   const count = hanging.length + (selected && !hanging.some((item) => item.id === selected.id) ? 1 : 0)
-  if (model && !count) return { diameter: 10, positions: [], nearest: (p) => p }
+  if (model && !count) {
+    const empty = { diameter: 10, positions: [] }
+    return viewOnly ? empty : { ...empty, nearest: (p) => p }
+  }
   const tree = model ?? growth({ height })
   // Estimate the area from the projected canopy, so the narrowest
   // saplings need not squeeze as many ornaments into the same row.
@@ -227,7 +262,7 @@ export function arrange(items, height, selected, model) {
     const targets = model
       ? growthTargets(hanging, model, diameter)
       : hanging.map((item) => anchor(item, height))
-    const options = seats(tree, diameter)
+    const options = viewOnly ? null : seats(tree, diameter)
     const result = pack(
       hanging,
       targets,
@@ -235,6 +270,7 @@ export function arrange(items, height, selected, model) {
       model ? options : options.map(({ x, y }) => ({ x, y })),
       diameter,
       !model,
+      viewOnly ? tree : null,
     )
     if (result) return result
     diameter *= 0.88

@@ -2,6 +2,7 @@
 // --software deliberately uses SwiftShader to find GPU bottlenecks. --prewarm
 // throttles only after the town has arrived. --reference tolerates guests
 // missing in an older build given with --root=... . No real accounts or data.
+// --crowd joins the full tree as the 300th live player. Combine with --taps or --many-emotes.
 // --during-load starts while prints are arriving. --playlist=3 plays three acts. --emotes and --many-emotes
 // use only local test art and real gameplay rules, never contacting Twitch.
 import assert from 'node:assert/strict'
@@ -59,6 +60,8 @@ const emotes =
     : null
 const app = createGameServer({ dbPath: ':memory:', extras, twitch: () => false })
 let browser
+const clients = []
+const crowded = args.includes('--crowd')
 try {
   const { store } = app
   const players = Array.from({ length: 300 }, () => store.login().result)
@@ -80,6 +83,14 @@ try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
+  if (crowded) {
+    const { joinSpectators } = await import('./spectators.mjs')
+    await joinSpectators(
+      url,
+      players.filter((p) => p !== players[290]),
+      clients,
+    )
+  }
   browser = await launchGraphics({
     channel: swift ? undefined : 'chrome',
     args: ['--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
@@ -95,6 +106,15 @@ try {
   })
   page.setDefaultTimeout(Math.max(timeout, 120000))
   const issues = []
+  const meters = new Map()
+  const { installFirMeter } = await import('./world-watcher.mjs')
+  page.on('worker', (worker) => {
+    meters.set(
+      worker,
+      worker.evaluate(installFirMeter).catch(() => false),
+    )
+    worker.on('close', () => meters.delete(worker))
+  })
   let received = false
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).host !== new URL(url).host) return
@@ -197,12 +217,14 @@ try {
   else await finished()
   const setup = await page.evaluate(() => {
     const c = document.querySelector('.winter-fir canvas')
-    const gl = c.getContext('webgl2')
-    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+    const threaded = c.hasAttribute('data-worker')
+    const gl = threaded ? null : c.getContext('webgl2')
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info')
     const cold = ['navigation', 'resource']
       .flatMap((type) => performance.getEntriesByType(type))
       .filter((file) => file.transferSize)
     return {
+      threaded,
       readyMs: Math.max(...Object.values(window.mobileReady)),
       phases: window.mobileReady,
       tree: [c.width, c.height],
@@ -215,10 +237,29 @@ try {
       renderer: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),
     }
   })
+  let fir
+  if (setup.threaded) {
+    for (const [worker, installed] of meters)
+      if (await installed) {
+        assert(!fir, 'Multiple active trees')
+        fir = worker
+      }
+    assert(fir, 'No running tree worker')
+    setup.renderer = await fir.evaluate(() => self.firSample.renderer)
+  }
   if (!swift) assert(hardwareRenderer(setup.renderer), 'Unverified tree renderer: ' + setup.renderer)
   console.log(during ? 'partial' : 'full', JSON.stringify({ ...setup, httpKB: Math.round(wire / 1000) }))
   if (!during) await verify()
   if (prewarm && !desktop) await network(kbps)
+  // Worker timestamps have their own time origin. Use the same half-open
+  // measurement window as the main-thread scene meter.
+  const origin = await page.evaluate(() => performance.timeOrigin)
+  async function frames(a, b) {
+    return fir.evaluate(
+      ([from, to]) => self.firSample.draws.filter(([ms]) => ms >= from && ms < to).length,
+      [origin + a, origin + b],
+    )
+  }
   const marks = []
   const start = () => page.evaluate(() => performance.now())
   if (!during) {
@@ -230,6 +271,7 @@ try {
     else await page.waitForTimeout(3000)
     const idleEnd = await start()
     const idle = await page.evaluate(([a, b]) => window.readMobile(a, b), [idleStart, idleEnd])
+    if (fir) idle.tree = await frames(idleStart, idleEnd)
     console.log('idle', JSON.stringify(idle))
   }
   for (const id of names) {
@@ -292,6 +334,14 @@ try {
       },
       [index, clicked],
     )
+    if (fir) {
+      const [at, end] = await page.evaluate(
+        (i) => [window.guestLog[i].at, window.guestLog[i].end],
+        index,
+      )
+      row.load.tree = await frames(clicked, at)
+      row.active.tree = await frames(at, end)
+    }
     console.log('result', JSON.stringify(row))
     assert.equal(row.id, id)
     if (scene.kind === '3d') assert.equal(row.actor, scene.actor)
@@ -350,6 +400,16 @@ try {
     await inspectTaps(page, url, world, players)
     await verify()
   }
+  if (crowded) assert.equal(clients.filter((c) => c.connected).length, 299)
+  if (fir) {
+    const { renderer, lost, errors } = await fir.evaluate(() => ({
+      ...self.firSample,
+      lost: self.firLost(),
+    }))
+    assert.equal(renderer, setup.renderer)
+    assert.equal(lost, false)
+    assert.deepEqual(errors, [])
+  }
   const problems = await page.evaluate(() => window.mobileIssues)
   assert.deepEqual(problems, [])
   assert.deepEqual(issues, [])
@@ -357,6 +417,7 @@ try {
   console.log('complete', marks.length, names.length)
 } finally {
   await browser?.close()
+  for (const client of clients) client.disconnect()
   emotes?.close()
   await app.close()
 }

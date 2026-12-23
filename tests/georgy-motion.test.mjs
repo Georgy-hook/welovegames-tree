@@ -5,26 +5,33 @@ import { AnimationMixer, Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createGeorgyPose } from '../src/parade/georgyPose.js'
+import { georgyHeight, georgySoleY } from '../src/parade/georgyBounds.js'
+import { playVisitors } from '../src/parade/visitors.js'
 import { flightDuration, georgyPoseAt } from '../src/parade/cloudFlight.js'
 
 const bytes = await readFile(new URL('../public/parade/georgy.glb', import.meta.url))
 const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 
+function mount(name) {
+  const body = clone(scene)
+  const find = (name) => body.getObjectByName(name)
+  const mixer = new AnimationMixer(body)
+  const clip = animations.find((a) => a.name === name)
+  const action = mixer.clipAction(clip).play()
+  const waist = new Group()
+  const upper = new Group()
+  waist.position.y = find('Hip').position.y
+  upper.position.y = -waist.position.y
+  for (const part of [...body.children]) if (part.name !== 'Legs') upper.add(part)
+  waist.add(upper)
+  body.add(waist)
+  body.updateMatrixWorld(true)
+  return { body, find, mixer, action, waist }
+}
+
 for (const name of ['Toast', 'Look', 'Nod']) {
   test('Georgy ' + name + ' keeps the stem between his fingers through banking and scrubbing', () => {
-    const body = clone(scene)
-    const find = (name) => body.getObjectByName(name)
-    const mixer = new AnimationMixer(body)
-    const clip = animations.find((a) => a.name === name)
-    const action = mixer.clipAction(clip).play()
-    const waist = new Group()
-    const upper = new Group()
-    waist.position.y = find('Hip').position.y
-    upper.position.y = -waist.position.y
-    for (const part of [...body.children]) if (part.name !== 'Legs') upper.add(part)
-    waist.add(upper)
-    body.add(waist)
-    body.updateMatrixWorld(true)
+    const { body, find, mixer, action, waist } = mount(name)
     const glass = find('Glass')
     const hand = find('Wrist').children[0]
     // Sample the actual skin contact, independent of how the glass is parented.
@@ -91,6 +98,54 @@ for (const name of ['Toast', 'Look', 'Nod']) {
     }
   })
 }
+
+test('Georgy changes focus smoothly and looks at the viewer throughout the toast', () => {
+  const camera = new Vector3(0, 0, 1)
+  for (const clip of ['Look', 'Toast', 'Nod']) {
+    const { body, find, mixer, action } = mount(clip)
+    const view = new Group().add(body)
+    const pose = createGeorgyPose(body, georgyHeight * 1.36)
+    body.position.y = -georgySoleY - georgyHeight * 0.38
+    const head = find('Headwear').parent
+    const left = find('Eye______L')
+    const right = find('Eye______R')
+    const stage = {
+      clip,
+      duration: flightDuration(clip) * 1000,
+      actor: 'georgy',
+      w: 1366,
+      h: 610,
+      stop: 300,
+      size: 144,
+      floor: 570,
+      cue() {},
+      prop() {},
+      model(x, y, width, t, yaw, pitch, roll, alpha, bank, focus) {
+        action.time = Math.min(t, action.getClip().duration)
+        mixer.update(0)
+        view.rotation.set(0.08, -0.13, bank, 'ZXY')
+        pose(clip, action.time, stage.time, pitch, yaw, roll, focus)
+      },
+    }
+    let lastHead, lastEyes
+    for (let frame = 0; frame < flightDuration(clip) * 60; frame++) {
+      stage.time = frame / 60
+      playVisitors(stage)
+      const direction = head.getWorldDirection(new Vector3())
+      const eyes = left.getWorldDirection(new Vector3()).add(right.getWorldDirection(new Vector3()))
+      // At 60 fps, keep the head under 3.2 and eyes under 5 degrees per frame.
+      if (frame) {
+        assert.ok(direction.angleTo(lastHead) < 0.056, clip + ' neck ' + stage.time)
+        assert.ok(eyes.angleTo(lastEyes) < 0.087, clip + ' eyes ' + stage.time)
+      }
+      if (clip === 'Toast' && stage.time >= 3.3 && stage.time <= 5) {
+        assert.ok(eyes.angleTo(camera) < 0.075, 'eye contact ' + stage.time)
+      }
+      lastHead = direction
+      lastEyes = eyes
+    }
+  }
+})
 
 test('The cloud eases out of each bank without a sudden change in angular speed', () => {
   const dt = 1 / 120

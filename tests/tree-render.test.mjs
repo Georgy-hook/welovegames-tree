@@ -11,6 +11,18 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
     ssr: { noExternal: ['@dgreenheck/ez-tree'] },
   })
   t.after(() => vite.close())
+  await t.test(
+    'Vite serves only the game pine module in workers and versioned dev imports',
+    async () => {
+      const resolver = vite.environments.client.pluginContainer
+      const ez = await resolver.resolveId('@dgreenheck/ez-tree')
+      const module = ez.id.replace(/index\.js$/, 'tree.js')
+      for (const suffix of ['', '?v=013abc45', '?v=013abc45&t=12']) {
+        const resolved = await resolver.resolveId('./textures', module + suffix)
+        assert.match(resolved.id.replaceAll('\\', '/'), /\/src\/tree\/textures\.js$/)
+      }
+    },
+  )
   const { WinterFir } = await vite.ssrLoadModule('/src/tree/view.js')
   const { growth } = await vite.ssrLoadModule('/src/tree/growth.js')
   await t.test('Only a different tree releases the previous needle buffers', () => {
@@ -33,6 +45,53 @@ test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree bui
     render('other', 55, 110)
     assert.equal(releases, 2)
   })
+  await t.test(
+    'Reserved shoots match immediate growth through partial waves and a change of owner',
+    () => {
+      const live = new WinterFir()
+      const direct = new WinterFir()
+      const seed = 30814134
+      function compare(height, treeKey = 'world') {
+        const model = { ...growth({ seed, height, species: 'fir', color: 'green' }), treeKey }
+        for (const fir of [live, direct]) fir.build(seed, model, false)
+        const equal = (a, b) => {
+          assert.equal(a.length, b.length)
+          let difference = 0
+          for (let i = 0; i < a.length; i++) difference = Math.max(difference, Math.abs(a[i] - b[i]))
+          assert.ok(difference < 0.00002, 'Geometry drift ' + difference + ' at ' + height)
+        }
+        for (const name of ['position', 'normal', 'uv'])
+          equal(
+            live.branchesMesh.geometry.attributes[name].array,
+            direct.branchesMesh.geometry.attributes[name].array,
+          )
+        const rows = model.branches.length
+        assert.equal(live.leavesMesh.geometry.instanceCount, rows * 16)
+        for (const name of ['shoot', 'bough', 'tint']) {
+          const length = rows * (name === 'shoot' ? 16 * 16 : 4)
+          const values = (tree) => tree.leavesMesh.geometry.attributes[name].array.subarray(0, length)
+          equal(values(live), values(direct))
+        }
+      }
+      compare(110)
+      assert.equal(live.prepareBranches(43), true)
+      compare(130)
+      compare(320)
+      assert.equal(live.prepareBranches(1000), false)
+      compare(830)
+      compare(1770)
+      assert.equal(live.future, null)
+      compare(9110)
+      compare(110)
+      live.prepareBranches(8)
+      compare(650, 'visitor')
+      assert.equal(live.future, null)
+      assert.equal(live.prepareBranches(100), false)
+      compare(110)
+      for (let i = 0; i < 36; i++) live.prepareBranches(10)
+      compare(3100)
+    },
+  )
   // Compare against the actual installed library, independently of our
   // specialized loop. The trunk and billboard template are shared.
   const ezTree = Object.getPrototypeOf(WinterFir.prototype)

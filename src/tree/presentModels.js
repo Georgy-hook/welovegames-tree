@@ -1,4 +1,5 @@
-import { Color, RepeatWrapping, TextureLoader } from 'three'
+import { inTreeWorker, treeImage, treeModel } from './treeImages.js'
+import { Color, RepeatWrapping, Texture, TextureLoader } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // Complementary paper, satin and printing ink. One warm, one cold and
@@ -12,15 +13,23 @@ const schemes = [
   [0xffac00, 0xe5002d, 0xfffdb0],
 ]
 
+async function wrapTexture(i) {
+  const url = '/tree/wrap/' + i + '.webp'
+  if (!inTreeWorker()) return new TextureLoader().loadAsync(url)
+  const texture = new Texture(await treeImage('wrap', url).promise)
+  texture.needsUpdate = true
+  return texture
+}
+
 let library
 export function loadPresents() {
-  const loader = new TextureLoader()
-  return (library ??= Promise.all([
-    new GLTFLoader().loadAsync('/tree/presents.glb'),
-    ...[0, 1, 2, 3].map((i) => loader.loadAsync('/tree/wrap/' + i + '.webp').catch(() => null)),
-  ])
+  if (library) return library
+  const parcel = treeModel(new GLTFLoader(), '/tree/presents.glb')
+  const patterns = [0, 1, 2, 3].map((i) => wrapTexture(i).catch(() => null))
+  return (library = Promise.all([parcel, ...patterns])
     .then(([{ scene }, ...ink]) => ({ scene, ink }))
     .catch((error) => {
+      for (const pattern of patterns) pattern.then((texture) => texture?.image.close?.())
       library = null
       throw error
     }))

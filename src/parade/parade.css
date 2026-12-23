@@ -20,7 +20,7 @@
 .parade[data-front] {
   z-index: auto;
 }
-.game:has(> .parade[data-front]) > .camera {
+.game[data-parade-front] > .camera {
   z-index: 1;
 }
 .parade canvas,
@@ -105,7 +105,7 @@
   mask-image: radial-gradient(closest-side, #000 73%, transparent);
   filter: brightness(1.13) drop-shadow(0 0 7px #ffcf5ac9);
 }
-.game:has(> .parade-remote) > .growth {
+.game[data-parade-remote] > .growth {
   visibility: hidden;
 }
 .game > .parade-remote {

@@ -184,7 +184,7 @@
   }
 }
 @media (min-height: 651px) and (min-width: 781px) {
-  .game:has(> .top .signin) {
+  .game[data-signin] {
     --gift-gap: clamp(18px, 2.8dvh, 30px);
   }
 }
@@ -210,7 +210,7 @@
     --chat-bottom: calc(var(--bottom) + var(--action-h) + 20px);
   }
 }
-.game.with-chat:has(> .tree-pan) {
+.game.with-chat > .tree-pan ~ .chat-dock {
   --chat-bottom: calc(var(--floor) + 10px);
 }
 /* On a nearly square desktop the lower boughs extend past the left edge
@@ -770,7 +770,7 @@
   .game > .tree-pan.right {
     right: var(--right-edge);
   }
-  .game:has(> .tree-pan) .growth {
+  .game > .tree-pan ~ .growth {
     max-width: calc(100% - var(--left-edge) - var(--right-edge) - 90px);
   }
   .game .growth .world-full {
@@ -799,11 +799,11 @@
   .game .growth i {
     margin-inline: 1px;
   }
-  .game .camera:has(button + button) {
+  .game .camera[data-detail] {
     grid-auto-flow: column;
     gap: 1px;
   }
-  .game .camera:has(button + button) button {
+  .game .camera[data-detail] button {
     width: 33px;
   }
 }

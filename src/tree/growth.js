@@ -78,10 +78,24 @@ export function sameTree(previous, model) {
   )
 }
 
-export function growth({ seed = 1, species, height, color, secondary }, { lights = true } = {}) {
+function fullnessAt(age, form) {
+  return age ** form.taper + (form === forms.oval ? 0.21 * Math.sin(Math.PI * age) : 0)
+}
+
+function extentAt(form, fullness, vigor, profile, maturity) {
+  return (2.6 + form.radius * fullness * vigor) * profile.spread * (0.62 + 0.4 * maturity)
+}
+
+export function growth(tree, { lights = true } = {}) {
+  return build(tree, lights)
+}
+
+// Seed and species fix the direction of each shoot. Capture it from the
+// original random stream for historical lookups, including future whorls.
+function build({ seed = 1, species, height, color, secondary }, lights, rays) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
   const form = forms[crownFor({ seed }).id]
-  const levels = continuousTiers(height)
+  const levels = rays ? maxTiers : continuousTiers(height)
   const n = Math.floor(levels)
   const branches = [],
     bulbs = []
@@ -96,17 +110,19 @@ export function growth({ seed = 1, species, height, color, secondary }, { lights
     // A whorl starts as a bud under the leader. Fractional spacing keeps existing
     // boughs moving smoothly even on the frame when the next bud appears.
     const age = 1 - i / (levels - 1)
-    const fullness = age ** form.taper + (form === forms.oval ? 0.21 * Math.sin(Math.PI * age) : 0)
+    const fullness = fullnessAt(age, form)
     const vigor = 0.91 + 0.15 * rand()
-    const extent = (2.6 + form.radius * fullness * vigor) * profile.spread * (0.62 + 0.4 * maturity)
+    const extent = extentAt(form, fullness, vigor, profile, maturity)
     // Keep pitch and needle size intrinsic to each whorl for the renderer's incremental updates.
     const weight = 1 / (1 + 0.14 * i)
     const needles = (5.1 + 5 * weight) * profile.needles
     const slope = profile.slope * (0.35 + 0.65 * weight) + form.droop + (rand() - 0.5) * 0.13
-    const y = 81 - 65 * age + extent * Math.tan(slope) * 0.74
+    const tangent = Math.tan(slope)
+    const y = 81 - 65 * age + extent * tangent * 0.74
     const graft = i % 3 === 1 || (i % 3 === 2 && rand() < 0.5)
     const tint = secondary && graft ? secondary : color
     const start = branches.length
+    if (rays) rays.push({ vigor, tangent, shoots: [] })
     for (let j = 0; j < profile.count; j++) {
       const yaw = spin + ((j + rand() * 0.55) * 2 * Math.PI) / profile.count
       const pitch = Math.PI / 2 + slope + (rand() - 0.5) * 0.17
@@ -114,14 +130,34 @@ export function growth({ seed = 1, species, height, color, secondary }, { lights
       // limbs keep their exact length and needle rows for saved ornaments.
       const back = Math.cos(yaw) < 0
       const spread = back ? 1 + 0.22 * fullness * (1 - 0.4 * maturity) : 1
-      const length = (extent * (0.9 + 0.18 * rand()) * spread) / Math.sin(pitch)
+      const stretch = 0.9 + 0.18 * rand()
       // Seven is coprime with all three branch counts. Adjacent shoots
       // alternate high/low without changing the saved azimuth or hook x.
       const level = ((j * 7 + i) % profile.count) / (profile.count - 1) - 0.5
-      const origin = y + (rand() - 0.5) * 2.8 + stagger * level
+      const jitter = (rand() - 0.5) * 2.8
+      if (rays) {
+        if (!back && pitch >= 1) {
+          const sin = Math.sin(pitch)
+          rays[i].shoots.push({
+            branchIndex: i * (profile.count + 1) + j,
+            front: Math.cos(yaw),
+            x: Math.sin(yaw) * sin,
+            y: Math.cos(pitch),
+            sin,
+            stretch,
+            jitter,
+            level,
+            needles,
+          })
+        }
+        continue
+      }
+      const length = (extent * stretch * spread) / Math.sin(pitch)
+      const origin = y + jitter + stagger * level
       branches.push({ i, yaw, pitch, length, needles: back ? needles * 1.12 : needles, tint, origin })
     }
 
+    if (rays) continue
     // Each whorl has its own stream, and these are its final random draws.
     // Hook-only models can skip the bulb sort and spacing checks entirely.
     if (lights) lightWhorl(branches, start, bulbs, rand, i)
@@ -138,8 +174,39 @@ export function growth({ seed = 1, species, height, color, secondary }, { lights
       tint,
     })
   }
+  if (rays) return { profile, form }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
   return { branches, bulbs, profile, height, seed, species }
+}
+
+// Bound the template to one tree. Switching owners cannot retain geometry
+// for every seed, and the saved-height cache holds only matching candidates.
+let template
+export function visitPastBranches({ seed = 1, species, height }, visit) {
+  if (!template || template.seed !== seed || template.species !== species) {
+    const rays = []
+    const { profile, form } = build({ seed, species }, false, rays)
+    template = { seed, species, rays, profile, form }
+  }
+  const { rays, profile, form } = template
+  const levels = continuousTiers(height)
+  const maturity = 1 - initial / clampedHeight(height)
+  const stagger = Math.max(0, 65 / (levels - 1) - 3.5)
+  for (let i = 0; i < Math.floor(levels); i++) {
+    const { vigor, tangent, shoots } = rays[i]
+    const age = 1 - i / (levels - 1)
+    const extent = extentAt(form, fullnessAt(age, form), vigor, profile, maturity)
+    const y = 81 - 65 * age + extent * tangent * 0.74
+    for (const ray of shoots) {
+      const length = (extent * ray.stretch) / ray.sin
+      const origin = y + ray.jitter + stagger * ray.level
+      // Preserve the projection's order of operations, including the
+      // needle extension. Reassociating these terms changes rounding.
+      const d = length * (1 + (0.5 * ray.needles) / length)
+      const base = 1 - origin / 100
+      visit(ray, base, 0.5 + (ray.x * d) / 80 - 0.5, 1 - (origin + ray.y * d) / 100 - base)
+    }
+  }
 }
 
 // Interpolate lengths and attachment heights only. Immutable yaw, pitch and

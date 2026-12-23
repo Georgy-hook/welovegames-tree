@@ -165,7 +165,7 @@ test('The flamingo banks without a head snap when its target passes underneath',
   }
 })
 
-const cruisePaths = ['/parade/fallback/Cruise-v3/0.webp', '/parade/fallback/Cruise-v3/1.webp']
+const cruisePaths = ['/parade/fallback/Cruise-v3/0.webp?v=2', '/parade/fallback/Cruise-v3/1.webp?v=2']
 const birdPlayer = () =>
   flamingoFrames(async (urls) => {
     assert.deepEqual(urls, cruisePaths)

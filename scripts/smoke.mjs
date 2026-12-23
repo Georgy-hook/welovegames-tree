@@ -1,10 +1,9 @@
 import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
-import { mkdir } from 'node:fs/promises'
 
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
-await mkdir('work/e2e', { recursive: true })
+const capture = process.argv.includes('--capture')
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r))
 const url = 'http://127.0.0.1:' + app.server.address().port
 const browser = await launchGraphics()
@@ -13,7 +12,7 @@ const hit = (p, name) => p.getByRole('button', { name, exact: true }).click()
 const click = (p, css) => p.locator(css).first().click()
 const shot = async (p, id) => {
   await p.waitForTimeout(330)
-  await p.screenshot({ path: 'work/e2e/' + id + '.png' })
+  if (capture || id.startsWith('error')) await p.screenshot({ path: 'work/e2e/' + id + '.png' })
 }
 const close = (p) => p.keyboard.press('Escape')
 try {

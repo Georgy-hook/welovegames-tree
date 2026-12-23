@@ -70,15 +70,17 @@ export function createGeorgyPose(body, side) {
     const float = Math.sin(seconds * 2.35 + 0.63)
     // On the second reply, follow the heart a little further and
     // accompany the smaller nod with a short lift of the glass.
-    const reply = nod
-      ? ease((seconds - 3) / 0.55) * ease((t - 0.025) / 0.425) * ease((1.18 - t) / 0.51)
-      : 0
+    // Let the shoulder lead across the clip rewind at 3.56 s. Using the
+    // scene clock also avoids dropping the arm on a seek across that beat.
+    const reply = nod ? ease((seconds - 3.43) / 0.88) * ease((5.52 - seconds) / 0.94) : 0
     // The elbow starts the salute. The forearm opens a fraction later
     // and the fingers keep their hold as the elbow comes back down.
-    const salute = nod
-      ? ease((seconds - 3) / 0.55) * ease((t - 0.11) / 0.41) * ease((1.2 - t) / 0.46)
-      : 0
-    ribs.position.z = 0.62 * inhale + 0.72 * raise - 0.36 * bow
+    const salute = nod ? ease((seconds - 3.61) / 0.82) * ease((5.64 - seconds) / 0.91) : 0
+    // Gather the arm before extending it. The elbow settles first while
+    // the glass continues a short arc towards the viewer.
+    const gather = toast ? ease((t - 0.08) / 0.32) * ease((0.93 - t) / 0.53) : 0
+    const settle = toast ? ease((t - 1.06) / 0.49) * ease((2.12 - t) / 0.57) : 0
+    ribs.position.z = 0.62 * inhale + 0.72 * raise - 0.36 * bow - 0.31 * gather
 
     // Open the elbow away from the ribs, leading the forearm on the
     // lift. At extension soften the elbow and bring the wrist up last.
@@ -89,21 +91,21 @@ export function createGeorgyPose(body, side) {
       chest,
       -0.052 * float + 0.42 * pitch - 0.085 * raise + 0.091 * reply,
       -0.08 * yaw,
-      0.072 + 0.053 * raise - 0.56 * roll + 0.107 * reply + 0.23 * Math.abs(yaw),
+      0.072 + 0.053 * raise - 0.56 * roll + 0.107 * salute + 0.23 * Math.sqrt(yaw * yaw + 0.0016),
     )
     basis.copy(hip.quaternion)
     previous.identity()
     joint(
       upper,
       chest,
-      0.065 * raise - 0.643 * reply + 0.033 * float - 0.38 * pitch,
+      0.065 * raise + 0.09 * gather - 0.074 * settle - 0.643 * reply + 0.033 * float - 0.38 * pitch,
       -0.127 - 0.06 * raise - 0.25 * yaw - 0.293 * reply,
       -0.16 + 0.12 * raise - 0.22 * roll,
     )
     joint(
       forearm,
       shoulder,
-      -0.07 * reach - 0.045 * reply + 0.042 * bow + 0.029 * inhale - 0.55 * pitch,
+      -0.07 * reach + 0.05 * gather - 0.045 * reply + 0.042 * bow + 0.029 * inhale - 0.55 * pitch,
       -0.025 - 0.056 * turnBack - 0.32 * yaw - 0.204 * salute,
       -0.089 + 0.106 * reach - 0.5 * roll + 0.15 * salute,
     )
@@ -123,43 +125,47 @@ export function createGeorgyPose(body, side) {
     // Pivot inside the collar. The animated GLB node is near the ears,
     // so using that origin would send the base of the neck through the hood.
     neck.set(0, -12.5, -1.3).applyQuaternion(skull.quaternion).add(skull.position)
-    head(basis, ribs.position.z, neck)
     // The collar pivot shifts the eye origin as the head turns. Keep
     // the same target in world space for the residual pupil adjustment.
-    const tracking = toast || focus
-    if (tracking) skull.getWorldPosition(origin)
-    let weight = focus?.weight ?? 0
-    if (toast) {
-      // Check the rim just before lifting the glass, then toast the viewer.
-      // The glass is in hand space, so follow its actual tilt and reach.
-      weight = ease((seconds - 0.77) / 0.57) * ease((1.27 - t) / 0.58)
-      glass.localToWorld(line.ray.set(0, 16.41, 0))
-      line.ray.sub(origin)
-      line.ray.y -= 3.95
-    } else if (focus) line.screen(focus, look ? 0.53 : 0.43)
-    // The eyes move first and continue to hold the target as the neck
-    // starts to release. Limit the correction relative to the keyed nod.
-    line.angles()
-    const follow = weight * weight
-    // Fly in towards the tree and climb back out on the same side.
-    // The cloud coasts during the greeting. Let a visible target take
-    // priority over the course, including during the final bank.
+    const weight = toast ? ease((seconds - 0.81) / 0.68) * ease((1.27 - t) / 0.58) : (focus?.weight ?? 0)
+    if (weight > 0) {
+      head(basis, ribs.position.z, neck)
+      skull.getWorldPosition(origin)
+      if (toast) {
+        // Check the rim just before lifting the glass, then toast the viewer.
+        // The glass is in hand space, so follow its actual tilt and reach.
+        glass.localToWorld(line.ray.set(0, 16.41, 0))
+        line.ray.sub(origin)
+        line.ray.y -= 3.95
+      } else line.screen(focus, look ? 0.53 : 0.43)
+      line.angles()
+    }
+    // Finish turning in before the comet crosses the edge. On departure
+    // let the last heart start fading before turning towards the exit.
     const progress = seconds / flightDuration(clip)
-    const incoming = ease((0.225 - progress) / 0.115)
-    const outgoing = ease((progress - 0.736) / 0.132)
+    const incoming = look ? ease((0.19 - progress) / 0.11) : ease((0.21 - progress) / 0.125)
+    const outgoing = nod ? ease((progress - 0.8) / 0.111) : ease((progress - 0.75) / 0.132)
     const course = (0.72 * incoming - 0.47 * outgoing) * (1 - weight)
-    const tilt = limitTurn(line.pitch, 0.34) * follow - 0.105 * Math.abs(course)
-    const swivel = limitTurn(line.yaw, nod ? 0.69 : 0.38) * follow + course
-    basis.multiply(skull.quaternion).multiply(turn(tilt, swivel, 0))
-    basis.multiply(previous.copy(skull.quaternion).invert())
+    const tilt = (weight ? limitTurn(line.pitch, 0.34) * weight : 0) - 0.105 * Math.abs(course)
+    const swivel = (weight ? limitTurn(line.yaw, nod ? 0.69 : 0.38) * weight : 0) + course
+    if (weight || course) {
+      basis.multiply(skull.quaternion).multiply(turn(tilt, swivel, 0))
+      basis.multiply(previous.copy(skull.quaternion).invert())
+    }
     head(basis, ribs.position.z, neck)
-    const lead = ease(1.48 * weight)
-    const toChat = 1 - lead
-    if (tracking) line.ray.add(origin).sub(skull.getWorldPosition(origin))
-    line.angles()
-    const eyePitch = limitTurn(line.pitch, 0.24) * lead + 0.05 * bow * toChat
-    const eyeYaw = limitTurn(line.yaw, 0.29) * lead + (0.062 * reach + 0.24 * course) * toChat
-    for (const eye of eyes) eye(turn(eyePitch, eyeYaw, 0))
+    // Keep eye contact through the small head dip at full extension.
+    // The eyes pick up moving targets first and release after the neck.
+    let eyePitch = 0.05 * bow - 0.113 * reach
+    let eyeYaw = 0.035 * reach + 0.24 * course
+    if (weight > 0) {
+      line.ray.add(origin).sub(skull.getWorldPosition(origin))
+      line.angles()
+      const lead = weight * (2 - weight)
+      eyePitch += (limitTurn(line.pitch, 0.24) - eyePitch) * lead
+      eyeYaw += (limitTurn(line.yaw, 0.29) - eyeYaw) * lead
+    }
+    turn(eyePitch, eyeYaw, 0)
+    for (const eye of eyes) eye(rotation)
     tassel(
       turn(-0.12 * float - 0.2 * pitch, 0, 0.13 * Math.sin(seconds * 2.35) - 0.42 * roll + 0.15 * bow),
     )

@@ -82,13 +82,47 @@ const Garland = React.memo(function Garland({ bulbs }) {
     <i
       className="winter-bulb"
       key={branch ?? i}
-      style={{ left: x + '%', top: y + '%', width: size + '%' }}
+      data-x={x}
+      data-y={y}
+      style={{ translate: x + 'cqw ' + y * 1.25 + 'cqw', width: size + '%' }}
     />
   ))
 })
 
-function Tree({
-  tree: { seed, height, color, secondary, species },
+function Tree(props) {
+  const { decorations } = props
+  const community = decorations?.treeKey === 'world'
+  // Never transfer a live WebGL canvas while people join or leave. Doing so
+  // would unmount the visible tree and throw away an in-flight hook refit.
+  // Choose once per visit, including when a full room has just gone quiet.
+  const [visit, setVisit] = useState(null)
+  const mode = visit ?? (decorations?.crowded ? 'worker' : 'local')
+  if (community && !visit) setVisit(mode)
+  else if (!community && visit) setVisit(null)
+  const offscreen =
+    community &&
+    mode === 'worker' &&
+    !!globalThis.WebGL2RenderingContext &&
+    globalThis.wlgSurface !== null &&
+    !!globalThis.Worker &&
+    !!globalThis.createImageBitmap &&
+    !!globalThis.OffscreenCanvas &&
+    !!globalThis.HTMLCanvasElement?.prototype.transferControlToOffscreen
+  return (
+    <TreeView
+      key={offscreen ? 'worker' : 'local'}
+      {...props}
+      threaded={offscreen}
+      retryLocal={() => setVisit('local')}
+    />
+  )
+}
+
+function TreeView({
+  threaded,
+  retryLocal,
+  upcoming,
+  tree: { seed, height, color, secondary, species, items },
   day,
   model: supplied,
   snow = 0.62,
@@ -138,13 +172,13 @@ function Tree({
     const node = canvas.current
     let context
     try {
-      context = node.getContext('webgl2', webglOptions)
+      if (!threaded) context = node.getContext('webgl2', webglOptions)
     } catch {
       // A restricted browser may throw instead of returning null.
       setView(null)
       return
     }
-    if (!context) {
+    if (!threaded && !context) {
       setView(null)
       return
     }
@@ -157,7 +191,7 @@ function Tree({
       const options = { as: 'fetch', crossOrigin: 'anonymous', fetchPriority: 'high' }
       preload('/tree/' + library + '.glb', options)
       preload('/tree/top-community.glb', options)
-      for (const url of new Set(decorations.items.map(({ entry }) => motif(entry)))) {
+      for (const url of upcoming ?? new Set(decorations.items.map(({ entry }) => motif(entry)))) {
         if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
       }
       preload('/tree/presents.glb', options)
@@ -167,6 +201,11 @@ function Tree({
     const lost = (reason) => {
       if (!disposed) {
         clearTimeout(fallbackTimer)
+        if (threaded) {
+          onSurface?.(null)
+          retryLocal()
+          return
+        }
         setFailure({
           model: currentModel.current,
           network: reason === 'network' && !context.isContextLost(),
@@ -185,23 +224,27 @@ function Tree({
     }
     loadRenderer()
       .then(
-        ({ createView }) => {
+        ({ createView, createWorkerView }) => {
           if (!disposed) {
-            active = createView(
-              node,
-              context,
-              lost,
-              () => {
-                clearTimeout(fallbackTimer)
-                setFailure(null)
-                setReady(true)
-              },
-              onSurface,
-              setPresents,
-              (failed) => {
-                if (failed === currentModel.current) lost()
-              },
-            )
+            const ready = () => {
+              clearTimeout(fallbackTimer)
+              setFailure(null)
+              setReady(true)
+            }
+            active = threaded
+              ? createWorkerView(
+                  node,
+                  lost,
+                  ready,
+                  (sample) => {
+                    if (sample) React.startTransition(() => onSurface?.(sample))
+                    else onSurface?.(null)
+                  },
+                  setPresents,
+                )
+              : createView(node, context, lost, ready, onSurface, setPresents, (failed) => {
+                  if (failed === currentModel.current) lost()
+                })
             setView(active)
           }
         },
@@ -214,25 +257,28 @@ function Tree({
       disposed = true
       node.removeEventListener('webglcontextlost', lost)
       active?.dispose()
-      if (!active && !node.isConnected && !context.isContextLost())
+      if (context && !active && !node.isConnected && !context.isContextLost())
         context.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }, [fallbackOnly])
   // Submit the new ornaments before the owner switch draws its first frame.
   // Both layers must match the committed buttons before the browser paints.
   useLayoutEffect(() => {
-    if (view && decorations?.crowded) {
+    if (view && upcoming) {
       // A new mass gift can arrive well after boot. Start the print with
       // the glass, instead of waiting for the GLB to finish parsing.
-      for (const url of new Set(decorations.items.map(({ entry }) => motif(entry)))) {
+      for (const url of upcoming) {
         if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
       }
     }
+  }, [upcoming, view])
+  useLayoutEffect(() => {
     view?.decorate(decorations)
   }, [decorations, view])
+  const copies = threaded ? items : null
   useLayoutEffect(() => {
-    view?.render(model.seed ?? seed, model, day, snow)
-  }, [seed, model, day, view, snow])
+    view?.render(model.seed ?? seed, model, day, snow, color, secondary, copies)
+  }, [seed, model, day, view, snow, color, secondary, copies])
   const revealed = ready || (view === null && fallbackReady)
   useEffect(() => {
     // Let the garland follow the same wave, after React has mounted its bulbs.
@@ -271,6 +317,8 @@ export default React.memo(
   Tree,
   (previous, next) =>
     previous.model === next.model &&
+    previous.upcoming === next.upcoming &&
+    (next.decorations?.treeKey !== 'world' || previous.tree.items === next.tree.items) &&
     previous.decorations === next.decorations &&
     previous.snow === next.snow &&
     previous.day === next.day &&

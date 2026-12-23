@@ -4,7 +4,7 @@ import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
 import { art } from '../session'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
-import { Topper, useCanopy } from './Canopy'
+import { Topper, useCanopy, useSurface } from './Canopy'
 import { Bauble } from './Bauble'
 import { growth } from './growth'
 import { arrange } from './layout'
@@ -55,7 +55,8 @@ export default function TreeInfo({ ctx }) {
         : tree.items
     return arrange(items, shown, null, model)
   }, [tree.items, shown, model, preview, space.count, capacity])
-  const { surface, capture, mounted } = useCanopy(model, positions, diameter)
+  const { surface, capture } = useSurface(model)
+  const { mounted } = useCanopy(surface, positions, diameter)
   const topper = ctx.shared && !ctx.guest ? 'community' : tree.topper || 'gold'
   const decorations = useMemo(
     () => ({

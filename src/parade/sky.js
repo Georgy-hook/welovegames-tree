@@ -328,6 +328,10 @@ function flight(s) {
   sleigh(s, at(t), height(t) - 0.014 * width * recoil, width, bank(t) + 1.7 * recoil, gaze)
 }
 
+// Use scene time for follow-through so a dropped frame or a seek cannot
+// change the pose. The feet lag the body by just over a tenth of a second.
+const legDelayMs = 115
+
 function dive(s, width, h) {
   const { p, w, time, size } = s
   const run = w + 1.12 * width
@@ -340,7 +344,10 @@ function dive(s, width, h) {
   const bottom = 0.213 * h + depth
   const x = p * run - 0.56 * width
   const y = 0.213 * h + dip
-  const roll = 0.68 * Math.tanh((2 * delta * dip) / (0.128 ** 2 * run))
+  const bank = (u, height) => 0.68 * Math.tanh((2 * u * height) / (0.128 ** 2 * run))
+  const roll = bank(delta, dip)
+  const behind = delta - legDelayMs / s.duration
+  const trail = bank(behind, depth * hill(behind / 0.128)) - roll
   const heart = Math.min(size * 0.31, width * 0.34)
   const elapsed = (delta * s.duration) / 1000
   const fallingX = (t) => hook - 0.32 * size * t
@@ -352,9 +359,10 @@ function dive(s, width, h) {
     0.76 * Math.sin(9 * elapsed) * Math.exp(-1.6 * Math.abs(elapsed)) * lock + 0.11 * Math.sin(7 * time)
   const predict = Math.min(elapsed + 0.12, 0)
   const inspect = ease((elapsed + 0.045) / 0.22)
-  const watch = ease((elapsed + 1.53) / 0.49) * ease((1 - elapsed) / 0.56)
+  const watch = ease((elapsed + 1.67) / 0.63) * ease((1.12 - elapsed) / 0.82)
   const ahead = depth * hill((delta + (0.92 * width) / run) / 0.128)
   const focus = {
+    trail,
     x: mix(
       0.92,
       mix((fallingX(predict) - x) / width, 0.43 - (0.41 * heart * Math.sin(swing)) / width, inspect),
@@ -419,27 +427,19 @@ function bird(s) {
     const hello = p < 0.49 ? Math.max(0.28, arrival + 0.1) : Math.min(0.7, departure - 0.078)
     const riderX = x - gap - 0.16 * train
     const glance = ease(1 - Math.abs(p - hello - 0.012) / 0.112)
+    const bank = (phase) => -Math.atan((tau * 1.29 * waveHeight * Math.cos(phase)) / w)
+    const roll = bank(turn)
     // The scout answers the driver, then leads again. Both coordinates
     // are in unmirrored stage space, measured from the bird in wingspans.
     const focus = {
       lookBack: glance,
+      trail: bank(wave(pass(p - legDelayMs / s.duration) * run - 0.56 * scout)) - roll,
       x: mix(0.92, (riderX - x) / scout, glance),
       y: (mix(height(x + 0.92 * scout), seat - 0.11 * train, glance) - y) / scout,
       weight: 1,
     }
     sleigh(s, x - gap, seat, train, 8 * Math.cos(follow) - 2, greeting(s, hello) ? salute : forward)
-    s.model(
-      x,
-      y,
-      scout,
-      time,
-      0.24 * Math.sin(turn),
-      0.18 * Math.sin(turn),
-      -0.24 * Math.cos(turn),
-      1,
-      0,
-      focus,
-    )
+    s.model(x, y, scout, time, 0.24 * Math.sin(turn), 0.18 * Math.sin(turn), roll, 1, 0, focus)
     s.cue('wave', 0.44)
     return
   }
@@ -448,7 +448,12 @@ function bird(s) {
   const bank = Math.sin(turn)
   const span = width * (0.76 + 0.24 * arc(p))
   const amplitude = Math.min(0.11 * h, 0.093 * w)
-  const ahead = turn + (tau * 1.48 * 0.92 * span) / (w + 1.12 * width)
+  // Match the projected slope even when a short screen flattens the wave.
+  const frequency = (tau * 1.48) / (w + 1.12 * width)
+  const ahead = turn + frequency * 0.92 * span
+  const incline = (phase) => -Math.atan(amplitude * frequency * Math.cos(phase))
+  const roll = incline(turn)
+  const trail = incline(tau * (1.48 * pass(p - legDelayMs / s.duration) - 0.16)) - roll
   s.model(
     mix(-0.56 * width, w + 0.56 * width, u),
     0.27 * h + amplitude * bank,
@@ -456,10 +461,10 @@ function bird(s) {
     time,
     0.42 * bank,
     0.25 * Math.cos(turn),
-    -0.34 * Math.cos(turn),
+    roll,
     1,
     0,
-    { x: 0.92, y: (amplitude * (Math.sin(ahead) - bank)) / span, weight: 1 },
+    { x: 0.92, y: (amplitude * (Math.sin(ahead) - bank)) / span, trail, weight: 1 },
   )
   s.cue('wave', 0.46)
 }

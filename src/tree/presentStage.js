@@ -46,7 +46,8 @@ export function seatTrunk(tree) {
   }
 }
 
-export function createPresentStage(scene, plant, schedule, onReady) {
+export function createPresentStage(scene, plant, schedule, onReady, host) {
+  const animateHere = host?.animate ?? motionAllowed
   const group = new Group()
   group.rotation.x = pitch
   group.position.y = snowLine
@@ -71,8 +72,8 @@ export function createPresentStage(scene, plant, schedule, onReady) {
     })
 
   function release() {
-    for (const { gift, button } of row) {
-      button?.removeAttribute('data-rocking')
+    for (const { gift, stopRock } of row) {
+      stopRock?.()
       gift.removeFromParent()
       for (const mesh of gift.children) {
         mesh.geometry.dispose()
@@ -83,13 +84,17 @@ export function createPresentStage(scene, plant, schedule, onReady) {
     row = []
   }
 
-  function rock(event) {
-    const item = row[event.detail.index]
-    if (!item || !motionAllowed()) return
-    item.button = event.target
-    item.button.dataset.rocking = ''
-    item.rock.tap(performance.now(), event.detail.direction)
+  function tap({ index, direction }, button) {
+    const item = row[index]
+    if (!item || !animateHere()) return
+    if (button) button.dataset.rocking = ''
+    item.stopRock = button ? () => button.removeAttribute('data-rocking') : () => host.releaseGift(index)
+    item.rock.tap(performance.now(), direction)
     schedule()
+  }
+
+  function rock(event) {
+    tap(event.detail, event.target)
   }
 
   function reset() {
@@ -123,7 +128,7 @@ export function createPresentStage(scene, plant, schedule, onReady) {
         return false
       }
     }
-    const animate = motionAllowed()
+    const animate = animateHere()
     let moving = false,
       energy = 0
     for (const [i, item] of row.entries()) {
@@ -133,9 +138,9 @@ export function createPresentStage(scene, plant, schedule, onReady) {
       if (daylight !== day) presentLight(gift, day)
       if (!animate) rock.reset()
       const pose = rock.sample(now, yaw, dims.depth / 0.95, shape === 'Round')
-      if (!pose.active && item.button) {
-        item.button.removeAttribute('data-rocking')
-        item.button = null
+      if (!pose.active && item.stopRock) {
+        item.stopRock()
+        item.stopRock = null
       }
       moving ||= pose.active
       energy = Math.max(energy, Math.abs(pose.angle))
@@ -159,6 +164,7 @@ export function createPresentStage(scene, plant, schedule, onReady) {
     group,
     update,
     reset,
+    tap,
     dispose() {
       disposed = true
       plant?.removeEventListener('fir-present', rock)

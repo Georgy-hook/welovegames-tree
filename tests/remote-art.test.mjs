@@ -166,3 +166,72 @@ test('A print decoded before delivery of the load event needs no timeout fallbac
   assert.equal(image.src, 'loaded')
   image.finish()
 })
+
+test('a responsive queue gives a large animated face time to finish without a second request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const queue = remoteQueue(2)
+  const [big, small, next, tail] = Array.from({ length: 4 }, () => new Photo())
+  const expired = []
+  const url = '/animated/home.webp?v=14'
+  queue.load(big, url, () => expired.push('large'))
+  queue.load(small, 'small')
+  queue.load(next, 'next')
+  queue.load(tail, 'tail')
+  await Promise.resolve()
+  small.finish()
+  await Promise.resolve()
+  next.finish()
+  await Promise.resolve()
+  tail.finish()
+  t.mock.timers.tick(13000)
+  assert.equal(big.src, url)
+  big.finish()
+  t.mock.timers.tick(26000)
+  assert.deepEqual(expired, [])
+})
+
+test('an image with a partially decoded body can use one extra interval, then releases the next slot', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const queue = remoteQueue(1)
+  const slow = new Photo(),
+    next = new Photo()
+  let expired = 0
+  queue.load(slow, 'slow', () => expired++)
+  queue.load(next, 'next')
+  await Promise.resolve()
+  slow.naturalWidth = 112
+  t.mock.timers.tick(12000)
+  assert.equal(expired, 0)
+  t.mock.timers.tick(11999)
+  await Promise.resolve()
+  assert.equal(expired, 0)
+  assert.equal(next.src, undefined)
+  t.mock.timers.tick(1)
+  await Promise.resolve()
+  assert.equal(expired, 1)
+  assert.equal(next.src, 'next')
+  next.finish()
+})
+
+test('cancelled faces cannot hold an extended slot and a wholly silent queue still expires at 12 s', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const queue = remoteQueue(1)
+  const slow = new Photo(),
+    stuck = new Photo(),
+    ready = new Photo()
+  const expired = []
+  const leave = queue.load(slow, '/animated/slow', () => expired.push('slow'))
+  queue.load(stuck, '/animated/stuck', () => expired.push('stuck'))
+  queue.load(ready, 'ready')
+  await Promise.resolve()
+  slow.naturalWidth = 28
+  t.mock.timers.tick(12001)
+  leave()
+  await Promise.resolve()
+  assert.equal(stuck.src, '/animated/stuck')
+  t.mock.timers.tick(12000)
+  await Promise.resolve()
+  assert.deepEqual(expired, ['stuck'])
+  assert.equal(ready.src, 'ready')
+  ready.finish()
+})

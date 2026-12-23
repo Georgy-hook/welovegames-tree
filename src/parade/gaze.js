@@ -46,6 +46,8 @@ export function createFlamingoGaze(body, side) {
   const head = body.getObjectByName('Aviator')
   const atNeck = pivot(neck)
   const atHead = pivot(head)
+  const nearLeg = pivot(body.getObjectByName('Runner1'))
+  const farLeg = pivot(body.getObjectByName('Runner-1'))
   const axis = new Vector3()
   const forward = new Vector3()
   const origin = new Vector3()
@@ -59,6 +61,11 @@ export function createFlamingoGaze(body, side) {
     apply(rotation.setFromAxisAngle(axis, yaw).multiply(nod))
   }
   return (focus) => {
+    // Both feet follow the previous incline about their own hip joints.
+    // Keep the separation and independent swings keyed into Cruise.
+    rotation.setFromAxisAngle(axis.set(0, 0, 1), focus?.trail ?? 0)
+    nearLeg(rotation)
+    farLeg(rotation)
     atNeck(rotation.identity())
     atHead(rotation)
     if (!focus?.weight) return

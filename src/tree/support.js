@@ -15,6 +15,7 @@ export function depthAt(map, x, y) {
 // sturdy cluster around the leader, including the part inside the socket.
 export function leader(map) {
   if (!map) return { x: 0.5, y: 0.127 }
+  if (map.leader) return map.leader
   const mid = map.width / 2
   for (let y = 24; y < 83; y++) {
     let count = 0,
@@ -63,6 +64,17 @@ export function hookPixel(map, point, diameter) {
 
 // 0, -1, 1, -2, 2, ...
 const offset = (i) => (i % 2 ? -(i + 1) / 2 : i / 2)
+
+// Resolve the hooks in the same order on both render paths. Later toys
+// see the corrected positions of earlier ones, just as on the server.
+export function seatOnNeedles(surface, positions, diameter) {
+  if (!surface) return positions
+  const occupied = positions.map((row) => row.point)
+  return positions.map(({ item, point }, i) => {
+    occupied[i] = attach(surface, point, diameter, occupied)
+    return { item, point: occupied[i] }
+  })
+}
 
 // Keep saved branches and multiplayer coordinates stable. Only bridge gaps
 // between theoretical perches and real needles, and never move onto a neighbour.

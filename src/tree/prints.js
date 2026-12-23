@@ -1,12 +1,20 @@
-import { DynamicDrawUsage, InstancedMesh, InstancedBufferAttribute, MathUtils } from 'three'
+import {
+  BatchedMesh,
+  DynamicDrawUsage,
+  InstancedMesh,
+  InstancedBufferAttribute,
+  MathUtils,
+  Matrix4,
+  Sphere,
+} from 'three'
 
 const slots = 8
 // Small sets already share one material between shapes. Keep that fast path.
 const minimum = 7
 const branches = Array.from({ length: slots }, (_, i) => {
   const condition = i === slots - 1 ? '' : 'if(slot==' + i + ') '
-  return condition + 'return textureGrad(art[' + i + '],uv,dx,dy);'
-}).join('\n')
+  return condition + 'ink = textureGrad(art[' + i + '],uv,dx,dy);'
+}).join('\nelse ')
 
 // Retain the exact source samplers (including mipmaps and anisotropy). WebGL2
 // requires constant sampler indices, and derivatives before divergent flow.
@@ -25,7 +33,9 @@ export function printBatch(base) {
       flat in int slot;
       vec4 inkAt(vec2 uv) {
         vec2 dx = dFdx(uv), dy = dFdy(uv);
+        vec4 ink = vec4(0.0);
         ${branches}
+        return ink;
       }
       ` +
       shader.fragmentShader
@@ -48,11 +58,105 @@ export function uploadMatrices(mesh, first, end) {
   attr.needsUpdate = true
 }
 
-// Only pool decals clipped from exactly the same geometry. Most small
-// collections get the ordinary single-map shader and share materials.
-export function createPrints(group, multiMap = true) {
+// Small sets often reuse the same catalogue across many shapes. Keep
+// samplers bound while changing geometry. Extra prints on an unrelated
+// shape must not disband compatible patches on the rest of the tree.
+function sharedPalette(patches) {
+  const members = new Set()
+  const sources = new Set()
+  for (const prints of patches.values()) {
+    if (prints.size < 4 || prints.size > slots) continue
+    let size = sources.size
+    for (const ink of prints.keys()) if (!sources.has(ink)) size++
+    if (size > slots) continue
+    members.add(prints)
+    for (const ink of prints.keys()) sources.add(ink)
+  }
+  if (members.size < 2) return
+  // Slot numbers survive toy reordering, including a different first shape.
+  const ordered = [...sources].sort((a, b) => a.id - b.id)
+  return { members, ordered }
+}
+
+// During a refit, separate transparent InstancedMeshes of the same ink
+// would be drawn back to front, then in creation order. The tree camera
+// looks down -Z. Match Three's cached bounding spheres, including the
+// Float32 matrices and replacement of a mesh when its capacity is exceeded.
+const matrix = new Matrix4()
+const rounded = new Float32Array(16)
+const bounds = new Sphere()
+const instance = new Sphere()
+
+function orderRefit(pool, pieces) {
+  const ranks = (pool.ranks ??= new Map())
+  for (const [geometry, copies] of pieces) {
+    if (ranks.get(geometry)?.capacity >= copies.length) continue
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+    bounds.makeEmpty()
+    for (const pose of copies) {
+      rounded.set(pose.matrix.elements)
+      instance.copy(geometry.boundingSphere).applyMatrix4(matrix.fromArray(rounded))
+      bounds.union(instance)
+    }
+    ranks.set(geometry, {
+      z: bounds.center.z,
+      capacity: MathUtils.ceilPowerOfTwo(copies.length),
+      sequence: pool.sequence++,
+    })
+  }
+  if (ranks.size !== pieces.length) {
+    for (const key of ranks.keys()) if (!pieces.some(([geometry]) => geometry === key)) ranks.delete(key)
+  }
+  pieces.sort(([a], [b]) => {
+    const first = ranks.get(a)
+    const second = ranks.get(b)
+    return first.z - second.z || first.sequence - second.sequence
+  })
+}
+
+// Different aspect ratios clip the same shape to different triangles.
+// Group those exact patches by ink when multiple draws can be submitted
+// together. Keep the original material, order, UVs and per-toy matrices.
+function packShapes(group, prior, material, pieces, refitting) {
+  let pool = prior.get(material)
+  const count = pieces.reduce((n, [, copies]) => n + copies.length, 0)
+  if (!pool || count > pool.mesh.maxInstanceCount || pieces.some(([g]) => !pool.ids.has(g))) {
+    pool?.mesh.removeFromParent()
+    pool?.mesh.dispose()
+    const vertices = pieces.reduce((n, [g]) => n + g.attributes.position.count, 0)
+    const capacity = MathUtils.ceilPowerOfTwo(Math.max(32, count))
+    const mesh = new BatchedMesh(capacity, vertices, 0, material)
+    mesh.perObjectFrustumCulled = mesh.sortObjects = mesh.frustumCulled = false
+    mesh.renderOrder = material.id + 2
+    const ids = new Map()
+    for (const [geometry] of pieces) ids.set(geometry, mesh.addGeometry(geometry))
+    group.add(mesh)
+    pool = { mesh, ids, toys: [], ranks: pool?.ranks, sequence: pool?.sequence ?? 0 }
+    prior.set(material, pool)
+  }
+  if (refitting) orderRefit(pool, pieces)
+  else pool.ranks = null
+  const { mesh, ids, toys } = pool
+  let i = 0
+  for (const [geometry, copies] of pieces) {
+    const id = ids.get(geometry)
+    for (const pose of copies) {
+      if (i >= toys.length) mesh.addInstance(id)
+      else if (mesh.getGeometryIdAt(i) !== id) mesh.setGeometryIdAt(i, id)
+      if (toys[i] !== pose) mesh.setMatrixAt(i, pose.matrix)
+      toys[i++] = pose
+    }
+  }
+  for (let j = toys.length - 1; j >= i; j--) mesh.deleteInstance(j)
+  toys.length = i
+}
+
+export function createPrints(group, multiMap = true, renderer, project = showPrint) {
+  const shapePools = new Map()
+  const multiDraw = multiMap && renderer?.extensions?.has('WEBGL_multi_draw')
   const pools = new Map()
   let deferred = false
+  let common
 
   function remove(pool) {
     pool.mesh?.removeFromParent()
@@ -60,7 +164,7 @@ export function createPrints(group, multiMap = true) {
   }
   function release(pool) {
     remove(pool)
-    if (pool.maps) pool.material.dispose()
+    if (pool.maps && !pool.shared) pool.material.dispose()
   }
   function bind(toys) {
     // Keep material order across shapes during a refit, when two decals
@@ -68,13 +172,17 @@ export function createPrints(group, multiMap = true) {
     const mounts = []
     let eligible = false
     let crossing = false
+    let spatial = true
     const patches = new Map()
     for (const pool of pools.values()) pool.count = 0
     for (const toy of toys) {
       const pose = toy.decal.object
-      toy.node.toggleAttribute('data-projected', pose.visible)
+      project(toy.node, pose.visible)
       if (!pose.visible) continue
-      if (toy.from) crossing = true
+      if (toy.from) {
+        crossing = true
+        spatial &&= Number.isFinite(toy.from.z) && Number.isFinite(toy.mount?.z)
+      }
       if (multiMap && toy.mount) mounts.push(toy.mount)
       for (const { geometry, material } of pose.children) {
         let prints = patches.get(geometry)
@@ -85,6 +193,20 @@ export function createPrints(group, multiMap = true) {
         if (multiMap && prints.size >= minimum) eligible = true
       }
     }
+    const palette = multiMap && mounts.length >= 24 && patches.size > 1 && sharedPalette(patches)
+    const shapes = new Map()
+    if (multiDraw && mounts.length >= 24 && patches.size >= 3) {
+      for (const [geometry, prints] of patches) {
+        if (prints.size >= minimum || palette?.members?.has(prints)) continue
+        for (const [material, copies] of prints) {
+          let pieces = shapes.get(material)
+          if (!pieces) shapes.set(material, (pieces = []))
+          pieces.push([geometry, copies])
+        }
+      }
+      for (const [material, pieces] of shapes) if (pieces.length < 3) shapes.delete(material)
+    }
+    eligible ||= !!palette || shapes.size > 0
     deferred = eligible && crossing
     if (eligible && !crossing && mounts.length) {
       mounts.sort((a, b) => a.x - b.x)
@@ -98,17 +220,51 @@ export function createPrints(group, multiMap = true) {
         }
       }
     }
+    if (palette && !crossing) {
+      const first = palette.ordered[0]
+      common ??= printBatch(first)
+      common.material.map = first.map
+      common.maps.fill(null)
+      for (const [slot, material] of palette.ordered.entries()) common.maps[slot] = material.map
+    } else if (common) {
+      common.material.dispose()
+      common = null
+    }
+    if (crossing) {
+      // Only retain complete groups. Never mix a new group with
+      // previously sorted individual meshes or legacy flat positions.
+      for (const material of shapes.keys()) {
+        const pool = shapePools.get(material)
+        if (!spatial || !pool || (!deferred && !pool.ranks)) shapes.delete(material)
+      }
+      // A stamp that is also in a multi-map patch would be split into
+      // two render items, defeating the original transparent sort.
+      for (const prints of patches.values()) {
+        if (prints.size >= minimum || palette?.members?.has(prints)) {
+          for (const material of prints.keys()) shapes.delete(material)
+        }
+      }
+    }
+    for (const [material, pool] of shapePools) {
+      if (shapes.has(material)) continue
+      pool.mesh.removeFromParent()
+      pool.mesh.dispose()
+      shapePools.delete(material)
+    }
+    for (const [material, pieces] of shapes) packShapes(group, shapePools, material, pieces, crossing)
     // Sort only when binding, preserving the original drawing order within
     // each patch. Opaque glass provides depth across the different shapes.
     for (const [geometry, prints] of patches) {
-      const batch = eligible && !crossing && prints.size >= minimum
+      const useCommon = common && palette.members.has(prints)
+      const batch = useCommon || (!crossing && prints.size >= minimum && multiMap)
       let i = 0,
         pool
       const ordered = batch ? [...prints].sort(([a], [b]) => a.id - b.id) : prints
       for (const [material, copies] of ordered) {
-        const slot = batch ? i % slots : 0
-        if (!slot) {
-          const key = geometry.id + '/' + (batch ? -1 - i : material.id)
+        if (!batch && shapes.has(material)) continue
+        const slot = useCommon ? palette.ordered.indexOf(material) : batch ? i % slots : 0
+        if (!batch || i % slots === 0) {
+          const key = geometry.id + '/' + (useCommon ? 'common' : batch ? -1 - i : material.id)
           pool = pools.get(key)
           if (!pool) {
             pool = {
@@ -117,17 +273,18 @@ export function createPrints(group, multiMap = true) {
               indices: [],
               count: 0,
               rebindFrom: Infinity,
-              ...(batch ? printBatch(material) : { material }),
+              shared: useCommon,
+              ...(useCommon ? common : batch ? printBatch(material) : { material }),
             }
             pools.set(key, pool)
           }
-          pool.order = material.id + 2
-          if (batch) {
+          pool.order = useCommon ? common.material.id + 2 : material.id + 2
+          if (batch && !useCommon) {
             pool.material.map = material.map
             pool.maps.fill(null)
           }
         }
-        if (batch) pool.maps[slot] = material.map
+        if (batch && !useCommon) pool.maps[slot] = material.map
         for (const pose of copies) {
           const index = pool.count++
           if (pool.toys[index] !== pose || pool.indices[index] !== slot)
@@ -176,6 +333,11 @@ export function createPrints(group, multiMap = true) {
       return deferred
     },
     commit(moved) {
+      for (const { mesh, toys } of shapePools.values()) {
+        for (let i = 0; i < toys.length; i++) {
+          if (!moved || moved.has(toys[i])) mesh.setMatrixAt(i, toys[i].matrix)
+        }
+      }
       for (const pool of pools.values()) {
         const { mesh, toys, rebindFrom } = pool
         let first = toys.length,
@@ -194,6 +356,17 @@ export function createPrints(group, multiMap = true) {
     dispose() {
       for (const pool of pools.values()) release(pool)
       pools.clear()
+      for (const { mesh } of shapePools.values()) {
+        mesh.removeFromParent()
+        mesh.dispose()
+      }
+      shapePools.clear()
+      common?.material.dispose()
+      common = null
     },
   }
+}
+
+function showPrint(node, visible) {
+  node.toggleAttribute('data-projected', visible)
 }

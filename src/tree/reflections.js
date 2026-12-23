@@ -1,9 +1,13 @@
+import { inTreeWorker, treeImage, reflectionOptions } from './treeImages.js'
 import { SRGBColorSpace, Texture } from 'three'
 
 // A planar view of the same village already in the CSS backdrop. Keep only a
 // small bitmap per WebGL view, never an extra full-sized skybox or a live camera.
-export function createReflections(schedule) {
-  const portrait = globalThis.matchMedia?.('(max-aspect-ratio: 2/3)')
+export function createReflections(
+  schedule,
+  portrait = globalThis.matchMedia?.('(max-aspect-ratio: 2/3)'),
+  network = globalThis,
+) {
   const village = { value: null }
   const amount = { value: 0 }
   let source, active, displayed
@@ -20,7 +24,7 @@ export function createReflections(schedule) {
     source = undefined
     schedule()
   }
-  globalThis.addEventListener?.('online', reconnect)
+  network.addEventListener?.('online', reconnect)
   function release() {
     displayed = undefined
     amount.value = 0
@@ -29,30 +33,30 @@ export function createReflections(schedule) {
     village.value = null
   }
   function select(day) {
-    if (!globalThis.createImageBitmap || !globalThis.Image) return
+    if (!inTreeWorker() && (!globalThis.createImageBitmap || !globalThis.Image)) return
     const narrow = portrait?.matches
     const path = '/hud/' + (day ? 'day' : 'night') + (narrow ? '' : '-wide') + '.webp'
     if (source === path) return
     source = path
     // Keep the windows lit until the new panorama is decoded. A quick
     // night → day → night should leave the original GPU texture untouched.
+    active?.cancel?.()
     active = undefined
     if (displayed === path) return
-    active = new Image()
+    active = inTreeWorker() ? treeImage('reflection', path) : new Image()
     return load(active, path, day, narrow)
   }
   async function load(photo, path, day, narrow) {
     try {
-      photo.decoding = 'async'
-      photo.src = path
-      await photo.decode()
-      if (active !== photo) return
-      const bitmap = await createImageBitmap(photo, {
-        resizeWidth: narrow ? 128 : 256,
-        resizeHeight: 160,
-        resizeQuality: 'high',
-        imageOrientation: 'flipY',
-      })
+      let bitmap
+      if (inTreeWorker()) bitmap = await photo.promise
+      else {
+        photo.decoding = 'async'
+        photo.src = path
+        await photo.decode()
+        if (active !== photo) return
+        bitmap = await createImageBitmap(photo, reflectionOptions(narrow))
+      }
       if (active !== photo) return bitmap.close()
       const map = new Texture(bitmap)
       map.colorSpace = SRGBColorSpace
@@ -100,7 +104,8 @@ export function createReflections(schedule) {
     },
     dispose() {
       portrait?.removeEventListener?.('change', reframe)
-      globalThis.removeEventListener?.('online', reconnect)
+      network.removeEventListener?.('online', reconnect)
+      active?.cancel?.()
       source = active = undefined
       release()
     },

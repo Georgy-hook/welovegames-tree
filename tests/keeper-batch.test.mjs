@@ -6,7 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { dressCostume } from '../src/parade/actors.js'
 import { keeperDrawing, mergeKeeperGeometry } from '../src/parade/keeperBatch.js'
-import { createKeeperGaze, createKeeperPose } from '../src/parade/keeperPose.js'
+import { createKeeperGaze, createKeeperPose, keeperMixerClip } from '../src/parade/keeperPose.js'
+import { createKeeperContacts } from '../src/parade/keeperContacts.js'
 import { graphicsStages } from '../src/parade/graphics.js'
 
 const bytes = await readFile(new URL('../public/parade/keeper.glb', import.meta.url))
@@ -30,6 +31,7 @@ function create(canvas) {
   const drawing = keeperDrawing(resource, rig)
   stages.get(canvas).bind(drawing)
   return {
+    rig,
     drawing,
     parts,
     at(clip, time, facing) {
@@ -45,6 +47,33 @@ function create(canvas) {
     },
   }
 }
+
+test('Reduced keeper tracks and fixed local matrices preserve the full take and supports', () => {
+  const full = create({})
+  const fast = create({})
+  const reference = createKeeperContacts(full.rig, 2.07)
+  const contacts = createKeeperContacts(fast.rig, 2.07)
+  assert.ok(fast.parts.some((part) => !part.matrixAutoUpdate))
+  for (const part of full.parts) part.matrixAutoUpdate = true
+  for (const clip of resource.animations) {
+    const original = clip.tracks.slice()
+    const reduced = keeperMixerClip(resource.scene, clip)
+    assert.deepEqual(clip.tracks, original)
+    assert.equal(reduced.duration, clip.duration)
+    assert.ok(reduced.tracks.length < original.length)
+    assert.ok(reduced.tracks.every((track) => original.includes(track)))
+    for (const facing of [1, -1]) {
+      for (const time of [0, 0.41, 0.83, 0.17, 0.41]) {
+        full.at(clip, time * clip.duration, facing)
+        fast.at(reduced, time * clip.duration, facing)
+        assert.deepEqual(contacts(clip.name, facing), reference(clip.name, facing))
+        fast.parts.forEach((part, i) => {
+          assert.ok(part.matrixWorld.equals(full.parts[i].matrixWorld), clip.name + ' ' + part.name)
+        })
+      }
+    }
+  }
+})
 
 test('Keeper batches keep every local vertex, triangle, colour and finish', () => {
   const { drawing, parts } = create({})

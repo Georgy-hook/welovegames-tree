@@ -4,7 +4,8 @@
 export function remoteQueue(slots, spacing = 0) {
   const jobs = new Map()
   const pending = new Set()
-  let running = 0,
+  let completed = 0,
+    running = 0,
     priority = 0,
     scheduled = false,
     cooldown
@@ -25,8 +26,19 @@ export function remoteQueue(slots, spacing = 0) {
       pending.delete(job)
       running++
       job.live = true
-      // An unresponsive origin must not block other images indefinitely.
-      job.timer = setTimeout(() => finish(job, true), 12000)
+      // A large animated WebP can share a narrow link with the initial
+      // scenery for more than 12 s. Some decoders report dimensions only
+      // at EOF, so also recognize progress in a crowded image queue.
+      const initial = completed
+      const crowded = pending.size >= slots
+      job.timer = setTimeout(() => {
+        if (jobs.get(job.url) !== job) return
+        const progress = [...job.images].some((s) => s.started())
+        if (progress || (crowded && completed > initial && job.url.includes('/animated/'))) {
+          // One extension only. A stalled body must eventually free its slot.
+          job.timer = setTimeout(() => finish(job, true), 12000)
+        } else finish(job, true)
+      }, 12000)
       for (const subscriber of job.images) subscriber.start()
     }
   }
@@ -61,8 +73,12 @@ export function remoteQueue(slots, spacing = 0) {
       jobs.set(url, job)
       pending.add(job)
     }
-    function done() {
+    function done(event) {
       if (!job.images.delete(subscription)) return
+      if (event?.type === 'load' && !job.success) {
+        job.success = true
+        completed++
+      }
       subscription.detach()
       if (!job.images.size) finish(job)
     }
@@ -72,6 +88,7 @@ export function remoteQueue(slots, spacing = 0) {
         image.addEventListener('error', done)
         image.src = url
       },
+      started: () => !image.complete && image.naturalWidth > 0 && image.getAttribute?.('src') === url,
       expire() {
         if (image.complete || image.getAttribute?.('src') !== url) return
         image.removeAttribute('src')

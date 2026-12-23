@@ -172,6 +172,27 @@ test('Look down over the snowball, land clear of the tree and turn on the plante
   }
 })
 
+test('The pivot and first push share the snow height and the supporting paw on each bank', () => {
+  for (const layout of [phone, wide]) {
+    for (const side of ['left', 'right']) {
+      for (const [id, push] of [
+        ['cat-paw', 0.72],
+        ['cat-ambush', 0.745],
+      ]) {
+        const play = scene(id, { ...layout, side })
+        const pivot = play(push - 0.001)
+        const launch = play(push + 0.001)
+        assert.equal(pivot.cat.pose, 54)
+        assert.equal(launch.cat.pose, 45)
+        near(launch.paw.x, pivot.paw.x)
+        near(launch.paw.lane, pivot.paw.lane)
+        near(launch.cat.lane, pivot.cat.lane)
+        if (id === 'cat-paw') near(play(0.65).paw.x, pivot.paw.x)
+      }
+    }
+  }
+})
+
 test('A high pendant gets a jump and a downward glance, a low one gets a planted stretch', () => {
   for (const side of ['left', 'right'])
     for (const clearance of [65, 77, 110]) {
@@ -196,7 +217,7 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
           height: 400,
         }),
       }
-      const play = scene('cat-paw', {
+      const layout = {
         w: 444,
         size: 100,
         stop: 68,
@@ -205,7 +226,8 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
         layer: { dataset: {} },
         game: { querySelector: () => root },
         target: toy,
-      })
+      }
+      const play = scene('cat-paw', layout)
       const reach = play(0.52)
       assert.equal(reach.cat.pose, 10)
       const [x, y] = reach.cat.point(275, 63)
@@ -216,6 +238,33 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
         assert.equal(play(0.56).cat.pose, 9)
       } else {
         near(reach.paw.lift, clearance - (236 / 320) * 100)
+        for (const offset of [-0.5, 0.5]) {
+          const sample = play(0.52 + offset / (15 * 8.1))
+          const [px, py] = sample.cat.point(275, 63)
+          near(px, x)
+          near(py, y)
+        }
+        // Wake up during descent or after landing. Catch up the cue
+        // once, but draw the same pose as an uninterrupted performance.
+        for (const p of [0.546, 0.558, 0.58, 0.805]) {
+          let contacts = 0
+          const dataset = {
+            set touched(value) {
+              assert.equal(value, 'true')
+              contacts++
+            },
+          }
+          const skipped = scene('cat-paw', { ...layout, layer: { dataset } })
+          skipped(0.498)
+          assert.equal(contacts, 0)
+          const sample = skipped(p)
+          const continuous = play(p)
+          assert.equal(sample.cat.pose, continuous.cat.pose)
+          assert.deepEqual(sample.paw, continuous.paw)
+          skipped(p)
+          skipped(0.85)
+          assert.equal(contacts, 1)
+        }
         const descent = [0.535, 0.546, 0.558, 0.568].map(play)
         assert.deepEqual(
           descent.map(({ cat }) => cat.pose),

@@ -1,3 +1,25 @@
+/* Only the camera needs these values. Dragging or zooming a tall tree
+   must not invalidate computed styles on every needle, lamp and button. */
+@property --size {
+  syntax: '*';
+  inherits: false;
+}
+@property --tree-h {
+  syntax: '*';
+  inherits: false;
+}
+@property --page {
+  syntax: '*';
+  inherits: false;
+}
+@property --raised {
+  syntax: '*';
+  inherits: false;
+}
+@property --pan {
+  syntax: '*';
+  inherits: false;
+}
 /* One projection for wood, foliage, lights, placement surface and toys. */
 .game > .view .plant,
 .game > .view:not([data-detail]) .plant {
@@ -11,6 +33,10 @@
     width 0.48s ease,
     bottom 0.44s ease,
     translate 0.32s ease;
+}
+.game > .view:not([data-detail]) .plant[data-growing] {
+  transition: none;
+  transform-origin: 50% 96%;
 }
 .game .view[data-placing] .plant,
 .game .view[data-placing]:not([data-detail]) .plant {
@@ -186,7 +212,7 @@
   border-radius: 15px;
   pointer-events: none;
 }
-.game .place-help:has(.branch-hint) .hang-yes {
+.game .place-help[data-offered] .hang-yes {
   display: flex;
   width: auto;
   padding: 0 12px 0 8px;
@@ -258,7 +284,7 @@
   }
 }
 @media (max-height: 455px) and (max-width: 680px) {
-  .game:has(> .view[data-placing]) .chat-button {
+  .game > .view[data-placing] ~ .chat-button {
     visibility: hidden;
   }
 }
@@ -278,24 +304,24 @@
   .game > .tree-pan.right {
     right: calc(var(--right-edge) + 47px);
   }
-  .game:has(> .tree-pan) .growth {
+  .game > .tree-pan ~ .growth {
     max-width: calc(100% - var(--left-edge) - var(--right-edge) - 190px);
   }
-  .game:has(> .tree-pan) .growth > span:not(.tree-votes),
-  .game:has(> .tree-pan) .growth > i:not(.vote-separator) {
+  .game > .tree-pan ~ .growth > span:not(.tree-votes),
+  .game > .tree-pan ~ .growth > i:not(.vote-separator) {
     display: none;
   }
 }
 @media (max-width: 385px) {
-  .game:has(> .tree-pan) .growth :is(.vote-separator, .tree-votes) {
+  .game > .tree-pan ~ .growth :is(.vote-separator, .tree-votes) {
     display: none;
   }
 }
 @media (max-width: 540px), (max-height: 455px) {
-  .game .place-help:has(.shape-picker) {
+  .game .place-help[data-expanded] {
     padding: 4px;
   }
-  .game .place-help:has(.shape-picker) > button {
+  .game .place-help[data-expanded] > button {
     display: none;
   }
   .game .place-help .shape-picker {
@@ -356,9 +382,7 @@
     animation-delay: -2.7s;
   }
   .game .view .winter-bulb {
-    transition:
-      left 0.48s ease-out,
-      top 0.48s ease-out;
+    transition: translate 0.48s ease-out;
   }
   .game .view .hanging:not(.preview) {
     transition:

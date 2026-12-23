@@ -174,14 +174,17 @@ export function touchIcon(event) {
   }
   clearTimeout(presses.get(target))
   target.setAttribute('data-icon-press', '')
+  // Give even a short tap a beat in the final pose before settling back.
+  const hold = target.closest('.menu-layout')
+    ? 270
+    : target.closest('.shortcut, .actions, .chat-button, .square, .market, .tree-tabs')
+      ? 230
+      : 165
   presses.set(
     target,
-    setTimeout(
-      () => {
-        presses.delete(target)
-        target.removeAttribute('data-icon-press')
-      },
-      target.closest('.menu-layout') ? 205 : 165,
-    ),
+    setTimeout(() => {
+      presses.delete(target)
+      target.removeAttribute('data-icon-press')
+    }, hold),
   )
 }

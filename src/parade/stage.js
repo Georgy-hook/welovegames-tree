@@ -1,3 +1,4 @@
+import { plantedBounds } from '../tree/bounds.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
@@ -27,7 +28,12 @@ function asset(name, i) {
   return name === 'snow-friend' ? snowFriend : '/art/' + name + '.webp'
 }
 const frameList = (name, n) =>
-  Array.from({ length: n }, (_, i) => asset(name, i) + (name.endsWith('-v2') ? '?v=3' : ''))
+  Array.from(
+    { length: n },
+    (_, i) =>
+      asset(name, i) +
+      (/^fallback\/(Look|Nod|Toast)-v2$/.test(name) ? '?v=4' : name.endsWith('-v2') ? '?v=3' : ''),
+  )
 
 function sceneUrls(scene, group) {
   const urls = [scene.actor, ...group[scene.id]].flatMap((name) => {
@@ -215,7 +221,7 @@ function measure(game, view, side, id) {
   const top = box.top - origin.top
   const rail = game.querySelector(':scope > .rail')?.getBoundingClientRect()
   const sideControls = Boolean(rail && rail.bottom > box.top)
-  const plant = view.querySelector('.plant')?.getBoundingClientRect()
+  const plant = plantedBounds(view.querySelector('.plant'))
   const treeWidth = Math.min(plant?.width ?? h * 0.77, box.width)
   const controls = sideControls ? rail.right - origin.left : 0
   const layout = {
@@ -319,8 +325,11 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
   }
   function foreground(on) {
     // Only the kitten touching an exposed bauble can step in front.
-    front = on && scene.toy === true
+    const next = on && scene.toy === true
+    if (front === next) return
+    front = next
     layer.toggleAttribute('data-front', front)
+    game.toggleAttribute('data-parade-front', front)
   }
   function resize() {
     if (signal.aborted) return
@@ -623,7 +632,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
     close() {
       observer.disconnect()
       cast.replaceChildren()
-      layer.removeAttribute('data-front')
+      foreground(false)
       layer.style.removeProperty('clip-path')
     },
   }

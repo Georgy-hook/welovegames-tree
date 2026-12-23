@@ -170,10 +170,17 @@
   }
 }
 
+/* Keep each intermediate drawing visible for a little over one 30Hz
+   refresh. Spring out, but land flush on the return (especially lids). */
+.game :is(.shortcut, .actions, .chat-button, .square, .market, .tree-tabs, .menu-layout) [data-flip] {
+  --timing: 144ms;
+  --icon-settle: calc(160ms + 40ms * var(--icon-active));
+  --icon-ease: cubic-bezier(0.23, 0.62, 0.36, calc(1 + 0.22 * var(--icon-active)));
+}
 /* Give the smaller menu drawings time to read without slowing the HUD. */
 .game .menu-layout [data-flip] {
-  --timing: 155ms;
-  --icon-settle: calc(165ms + 65ms * var(--icon-active));
+  --timing: 168ms;
+  --icon-settle: calc(185ms + 50ms * var(--icon-active));
 }
 .close-icon {
   display: block;
@@ -286,19 +293,19 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Fade the reminder out of the lid's travel if the player catches it
-     already lifting. There is no jump back to the closed position. */
-  .game .hourly.ready > .flip-parts img + img {
+  /* A half-second lift every 15s, starting only after the actual artwork
+     arrives. Blend it out if the player catches the lid mid-lift. */
+  .game .hourly.ready > .flip-parts img + :where(img:not([data-icon-pending])) {
     --gift-peek: calc(-10% * (1 - var(--icon-active)));
-    animation: gift-peek 9s ease-in-out 2.4s infinite;
+    animation: gift-peek 15s ease-in-out 2.4s infinite;
   }
   @keyframes gift-peek {
     0%,
-    5%,
+    3.5%,
     100% {
       transform: none;
     }
-    2% {
+    1.4% {
       transform: translateY(var(--gift-peek));
     }
   }
@@ -333,11 +340,31 @@
       translate var(--icon-settle) var(--icon-ease),
       rotate var(--icon-settle) var(--icon-ease);
   }
+  /* Let the lid and bobble clear the base before they tip. No delay:
+     reversing a short hover still starts from the current angle. */
   .flip-parts img + img {
     transition:
       translate var(--icon-settle) var(--icon-ease),
-      rotate var(--icon-settle) var(--icon-ease),
+      rotate var(--icon-settle) ease-in-out,
       --gift-peek var(--icon-settle) ease-out;
+  }
+  .game .chat-button [data-flip='chat'] {
+    rotate: calc(-7deg * var(--icon-active));
+    translate: 0 calc(-4% * var(--icon-active));
+  }
+  .game .actions [data-flip='food'] {
+    --frame-anchor: 90%;
+    --icon-boost: 0.09;
+  }
+  .game .actions [data-flip='heart-toy'] {
+    --frame-anchor: 12%;
+    rotate: calc(8deg * var(--icon-active));
+  }
+  .game .menulist [data-flip] {
+    translate: 0 calc(-5% * var(--icon-active));
+  }
+  .game .menulist :is([data-flip='snowman'], [data-flip='profile']) {
+    rotate: calc(-6deg * var(--icon-active));
   }
   /* Leave the label, count and the entire hit area where they are. */
   .game .rail .shortcut [data-flip] {

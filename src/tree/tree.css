@@ -34,6 +34,8 @@
 }
 .winter-bulb {
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -50%);
   aspect-ratio: 1;
   border-radius: 50%;

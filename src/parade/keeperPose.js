@@ -1,4 +1,4 @@
-import { Group, Matrix4, Quaternion, Vector3 } from 'three'
+import { AnimationClip, Group, Matrix4, Quaternion, Vector3 } from 'three'
 import { arc, ease } from './math.js'
 import { keeperWalk } from './keeperWalk.js'
 import { limitTurn, pivot, sightLine } from './gaze.js'
@@ -103,6 +103,26 @@ function armFor(body, side) {
     sleeve(upper, lower.position, axis, outward, rest)
     sleeve(lower, hand.position, axis, outward, rest, palmOffset)
   }
+}
+
+// The walk planner reads the original take. Only skip mixer writes that
+// the walk and both arms replace in full before the rig is displayed.
+export function keeperMixerClip(body, clip) {
+  const tracks = clip.tracks.filter((track) => {
+    const [joint, key] = track.name.split('.')
+    if (key === 'position') return !/^(Miro|(Ankle|Thigh|Shin|Forearm)[LR])$/.test(joint)
+    if (key === 'quaternion')
+      return !/^(Head|(Ankle|Thigh|Shin|Bicep|Forearm)[LR]|(Knuckle|Curl)[LR][0-3])$/.test(joint)
+    // IK sets length (Y) only. Keep any future keys that change thickness.
+    if (key !== 'scale' || !/^(Thigh|Shin|Bicep|Forearm)[LR]$/.test(joint)) return true
+    const scale = body.getObjectByName(joint)?.scale
+    if (!scale || track.getValueSize() !== 3) return true
+    const { values } = track
+    for (let i = 0; i < values.length; i += 3)
+      if (values[i] !== scale.x || values[i + 2] !== scale.z) return true
+    return false
+  })
+  return new AnimationClip(clip.name, clip.duration, tracks, clip.blendMode)
 }
 
 export function createKeeperPose(body, animations) {

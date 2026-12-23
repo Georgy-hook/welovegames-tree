@@ -118,21 +118,105 @@ export function unpackRoster(players) {
   })
 }
 
-export function updatePlayers(players, changes) {
+// v1 uses the immutable public tree seed as a short key only while unique.
+// Colliding seeds always use the full UUID, regardless of tab or sort order.
+export const growthRowsVersion = 1
+const colors = ['green', 'blue', 'orange', 'violet', null]
+const species = ['fir', 'spruce', 'pine']
+
+export function indexSeed(index, { seed, id }) {
+  if (Number.isSafeInteger(seed)) index.set(seed, index.has(seed) && index.get(seed) !== id ? null : id)
+}
+
+export function packGrowth(card) {
+  const { seed, treeRevision, height, contribution, color, secondary, species: kind } = card
+  const a = colors.indexOf(color)
+  const b = colors.indexOf(secondary)
+  const c = species.indexOf(kind)
+  if (a < 0 || b < 0 || c < 0) return growthCard(card)
+  return [seed, treeRevision, height, contribution, a, b, c]
+}
+
+export function updatePlayers(players, changes, seeds, batch) {
   for (const card of changes) {
-    if (!Array.isArray(card)) players.set(card.id, card)
-    else {
-      const [id, treeRevision, height, contribution, color, secondary, species] = card
-      players.set(id, {
-        ...players.get(id),
-        id,
-        treeRevision,
-        height,
-        contribution,
-        color,
-        secondary,
-        species,
-      })
+    if (!Array.isArray(card)) {
+      if (batch) {
+        batch.growthOnly = false
+        batch.changed = true
+      }
+      players.set(card.id, card)
+      if (seeds) indexSeed(seeds, card)
+      continue
     }
+    let [id, treeRevision, height, contribution, color, secondary, kind] = card
+    if (typeof id === 'number') {
+      if (!seeds) {
+        seeds = new Map()
+        for (const p of players.values()) indexSeed(seeds, p)
+      }
+      id = seeds.get(id)
+      color = colors[color]
+      secondary = colors[secondary]
+      kind = species[kind]
+      if (!id || !color || secondary === undefined || !kind) return false
+    }
+    const previous = players.get(id)
+    if (typeof card[0] === 'number' && previous?.seed !== card[0]) return false
+    // Negotiated rows can fall back to a UUID on collisions or new colours.
+    // A growth tuple alone cannot restore the missing profile.
+    if (!previous && batch?.negotiated) return false
+    // A join or resync can already include the next scheduled growth batch.
+    // Check every transmitted value. Full profiles always pass through.
+    if (
+      previous &&
+      previous.treeRevision === treeRevision &&
+      previous.height === height &&
+      previous.contribution === contribution &&
+      previous.color === color &&
+      previous.secondary === secondary &&
+      previous.species === kind
+    )
+      continue
+    if (batch) batch.changed = true
+    players.set(id, {
+      ...previous,
+      id,
+      treeRevision,
+      height,
+      contribution,
+      color,
+      secondary,
+      species: kind,
+    })
   }
+  return true
+}
+
+// Keep one private lookup per connection. Never mutate cards already rendered.
+// A fresh roster replaces both indexes, even on a reconnect to another server.
+export function listenPlayers(socket, render) {
+  let players, seeds, revision, syncing
+  socket.on('players', (rows, sequence) => {
+    players = new Map()
+    seeds = new Map()
+    updatePlayers(players, unpackRoster(rows), seeds)
+    revision = sequence
+    syncing = false
+    render(players, false)
+  })
+  socket.on('updates', (changes, sequence) => {
+    if (syncing) return
+    const batch = { negotiated: revision !== undefined, growthOnly: true, changed: false }
+    if (
+      !players ||
+      (batch.negotiated && sequence !== revision + 1) ||
+      !updatePlayers(players, changes, seeds, batch)
+    ) {
+      syncing = true
+      socket.emit('syncPlayers')
+      return
+    }
+    revision = sequence
+    if (batch.changed) render(players, batch.growthOnly)
+  })
 }

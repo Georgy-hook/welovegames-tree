@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { Box3, Vector3 } from 'three'
+import { Box3, Matrix4, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createPickup, createRecordMotor } from '../src/music/recordMotor.js'
 
@@ -89,6 +89,44 @@ test('The pickup lifts before a seek, follows the groove and parks after rapid t
   }
 })
 
+test('Continuous playback does not restart the lift on short songs or dropped frames', () => {
+  for (const duration of [12, 120]) {
+    const pickup = createPickup()
+    const audio = { currentTime: 0, duration }
+    let now = 0
+    const tick = (ms, song) => {
+      now += ms
+      audio.currentTime += ms / 1000
+      return pickup.step(now, true, false, audio, song)
+    }
+    function settle(song) {
+      let pose
+      for (let i = 0; i < 16; i++) pose = tick(i % 2 ? 80 : 210, song)
+      assert.equal(pose.moving, false)
+      const down = pose.pitch
+      assert.ok(down > -0.01)
+      const next = tick(1600, song)
+      assert.equal(next.moving, false)
+      assert.equal(next.pitch, down)
+      assert.ok(next.yaw < pose.yaw)
+      return next
+    }
+    const first = settle('first')
+    // A real seek lifts the tip even when a new track immediately
+    // interrupts the transfer and starts advancing from another groove.
+    audio.currentTime = duration * 0.7
+    const seeking = tick(60, 'first')
+    assert.ok(seeking.moving && seeking.pitch < first.pitch)
+    assert.equal(seeking.yaw, first.yaw)
+    audio.currentTime = 0
+    const second = settle('second')
+    assert.ok(Math.abs(second.yaw - first.yaw) < 1e-10)
+    const change = tick(60, 'third')
+    assert.ok(change.moving && change.pitch < second.pitch)
+    assert.equal(change.yaw, second.yaw)
+  }
+})
+
 test('A malformed or missing audio clock and reduced motion always yield a finite stationary pose', () => {
   const pickup = createPickup()
   pickup.step(50, true, false, null)
@@ -105,12 +143,35 @@ test('A malformed or missing audio clock and reduced motion always yield a finit
   }
 })
 
-test('The exported Blender rig seats the needle on the rest and keeps it on the vinyl, outside the label', async () => {
+async function gramophone() {
   const file = await readFile(new URL('../public/music/gramophone.glb', import.meta.url))
   const { scene } = await new GLTFLoader().parseAsync(
     file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
     '',
   )
+  scene.updateMatrixWorld(true)
+  return scene
+}
+
+function needleTip(arm, fraction) {
+  const pose = createPickup().step(0, fraction != null, true, { duration: 1, currentTime: fraction })
+  arm.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
+  arm.updateMatrixWorld(true)
+  const tip = new Vector3(Infinity, Infinity, Infinity)
+  const v = new Vector3()
+  arm.traverse((node) => {
+    if (!node.isMesh) return
+    const positions = node.geometry.attributes.position
+    for (let i = 0; i < positions.count; i++) {
+      v.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld)
+      if (v.y < tip.y) tip.copy(v)
+    }
+  })
+  return tip
+}
+
+test('The exported Blender rig seats the needle on the rest and keeps it on the vinyl, outside the label', async () => {
+  const scene = await gramophone()
   const crank = scene.getObjectByName('Crank')
   const arm = scene.getObjectByName('Tonearm')
   const record = scene.getObjectByName('Record')
@@ -120,21 +181,8 @@ test('The exported Blender rig seats the needle on the rest and keeps it on the 
       arm?.children.length &&
       record?.children.length,
   )
-  const pickup = createPickup()
   for (const fraction of [null, 0, 0.5, 1]) {
-    const pose = pickup.step(100, fraction != null, true, { duration: 100, currentTime: 100 * fraction })
-    arm.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
-    arm.updateMatrixWorld(true)
-    const tip = new Vector3(Infinity, Infinity, Infinity)
-    const v = new Vector3()
-    arm.traverse((node) => {
-      if (!node.isMesh) return
-      const positions = node.geometry.attributes.position
-      for (let i = 0; i < positions.count; i++) {
-        v.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld)
-        if (v.y < tip.y) tip.copy(v)
-      }
-    })
+    const tip = needleTip(arm, fraction)
     if (fraction == null) assert.ok(tip.distanceTo(new Vector3(0.907, 1.194, 0.552)) < 0.008)
     else {
       const radius = Math.hypot(tip.x - record.position.x, tip.z - record.position.z)
@@ -147,4 +195,54 @@ test('The exported Blender rig seats the needle on the rest and keeps it on the 
     const box = new Box3().setFromObject(crank, true)
     assert.ok(box.min.y > 0.1 && box.min.x > 1.28)
   }
+})
+
+test('No raised detail on the rotating record crosses the needle tip', async () => {
+  const scene = await gramophone()
+  const arm = scene.getObjectByName('Tonearm')
+  const record = scene.getObjectByName('Record')
+  const outer = record.worldToLocal(needleTip(arm, 0))
+  const inner = record.worldToLocal(needleTip(arm, 1))
+  assert.ok(Math.abs(outer.y - inner.y) < 1e-6)
+  const height = inner.y + 1e-6
+  const radius = (v) => Math.hypot(v.x, v.z)
+  const min = radius(inner)
+  const max = radius(outer)
+  assert.ok(max > min)
+
+  // A full revolution sweeps every azimuth. Clip each triangle above the
+  // tip and check its entire radial span, including edges between vertices.
+  const origin = new Vector3()
+  const inverse = record.matrixWorld.clone().invert()
+  record.traverse((mesh) => {
+    if (!mesh.isMesh) return
+    const { index, attributes } = mesh.geometry
+    const local = new Matrix4().multiplyMatrices(inverse, mesh.matrixWorld)
+    const vertex = (i) =>
+      new Vector3()
+        .fromBufferAttribute(attributes.position, index ? index.getX(i) : i)
+        .applyMatrix4(local)
+    const count = index?.count ?? attributes.position.count
+    for (let i = 0; i < count; i += 3) {
+      const face = [vertex(i), vertex(i + 1), vertex(i + 2)]
+      const above = []
+      for (let j = 0; j < 3; j++) {
+        const a = face[j]
+        const b = face[(j + 1) % 3]
+        const raised = a.y > height
+        if (raised) above.push(a)
+        if (raised !== b.y > height) above.push(a.clone().lerp(b, (height - a.y) / (b.y - a.y)))
+      }
+      if (!above.some((v) => radius(v) >= min)) continue
+      for (const v of above) v.y = 0
+      for (let j = 2; j < above.length; j++) {
+        const triangle = new Triangle(above[0], above[j - 1], above[j])
+        const nearest = triangle.closestPointToPoint(origin, new Vector3())
+        assert.ok(
+          radius(nearest) > max,
+          mesh.material.name + ' triangle ' + i / 3 + ' crosses the groove on ' + mesh.name,
+        )
+      }
+    }
+  })
 })

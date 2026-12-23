@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
 import { shapes } from '../shared/baubles.mjs'
-import { unpackRoster, updatePlayers } from '../shared/live-tree.mjs'
+import { listenPlayers } from '../shared/live-tree.mjs'
 import { listenWorld, sessionAuth } from '../src/session.js'
 import { treeLimit } from '../shared/ornaments.mjs'
 import { growth } from '../src/tree/growth.js'
@@ -164,8 +164,9 @@ async function benchmark(url, clients) {
     })
     const c = { id: me.id, item: me.items[0].id, socket, chat: [], players: new Map(), states: 0 }
     clients[i] = c
-    const update = (players) => updatePlayers(c.players, players)
-    socket.on('players', (rows) => update(unpackRoster(rows))).on('updates', update)
+    listenPlayers(socket, (players) => {
+      c.players = players
+    })
     listenWorld(socket, world, (next) => {
       c.world = next
     })
@@ -174,6 +175,7 @@ async function benchmark(url, clients) {
         if (packet.items.some(Array.isArray)) throw Error('Packed copies reached a legacy client')
       })
     socket.onAnyOutgoing((event) => {
+      if (event === 'syncPlayers') throw Error('Gap in player updates')
       if (event === 'syncWorld') throw Error('Gap in shared tree updates')
     })
     socket.on('state', ({ me }) => {

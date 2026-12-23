@@ -54,7 +54,8 @@ function scene(game) {
 }
 
 // Use the actual projection, including chat, safe areas and the current growth
-// frame. Guest and shared ornaments are spans with pointer-events: none.
+// frame. A guest tree uses passive spans. The shared tree uses buttons
+// so viewers can inspect the owner of every gift.
 function visibleToys(root, side, upper = false) {
   const box = root.getBoundingClientRect()
   const clip = root.parentElement.getBoundingClientRect()
@@ -68,12 +69,15 @@ function visibleToys(root, side, upper = false) {
     if (r.left < clip.left || r.right > clip.right || r.top < clip.top || y > clip.bottom) continue
     if (element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false)
       continue
-    const image = element.querySelector('.bauble-glass, .bauble-face')
-    if (!image?.naturalWidth) continue
+    // A solid WebGL pendant may have no <img> at all. The hardware itself
+    // remains a real target even while its print is still downloading.
+    const solid = element.dataset.solid
+    const image = solid ? null : element.querySelector('.bauble-glass, .bauble-face')
+    if (!solid && !image?.naturalWidth) continue
     const across = (side === 'right' ? box.right - x : x - box.left) / box.width
     const height = (box.bottom - y) / box.height
-    const glass =
-      element.dataset.shape === 'round' ? 0.19 : image.classList?.contains('bauble-glass') ? 0.11 : 0
+    const framed = solid ? solid !== 'classic' : image.classList?.contains('bauble-glass')
+    const glass = element.dataset.shape === 'round' ? 0.19 : framed ? 0.11 : 0
     const score = across + height * 1.4 - glass
     candidates.push({
       x,
@@ -105,8 +109,8 @@ export function findToy(game, side, reachable = () => true) {
 function lights(root) {
   return Array.from(root.querySelectorAll('.winter-bulb:not([data-covered])'), (node) => ({
     node,
-    x: parseFloat(node.style.left) / 100,
-    y: parseFloat(node.style.top) / 100,
+    x: Number(node.dataset.x) / 100,
+    y: Number(node.dataset.y) / 100,
   }))
 }
 

@@ -98,7 +98,7 @@ html[data-motion='off'] .game *::after {
     max-width: 5.2vmin;
     opacity: 0;
   }
-  .game:has(> .shade)
+  .game[data-modal]
     :is(.winter-bulb, .hourly.ready .flip-parts img, .music-radio > img, .shop-reward-badge) {
     animation-play-state: paused;
   }

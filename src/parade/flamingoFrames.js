@@ -27,11 +27,14 @@ export async function flamingoFrames(loadFrames, signal, escort = false) {
   // separately so an unavailable sheet never cancels the normal wing cycle.
   const [sheets, turns] = await Promise.all([
     loadFrames(
-      Array.from({ length: cruiseSheet.pages }, (_, i) => '/parade/fallback/Cruise-v3/' + i + '.webp'),
+      Array.from(
+        { length: cruiseSheet.pages },
+        (_, i) => '/parade/fallback/Cruise-v3/' + i + '.webp?v=2',
+      ),
       signal,
     ),
     escort
-      ? loadFrames(['/parade/fallback/Escort-v1.webp'], signal).catch(() => {
+      ? loadFrames(['/parade/fallback/Escort-v1.webp?v=2'], signal).catch(() => {
           signal?.throwIfAborted()
           return null
         })

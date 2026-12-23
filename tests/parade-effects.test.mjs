@@ -71,6 +71,7 @@ function fixture(t) {
   }
   function light(x, y) {
     const lamp = artwork(x, y)
+    lamp.dataset = { x: String(x), y: String(y) }
     bulbs.push(lamp)
     return lamp
   }
@@ -91,6 +92,28 @@ test('Paw targets a visible lower ornament in viewport coordinates, including re
   assert.equal(findToy(game, 'left').element, right)
   right.checkVisibility = () => false
   assert.equal(findToy(game, 'right'), null)
+})
+
+test('Paws and bells can move a 3D pendant without a duplicate DOM image', (t) => {
+  const { game, toy } = fixture(t)
+  const pendant = toy(27, 76, 'drop')
+  pendant.face.classList = { contains: (name) => name === 'bauble-live' }
+  pendant.querySelector = (selector) => (selector === '.bauble' ? pendant.face : null)
+  assert.equal(findToy(game, 'left'), null)
+  pendant.dataset.solid = 'drop'
+  assert.equal(findToy(game, 'left')?.element, pendant)
+  touchToy(pendant, 'left')
+  assert.equal(pendant.face.effects.length, 1)
+  assert.deepEqual(pendant.face.effects[0].frames, [])
+  const controller = new AbortController()
+  treeCue(game, 'bells', 'right', controller.signal)
+  assert.equal(pendant.face.effects.length, 2)
+  assert.equal(pendant.face.effects[0].cancelled, true)
+  assert.deepEqual(pendant.face.effects[1].frames, [])
+  controller.abort()
+  assert.equal(pendant.face.effects[1].cancelled, true)
+  delete pendant.dataset.solid
+  assert.equal(findToy(game, 'left'), null)
 })
 
 test('A tap moves only the touched pendant and nearby lights, then settles without replay', (t) => {

@@ -3,34 +3,100 @@ import { hardwareRenderer, launchGraphics, softwareRenderer } from './graphics-b
 import { snowCount } from '../src/snowfall.js'
 import { installSceneMeter, fullTreeInterval } from './scene-meter.mjs'
 
+// Playwright can attach after the OffscreenCanvas has its context. Observe
+// both creation and real draw receivers, never create a second test context.
+export function installFirMeter() {
+  const worker = typeof DedicatedWorkerGlobalScope !== 'undefined'
+  if (worker && self.name !== 'weloveyolki-fir') return false
+  const data = (self.firSample = { draws: [], errors: [] })
+  let calls = 0
+  let context, submitted
+  function count() {
+    // Record the first submission, not the later callback that closes the
+    // bucket. Worker and page performance.now() have different origins.
+    if (calls++ === 0) submitted = performance.timeOrigin + performance.now()
+  }
+  function sample() {
+    if (calls) data.draws.push([submitted, calls])
+    calls = 0
+  }
+  function observe(gl) {
+    if (context === gl) return
+    if (context) data.errors.push('Tree WebGL context replaced')
+    context = gl
+    self.firLost = () => gl.isContextLost()
+    const debug = gl.getExtension('WEBGL_debug_renderer_info')
+    data.renderer = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
+    gl.canvas.addEventListener('webglcontextlost', () => data.errors.push('WebGL context lost'))
+    // A batched material submits multiple patches through one extension call.
+    const multi = gl.getExtension('WEBGL_multi_draw')
+    if (multi) {
+      for (const key of [
+        'multiDrawArraysWEBGL',
+        'multiDrawElementsWEBGL',
+        'multiDrawArraysInstancedWEBGL',
+        'multiDrawElementsInstancedWEBGL',
+      ]) {
+        const draw = multi[key]
+        multi[key] = function (...args) {
+          count()
+          return draw.apply(this, args)
+        }
+      }
+    }
+  }
+  function instrument(target) {
+    for (const key of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+      const draw = target[key]
+      target[key] = function (...args) {
+        if (worker && this !== context) observe(this)
+        count()
+        return draw.apply(this, args)
+      }
+    }
+  }
+  if (worker) {
+    const getContext = OffscreenCanvas.prototype.getContext
+    OffscreenCanvas.prototype.getContext = function (...args) {
+      const gl = getContext.apply(this, args)
+      if (gl && args[0] === 'webgl2') observe(gl)
+      return gl
+    }
+    instrument(WebGL2RenderingContext.prototype)
+    // Keep the same position in the rAF queue even if the renderer requests
+    // its next frame before drawing this one. Ignore empty frames.
+    requestAnimationFrame(function frame() {
+      sample()
+      requestAnimationFrame(frame)
+    })
+    return true
+  }
+  window.watchFir = (canvas) => {
+    const gl = canvas.getContext('webgl2')
+    observe(gl)
+    instrument(gl)
+    return sample
+  }
+}
+
 // Start after the initial GLB downloads. Monitor the real tab without polling
 // layout or reading pixels back from the GPU during the burst.
 function measureWorld(withGuest) {
   const view = document.querySelector('.view[data-view="world"]')
   const canvas = view.querySelector('.winter-fir canvas')
-  const gl = canvas.getContext('webgl2')
-  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  const worker = canvas.hasAttribute('data-worker')
+  const sample = worker ? null : window.watchFir(canvas)
   const data = (window.rush = {
-    renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+    ...window.firSample,
+    start: performance.timeOrigin + performance.now(),
     frames: [],
     tasks: null,
-    draws: [],
-    errors: [],
   })
   if (withGuest) {
     data.guest = window.keeperSample
     data.guest.burst = performance.now()
     data.guest.coverage = []
   }
-  let calls = 0
-  for (const key of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
-    const draw = gl[key].bind(gl)
-    gl[key] = (...args) => {
-      calls++
-      draw(...args)
-    }
-  }
-  canvas.addEventListener('webglcontextlost', () => data.errors.push('WebGL context lost'))
   if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
     data.tasks = []
     new PerformanceObserver((list) => {
@@ -42,8 +108,7 @@ function measureWorld(withGuest) {
     const now = performance.now()
     if (previous !== undefined) data.frames.push(now - previous)
     previous = now
-    if (calls) data.draws.push(calls)
-    calls = 0
+    sample?.()
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
@@ -81,6 +146,7 @@ function measureWorld(withGuest) {
     attributeFilter: withGuest ? ['data-solid', 'data-projected'] : ['data-solid'],
     attributeOldValue: true,
   })
+  return { worker, renderer: data.renderer }
 }
 
 export async function watchWorld(url, cookie, stats) {
@@ -133,6 +199,16 @@ export async function watchWorld(url, cookie, stats) {
       (ws) => ws.close(),
     )
     const errors = []
+    const meters = new Map()
+    await page.addInitScript(installFirMeter)
+    page.on('worker', (worker) => {
+      // A short-lived unrelated worker may close before evaluation.
+      meters.set(
+        worker,
+        worker.evaluate(installFirMeter).catch(() => false),
+      )
+      worker.on('close', () => meters.delete(worker))
+    })
     page.on('pageerror', (err) => errors.push(err.message))
     let connected = false
     page.on('websocket', (socket) => {
@@ -191,11 +267,20 @@ export async function watchWorld(url, cookie, stats) {
       await page.locator('.parade[data-scene="keeper-tea"] canvas[data-model="keeper"]').waitFor()
       assert.equal(await page.locator('.falling-snow img').count(), snowCount(1, 390, 844))
     }
-    await page.evaluate(measureWorld, withGuest)
-    if (!softwareRenderer) {
-      const renderer = await page.evaluate(() => window.rush.renderer)
-      assert(hardwareRenderer(renderer), 'Unverified tree renderer: ' + renderer)
+    const initial = await page.evaluate(measureWorld, withGuest)
+    let fir
+    if (initial.worker) {
+      for (const [worker, installed] of meters) {
+        if (await installed) {
+          assert(!fir, 'Multiple active fir workers')
+          fir = worker
+        }
+      }
+      assert(fir, 'No instrumented fir worker for the transferred canvas')
+      initial.renderer = await fir.evaluate(() => self.firSample.renderer)
     }
+    if (!softwareRenderer)
+      assert(hardwareRenderer(initial.renderer), 'Unverified tree renderer: ' + initial.renderer)
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
     let expected
     return {
@@ -228,6 +313,9 @@ export async function watchWorld(url, cookie, stats) {
         })
       },
       async report() {
+        // The guest can keep playing after the last burst. Its own metrics
+        // cover that tail, but the fir submission counts stop here.
+        const end = await page.evaluate(() => performance.timeOrigin + performance.now())
         if (withGuest) {
           await page.waitForFunction(() => window.rush.guest.ended, undefined, { timeout: 35000 })
           const prints = world.locator('.hanging[data-solid][data-projected]')
@@ -240,14 +328,28 @@ export async function watchWorld(url, cookie, stats) {
             expected,
           )
         }
-        const {
-          renderer,
-          frames,
-          tasks,
-          draws,
-          errors: lost,
-          guest,
-        } = await page.evaluate(() => window.rush)
+        const rush = await page.evaluate(() => {
+          const canvas = document.querySelector('.view[data-view="world"] .winter-fir canvas')
+          return {
+            ...window.rush,
+            worker: canvas.hasAttribute('data-worker'),
+            lost: window.firLost?.(),
+          }
+        })
+        assert.equal(rush.worker, initial.worker, 'Tree renderer switched during the burst')
+        if (fir) {
+          const sample = await fir.evaluate(() => ({ ...self.firSample, lost: self.firLost() }))
+          assert.equal(sample.renderer, initial.renderer, 'Worker renderer changed during the burst')
+          rush.renderer = sample.renderer
+          rush.errors.push(...sample.errors)
+          rush.lost = sample.lost
+          rush.draws = sample.draws
+        }
+        assert.equal(rush.lost, false, 'WebGL context lost')
+        const draws = rush.draws
+          .filter(([time]) => time >= rush.start && time <= end)
+          .map(([, calls]) => calls)
+        const { renderer, frames, tasks, errors: lost, guest } = rush
         assert.deepEqual([...errors, ...lost], [])
         assert(frames.length && draws.length, 'No WebGL frames sampled')
         if (withGuest) {

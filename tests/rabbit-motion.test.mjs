@@ -16,12 +16,12 @@ function stage(w = 1366, size = 105, stop = 441) {
     cue(id, when) {
       if (this.p >= when && !this.cues.includes(id)) this.cues.push(id)
     },
-    sprite(key, actor, frame, x, y, d, deg) {
+    sprite(key, actor, frame, x, y, d, deg, opacity, face, lane = x) {
       assert.equal(actor, 'rabbit')
-      this.rabbit = { frame, x, y, d, deg }
+      this.rabbit = { frame, x, y, d, deg, lane }
     },
-    ground(key, x, y, width, lift) {
-      if (key === 'bunny') this.paw = { x, lift }
+    ground(key, x, y, width, lift, opacity, lane = x) {
+      if (key === 'bunny') this.paw = { x, lift, lane }
     },
     prop(key, art, x, y, d, angle, opacity, originX = x) {
       if (art === 'leaf') this.stem = { x, y, d, angle, originX }
@@ -193,6 +193,20 @@ test('The rabbit follows the falling leaf, reacquires it after the sneeze and st
   assert.equal(at(1).frame, 4)
 })
 
+test('The leaf draws the gaze lower when it drifts downhill on either bank', () => {
+  for (const side of ['left', 'right']) {
+    const s = stage()
+    s.side = side
+    s.p = 0.585 + (0.415 * 0.35) / 6
+    leaf(s)
+    const flat = s.rabbit
+    s.slope = (x) => 0.55 * (side === 'left' ? x : s.w - x)
+    leaf(s)
+    assert.equal(s.rabbit.frame, flat.frame)
+    assert.ok(s.rabbit.deg > flat.deg + 1)
+  }
+})
+
 test('A high take-off and landing roll over fixed prints even when the frame clock shifts', () => {
   for (const height of [0.35, 0.68, 0.87, 1.275]) {
     const s = stage()
@@ -206,6 +220,8 @@ test('A high take-off and landing roll over fixed prints even when the frame clo
           const pad = s.rabbit.frame <= 5 ? -3.5 : 36.5
           const mark = 100 + (t >= 0.86 ? stride : 0) + (s.size * pad) / 320
           assert.ok(Math.abs(s.paw.x - mark) < 1e-8)
+          assert.equal(s.rabbit.lane, s.paw.lane)
+          assert.ok(Math.abs(s.paw.lane - (100 + (t >= 0.86 ? stride : 0))) < 1e-8)
         }
       }
     }

@@ -6,6 +6,14 @@ import { scenes } from './catalog.js'
 import { program, screening } from './program.js'
 import './parade.css'
 
+// The growth button precedes the remote. Mirror only its mount lifetime,
+// so loading progress and track changes never update the game container.
+function markRemote(remote) {
+  const game = remote.parentElement
+  game.setAttribute('data-parade-remote', '')
+  return () => game.removeAttribute('data-parade-remote')
+}
+
 export default function Parade({ mode, blocked, request, notify, t }) {
   const host = useRef(null)
   const commands = useRef(null)
@@ -160,6 +168,7 @@ export default function Parade({ mode, blocked, request, notify, t }) {
       {(index >= 0 || preparing) && !blocked && (
         <div
           className="parade-remote glass"
+          ref={markRemote}
           data-loading={preparing || undefined}
           data-playlist={index >= 0 || undefined}
           role="group"

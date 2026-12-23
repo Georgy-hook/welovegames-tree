@@ -3,8 +3,8 @@ import { io } from 'socket.io-client'
 import {
   applyWorldDelta,
   rosterVersion,
-  unpackRoster,
-  updatePlayers,
+  growthRowsVersion,
+  listenPlayers,
   worldRowsVersion,
 } from '../shared/live-tree.mjs'
 
@@ -40,6 +40,7 @@ export function sessionAuth(playerId, cursor, world) {
       playerId,
       worldCursor,
       roster: rosterVersion,
+      growthRows: growthRowsVersion,
       worldRows: worldRowsVersion,
     })
   }
@@ -159,6 +160,14 @@ function actionId() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+// On wake, Socket.IO may detect an expired ping during emit, before its
+// disconnect callback runs. It queues that action even though connected was
+// true. Remove it before Socket.IO rejects outstanding, non-buffered ACKs.
+export function discardBufferedActions(socket) {
+  if (socket.sendBuffer.length)
+    socket.sendBuffer = socket.sendBuffer.filter((packet) => packet.data?.[0] !== 'act')
+}
+
 export function useSession(t, notify) {
   const [data, set] = useState(null),
     [status, connect] = useState('loading')
@@ -267,6 +276,7 @@ export function useSession(t, notify) {
         )
         s.on('disconnect', (reason) => {
           readySocketId.current = null
+          discardBufferedActions(s)
           connect(reason === 'io server disconnect' ? 'expired' : 'offline')
         })
         s.on('state', (changes) => {
@@ -283,28 +293,24 @@ export function useSession(t, notify) {
           }
         })
         s.on('notice', (kind) => onNotice.current(kind))
+        let online = initial.world.online
+        // Consume ordered packets immediately. Only their React work can
+        // yield to input. Keep startup and the actor's own replies urgent.
+        function patchGrowth(changes) {
+          if (!pendingWorldActions.current && online >= 60 && s.id && readySocketId.current === s.id)
+            startTransition(() => patch(changes))
+          else patch(changes)
+        }
         listenWorld(s, initial.world, (world) => {
-          // Consume and validate every ordered socket delta immediately.
-          // In a busy room allow the browser to paint or handle input while
-          // React reconciles the tree. The first snapshot and an actor's own
-          // changes must be ready as soon as the server acknowledges them.
-          if (
-            !pendingWorldActions.current &&
-            world.online >= 60 &&
-            s.id &&
-            readySocketId.current === s.id
-          ) {
-            startTransition(() => patch({ world }))
-          } else patch({ world })
+          online = world.online
+          patchGrowth({ world })
         })
-        s.on('players', (players) => patch({ players: unpackRoster(players) }))
-        s.on('updates', (updates) =>
-          set((old) => {
-            const all = new Map(old.players.map((p) => [p.id, p]))
-            updatePlayers(all, updates)
-            return { ...old, players: [...all.values()] }
-          }),
-        )
+        listenPlayers(s, (all, growthOnly) => {
+          // Capture this revision before the next packet mutates the index.
+          const changes = { players: [...all.values()] }
+          if (growthOnly) patchGrowth(changes)
+          else patch(changes)
+        })
         s.on('chat', (message) => set((old) => ({ ...old, chat: [...old.chat.slice(-49), message] })))
       } catch {
         recover()
@@ -326,6 +332,7 @@ export function useSession(t, notify) {
       clearInterval(skewCheck)
       window.removeEventListener('focus', correctClock)
       controller?.abort()
+      if (socket.current) discardBufferedActions(socket.current)
       socket.current?.removeAllListeners()
       socket.current?.disconnect()
       socket.current = null

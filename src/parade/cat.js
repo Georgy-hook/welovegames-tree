@@ -215,7 +215,9 @@ function leave(s, x, t) {
   const launch = 0.17
   const pace = t < launch ? (t * t) / (2 * launch) : t - launch / 2
   const travel = mix(x, -s.size * 0.65, pace / (1 - launch / 2))
-  gallop(s, travel, x + (77 / 320) * s.size, null, -1)
+  // Load the forepaw under the shoulder (45) before folding it up (46).
+  // The stride's +52 contact now shares the pivot's footprint and slope.
+  gallop(s, travel, x + (52 / 320) * s.size, null, -1)
 }
 
 // The glass is centred 25 px below the centre of the 314px artwork.
@@ -314,10 +316,17 @@ function swat(stage) {
   // the ground. A low pendant can be reached from a standing stretch.
   const leap = hit && hit.rise > 0.02 * size ? ease(hit.rise / (0.18 * size)) : 0
   const rest = hit ? hit.x - size * 0.12 * leap : stop - size * 0.18
-  const land = hit ? hit.x : rest
+  const land = hit ? hit.x : rest + (20 / 320) * size
   let goal
   if (hit) {
     goal = { x: hit.x + reach * size, y: s.floor - height * size - hit.rise, hanging: true }
+    // A late sample still rings the pendant once. Never rewind the body
+    // to the apex just because this is the first sample after contact.
+    if (!s.struck && p >= 0.52) {
+      stage.struck = true
+      touchToy(s.target, s.side, s.signal)
+      s.layer.dataset.touched = 'true'
+    }
   } else {
     // Roll right up to the paw. The glass only springs away after the tap.
     const strike = rest + 0.53 * size
@@ -325,7 +334,7 @@ function swat(stage) {
     const travel =
       distance *
       ((1 - clamp((p - pawEntrance) / 0.398)) ** 1.55 + 1 - (1 - clamp((p - 0.52) / 0.46)) ** 1.4)
-    const lane = mix(rest + size * (20 / 320), strike + travel, ease(travel / size))
+    const lane = mix(land, strike + travel, ease(travel / size))
     goal = bauble(s, strike + travel, size * rebound((p - 0.52) / 0.18), travel, lane)
     s.cue('wave', 0.52)
   }
@@ -348,19 +357,14 @@ function swat(stage) {
     else pose = 48
     const gaze = Math.atan2((goal.y - s.floor) / size + 0.34, Math.max(0.24, gap - 0.3))
     const lean = pose === 23 || pose === 22 || pose === 20 ? 0 : Math.min(3, gaze * 10)
-    return kitten(s, rest, pose, 0, 1, lean, rest + (20 / 320) * size)
+    return kitten(s, rest, pose, 0, 1, lean, land)
   }
 
-  const touch = !s.struck && p >= 0.52 && p < 0.56
-  if (touch) {
-    stage.struck = true
-    touchToy(s.target, s.side, s.signal)
-    s.layer.dataset.touched = 'true'
-  }
-  const jump = touch ? 1 : arc((p - 0.465) / 0.11)
-  const x = mix(rest, land, touch ? 1 : ease((p - 0.465) / 0.055))
+  // Keep the paw on the pendant for one exposure even at 15 Hz.
+  const jump = p < 0.515 ? arc((p - 0.465) / 0.1) : p > 0.525 ? arc((0.575 - p) / 0.1) : 1
+  const x = mix(rest, land, ease((p - 0.465) / 0.05))
   let pose = 4
-  if (touch || (p >= 0.51 && p < 0.53)) pose = 10
+  if (p >= 0.51 && p < 0.53) pose = 10
   else if (p >= 0.617) pose = 4
   else if (p >= 0.598 && leap) pose = 53
   else if (p >= 0.575) pose = leap ? 27 : 7
@@ -432,6 +436,7 @@ function ambush(stage) {
   const roll = bx / radius
   packedSnow(s, 'snow', bx, radius * 2, (roll * 180) / Math.PI)
   const rest = crossing - span
+  const launchPaw = rest + size * (20 / 320)
   const land = crossing + span
   const speed = (w + size * 0.3 - crossing) / 0.57
   const half = Math.max(0.046, Math.min(0.067, (0.665 * size) / speed))
@@ -449,7 +454,7 @@ function ambush(stage) {
     const crouch = left > 0.009 && left <= 0.033
     const pose = crouch ? 60 : left <= 0.059 ? 55 : gap > 2.2 && left > 0.1 ? 48 : 49
     const load = -3.2 * arc((0.059 - left) / 0.059)
-    kitten(s, rest, pose, 0, 1, load, rest + size * (20 / 320))
+    kitten(s, rest, pose, 0, 1, load, launchPaw)
   } else if (p < touchdown) {
     const t = clamp((p - launch) / (2 * half))
     const leap = arc(t)
@@ -463,7 +468,7 @@ function ambush(stage) {
     // The extended forepaw on 26 is 23 pixels ahead of centre. Aim
     // that paw at the mark and keep it there through the turn.
     const x = mix(rest, land - (23 / 320) * size, t)
-    kitten(s, x, pose, lift, 1, leap * (t - 0.38) * 21, undefined, mix(rest, land, t))
+    kitten(s, x, pose, lift, 1, leap * (t - 0.38) * 21, undefined, mix(launchPaw, land, t))
   } else if (p < 0.685) {
     const age = p - touchdown
     const settle = 3.5 * arc(age / 0.022) - 1.8 * arc((age - 0.022) / 0.025)

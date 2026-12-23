@@ -68,11 +68,25 @@
 .game [data-solid][data-projected] > .bauble {
   opacity: 0;
 }
+/* Before the curved print is uploaded, use the same local master at
+   the same size, with no second set of lazy image loads or filter layers. */
+.game .view .hanging[data-solid]:not([data-projected]) > .bauble-live::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: var(--print-y);
+  width: var(--print-size);
+  height: var(--print-size);
+  translate: -50% -50%;
+  display: block;
+  background: var(--art) center / contain no-repeat;
+}
 /* The orthographic glass already casts a shadow. Don't project a second
    perspective or duplicate the fallback's shadows on a tiny live emote. */
 .game .view .hanging[data-solid]:not(.preview):not(:focus-visible) {
   perspective: none;
   filter: none;
+  contain: layout size style;
 }
 /* Only a single picture remains here. A nested 3D plane can resample
    a stationary fallback as an adjacent animated image changes frame. */
@@ -96,6 +110,13 @@
   top: var(--print-y);
   transform: none;
 }
+/* The star has the smallest printable centre. When the entire tree fits on
+   a phone, keep thin animated outlines from vanishing between device pixels.
+   Stop at the inner bevel and leave full-size prints at their native scale. */
+.game .hanging[data-solid='star'] > .bauble > img.bauble-face[data-animated] {
+  min-width: min(46%, 5px);
+  min-height: min(46%, 5px);
+}
 .game :is(.view, .fir-portrait) .winter-star[data-solid] .topper-art {
   animation: none;
 }
@@ -118,7 +139,7 @@
   html:not([data-motion='off']) .winter-star.replace-star:is(:focus-visible, :hover) .topper-art {
     filter: drop-shadow(0 0 9px var(--shine, #ffe179)) brightness(1.19);
   }
-  .game:has(> .shade) .winter-star .topper-art {
+  .game[data-modal] .winter-star .topper-art {
     animation-play-state: paused;
   }
 }

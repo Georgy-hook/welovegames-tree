@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { growth } from '../src/tree/growth.js'
-import { growthTargets, seats } from '../src/tree/perches.js'
+import { growthTargets, rememberPlacement, seats } from '../src/tree/perches.js'
 import { attach, hookPixel } from '../src/tree/support.js'
 import { mounting } from '../src/tree/mounts.js'
 
@@ -80,6 +80,31 @@ test('unlit placement trees preserve every branch and share the same hooks as a 
         assert.deepEqual(hooks.bulbs, [])
         assert.deepEqual(hooks.branches, tree.branches)
       }
+    }
+  }
+})
+
+test('cold client recovery matches full server projections after switching trees', () => {
+  for (const species of ['fir', 'pine', 'spruce']) {
+    for (const seed of [0, 1, 2, 3, 30814134]) {
+      const current = growth({ seed, species, height: 4100 })
+      const past = [110, 219.99999, 220, 880, 1760, 4200].map((height) =>
+        growth({ seed, species, height }, { lights: false }),
+      )
+      const items = past.flatMap((model) => {
+        const hooks = seats(model, 4)
+        const placedHeight = model.height
+        const saved = [hooks[0], hooks[Math.floor(hooks.length / 2)], hooks.at(-1)]
+        return saved.flatMap(({ x, y }) => [
+          { x, y, placedHeight },
+          { x, y: y + 0.045, placedHeight },
+          { x: x + 2e-10, y, placedHeight },
+        ])
+      })
+      const recover = () => [4, 10, 0.25].map((diameter) => growthTargets(items, current, diameter))
+      const cold = recover()
+      for (const model of past) rememberPlacement(model)
+      assert.deepEqual(cold, recover())
     }
   }
 })

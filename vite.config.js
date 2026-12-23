@@ -78,8 +78,9 @@ export default defineConfig(({ mode }) => {
         async writeBundle({ dir }, bundle) {
           // Pay the compression cost once, not for each viewer joining the stream.
           // Vite copies public models into the output without adding them to the bundle.
-          const files = Object.keys(bundle).filter((name) => /\.(js|css)$/.test(name))
-          if (restore && resolve(dir) === output) files.push(...(await restore(files)))
+          const assets = Object.keys(bundle)
+          if (restore && resolve(dir) === output) assets.push(...(await restore(assets)))
+          const files = assets.filter((name) => /\.(js|css)$/.test(name))
           const { packParade, packFile } = await import('./scripts/pack-parade.mjs')
           const { exportIconPoses } = await import('./scripts/icon-poses.mjs')
           await Promise.all([
@@ -106,9 +107,15 @@ export default defineConfig(({ mode }) => {
             return fileURLToPath(
               new URL('./node_modules/@dgreenheck/ez-tree/src/lib/index.js', import.meta.url),
             )
+          // During development Vite appends a dependency version to tree.js.
+          // EZ Tree's stock texture module creates DOM images at import time,
+          // including in the dedicated worker where there is no document.
           if (
             source === './textures' &&
-            importer?.replaceAll('\\', '/').endsWith('/@dgreenheck/ez-tree/src/lib/tree.js')
+            importer
+              ?.split('?', 1)[0]
+              .replaceAll('\\', '/')
+              .endsWith('/@dgreenheck/ez-tree/src/lib/tree.js')
           )
             return fileURLToPath(new URL('./src/tree/textures.js', import.meta.url))
         },
@@ -122,6 +129,17 @@ export default defineConfig(({ mode }) => {
         '/socket.io': { target, changeOrigin: false, ws: true },
       },
     },
-    build: { license: { fileName: 'licenses.md' } },
+    build: {
+      license: { fileName: 'licenses.md' },
+      // Keep the worker's entry free of the DOM/React bootstrap. Both contexts
+      // request the same hashed engine and model loaders from the HTTP cache.
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('./index.html', import.meta.url)),
+          view: fileURLToPath(new URL('./src/tree/view.js', import.meta.url)),
+        },
+        preserveEntrySignatures: 'strict',
+      },
+    },
   }
 })

@@ -1,3 +1,4 @@
+import { plantedBounds } from '../tree/bounds.js'
 import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
@@ -15,7 +16,7 @@ function onSnow(game, rail, tree) {
   const controls = rail.getBoundingClientRect()
   const horizontal = controls.width > width * 0.45
   const bank = horizontal ? 0 : controls.right
-  const branches = (width - tree.getBoundingClientRect().width * 0.71) / 2
+  const branches = (width - plantedBounds(tree).width * 0.71) / 2
   let size = Math.min(163, height * 0.155, width * 0.17)
   let x, depth
   if (horizontal) {

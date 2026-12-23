@@ -246,7 +246,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         { signal },
       )
       timer = setTimeout(() => fail(new Error('Gramophone load timed out')), 15000)
-      const { scene } = await loadModel('/music/gramophone', signal)
+      const { scene } = await loadModel('/music/gramophone', signal, undefined, { revision: 2 })
       clearTimeout(timer)
       try {
         signal.throwIfAborted()

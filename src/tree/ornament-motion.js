@@ -22,8 +22,8 @@ function cascade(root, travel, origin) {
   const stride = Math.max(1, Math.ceil(bulbs.length / 30))
   for (let i = 0; i < bulbs.length; i += stride) {
     const bulb = bulbs[i]
-    const x = parseFloat(bulb.style.left) / 100
-    const y = parseFloat(bulb.style.top) / 100
+    const x = Number(bulb.dataset.x) / 100
+    const y = Number(bulb.dataset.y) / 100
     const distance = origin
       ? Math.hypot((x - origin.x) * 0.8, y - origin.y)
       : Math.max(0, (0.9 - y) / 0.8)

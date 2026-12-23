@@ -1,6 +1,8 @@
 import { webglOptions } from '../webglOptions.js'
+import { runFirWorker, connectFirWorker, treeTap } from './offscreen.js'
 import { motionAllowed } from '../motion.js'
-import { branchCapacity as capacity, growthFrame, sameTree, wavePeriod } from './growth'
+import { stages } from './stages.js'
+import { branchCapacity as capacity, growth, growthFrame, sameTree, wavePeriod } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
 import { cachePineChannels, isSwiftShader } from './pineChannels.js'
@@ -10,6 +12,14 @@ import { createPresentStage, seatTrunk } from './presentStage.js'
 import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
+// A module worker can reuse this exact, already cached engine graph.
+export function createWorkerView(...args) {
+  return connectFirWorker(import.meta.url, ...args)
+}
+if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope) {
+  runFirWorker(createView)
+}
+
 const tints = {
   green: '#11955a',
   blue: '#499ae6',
@@ -18,12 +28,31 @@ const tints = {
 }
 
 const count = 16
+const sizeVariance = 0.23
 const sections = 6,
   segments = 4
 
 const right = new THREE.Vector3(1, 0, 0)
 const up = new THREE.Vector3(0, 1, 0)
 const identity = new THREE.Quaternion()
+const fullHeight = stages.at(-1).from
+const ringValues = (sections + 1) * (segments + 1) * 3
+
+function scaffold(b) {
+  return {
+    ...b,
+    level: 1,
+    radius: b.needles * 0.034,
+    sectionCount: sections,
+    segmentCount: segments,
+    origin: new THREE.Vector3(0, b.origin, 0),
+    orientation: new THREE.Euler(b.pitch, b.yaw, 0, 'YXZ'),
+  }
+}
+
+function cloneStream(rng) {
+  return Object.assign(new rng.constructor(0), rng)
+}
 const axes = Array.from({ length: segments }, (_, j) => {
   const angle = (2 * Math.PI * j) / segments
   return new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle))
@@ -85,8 +114,57 @@ export class WinterFir extends Tree {
       this.vertex = offset / 3
       this.cursor = this.prefix * count
       this.rng = this.nextWhorlRng
+      if (this.future) this.takeBranches()
     }
     this.branchQueue.push(...this.whorls.slice(this.prefix))
+  }
+
+  // A rush can skip twenty tiers between two frames. Generate the next
+  // shoots in small, independent idle slices. Each prefix stores the exact
+  // random stream position, so a feed can interrupt this work at any point.
+  prepareBranches(limit) {
+    const tree = this.prior
+    if (tree?.treeKey !== 'world' || tree.height >= fullHeight) return false
+    if (!this.future) {
+      const branches = growth({ ...tree, height: fullHeight }, { lights: false }).branches
+      const start = this.base.length - 1
+      const values = (branches.length - 1 - start) * ringValues
+      const next = new WinterFir()
+      next.options = { ...this.options, leaves: { ...this.options.leaves, sizeVariance } }
+      next.fan.copy(this.fan)
+      next.branches = { verts: new Float64Array(values), normals: new Float32Array(values) }
+      next.rng = cloneStream(this.nextWhorlRng)
+      next.width = next.vertex = next.cursor = 0
+      next.floor = Infinity
+      this.future = { start, ready: start, next, branches, after: [] }
+    }
+    const f = this.future
+    const end = Math.min(f.branches.length - 1, f.ready + limit)
+    while (f.ready < end) {
+      f.next.generateBranch(scaffold(f.branches[f.ready]))
+      f.after[++f.ready] = cloneStream(f.next.rng)
+    }
+    return f.ready < f.branches.length - 1
+  }
+
+  takeBranches() {
+    const { start, ready, branches, next, after } = this.future
+    const end = Math.min(this.whorls.length - 1, ready)
+    const begin = this.prefix
+    if (end > begin) {
+      const range = (array, stride) => array.subarray((begin - start) * stride, (end - start) * stride)
+      for (const key of ['verts', 'normals'])
+        this.branches[key].set(range(next.branches[key], ringValues), this.vertex * 3)
+      this.shoots.array.set(range(next.shoots.array, count * 16), begin * count * 16)
+      this.baseOrigins.set(range(next.baseOrigins, count * 3), begin * count * 3)
+      this.boughs.array.set(range(next.boughs.array, 4), begin * 4)
+      this.base = this.base.slice(0, begin).concat(branches.slice(begin, end))
+      this.prefix = end
+      this.cursor = end * count
+      this.vertex += ((end - begin) * ringValues) / 3
+      this.rng = after[end]
+    }
+    if (end < this.whorls.length - 1 || end === branches.length - 1) this.future = null
   }
 
   // Specialization of EZ Tree 1.1's evergreen branch and leaf loops (MIT,
@@ -289,19 +367,8 @@ export class WinterFir extends Tree {
       this.priorSeed === seed && sameTree(this.prior, model) && this.base.length < model.branches.length
         ? this.base.length - 1
         : 0
-    this.whorls = model.branches.map((b, i) =>
-      i < this.prefix
-        ? null
-        : {
-            ...b,
-            level: 1,
-            radius: b.needles * 0.034,
-            sectionCount: sections,
-            segmentCount: segments,
-            origin: new THREE.Vector3(0, b.origin, 0),
-            orientation: new THREE.Euler(b.pitch, b.yaw, 0, 'YXZ'),
-          },
-    )
+    if (!this.prefix) this.future = null
+    this.whorls = model.branches.map((b, i) => (i < this.prefix ? null : scaffold(b)))
     this.loadFromJson({
       seed,
       type: TreeType.Evergreen,
@@ -318,7 +385,7 @@ export class WinterFir extends Tree {
         billboard: Billboard.Double,
         angle: model.profile.fan,
         count,
-        sizeVariance: 0.23,
+        sizeVariance,
         start: 0,
       },
     })
@@ -379,7 +446,19 @@ export class WinterFir extends Tree {
   }
 }
 
-export function createView(canvas, context, onError, onReady, onSurface, onPresents, onBare = onError) {
+export function createView(
+  canvas,
+  context,
+  onError,
+  onReady,
+  onSurface,
+  onPresents,
+  onBare = onError,
+  host,
+) {
+  const hidden = () => (host ? host.hidden : document.hidden)
+  const animateHere = host?.animate ?? motionAllowed
+  const height = () => host?.height ?? canvas.clientHeight
   const renderer = new THREE.WebGLRenderer({ canvas, context, ...webglOptions })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
@@ -448,7 +527,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       renderer
         .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
         .then(
-          () => ({ width, height, pixels, model }),
+          () => ({ width, height, pixels, model, hasGlass: fittings.hasGlass }),
           () => null,
         )
         .then(async (surface) => {
@@ -504,20 +583,21 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
 
   // Only one transient runs per canvas. Inputs coalesce before a frame,
   // and a newer model always starts from the last committed geometry.
-  const plant = canvas.closest('.plant')
-  const portrait = !!canvas.closest('.fir-portrait')
+  const plant = host ? null : canvas.closest('.plant')
+  const portrait = !host && !!canvas.closest('.fir-portrait')
   // Software sampling costs more than the draw calls saved by batching.
   const software = !portrait && isSwiftShader(renderer)
   const fittings = createFittings(
     renderer,
     scene,
     fir,
-    canvas.parentElement.parentElement,
+    host ? null : canvas.parentElement.parentElement,
     schedule,
     camera,
     !software,
+    host,
   )
-  const presents = createPresentStage(scene, plant, schedule, onPresents)
+  const presents = createPresentStage(scene, plant, schedule, onPresents, host)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -528,8 +608,30 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
     transition = null
   }
 
+  let busyRoom = false,
+    warm
+  function prepare() {
+    if (
+      !busyRoom ||
+      disposed ||
+      hidden() ||
+      warm ||
+      fir.prior?.treeKey !== 'world' ||
+      fir.prior.height >= fullHeight
+    )
+      return
+    const run = (idle) => {
+      warm = null
+      if (!busyRoom || disposed || hidden()) return
+      if (idle && idle.timeRemaining() < 2 && !idle.didTimeout) return prepare()
+      if (fir.prepareBranches(10)) prepare()
+    }
+    warm = globalThis.requestIdleCallback
+      ? requestIdleCallback(run, { timeout: 500 })
+      : setTimeout(run, 45)
+  }
   function schedule() {
-    if (loaded && !disposed && !document.hidden && !frame) frame = requestAnimationFrame(step)
+    if (loaded && !disposed && !hidden() && !frame) frame = requestAnimationFrame(step)
   }
 
   let shadowModel,
@@ -538,7 +640,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
     animating = false
   function step(now) {
     frame = null
-    if (disposed || document.hidden || !loaded || (!pending && !fir.prior)) return
+    if (disposed || hidden() || !loaded || (!pending && !fir.prior)) return
     try {
       if (pending) {
         const ongoing = transition
@@ -546,6 +648,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
         const previous = fir.prior
         const [seed, model, day] = pending
         fir.build(...pending)
+        host?.glass.lights(model.bulbs)
+        prepare()
         if (!portrait && !previous)
           pineCache = cachePineChannels(renderer, fir.leavesMesh.material, software)
         needsSurface ||= !!onSurface && model !== previous
@@ -555,12 +659,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
         const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= 1760
         const lightingChange = !changed && dayMode !== day
         dayMode = day
-        if (motionAllowed() && (changed || previous !== model || lightingChange)) {
-          const collective =
-            !changed &&
-            !lightingChange &&
-            heightChange > 0 &&
-            plant?.closest('.view')?.dataset.view === 'world'
+        if (animateHere() && (changed || previous !== model || lightingChange)) {
+          const collective = !changed && !lightingChange && heightChange > 0 && model.treeKey === 'world'
           // A busy room can send another growth snapshot before the light
           // reaches the star. Update geometry immediately, finish that sweep.
           if (collective && now - lastSharedWave < wavePeriod) {
@@ -582,7 +682,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       if (effect) {
         effect.start ??= now
         const elapsed = now - effect.start
-        if (elapsed >= effect.duration || !motionAllowed() || effect.signal?.aborted) {
+        if (elapsed >= effect.duration || !animateHere() || effect.signal?.aborted) {
           settle()
         } else {
           // Limit the full-resolution pass, particularly on high-DPI phones.
@@ -632,7 +732,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       if (needsSurface && !effect?.grow) readSurface(checkFrame(() => redraw(true)))
       else redraw(true)
       if (first) {
-        observer.observe(canvas)
+        observer?.observe(canvas)
         onReady()
         // Don't spend the reveal compiling shaders on a cold context.
         if (transition) transition.start = performance.now()
@@ -644,20 +744,12 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   }
 
   function ripple(event) {
-    if (
-      !fir.prior ||
-      pending ||
-      transition?.grow ||
-      !motionAllowed() ||
-      event.target !== plant ||
-      !event.detail ||
-      plant.hasAttribute('data-panning')
-    )
-      return
-    const box = canvas.getBoundingClientRect()
-    if (!box.width || !box.height) return
-    const x = ((event.clientX - box.left) / box.width - 0.5) * 80
-    const y = ((box.bottom - event.clientY) / box.height) * 100
+    const point = treeTap(event, plant, canvas)
+    if (point) tap(point)
+  }
+
+  function tap({ x, y }) {
+    if (!fir.prior || pending || transition?.grow || !animateHere()) return
     if (y < 6 || y > 94 || Math.abs(x) > 40 - y * 0.32) return
     fir.leavesMesh.material.uniforms.touchPoint.value.set(x, y)
     transition = { tap: true, duration: 580, power: 0.7, flex: -0.16, color: 0x9feaff }
@@ -666,7 +758,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
 
   function reactToScene(event) {
     const cue = event.detail
-    if (!cue || cue.signal?.aborted || !motionAllowed() || !fir.prior || pending || transition?.grow)
+    if (!cue || cue.signal?.aborted || !animateHere() || !fir.prior || pending || transition?.grow)
       return
     const { x, y, power, kind, color, signal } = cue
     if (![x, y, power].every(Number.isFinite)) return
@@ -687,54 +779,74 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   function visibility() {
     cancelAnimationFrame(frame)
     frame = null
-    if (document.hidden) {
+    if (hidden()) {
       // No offscreen draws. Settle on the first visible frame.
       if (transition) transition.duration = 0
       presents.reset()
       clearTimeout(resizeTimer)
     } else if (loaded && (transition || pending || fir.prior)) {
-      fittings.detail(canvas.clientHeight)
+      fittings.detail(height())
+      prepare()
       resizeTimer = setTimeout(() => {
-        if (!disposed && !document.hidden && fir.prior) redraw(false)
+        if (!disposed && !hidden() && fir.prior) redraw(false)
       }, 100)
       schedule()
     }
   }
-  document.addEventListener('visibilitychange', visibility)
+  if (!host) document.addEventListener('visibilitychange', visibility)
   plant?.addEventListener('click', ripple)
   plant?.addEventListener('fir-cue', reactToScene)
   // CSS animates the camera over multiple frames. Let the existing texture
   // scale during the transition and reallocate the GL buffer once it settles.
   let resizeTimer
-  const observer = new ResizeObserver(() => {
+  const observer = host ? null : new ResizeObserver(resize)
+  function resize() {
     clearTimeout(resizeTimer)
     resizeTimer = setTimeout(() => {
-      if (!disposed && !document.hidden) {
-        fittings.detail(canvas.clientHeight)
+      if (!disposed && !hidden() && fir.prior) {
+        fittings.detail(height())
         redraw(false)
       }
     }, 100)
-  })
+  }
   function redraw(force) {
     // While the camera is zooming, leave resizing to the debounced observer.
     // Reading layout and reallocating a multisampled buffer per frame is costly.
-    if (force && lastHeight) return renderer.render(scene, camera)
-    const h = Math.min(2048, Math.max(512, Math.round(canvas.clientHeight * devicePixelRatio * 1.2)))
+    if (force && lastHeight) return draw()
+    const h = Math.min(2048, Math.max(512, Math.round(height() * (host?.dpr ?? devicePixelRatio) * 1.2)))
     if (!force && h === lastHeight) return
     if (h !== lastHeight) renderer.setSize(Math.round(0.8 * h), h, false)
     lastHeight = h
+    draw()
+  }
+  function draw() {
     renderer.render(scene, camera)
+    host?.glass.present()
   }
 
   return {
-    decorate: fittings.decorate,
+    visibility,
+    resize,
+    schedule,
+    tap,
+    cue: (detail) => reactToScene({ detail }),
+    swing: fittings.swing,
+    gift: presents.tap,
+    decorate(next) {
+      fittings.decorate(next)
+      const crowded = !!next?.crowded
+      if (crowded && !busyRoom) {
+        busyRoom = true
+        prepare()
+      } else busyRoom = crowded
+    },
     render(seed, model, day, amount) {
       if (disposed) return
       pending = [seed, model, day, amount]
       // Input can arrive inside a frame. Waiting for the next RAF would
       // composite the previous player's glass over the new tree's buttons.
       // Keep ordinary growth, camera motion and item changes coalesced.
-      if (loaded && !document.hidden && fir.prior && fir.prior.treeKey !== model.treeKey) {
+      if (loaded && !hidden() && fir.prior && fir.prior.treeKey !== model.treeKey) {
         if (fir.prior.seed === model.seed) presents.reset()
         cancelAnimationFrame(frame)
         animating = false
@@ -743,12 +855,16 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
     },
     dispose() {
       cancelAnimationFrame(frame)
-      document.removeEventListener('visibilitychange', visibility)
+      if (warm) {
+        if (globalThis.requestIdleCallback) cancelIdleCallback(warm)
+        else clearTimeout(warm)
+      }
+      if (!host) document.removeEventListener('visibilitychange', visibility)
       plant?.removeEventListener('click', ripple)
       plant?.removeEventListener('fir-cue', reactToScene)
       presents.dispose()
       fittings.dispose()
-      observer.disconnect()
+      observer?.disconnect()
       clearTimeout(resizeTimer)
       disposed = true
       for (const mesh of [fir.leavesMesh, fir.branchesMesh]) {
