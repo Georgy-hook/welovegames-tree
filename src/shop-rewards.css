@@ -126,6 +126,9 @@
 .ticket-view[inert] {
   cursor: default;
 }
+.ticket-view[hidden] {
+  display: none;
+}
 .ticket-view[aria-expanded='false'] .draw-receipt::after {
   content: '';
   position: absolute;
@@ -215,8 +218,13 @@
   object-fit: contain;
   filter: drop-shadow(0 2px 3px #081632a8);
 }
-.scratch-card canvas[data-loading] {
-  background: url('/art/draw/foil.webp') center / contain no-repeat;
+.scratch-stage[data-unprinted] .scratch-card {
+  visibility: hidden;
+}
+.scratch-stage[data-unprinted] .scratch-hint {
+  position: absolute;
+  inset: 50% 4% auto;
+  translate: 0 -50%;
 }
 [data-scratch-cell][data-cleared] canvas {
   opacity: 0;

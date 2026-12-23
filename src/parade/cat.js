@@ -1,4 +1,4 @@
-import { packedSnow } from './forestMotion.js'
+import { bankRise, packedSnow } from './forestMotion.js'
 import { findToy, touchToy } from './treeEffects.js'
 import { ease, mix, arc, clamp } from './math.js'
 
@@ -458,7 +458,8 @@ function ambush(stage) {
     // offset, tucking the hind legs into 25 drops the body by 34px.
     const pose = t < 0.18 ? 52 : t < 0.39 ? 47 : t < 0.48 ? 24 : t < 0.595 ? 25 : 26
     const tuck = pose === 52 ? -16 : pose === 47 ? 9 : pose === 24 ? -9 : pose === 25 ? 25 : 0
-    const lift = size * (0.68 * leap + (tuck / 320) * ease(t / 0.18))
+    const height = 0.71 + 0.15 * bankRise(s, crossing, size)
+    const lift = size * (height * leap + (tuck / 320) * ease(t / 0.18))
     // The extended forepaw on 26 is 23 pixels ahead of centre. Aim
     // that paw at the mark and keep it there through the turn.
     const x = mix(rest, land - (23 / 320) * size, t)

@@ -47,14 +47,10 @@ function support(map, x, y) {
   const centre = depthAt(map, x, y)
   if (!centre) return false
   let neighbours = 0
-  for (const [dx, dy] of [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ]) {
-    if (depthAt(map, x + dx, y + dy)) neighbours++
-  }
+  if (depthAt(map, x - 1, y)) neighbours++
+  if (depthAt(map, x + 1, y)) neighbours++
+  if (depthAt(map, x, y - 1)) neighbours++
+  if (depthAt(map, x, y + 1)) neighbours++
   return neighbours >= 2
 }
 
@@ -64,6 +60,9 @@ export function hookPixel(map, point, diameter) {
   const side = diameter * 0.01 * map.width * (point.scale ?? 1)
   return { side, x: Math.floor(point.x * map.width), y: Math.floor(point.y * map.height - side / 2) }
 }
+
+// 0, -1, 1, -2, 2, ...
+const offset = (i) => (i % 2 ? -(i + 1) / 2 : i / 2)
 
 // Keep saved branches and multiplayer coordinates stable. Only bridge gaps
 // between theoretical perches and real needles, and never move onto a neighbour.
@@ -86,17 +85,23 @@ export function attach(map, point, diameter, occupied) {
     (diameter * 0.0084) ** 2,
     neighbourhood(diameter) ** 2,
   )
-  for (let dy = -reach; dy <= reach; dy++) {
-    if (dy * dy >= best) continue
-    for (let dx = -reach; dx <= reach; dx++) {
+  // Visit rows from the hook outwards. A nearer support cuts off both
+  // tails of the disc. Ties still go to the topmost, then leftmost pixel.
+  let bestRow = Infinity
+  for (let i = 0; i <= 2 * reach; i++) {
+    const dy = offset(i)
+    if (dy * dy > best) break
+    for (let j = 0; j <= 2 * reach; j++) {
+      const dx = offset(j)
       const d = dx * dx + dy * dy
-      if (d >= best || d > reach * reach) continue
+      if (d > best || d > reach * reach || (d === best && dy >= bestRow)) break
       if (!clearOfSleeve(x + dx, y + dy) || !support(map, x + dx, y + dy)) continue
       const u = (x + dx + 0.5) / map.width,
         v = (y + dy + 0.5 + side / 2) / map.height
       if (v < 0.162 || v > 0.89) continue
       if (!clear({ x: u, y: v })) continue
       best = d
+      bestRow = dy
       match = { ...point, x: u, y: v }
     }
   }

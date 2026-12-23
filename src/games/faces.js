@@ -1,26 +1,47 @@
+import { readyImage, readyImages } from '../readyImages.js'
+
 export const winter = ['wlgNygift', 'wlgNydeer', 'wlgNyduck', 'wlgNyfire']
+const toys = [1, 4, 3, 7]
+
+export function matchFaces(catalog, failed = [], t = (ru) => ru) {
+  return winter.map((name, i) => {
+    const emote = catalog.find((item) => item.name === name && !item.animated)
+    if (emote?.image && !failed.includes(i)) return emote
+    return (
+      catalog.find((item) => item.key === 'toy' + toys[i]) || {
+        name: t('Игрушка ', 'Ornament ') + toys[i],
+        image: '/art/toy' + toys[i] + '.webp',
+      }
+    )
+  })
+}
 
 // Freeze the faces at round start, so an emote loading late can never change a pair.
-export function preload(catalog) {
+export function preload(catalog, { game, signal } = {}) {
   const sources = [
     ...new Set(
       catalog
-        .filter((item) => item.key.startsWith('twitch_') && !item.animated && item.image)
+        .filter(
+          (item) =>
+            item.key.startsWith('twitch_') &&
+            !item.animated &&
+            item.image &&
+            (game !== 'match' || winter.includes(item.name)),
+        )
         .map((item) => item.image),
     ),
   ].slice(0, 14)
-  const loaded = new Set()
+  const loaded = new Map()
   const entries = new Map(catalog.filter((item) => !item.animated).map((item) => [item.image, item]))
   const pending = new Set(sources)
   const waiting = new Set()
   for (const src of sources) {
-    const img = new Image()
-    img.onload = img.onerror = (event) => {
+    function settle(img) {
       pending.delete(src)
-      if (event.type === 'load') loaded.add(src)
+      if (img) loaded.set(src, img)
       for (const check of waiting) check()
     }
-    img.src = src
+    readyImage(src, signal, 'auto').then(settle, () => settle(null))
   }
 
   // Match uses only the four winter faces in the first ten slots.
@@ -46,7 +67,12 @@ export function preload(catalog) {
         waiting.add(check)
       })
     }
-    const emotes = sources.filter((src) => loaded.has(src)).map((src) => entries.get(src))
+    const emotes = sources
+      .filter((src) => loaded.has(src))
+      .map((src) => ({
+        ...entries.get(src),
+        sprite: loaded.get(src),
+      }))
     // Keep distinct faces within one turn. Replays get a fresh selection.
     if (kind !== 'match') {
       for (let i = emotes.length - 1; i > 0; i--) {
@@ -63,4 +89,44 @@ export function preload(catalog) {
     // Reserve a different fallback for every card pair, even with partial CDN availability.
     return local.map((item, i) => (emotes[i] ? { ...emotes[i], fallback: item.image } : item))
   }
+}
+
+const boards = {
+  memory: ['card'],
+  snake: ['ice', 'snake-head', 'snake-segment', 'snake-tail'],
+  snow: ['ice', 'target', 'snowball'],
+  match: [],
+}
+
+async function loadFaces(kind, catalog, signal) {
+  if (kind === 'snow') return { faces: [], art: [] }
+  // Late emotes can no longer join this round. Release their bandwidth for
+  // missing local faces, especially on a connection with a slow Twitch CDN.
+  const emotes = new AbortController()
+  const stop = () => emotes.abort()
+  signal.addEventListener('abort', stop, { once: true })
+  let faces
+  try {
+    faces = await preload(catalog, { game: kind, signal: emotes.signal })(kind)
+  } finally {
+    signal.removeEventListener('abort', stop)
+    stop()
+  }
+  signal.throwIfAborted()
+  const used = kind === 'match' ? matchFaces(faces) : faces.slice(0, kind === 'memory' ? 8 : 10)
+  const local = used.filter((item) => !item.sprite).map((item) => item.image)
+  return { faces, art: await readyImages(local, signal) }
+}
+
+// Only start the timed round once all of its actual, frozen faces can be painted.
+export async function prepareRound(kind, catalog, signal) {
+  signal.throwIfAborted()
+  const [board, { faces, art }] = await Promise.all([
+    readyImages(
+      boards[kind].map((name) => '/art/' + name + '.webp'),
+      signal,
+    ),
+    loadFaces(kind, catalog, signal),
+  ])
+  return { faces, art: [...board, ...art] }
 }

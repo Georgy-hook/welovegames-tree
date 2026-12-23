@@ -102,13 +102,18 @@ function sample(model, diameter, countOnly) {
         const x = cx + j * b.acrossX
         const y = cy + j * b.acrossY + shift
         if (!(y >= 0.17 && y <= 0.87 && Math.abs(x - 0.5) <= reach(y))) continue
-        const key = Math.floor(x * 100) + 128 * Math.floor((y - shift) * 125)
-        let index = cells[key]
-        if (!index) cells[key] = index = ++count
+        // Both cell coordinates are positive and fit in seven bits, so
+        // integer truncation is floor and the row stride is 128.
+        const key = ((x * 100) | 0) + (((y - shift) * 125) << 7)
+        const index = cells[key]
+        if (!index) {
+          cells[key] = ++count
+          if (!countOnly) result.push({ x, y, depth, branchIndex: b.branchIndex, t, scale })
+          continue
+        }
         if (countOnly) continue
         const previous = result[index - 1]
-        if (!previous) result.push({ x, y, depth, branchIndex: b.branchIndex, t, scale })
-        else if (previous.depth < depth) {
+        if (previous.depth < depth) {
           previous.x = x
           previous.y = y
           previous.depth = depth
@@ -127,22 +132,44 @@ export const coverage = (model) => sample(model, 2, true)
 
 // x is independent of ornament size. Invert it along each old shoot to
 // recover the branch and fraction even after the inventory size changed.
+// The shared feed reuses saved coordinates even across fresh JSON snapshots.
+// Cache only the horizontal matches, scoped to the exact old projection.
+// Diameter still changes the vertical error and can change the winning row.
+const matches = new WeakMap()
+function candidates(past, { x, y }, diameter) {
+  let index = matches.get(past)
+  if (!index) {
+    index = new Map()
+    matches.set(past, index)
+  }
+  const cached = index.get(x)
+  if (cached && cached.y === y && cached.max >= diameter) return cached.result
+  // Cover even the largest first ornament when collecting candidate rows.
+  const max = Math.max(11, diameter)
+  const result = []
+  for (const b of past) {
+    if (y < b.minY || y > b.maxY + max * 0.004 || x < b.minX || x > b.maxX) continue
+    for (let row = -b.rows; row <= b.rows; row++) {
+      const t = Math.round(((x - b.base.x - row * b.acrossX) / b.dx) * steps) / steps
+      if (!(t >= 0.16 && t <= 1)) continue
+      if (Math.abs(b.base.x + b.dx * t + row * b.acrossX - x) <= 1e-10) result.push({ b, t, row })
+    }
+  }
+  // Limit retained history even if every drag picks a different x.
+  if (!cached && index.size >= 160) index.delete(index.keys().next().value)
+  index.set(x, { y, max, result })
+  return result
+}
+
 function recover(item, past, diameter) {
   let best,
     error = Infinity
-  for (const b of past) {
-    if (item.y < b.minY || item.y > b.maxY + diameter * 0.004 || item.x < b.minX || item.x > b.maxX)
-      continue
-    for (let row = -b.rows; row <= b.rows; row++) {
-      const t = Math.round(((item.x - b.base.x - row * b.acrossX) / b.dx) * steps) / steps
-      if (!(t >= 0.16 && t <= 1)) continue
-      const p = seat(b, t, row, diameter)
-      if (Math.abs(p.x - item.x) > 1e-10) continue
-      const d = Math.abs(item.y - p.y)
-      if (d < error && d <= 0.04) {
-        best = { branchIndex: b.branchIndex, t, row }
-        error = d
-      }
+  for (const { b, t, row } of candidates(past, item, diameter)) {
+    if (item.y < b.minY || item.y > b.maxY + diameter * 0.004) continue
+    const d = Math.abs(item.y - seat(b, t, row, diameter).y)
+    if (d < error && d <= 0.04) {
+      best = { branchIndex: b.branchIndex, t, row }
+      error = d
     }
   }
   return best
@@ -151,17 +178,25 @@ function recover(item, past, diameter) {
 // Up to 150 shared ornaments can arrive from different growth stages.
 // Keep only projected boughs, independent of tint, day or player identity.
 const oldBoughs = new Map()
+const projectionKey = (model, height) => [model.seed, model.species, height].join('/')
+
+function remember(key, projection) {
+  oldBoughs.delete(key)
+  oldBoughs.set(key, projection)
+  if (oldBoughs.size > 160) oldBoughs.delete(oldBoughs.keys().next().value)
+  return projection
+}
+
+// Only the canonical server model is safe to retain as a historical version.
+// A draw in progress can have the same height and different branch lengths.
+export function rememberPlacement(model) {
+  remember(projectionKey(model, model.height), boughs(model))
+}
+
 function atHeight(model, height) {
   if (height === model.height) return boughs(model)
-  const key = [model.seed, model.species, height].join('/')
-  let result = oldBoughs.get(key)
-  if (result) oldBoughs.delete(key)
-  else {
-    result = boughs(growth({ ...model, height }))
-    if (oldBoughs.size >= 160) oldBoughs.delete(oldBoughs.keys().next().value)
-  }
-  oldBoughs.set(key, result)
-  return result
+  const key = projectionKey(model, height)
+  return remember(key, oldBoughs.get(key) ?? boughs(growth({ ...model, height }, { lights: false })))
 }
 
 export function growthTargets(items, model, diameter) {

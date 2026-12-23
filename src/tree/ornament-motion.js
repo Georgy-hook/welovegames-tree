@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { motionAllowed } from '../motion'
 import { nudge } from './sway'
+import { wavePeriod } from './growth.js'
 import './ornament-motion.css'
 
 // The light travels along the projected tree, so changing species, zoom or
@@ -16,7 +17,7 @@ function play(node, frames, duration, delay = 0) {
 
 function cascade(root, travel, origin) {
   if (!motionAllowed()) return
-  const bulbs = root.querySelectorAll('.winter-bulb')
+  const bulbs = root.querySelectorAll('.winter-bulb:not([data-covered])')
   // Sample the garland in branch order, keeping the animation budget fixed.
   const stride = Math.max(1, Math.ceil(bulbs.length / 30))
   for (let i = 0; i < bulbs.length; i += stride) {
@@ -94,7 +95,7 @@ export function useTreeMotion(ref, key, model, topper) {
       // and the swinging ornaments to finish before sending another one.
       if (key === 'world') {
         const now = performance.now()
-        if (now - sharedWave.current < 1500) return
+        if (now - sharedWave.current < wavePeriod) return
         sharedWave.current = now
       }
       cascade(root, 660)

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { playCat, pawVariant } from '../src/parade/cat.js'
-import { framesFor } from '../src/parade/sceneFrames.js'
+import { framesFor, peekPose, smallPeek } from '../src/parade/sceneFrames.js'
 import { frameLoader } from '../src/parade/frameLoader.js'
 import { program, screening } from '../src/parade/program.js'
 import { scenes } from '../src/parade/catalog.js'
@@ -14,10 +14,14 @@ function mockImages(t) {
     decode() {
       calls.push(this)
       if (this.src === 'broken') return Promise.reject(new Error('decode'))
-      if (this.src === 'slow') return new Promise(() => {})
+      if (this.src === 'slow')
+        return new Promise((_, reject) => {
+          this.cancel = reject
+        })
       return Promise.resolve()
     }
     removeAttribute(key) {
+      if (key === 'src') this.cancel?.(new Error('detached'))
       delete this[key]
     }
   }
@@ -25,6 +29,77 @@ function mockImages(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   return calls
 }
+
+test('Only hide-and-seek can use the small fox across portrait and landscape', () => {
+  for (const [w, h] of [
+    [320, 568],
+    [360, 800],
+    [390, 844],
+    [400, 920],
+  ]) {
+    assert.equal(smallPeek('fox-hide', w, h, 2), true)
+    assert.equal(smallPeek('fox-hide', h, w, 2), true)
+    assert.equal(smallPeek('fox-hide', w, h, 3), false)
+    assert.equal(smallPeek('fox-star', w, h, 1), false)
+    assert.equal(smallPeek('fox-lantern', w, h, 1), false)
+  }
+  assert.equal(smallPeek('fox-hide', 1366, 768, 1), false)
+  assert.equal(smallPeek('fox-hide', 0, 568, 2), false)
+  assert.equal(peekPose('/parade/fox/4.webp'), '/parade/cards/fox.webp')
+  assert.equal(peekPose('/parade/fox/10.webp'), '/parade/peek/10.webp')
+  for (const path of ['/parade/snowman.webp', '/parade/snowman-eyes.webp', '/parade/powder.webp'])
+    assert.equal(peekPose(path), undefined)
+})
+
+test('A missing small pose retries just that frame, preserving order and full-size replays', async (t) => {
+  const calls = mockImages(t)
+  const load = frameLoader(128)
+  const { signal } = new AbortController()
+  const progress = t.mock.fn()
+  const urls = ['fox4', 'fox8', 'snow']
+  const small = (url) => ({ fox4: 'card', fox8: 'broken' })[url]
+  const first = await load(urls, signal, progress, undefined, small)
+  assert.deepEqual(
+    first.map((image) => image.src),
+    ['card', 'fox8', 'snow'],
+  )
+  assert.equal(progress.mock.callCount(), 3)
+  assert.equal(calls.length, 4)
+  const full = await load(urls, signal, progress)
+  assert.deepEqual(
+    full.map((image) => image.src),
+    urls,
+  )
+  assert.deepEqual(await load(urls, signal, progress, undefined, small), full)
+  assert.equal(calls.length, 5)
+  assert.equal(progress.mock.callCount(), 4)
+})
+
+test('Cancelling a small pose never starts its full-size fallback', async (t) => {
+  const calls = mockImages(t)
+  const controller = new AbortController()
+  const pending = frameLoader(64)(['fox8'], controller.signal, undefined, undefined, () => 'broken')
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].src, undefined)
+})
+
+test('Failure of a required image prevents orphaned retries after discarding its batch', async (t) => {
+  const calls = mockImages(t)
+  const { signal } = new AbortController()
+  const load = frameLoader(64)
+  await assert.rejects(
+    load(['broken', 'fox4', 'fox8'], signal, undefined, undefined, (url) =>
+      url.startsWith('fox') ? 'slow' : undefined,
+    ),
+    /decode/,
+  )
+  await Promise.resolve()
+  assert.equal(signal.aborted, false)
+  assert.equal(calls.length, 3)
+  assert.ok(calls.every((img) => img.src === undefined))
+})
 
 test('Replays reuse decoded frames, evict by RGBA cost and expire after inactivity', async (t) => {
   const calls = mockImages(t)
@@ -39,6 +114,17 @@ test('Replays reuse decoded frames, evict by RGBA cost and expire after inactivi
   )
   t.mock.timers.tick(60000)
   assert.notEqual((await load(['a'], signal))[0], a)
+})
+
+test('Only freshly decoded frames report loading progress', async (t) => {
+  mockImages(t)
+  const load = frameLoader(64)
+  const { signal } = new AbortController()
+  const progress = t.mock.fn()
+  await load(['a', 'b'], signal, progress)
+  await load(['b', 'a', 'c'], signal, progress)
+  await assert.rejects(load(['broken'], signal, progress), /decode/)
+  assert.equal(progress.mock.callCount(), 3)
 })
 
 test('Interruptions release outstanding requests, failed batches are retryable', async (t) => {
@@ -65,13 +151,13 @@ function playlist(t) {
     picker: program(),
     ready: () => true,
     showIndex() {},
-    prepare(scene, signal) {
-      warmed.push({ scene, signal })
+    prepare(scene, signal, interval) {
+      warmed.push({ scene, signal, interval })
       return ['frames']
     },
-    render(scene, side, signal, frames) {
+    render(scene, side, signal, frames, { onStage }) {
       const { promise, resolve } = Promise.withResolvers()
-      runs.push({ scene, signal, frames, resolve })
+      runs.push({ scene, signal, frames, resolve, onStage })
       return promise
     },
   })
@@ -211,4 +297,98 @@ test('Only stable, clearly unreachable branches on a personal tree skip jump pos
     throw new Error('lost projection')
   }
   assert.equal(variant(), scene)
+})
+
+test('The playlist can fetch during one guest, then activates the same resources in the gap', async (t) => {
+  const { player, runs, warmed } = playlist(t)
+  const tick = (ms) => t.mock.timers.tick(ms)
+  tick(1200)
+  assert.equal(warmed.length, 0)
+  runs[0].onStage()
+  tick(999)
+  await Promise.resolve()
+  assert.equal(warmed.length, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(warmed.length, 1)
+  assert.equal(warmed[0].scene, scenes[1])
+  const activated = t.mock.fn()
+  warmed[0].interval.then(activated)
+  tick(4000)
+  await Promise.resolve()
+  assert.equal(activated.mock.callCount(), 0)
+  runs[0].resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(activated.mock.callCount(), 1)
+  tick(900)
+  assert.equal(runs[1].signal, warmed[0].signal)
+  assert.equal(warmed.length, 1)
+  runs[1].onStage()
+  tick(1000)
+  await Promise.resolve()
+  assert.equal(warmed[1].scene, scenes[2])
+  assert.equal(warmed[1].scene.kind, '3d')
+  player.next()
+  assert.equal(runs[1].signal.aborted, true)
+  assert.equal(warmed[1].signal.aborted, false)
+  const released = t.mock.fn()
+  warmed[1].interval.then(released)
+  tick(79)
+  await Promise.resolve()
+  assert.equal(released.mock.callCount(), 0)
+  tick(1)
+  await warmed[1].interval
+  assert.equal(released.mock.callCount(), 1)
+  assert.equal(runs[2].signal, warmed[1].signal)
+  player.cancel()
+})
+
+test('Closing, rapid skips and a manual restart leave no background transfer', async (t) => {
+  const { player, runs, warmed } = playlist(t)
+  runs[0].onStage()
+  t.mock.timers.tick(1000)
+  await Promise.resolve()
+  const released = t.mock.fn()
+  warmed[0].interval.then(() => released(warmed[0].signal.aborted))
+  player.next()
+  t.mock.timers.tick(40)
+  await Promise.resolve()
+  assert.equal(released.mock.callCount(), 0)
+  player.next()
+  await Promise.resolve()
+  assert.equal(released.mock.calls[0].arguments[0], true)
+  assert.equal(warmed[0].signal.aborted, true)
+  t.mock.timers.tick(80)
+  runs[1].onStage()
+  t.mock.timers.tick(1000)
+  await Promise.resolve()
+  assert.equal(warmed.length, 2)
+  player.start('cat-paw')
+  assert.equal(warmed[1].signal.aborted, true)
+  runs[2].onStage()
+  t.mock.timers.tick(5000)
+  await Promise.resolve()
+  assert.equal(warmed.length, 2)
+  player.stop()
+})
+
+test('An early image fetch only requests a decode after the current scene exits', async (t) => {
+  const calls = mockImages(t)
+  const frames = frameLoader(64)
+  const interval = Promise.withResolvers()
+  const controller = new AbortController()
+  const result = frames(['a', 'b'], controller.signal, undefined, interval.promise)
+  await Promise.resolve()
+  assert.equal(calls.length, 0)
+  interval.resolve()
+  assert.equal((await result).length, 2)
+  assert.equal(calls[0].fetchPriority, 'low')
+  const later = Promise.withResolvers()
+  const cancelled = frames(['c'], controller.signal, undefined, later.promise)
+  controller.abort()
+  await assert.rejects(cancelled, { name: 'AbortError' })
+  later.resolve()
+  await Promise.resolve()
+  assert.equal(calls.length, 2)
 })

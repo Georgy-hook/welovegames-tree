@@ -1,7 +1,7 @@
 // Run from the project root after changing the keeper rig. Capture the existing
 // model through the same camera, shaders, mixer and hand poses as the game.
 // Crop only empty padding. The poses keep the original 210px projection.
-import { chromium } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { format, resolveConfig } from 'prettier'
@@ -10,14 +10,14 @@ import { scenes } from '../src/parade/catalog.js'
 import { packPoses } from './pose-sheet.mjs'
 import { keeperSheet } from '../src/parade/keeperSheets.js'
 
-const target = process.argv[2] || '.'
+const target = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || '.'
 const out = path.join(target, 'public/parade')
 const data = path.join(target, 'src/parade')
 
 const offsets = {}
 const contacts = {}
 const captures = new Map()
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
   await page.route('**/*', (route) => {
@@ -29,7 +29,7 @@ try {
       })
     if (file === '/parade/keeper.glb') return route.fulfill({ path: 'public' + file })
     if (
-      file === '/src/packedModel.js' ||
+      ['/src/packedModel.js', '/src/actorVectors.js', '/src/webglOptions.js'].includes(file) ||
       /^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file)
     )
       return route.fulfill({

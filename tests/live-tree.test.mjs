@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
-import { applyWorldDelta, updatePlayers, worldDelta } from '../shared/live-tree.mjs'
+import { applyWorldDelta, updatePlayers, worldDelta, packWorldDelta } from '../shared/live-tree.mjs'
 import { listenWorld } from '../src/session.js'
 
 const empty = { height: 110, online: 2, contribution: 0, items: [] }
@@ -125,3 +125,41 @@ test(
     assert.equal(viewer.snapshots, 3)
   },
 )
+
+test('shared toy tuples preserve optional shapes, immutable authors and partially received copies', () => {
+  const items = Array.from({ length: 48 }, (_, index) => ({
+    id: 'toy-' + index,
+    key: 'twitch_k' + index,
+    x: index / 48,
+    y: 0.23,
+    shared: true,
+    placedHeight: 110 + index * 10,
+    authorId: 'sender-' + index,
+    authorName: 'Имя ⭐ «' + index + '»',
+    ...(index % 2 ? { shape: 'star' } : {}),
+  }))
+  const world = { ...empty, items, height: 1190, contribution: 160 }
+  const packet = worldDelta(world, 0)
+  const packed = packWorldDelta(packet)
+  assert.ok(packed.items.every(Array.isArray))
+  assert.ok(Buffer.byteLength(JSON.stringify(packed)) < 0.75 * Buffer.byteLength(JSON.stringify(packet)))
+  const wire = JSON.parse(JSON.stringify(packed))
+  assert.deepEqual(applyWorldDelta(empty, wire), world)
+  const partly = { ...world, items: items.slice(0, 27), contribution: 139 }
+  const recovered = applyWorldDelta(partly, wire)
+  assert.deepEqual(recovered, world)
+  assert.equal(recovered.items[1], items[1])
+  assert.equal(applyWorldDelta(recovered, wire), recovered)
+  const malformed = structuredClone(wire)
+  malformed.items[0].pop()
+  assert.equal(applyWorldDelta(empty, malformed), null)
+  for (const entry of [
+    { ...items[0], future: true },
+    { ...items[1], x: undefined },
+    { ...items[0], shape: undefined },
+  ]) {
+    const unknown = { ...packet, items: [entry, items[1]] }
+    assert.equal(packWorldDelta(unknown), unknown)
+  }
+  assert.equal(packWorldDelta(packet).items.length, 48)
+})

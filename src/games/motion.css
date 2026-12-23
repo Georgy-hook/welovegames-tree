@@ -152,7 +152,7 @@
   }
   .wg-chomp .wg-part-head {
     animation:
-      wg-swivel calc(var(--tick) * 0.66) ease-out both,
+      var(--swivel, wg-swivel) calc(var(--tick) * 0.66) ease-out both,
       wg-chomp var(--tick) ease-out;
   }
   .wg-food.bonus svg {

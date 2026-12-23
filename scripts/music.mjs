@@ -1,15 +1,16 @@
 // Run after a Vite build. Use real MP3 decoding and ended events. Only the speakers are muted.
 import { once } from 'node:events'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { tracks } from '../src/music/tracks.js'
 
 const playlist = new Map(tracks.map((track) => ['/music/' + track.id + '.mp3', track]))
 expect(tracks).toHaveLength(10)
 expect(playlist.size).toBe(10)
-const browser = await chromium.launch({
+const browser = await launchGraphics({
   headless: true,
-  args: ['--mute-audio', '--enable-unsafe-swiftshader'],
+  args: ['--mute-audio'],
 })
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 const errors = []
@@ -53,9 +54,11 @@ async function check(origin, phone) {
       Object.defineProperty(navigator, 'connection', { value: { saveData: true } })
     }
     window.earlySurfaces = []
+    window.graphicsPreferences = new Set()
     const getContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
       const context = getContext.call(this, type, ...args)
+      if (type === 'webgl2' && args[0]) window.graphicsPreferences.add(args[0].powerPreference)
       if (type === 'webgl2' && !this.isConnected && context) window.earlySurfaces.push(this)
       return context
     }
@@ -404,6 +407,9 @@ async function check(origin, phone) {
       released: !('wlgSurface' in window),
     })),
   ).toEqual({ early: phone ? 0 : 1, reused: !phone, released: true })
+  expect(await page.evaluate(() => [...window.graphicsPreferences])).toEqual([
+    phone ? 'default' : 'high-performance',
+  ])
   const rims = body.locator('.snow-rim[data-support="foot"]')
   await expect(rims).toHaveCount(phone ? 2 : 4)
   await expect(rims.last()).toBeVisible()

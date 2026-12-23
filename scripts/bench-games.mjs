@@ -2,15 +2,15 @@
 // Ten emotes arrive 100 ms after selection and the last four never respond.
 import { resolve as resolvePath } from 'node:path'
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { twitchCatalog } from '../server/twitch.mjs'
 import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 const extras = (await twitchCatalog({ offline: true })).slice(0, 14)
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
-const builds = process.argv.slice(2)
+const browser = await launchGraphics()
+const builds = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 if (!builds.length) builds.push('.')
 const roots = builds.map((build) => resolvePath(build))
 const body = await readFile(resolvePath(roots.at(-1), 'dist/art/toy1.webp'))

@@ -10,7 +10,7 @@ export function Pic({ name }) {
 export function Coins({ value }) {
   return (
     <span className="coins">
-      <img src={hud('coin')} alt="" />
+      <img src={hud('coin')} alt="" fetchPriority="high" />
       {value}
     </span>
   )

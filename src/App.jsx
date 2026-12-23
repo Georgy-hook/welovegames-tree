@@ -490,6 +490,7 @@ export default function App() {
         mode={paradeMode}
         blocked={Boolean(kind || valid || topperChoice || visiting || reduced || reconnect)}
         request={screening}
+        notify={notify}
         t={t}
       />
       <header className="top">

@@ -17,8 +17,11 @@
   position: absolute;
   left: 48%;
   width: 4%;
+  /* The fallback socket ends at 12.7%. Keep the narrow leader inside it
+     even when the presents move the foot up to the snow line. */
+  top: 12%;
   bottom: 0;
-  height: 73%;
+  clip-path: polygon(39% 0, 61% 0, 100% 100%, 0 100%);
   background: #744023;
 }
 .winter-star {
@@ -43,6 +46,7 @@
 
 /* The first GPU frame and the decoded fallback can each arrive later than
    the small ornament icons. Never reveal a crown of floating toys. */
+.ground:has(+ .winter-fir[data-waiting]),
 .winter-fir[data-waiting],
 .winter-fir[data-waiting] ~ :is(.winter-star, .hanging, .fir-sample) {
   visibility: hidden;

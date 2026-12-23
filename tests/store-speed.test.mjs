@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { findRoom } from '../server/placement.mjs'
 import { createStore } from '../server/store.mjs'
-import { WORLD_TREE } from '../shared/ornaments.mjs'
+import { WORLD_TREE, treeLimit } from '../shared/ornaments.mjs'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 
@@ -128,4 +128,16 @@ test('world and public ornaments see other commits and survive reopening', () =>
     for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(path + suffix, { force: true })
     rmdirSync(dir)
   }
+})
+
+test('a rush across all stages preserves the least crowded hook for every shared ornament', () => {
+  const items = []
+  for (let height = 120; items.length < 150 && height <= 4200; height += 10) {
+    if (items.length >= treeLimit(height)) continue
+    const model = growth({ ...WORLD_TREE, height })
+    const { x, y } = arrange(items, height, { id: 'copy' }, model).suggest()
+    assert.deepEqual(findRoom({ items, height }), { x, y })
+    items.push({ id: String(items.length), x, y, placedHeight: height })
+  }
+  assert.equal(items.length, 150)
 })

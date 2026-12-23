@@ -12,25 +12,28 @@ export function Scenery({ day }) {
     const prior = last.current
     last.current = day
     const node = sky.current
+    const loaded = window.wlgVillage(day)
     if (prior === day || !motionAllowed() || !node.animate) return
-    const narrow = matchMedia('(max-aspect-ratio: 2/3)').matches
-    const source = (light) => hud((light ? 'day' : 'night') + (narrow ? '' : '-wide'))
-    const image = new Image()
-    node.style.backgroundImage = 'url(' + source(prior) + ')'
-    image.src = source(day)
+    const narrow = matchMedia('(max-aspect-ratio: 2/3)')
+    const previous = '--village-' + (prior ? 'day' : 'night') + (narrow.matches ? '' : '-wide')
+    const background = document.documentElement.style.getPropertyValue(previous)
+    if (!background) return
+    node.style.backgroundImage = background
     let active = true,
       animation
     function clear() {
       active = false
       animation?.cancel()
       node.style.removeProperty('background-image')
+      narrow.removeEventListener('change', clear)
       clearTimeout(limit)
     }
     const limit = setTimeout(clear, 2000)
-    image.decode().then(
-      () => {
+    narrow.addEventListener('change', clear)
+    loaded.then(
+      (ready) => {
         if (!active) return
-        if (!motionAllowed()) return clear()
+        if (!ready || !motionAllowed()) return clear()
         animation = node.animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: 560,
           easing: 'ease-in-out',

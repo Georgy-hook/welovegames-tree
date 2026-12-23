@@ -1,5 +1,6 @@
+import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createSnowSeat } from '../snowSeat'
+import { createSnowSeat, revealSnowArt } from '../snowSeat'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
@@ -151,11 +152,7 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
     const load = async () => {
       try {
         if (!window.WebGL2RenderingContext) return
-        gl ??= canvas.getContext('webgl2', {
-          alpha: true,
-          antialias: true,
-          powerPreference: 'low-power',
-        })
+        gl ??= canvas.getContext('webgl2', webglOptions)
         if (!gl) return
         if (gl.isContextLost()) {
           canvas.addEventListener('webglcontextrestored', load, { once: true })
@@ -207,7 +204,7 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
   return (
     <div className="gramophone-body" ref={display} data-render={ready ? '3d' : 'art'} aria-hidden="true">
       <div className="gramophone-snow" ref={ground} />
-      <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" />
+      <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" onLoad={revealSnowArt} />
       <div ref={surface} style={{ display: 'contents' }} />
       {!reduced && (
         <div

@@ -1,7 +1,9 @@
+import { webglOptions } from '../webglOptions.js'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import pine from './pine.webp'
 import { growth, sameTree } from './growth'
+import { detailLibrary, motif } from './mounts'
 import { Wrapped } from './Presents'
 import { snowAmount, snowExposure } from './needles'
 import './tree.css'
@@ -75,6 +77,16 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   )
 })
 
+const Garland = React.memo(function Garland({ bulbs }) {
+  return bulbs.map(({ x, y, size, branch }, i) => (
+    <i
+      className="winter-bulb"
+      key={branch ?? i}
+      style={{ left: x + '%', top: y + '%', width: size + '%' }}
+    />
+  ))
+})
+
 function Tree({
   tree: { seed, height, color, secondary, species },
   day,
@@ -90,7 +102,7 @@ function Tree({
   const [view, setView] = useState()
   const [presents, setPresents] = useState()
   const [ready, setReady] = useState(false)
-  const [failedModel, setFailedModel] = useState(null)
+  const [failure, setFailure] = useState(null)
   const model = useMemo(
     () => supplied ?? growth({ seed, height, color, secondary, species }),
     [supplied, seed, height, color, secondary, species],
@@ -101,15 +113,32 @@ function Tree({
   useLayoutEffect(() => {
     currentModel.current = model
   }, [model])
-  const fallbackOnly = sameTree(failedModel, model)
+  const fallbackOnly = sameTree(failure?.model, model)
+  const connection = useRef(0)
+  useLayoutEffect(() => {
+    // A disconnected request can reject just after the browser is online
+    // again. Consume each reconnect at most once, even in that order.
+    if (failure && (!fallbackOnly || (failure.network && failure.started !== connection.current))) {
+      setFailure(null)
+      return
+    }
+    if (fallbackOnly && !failure.network) return
+    function reconnect() {
+      connection.current++
+      if (fallbackOnly) setFailure((current) => (current === failure ? null : current))
+    }
+    window.addEventListener('online', reconnect)
+    return () => window.removeEventListener('online', reconnect)
+  }, [failure, fallbackOnly])
   useEffect(() => {
     if (fallbackOnly) return
+    const started = connection.current
     let disposed = false,
       active
     const node = canvas.current
     let context
     try {
-      context = node.getContext('webgl2', { alpha: true, antialias: true })
+      context = node.getContext('webgl2', webglOptions)
     } catch {
       // A restricted browser may throw instead of returning null.
       setView(null)
@@ -119,11 +148,30 @@ function Tree({
       setView(null)
       return
     }
+    // Queue the exact glass selected by the camera before a long row of
+    // low-priority icons can delay the first shot of the common tree.
+    if (decorations?.treeKey === 'world' && decorations.items.length) {
+      // During a recovery the old canvas may still be hidden. Match the
+      // fittings' .plant measurement instead of preloading the wrong file.
+      const library = detailLibrary(decorations, node.parentElement.parentElement.clientHeight)
+      const options = { as: 'fetch', crossOrigin: 'anonymous', fetchPriority: 'high' }
+      preload('/tree/' + library + '.glb', options)
+      preload('/tree/top-community.glb', options)
+      for (const url of new Set(decorations.items.map(({ entry }) => motif(entry)))) {
+        if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
+      }
+      preload('/tree/presents.glb', options)
+      for (let i = 0; i < 4; i++) preload('/tree/wrap/' + i + '.webp', { ...options, as: 'image' })
+    }
     const fallbackTimer = setTimeout(() => setDelayed(true), 180)
-    const lost = () => {
+    const lost = (reason) => {
       if (!disposed) {
         clearTimeout(fallbackTimer)
-        setFailedModel(currentModel.current)
+        setFailure({
+          model: currentModel.current,
+          network: reason === 'network' && !context.isContextLost(),
+          started,
+        })
         setPresents(undefined)
         setDelayed(true)
         setReady(false)
@@ -136,26 +184,29 @@ function Tree({
       }
     }
     loadRenderer()
-      .then(({ createView }) => {
-        if (!disposed) {
-          active = createView(
-            node,
-            context,
-            lost,
-            () => {
-              clearTimeout(fallbackTimer)
-              setFailedModel(null)
-              setReady(true)
-            },
-            onSurface,
-            setPresents,
-            (failed) => {
-              if (failed === currentModel.current) lost()
-            },
-          )
-          setView(active)
-        }
-      })
+      .then(
+        ({ createView }) => {
+          if (!disposed) {
+            active = createView(
+              node,
+              context,
+              lost,
+              () => {
+                clearTimeout(fallbackTimer)
+                setFailure(null)
+                setReady(true)
+              },
+              onSurface,
+              setPresents,
+              (failed) => {
+                if (failed === currentModel.current) lost()
+              },
+            )
+            setView(active)
+          }
+        },
+        () => lost('network'),
+      )
       .catch(lost)
     node.addEventListener('webglcontextlost', lost)
     return () => {
@@ -170,6 +221,13 @@ function Tree({
   // Submit the new ornaments before the owner switch draws its first frame.
   // Both layers must match the committed buttons before the browser paints.
   useLayoutEffect(() => {
+    if (view && decorations?.crowded) {
+      // A new mass gift can arrive well after boot. Start the print with
+      // the glass, instead of waiting for the GLB to finish parsing.
+      for (const url of new Set(decorations.items.map(({ entry }) => motif(entry)))) {
+        if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
+      }
+    }
     view?.decorate(decorations)
   }, [decorations, view])
   useLayoutEffect(() => {
@@ -203,14 +261,7 @@ function Tree({
           onPaint={() => setFallbackReady(true)}
         />
       )}
-      {(ready || delayed || view === null) &&
-        model.bulbs.map(({ x, y, size, branch }, i) => (
-          <i
-            className="winter-bulb"
-            key={branch ?? i}
-            style={{ left: x + '%', top: y + '%', width: size + '%' }}
-          />
-        ))}
+      {(ready || delayed || view === null) && <Garland bulbs={model.bulbs} />}
     </div>
   )
 }
@@ -223,5 +274,5 @@ export default React.memo(
     previous.decorations === next.decorations &&
     previous.snow === next.snow &&
     previous.day === next.day &&
-    appearance.every((key) => previous.tree[key] === next.tree[key]),
+    (next.model != null || appearance.every((key) => previous.tree[key] === next.tree[key])),
 )

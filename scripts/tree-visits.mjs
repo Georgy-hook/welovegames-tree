@@ -1,9 +1,10 @@
 // Run against dist. Reproduce a missing needle pass without losing the WebGL context.
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { createGameServer } from '../server/app.mjs'
 
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 const { store } = app
 const errors = []

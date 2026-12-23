@@ -116,6 +116,14 @@ button.replace-star:hover {
   background-image: url(/hud/blue.webp);
   padding-right: 34px;
 }
+.pending-green .game .actions .gamebtn.emerald,
+.pending-blue .game .actions .gamebtn.azure,
+.pending-bubble .game > .glass.chat-button {
+  background: var(--base, #102758);
+  color: white;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 2px #ffd483;
+}
 .actions .gamebtn img {
   margin: -10px 0 0 -7px;
 }
@@ -578,6 +586,20 @@ button.replace-star:hover {
   border-radius: 27px;
   border-image: url(/art/panel.webp) 290 255 245 255 / 58px 51px 49px 51px / 26px 16px 19px stretch;
   box-shadow: 0 12px 45px #061435a8;
+}
+/* The original corners carry five source pixels per CSS pixel. These
+   cuts match the physical border exactly on small 1x and 2x displays. */
+@media (max-width: 480px) and (max-resolution: 2dppx) {
+  .game .dialog {
+    border-image-source: url(/art/panel-2x.webp);
+    border-image-slice: 116 102 98 102;
+  }
+}
+@media (max-width: 480px) and (max-resolution: 1dppx) {
+  .game .dialog {
+    border-image-source: url(/art/panel-1x.webp);
+    border-image-slice: 58 51 49 51;
+  }
 }
 .shade {
   padding-block: max(25px, env(safe-area-inset-top)) max(19px, env(safe-area-inset-bottom));

@@ -1,11 +1,13 @@
 // node scripts/chat-guide.mjs [directory containing dist/]
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { twitchCatalog } from '../server/twitch.mjs'
 
-if (process.argv[2]) process.chdir(process.argv[2])
+const folder = process.argv.slice(2).find((arg) => !arg.startsWith('--'))
+if (folder) process.chdir(folder)
 delete process.env.TWITCH_CLIENT_ID
 process.env.TWITCH_EMOTES = '1'
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false, extras: await twitchCatalog() })
@@ -22,7 +24,7 @@ try {
   await once(peer, 'connect', { signal: AbortSignal.timeout(6000) })
   const post = async (text) =>
     expect((await peer.timeout(3000).emitWithAck('act', { type: 'chat', text })).ok).toBe(true)
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  browser = await launchGraphics()
   const errors = []
   for (const [width, height, lang, theme] of [
     [320, 480, 'ru', 'night'],

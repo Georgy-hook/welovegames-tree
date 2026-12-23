@@ -23,14 +23,52 @@
 .game .view[data-detail] .plant[data-panning] {
   transition: none;
 }
-.game > .view[data-page='0'] {
-  mask-image: linear-gradient(transparent, black 5%);
+/* Keep the fade on the fixed camera frame while the tree moves. The bottom
+   1.7% is the clearance below the trunk, including on the way back down. */
+.game > .view[data-page] {
+  --page-fade: linear-gradient(transparent, black 5% 98.3%, transparent);
+  mask-image: var(--page-fade);
 }
 .game > .view[data-page='1'] {
-  mask-image: linear-gradient(black 95%, transparent);
+  --page-fade: linear-gradient(black 95%, transparent);
 }
+/* Only inset frames have a visible side seam. */
+@media (min-width: 541px), (max-height: 455px) {
+  @supports (mask-composite: intersect) {
+    .game > .view[data-page] {
+      --frame-edge: min(6%, 20px);
+      --frame-sides: linear-gradient(
+        to right,
+        transparent 1px,
+        black var(--frame-edge) calc(100% - var(--frame-edge)),
+        transparent calc(100% - 1px)
+      );
+    }
+    .game > .view[data-page]:not([data-placing], :has(:focus-visible)) {
+      mask-image: var(--page-fade), var(--frame-sides);
+      mask-composite: intersect;
+    }
+    /* Open the full width for the preview and focus ring. Keep the side
+       fade below the last branch, where the shadows touch the snow. */
+    .game > .view[data-page='0']:is([data-placing], :has(.hanging:focus-visible)) {
+      mask-image: var(--page-fade), var(--frame-sides), linear-gradient(black 91%, transparent 94%);
+      mask-composite: intersect, add;
+    }
+  }
+}
+/* Share the illustrated footprint under the gifts. Leave room inside the
+   mask for the blur, even when the camera is only a few rows high. */
 .game .ground {
+  left: 18%;
+  right: 18%;
   bottom: 0;
+  height: 15%;
+  border-radius: 0;
+  background: url('/art/hollow.webp') center bottom / 100% 65% no-repeat;
+  filter: brightness(0.18) saturate(1.9) blur(min(1.7cqh, 9px));
+  mask-image: linear-gradient(black 83%, transparent);
+  opacity: 0.36;
+  pointer-events: none;
 }
 .game .growth .tree-votes {
   display: inline-flex;
@@ -326,6 +364,11 @@
     transition:
       left 0.48s ease-out,
       top 0.48s ease-out;
+  }
+  /* WebGL already moves the hit area with the pendant. Keep the independent
+     CSS movement for the 2D renderer and for glass that is still in flight. */
+  .game .view .hanging[data-solid]:not(.preview) {
+    transition: none;
   }
 }
 @keyframes evergreen-light {

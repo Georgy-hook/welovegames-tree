@@ -36,12 +36,13 @@ export function clearing({ width, height, w, h, top, treeWidth, rail, portrait }
   const room = Math.max(40, (branches - edge) * 0.745)
   const size = Math.min(airSize, room)
   let stop = Math.max(w * 0.1, Math.min(w * 0.3, mix(edge, branches, 0.52)))
-  // Avoid the lamppost growing out of a stationary visitor's hat.
-  const lamp = width / 2 - (836 - 439) * scale
-  const gap = size * 0.61
-  if (!portrait && Math.abs(stop - lamp) < gap) {
-    if (lamp + gap < Math.min(w * 0.34, branches - size * 0.72)) stop = lamp + gap
-    else if (lamp - gap > edge + size * 0.55) stop = lamp - gap
+  // The path below the gramophone reaches the longer bough at x=354.
+  // Aim just inside the lamp (x=439) and follow the growing fir back
+  // smoothly. Switching sides of the lamp hides the act behind that bough.
+  if (!portrait) {
+    const lamp = width / 2 - (836 - 439) * scale
+    const inner = Math.min(w * 0.34, branches - size * 0.64)
+    stop = Math.max(stop, Math.min(inner, lamp + size * 0.61))
   }
   // The fences recede into the village. From the sides the path bends
   // towards the viewer before passing behind the foreground bushes.

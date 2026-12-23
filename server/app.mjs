@@ -2,13 +2,47 @@ import express from 'express'
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { gzip } from 'node:zlib'
 import { Server } from 'socket.io'
 import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
-import { growthCard, worldDelta } from '../shared/live-tree.mjs'
+import {
+  growthCard,
+  packRoster,
+  rosterVersion,
+  worldDelta,
+  packWorldDelta,
+  worldRowsVersion,
+} from '../shared/live-tree.mjs'
 import { loadWebpTags } from './webp-tags.mjs'
+
+// Match every immutable copy from the HTTP snapshot. A restored database
+// can preserve the ids while changing author labels, positions or wrapping.
+function resumeFrom(world, itemsTag, cursor) {
+  if (!cursor) return null
+  const { from, height, contribution, tag } = cursor
+  if (
+    ![from, height, contribution].every(Number.isSafeInteger) ||
+    from <= 0 ||
+    from > world.items.length ||
+    height <= 0 ||
+    height > world.height ||
+    contribution < from ||
+    contribution > world.contribution ||
+    typeof tag !== 'string' ||
+    tag.length !== 43
+  )
+    return null
+  const expected =
+    from === world.items.length
+      ? itemsTag
+      : createHash('sha256')
+          .update(JSON.stringify(world.items.slice(0, from)))
+          .digest('base64url')
+  return tag === expected ? from : null
+}
 
 const cookie = 'wlgtree'
 const token = (req) => /(?:^|;\s*)wlgtree=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie)?.[1]
@@ -72,12 +106,13 @@ export function createGameServer({
   app.disable('x-powered-by')
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1)
   const server = createServer(app)
+  const compressAt = 32 * 1024
   const io = new Server(server, {
     maxHttpBufferSize: 196608,
     // Compress large rosters ahead of the initial state, but keep the
     // 300-player growth updates and small action replies off the zlib queue.
     perMessageDeflate: {
-      threshold: 32 * 1024,
+      threshold: compressAt,
       serverMaxWindowBits: 13,
       serverNoContextTakeover: true,
       clientNoContextTakeover: true,
@@ -102,25 +137,39 @@ export function createGameServer({
   const statsRoom = 'world:stats'
   const legacy = 'world:full'
   const liveRoom = 'world:delta'
-  const world = () => ({ ...store.world(), online: connected.size })
+  const rowsRoom = 'world:rows'
+  const world = (tagged = false) => ({ ...store.world(tagged), online: connected.size })
   let published = store.world().items.length
   let queued = 0,
     afterRush
   function broadcastWorld(current) {
     if (io.sockets.adapter.rooms.has(liveRoom)) {
       if (published > current.items.length) io.to(liveRoom).emit('world', current)
-      else io.to(liveRoom).emit('worldDelta', worldDelta(current, published))
+      else {
+        const packet = worldDelta(current, published)
+        const rooms = io.sockets.adapter.rooms
+        const packedCount = rooms.get(rowsRoom)?.size || 0
+        const packed = packedCount ? packWorldDelta(packet) : packet
+        if (packed === packet) io.to(liveRoom).emit('worldDelta', packet)
+        else {
+          io.to(rowsRoom).emit('worldDelta', packed)
+          if (rooms.get(liveRoom).size > packedCount)
+            io.to(liveRoom).except(rowsRoom).emit('worldDelta', packet)
+        }
+      }
     }
     published = current.items.length
     queued = 0
     worldDirty = false
   }
-  function sendWorld(s, current, reset = false) {
+  function sendWorld(s, current, from = Math.max(published, s.data.cursor ?? 0)) {
     // Socket.IO delivers these reliable packets in order. A tab can be ahead
     // of the last room broadcast when it has just joined or contributed.
-    const from = Math.max(published, s.data.cursor ?? 0)
-    if (!s.data.live || reset || from > current.items.length) s.emit('world', current)
-    else s.emit('worldDelta', worldDelta(current, from))
+    if (!s.data.live || from === null || from > current.items.length) s.emit('world', current)
+    else {
+      const packet = worldDelta(current, from)
+      s.emit('worldDelta', s.data.rows ? packWorldDelta(packet) : packet)
+    }
     s.data.cursor = current.items.length
   }
   function publish(events, ackId) {
@@ -141,7 +190,10 @@ export function createGameServer({
       const current = { ...events.worldSnapshot, online: connected.size }
       // Bound the unsent suffix even when a rush fills the tree in one turn
       // of the event loop. Share one encoded packet across the whole room.
-      const broadcast = current.items.length - published >= 24
+      // In a crowded room two closely spaced batches can land between
+      // paints. Avoid rebuilding every spectator's tree twice. The 160 ms
+      // timer and the contributor's immediate reply stay the same.
+      const broadcast = current.items.length - published >= (current.online >= 160 ? 48 : 24)
       if (broadcast) broadcastWorld(current)
       // The timer can fire halfway through a large input queue. Flush its
       // tail as soon as the poll phase ends instead of adding another tick.
@@ -256,6 +308,9 @@ export function createGameServer({
     },
   })
   app.post('/api/session', (req, res) => {
+    res.vary('Accept-Encoding')
+    const encoding = req.acceptsEncodings('gzip', 'identity')
+    if (!encoding) return res.status(406).end()
     let id = store.session(token(req))
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip)
     if (!local && !allow('session:' + req.ip, 120, 60, res))
@@ -265,14 +320,30 @@ export function createGameServer({
     if (!id) id = login(req, res)
     // The browser receives fresh roster and history snapshots on socket connect.
     const compact = req.query.compact === '1'
-    res.json({
+    const { itemsTag, ...snapshot } = world(compact)
+    const { items, height, contribution } = snapshot
+    const snapshotJson = JSON.stringify({
       me: store.me(id),
       serverTime: Date.now(),
-      world: world(),
+      world: snapshot,
+      worldCursor: itemsTag ? { from: items.length, height, contribution, tag: itemsTag } : undefined,
       players: compact ? [store.player(id)] : store.players(),
       chat: compact ? [] : store.chat(),
       twitchEnabled,
       catalog: store.catalog,
+    })
+    // This first response includes the entire shared tree even on a compact
+    // login. Compress it off the event loop, leaving tiny responses alone.
+    res.type('application/json')
+    if (encoding === 'identity') return res.send(snapshotJson)
+    const allowPlain = req.acceptsEncodings('identity')
+    const size = Buffer.byteLength(snapshotJson)
+    if (allowPlain && size < 8192) return res.send(snapshotJson)
+    gzip(snapshotJson, { level: 2 }, (error, compressed) => {
+      if (res.destroyed) return
+      if (allowPlain && (error || compressed.length >= size)) return res.send(snapshotJson)
+      if (error) return res.status(500).end()
+      res.set('Content-Encoding', 'gzip').send(compressed)
     })
   })
   app.post('/api/logout', (req, res) => {
@@ -421,14 +492,41 @@ export function createGameServer({
     const wantsStats = s.handshake.auth?.worldStats === true
     s.data.live = s.handshake.auth?.liveTree === true
     s.join([id, 'session:' + sid, s.data.live ? liveRoom : wantsStats ? statsRoom : legacy])
+    s.data.rows = s.data.live && s.handshake.auth?.worldRows === worldRowsVersion
+    if (s.data.rows) s.join(rowsRoom)
     connected.set(id, (connected.get(id) ?? 0) + 1)
     if (connected.get(id) === 1) {
       mark(id)
       worldDirty = legacyDirty = true
     }
-    // Always replace the snapshot on reconnect, including any missed shares.
-    if (s.data.live || wantsStats || connected.get(id) > 1) sendWorld(s, world(), true)
-    s.emit('players', store.players())
+    if (s.data.live || wantsStats || connected.get(id) > 1) {
+      const cursor = s.data.live && s.handshake.auth?.worldCursor
+      const { itemsTag, ...current } = world(!!cursor)
+      // The first listener catches up directly. Never advance the room past
+      // an unsent share while any earlier listener is still connected.
+      if (s.data.live && io.sockets.adapter.rooms.get(liveRoom)?.size === 1) {
+        published = current.items.length
+        queued = 0
+        worldDirty = false
+      }
+      sendWorld(s, current, resumeFrom(current, itemsTag, cursor))
+    }
+    let players = store.players()
+    if (s.data.live && s.handshake.auth?.roster === rosterVersion && players.length >= 200) {
+      const rows = packRoster(players)
+      const { transport } = s.conn
+      const deflate =
+        transport.name === 'websocket' &&
+        transport.socket?.extensions?.split(',').includes('permessage-deflate')
+      // Avoid dropping below the threshold when WebSocket compression is active.
+      // Include both protocol prefixes ("42") in the UTF-8 byte count.
+      if (
+        rows !== players &&
+        (!deflate || 2 + Buffer.byteLength(JSON.stringify(['players', rows])) >= compressAt)
+      )
+        players = rows
+    }
+    s.emit('players', players)
     s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
     s.on('disconnect', () => {
       const count = connected.get(id) - 1
@@ -443,7 +541,7 @@ export function createGameServer({
       if (!allow('events:' + id, 100, 2.5)) return s.disconnect(true)
       next()
     })
-    if (s.data.live) s.on('syncWorld', () => sendWorld(s, world(), true))
+    if (s.data.live) s.on('syncWorld', () => sendWorld(s, world(), null))
     s.on('act', async (a, callback) => {
       const ack = typeof callback === 'function' ? callback : () => {}
       let turn

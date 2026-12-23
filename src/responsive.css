@@ -153,25 +153,6 @@
   margin: 0;
   white-space: nowrap;
 }
-.loading-panel {
-  background: var(--panel);
-  color: var(--ink);
-  max-width: min(390px, 90vw);
-  max-height: 90dvh;
-  overflow: auto;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  text-align: center;
-  text-shadow: none;
-}
-.loading-panel h1 {
-  font-size: 23px;
-  margin: 0;
-}
 .game .menu-preferences,
 .game .menu-meta {
   display: grid;

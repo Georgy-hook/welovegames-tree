@@ -24,6 +24,30 @@ test('All depths share one clock, with smaller, slower flakes in the distance', 
   assert.notDeepEqual(flights[0].frames, snowFlight(1, 623, 0.3, () => 0.5).frames)
 })
 
+test('A mid-flight start retains the complete visible trajectory and the original wind clock', () => {
+  for (const progress of [0, 0.01, 0.23, 0.5, 0.71, 0.72, 0.733, 0.95, 0.99, 0.999999, 1]) {
+    for (let i = 0; i < 10; i++) {
+      const random = () => (i + 1) / 11
+      const full = snowFlight(i, 412, progress, random)
+      const active = snowFlight(i, 412, progress, random, true)
+      const first = full.frames.length - active.frames.length
+      assert.equal(active.start, full.start)
+      assert.equal(active.duration, full.duration)
+      assert.equal(active.size, full.size)
+      assert.equal(active.lane, full.lane)
+      assert.ok(active.frames.length >= 2)
+      assert.deepEqual(active.frames, full.frames.slice(first))
+      const interval = full.duration / (full.frames.length - 1)
+      const seek = full.duration * progress
+      assert.ok(active.delay <= seek + 1e-8 && active.delay + interval >= seek - 1e-8)
+      for (let j = 0; j < active.frames.length; j++) {
+        const time = active.delay + ((active.duration - active.delay) * j) / (active.frames.length - 1)
+        assert.ok(Math.abs((j + first) * interval - time) < 1e-8)
+      }
+    }
+  }
+})
+
 test('A crystal changes direction, lands once and melts in place before recycling', () => {
   for (let i = 0; i < 80; i++) {
     const { frames, lane } = snowFlight(i, i * 1.17, i / 80, () => ((i * 13) % 80) / 80)

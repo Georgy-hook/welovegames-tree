@@ -1,7 +1,9 @@
+import { webglOptions } from '../webglOptions.js'
 import { motionAllowed } from '../motion.js'
-import { branchCapacity as capacity, growthFrame, sameTree } from './growth'
+import { branchCapacity as capacity, growthFrame, sameTree, wavePeriod } from './growth'
 import * as THREE from 'three'
 import { loadPine, getLeafTexture } from './textures'
+import { cachePineChannels, isSwiftShader } from './pineChannels.js'
 import { needlePass, usableSurface, visibleNeedles } from './needlePass'
 import { createFittings } from './fittings.js'
 import { createPresentStage, seatTrunk } from './presentStage.js'
@@ -378,7 +380,7 @@ export class WinterFir extends Tree {
 }
 
 export function createView(canvas, context, onError, onReady, onSurface, onPresents, onBare = onError) {
-  const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
+  const renderer = new THREE.WebGLRenderer({ canvas, context, ...webglOptions })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-40, 40, 100, 0, 0.1, 220)
   camera.position.z = 120
@@ -412,7 +414,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
   let frame,
     lastHeight,
     disposed = false
-  let pending
+  let pending, pineCache
   let needsSurface = false,
     surfaceTarget,
     retried,
@@ -467,6 +469,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
           if (retried === model) return onBare(model)
           retried = model
           fir.leavesMesh.geometry.dispose()
+          pineCache?.restore()
+          pineCache = undefined
           uniforms.pineMap.value.needsUpdate = true
           shadowModel = null
           needsSurface = true
@@ -494,12 +498,16 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
       loaded = true
       if (!disposed && pending) schedule()
     })
-    .catch(onError)
+    .catch(() => {
+      if (!disposed) onError('network')
+    })
 
   // Only one transient runs per canvas. Inputs coalesce before a frame,
   // and a newer model always starts from the last committed geometry.
   const plant = canvas.closest('.plant')
   const portrait = !!canvas.closest('.fir-portrait')
+  // Software sampling costs more than the draw calls saved by batching.
+  const software = !portrait && isSwiftShader(renderer)
   const fittings = createFittings(
     renderer,
     scene,
@@ -507,6 +515,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
     canvas.parentElement.parentElement,
     schedule,
     camera,
+    !software,
   )
   const presents = createPresentStage(scene, plant, schedule, onPresents)
   let dayMode,
@@ -537,6 +546,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
         const previous = fir.prior
         const [seed, model, day] = pending
         fir.build(...pending)
+        if (!portrait && !previous)
+          pineCache = cachePineChannels(renderer, fir.leavesMesh.material, software)
         needsSurface ||= !!onSurface && model !== previous
         pending = null
         const changed = !sameTree(previous, model)
@@ -552,7 +563,7 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
             plant?.closest('.view')?.dataset.view === 'world'
           // A busy room can send another growth snapshot before the light
           // reaches the star. Update geometry immediately, finish that sweep.
-          if (collective && now - lastSharedWave < 1500) {
+          if (collective && now - lastSharedWave < wavePeriod) {
             if (ongoing) transition = { ...ongoing, grow: null }
           } else {
             if (collective) lastSharedWave = now
@@ -744,7 +755,8 @@ export function createView(canvas, context, onError, onReady, onSurface, onPrese
         mesh.geometry.dispose()
         mesh.material.dispose()
       }
-      fir.leavesMesh.material.uniforms?.pineMap?.value?.dispose()
+      if (pineCache) pineCache.dispose()
+      else fir.leavesMesh.material.uniforms?.pineMap?.value?.dispose()
       surfaceTarget?.dispose()
       sunlight.shadow.dispose()
       renderer.dispose()

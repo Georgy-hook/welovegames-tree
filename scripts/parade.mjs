@@ -1,12 +1,13 @@
 // Launch against a build in ./dist with an isolated account and the real browser renderers.
 import { once } from 'node:events'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { branchPoint } from '../server/placement.mjs'
 import { scenes } from '../src/parade/catalog.js'
 import { probeTree } from './tree-probe.mjs'
 
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--mute-audio'] })
+const browser = await launchGraphics({ args: ['--mute-audio'] })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const issues = []
 try {
@@ -98,6 +99,10 @@ try {
   await page.unroute(chunks, missing)
   await expect(mode('normal')).toHaveAttribute('aria-pressed', 'true')
   expect(await ids()).toEqual(scenes.map((s) => s.id))
+  const catCard = scene('cat-paw').locator('img')
+  await expect
+    .poll(() => catCard.evaluate((img) => img.currentSrc))
+    .toMatch(/\/parade\/cards\/cat\.webp$/)
   const dialog = page.getByRole('dialog')
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   for (const key of ['rare', 'often', 'off']) {
@@ -109,9 +114,42 @@ try {
   await expect(find('.view[data-detail]')).toBeVisible()
   await open()
   await expect(mode('off')).toHaveAttribute('aria-pressed', 'true')
+  // Keep the 3x face on a small phone. Lose one optional fox pose:
+  // retry that frame at the original size, not the entire sequence.
+  const peekStart = requests.length
+  const unavailable = '**/parade/peek/9.webp'
+  await page.route(unavailable, missing)
+  try {
+    await scene('fox-hide').tap()
+    await active('fox-hide')
+    const fox = parade.locator('img[data-actor=fox]')
+    const body = parade.locator('.snowman img').first()
+    const gaze = parade.locator('.snowman img').last()
+    for (const [width, height] of [
+      [320, 568],
+      [568, 320],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await expect(fox).toHaveJSProperty('naturalWidth', 144)
+      await expect(body).toHaveJSProperty('naturalWidth', 627)
+      await expect(gaze).toHaveJSProperty('naturalHeight', 720)
+      await expect(body).toBeInViewport()
+    }
+    const files = requests.slice(peekStart).map((u) => new URL(u).pathname)
+    expect(files).toContain('/parade/peek/9.webp')
+    expect([...new Set(files.filter((f) => f.startsWith('/parade/fox/')))]).toEqual([
+      '/parade/fox/9.webp',
+    ])
+  } finally {
+    await page.unroute(unavailable, missing)
+  }
+  await page.keyboard.press('Escape')
+  await idle()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await open()
   // Skip the first model before its renderer exists, then lose the idle
   // context. A later playlist entry must still be able to use WebGL.
-  const firstFile = '**/parade/georgy.meshopt.glb'
+  const firstFile = '**/parade/georgy.v1.meshopt.glb'
   const gate = Promise.withResolvers()
   await page.route(firstFile, async (route) => {
     await gate.promise
@@ -121,7 +159,12 @@ try {
     const pending = page.waitForRequest(firstFile)
     await scene('georgy-toast').click()
     await pending
-    await page.keyboard.press('Escape')
+    const preparing = find('.parade-remote[data-loading]')
+    await expect(preparing).toBeVisible()
+    await expect(stop).toBeInViewport()
+    await expect(next).toBeHidden()
+    await stop.tap()
+    await expect(preparing).toHaveCount(0)
     await idle()
   } finally {
     gate.resolve()
@@ -220,7 +263,8 @@ try {
   await expect(canvas).toHaveAttribute('data-model', scenes[firstModel].actor)
   if (scenes[firstModel].actor === 'georgy') {
     for (const model of ['cloud', 'georgy']) {
-      expect(requests).toContain(url + '/parade/' + model + '.meshopt.glb')
+      const variant = model === 'georgy' ? '.v1' : ''
+      expect(requests).toContain(url + '/parade/' + model + variant + '.meshopt.glb')
       expect(requests).not.toContain(url + '/parade/' + model + '.glb')
     }
     await expect(parade.locator('img[data-actor=georgy]')).toHaveCount(0)
@@ -256,6 +300,56 @@ try {
   await expect(boot).toBeVisible()
   await expect(boot).toHaveCSS('background-image', /hud\/night-wide\.webp/)
   await active('elf-juggle')
+  // Leave the snow lane clear on a short phone, even with both playlist
+  // buttons. Check the actual typeface in both languages on the folded HUD.
+  for (const [width, height, budget] of [
+    [640, 360, 235],
+    [568, 320, 192],
+    [320, 455, 188],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const errors = await remote.evaluate(
+      (el, { catalog, budget }) => {
+        const probe = el.cloneNode(true)
+        probe.style.visibility = 'hidden'
+        el.after(probe)
+        const title = probe.querySelector('span > span')
+        const row = probe.querySelector('span')
+        const box = probe.getBoundingClientRect()
+        const faults = []
+        if (box.width > budget) faults.push(['lane', box.width])
+        const check = (name) => {
+          const rect = title.getBoundingClientRect()
+          if (
+            row.scrollWidth > row.clientWidth + 1 ||
+            rect.top < box.top ||
+            rect.bottom > box.bottom ||
+            row.scrollHeight > box.height
+          )
+            faults.push([name, row.scrollWidth, row.clientWidth, rect.height, row.scrollHeight])
+        }
+        for (const scene of catalog)
+          for (const label of [scene.ru, scene.en]) {
+            probe.querySelector('b').textContent = '28/28'
+            title.textContent = label
+            check(label)
+          }
+        probe.dataset.loading = ''
+        const progress = probe.querySelector('b')
+        progress.textContent = '99%'
+        row.append(progress)
+        row.prepend(probe.querySelector('button svg').cloneNode(true))
+        for (const label of ['Загрузка модели', 'Loading model']) {
+          title.textContent = label
+          check(label)
+        }
+        probe.remove()
+        return faults
+      },
+      { catalog: scenes, budget },
+    )
+    expect(errors).toEqual([])
+  }
   await page.setViewportSize({ width: 320, height: 568 })
   await expect(parade).toHaveCSS('mask-image', 'none')
   await expect(boot).toHaveCSS('background-image', /hud\/night\.webp/)
@@ -296,12 +390,26 @@ try {
   )
   if (await loss.evaluate((extension) => !!extension)) {
     const entrance = await parade.getAttribute('data-side')
-    await loss.evaluate((extension) => extension.loseContext())
+    // Keep an explicit stop control while the cold backup sheets download.
+    const holding = Promise.withResolvers()
+    const waitForSheets = '**/parade/fallback/Homeward/*.webp'
+    await page.route(waitForSheets, async (route) => {
+      await holding.promise
+      await route.fallback()
+    })
+    try {
+      await loss.evaluate((extension) => extension.loseContext())
+      await expect(find('.parade-remote[data-loading] [data-stop-scenes]')).toBeVisible()
+    } finally {
+      holding.resolve()
+      await page.unroute(waitForSheets)
+    }
     const plane = parade.locator('img[data-actor=airmail]')
     await expect(plane).toHaveAttribute('src', /fallback\/Homeward\//)
+    await expect(find('.parade-remote[data-loading]')).toHaveCount(0)
     await expect(canvas).not.toHaveAttribute('data-model')
-    const position = await plane.evaluate((el) => el.style.transform)
-    await expect.poll(() => plane.evaluate((el) => el.style.transform)).not.toBe(position)
+    const x = await plane.evaluate((el) => el.getBoundingClientRect().x)
+    await expect.poll(() => plane.evaluate((el) => el.getBoundingClientRect().x)).not.toBe(x)
     await expect(parade).toHaveAttribute('data-side', entrance)
     await loss.evaluate((extension) => extension.restoreContext())
     await expect.poll(() => canvas.evaluate((el) => el.getContext('webgl2').isContextLost())).toBe(false)
@@ -325,15 +433,21 @@ try {
   const friend = await scene('fox-hide')
     .locator('img')
     .evaluate((img) => img.src)
-  expect(friend).toMatch(/snow-friend\.webp/)
+  expect(friend).toMatch(/snowman-wink\.webp/)
   await scene('fox-hide').click()
   await active('fox-hide')
-  const snowman = parade.locator('img[src*="snow-friend"]')
-  await expect(snowman).toHaveJSProperty('src', friend)
-  await expect.poll(() => snowman.evaluate((img) => img.naturalWidth)).toBe(320)
-  await expect(snowman).toHaveJSProperty('naturalHeight', 1920)
-  await expect(snowman).toHaveCSS('object-fit', 'cover')
+  const snowman = parade.locator('.snowman')
+  const coat = snowman.locator('img').first()
+  const eyes = snowman.locator('img').last()
+  await expect(coat).toHaveJSProperty('naturalWidth', 627)
+  await expect(coat).toHaveJSProperty('naturalHeight', 627)
+  await expect(eyes).toHaveJSProperty('naturalWidth', 165)
+  await expect(eyes).toHaveJSProperty('naturalHeight', 720)
+  await expect(eyes).toHaveCSS('object-fit', 'cover')
+  await expect(eyes).toHaveCSS('width', '55px')
+  await expect(eyes).toHaveCSS('height', '40px')
   await expect(parade.locator('img[data-actor=fox]')).toHaveCount(1)
+  await expect(parade.locator('img[data-actor=fox]')).toHaveJSProperty('naturalWidth', 320)
   const snowBase = parade.locator('.snow-rim[data-support="snowman"]')
   await expect(snowBase).toBeVisible()
   expect(Number(await snowBase.evaluate((el) => el.style.zIndex))).toBeGreaterThan(
@@ -405,7 +519,7 @@ try {
   await expect(parade).toHaveAttribute('data-side', 'left')
   await page.keyboard.press('Escape')
   await idle()
-  expect(requests.slice(before).some((url) => url.endsWith('.glb'))).toBe(false)
+  expect(requests.slice(before).some((url) => new URL(url).pathname.endsWith('.glb'))).toBe(false)
   // Leave the kitten's entrance clear in landscape. Switching between
   // overview and detail must keep the zoom button under the same thumb.
   const camera = find('.camera button')

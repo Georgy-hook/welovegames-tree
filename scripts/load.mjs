@@ -1,14 +1,14 @@
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rmdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
 import { shapes } from '../shared/baubles.mjs'
-import { updatePlayers } from '../shared/live-tree.mjs'
-import { listenWorld } from '../src/session.js'
+import { unpackRoster, updatePlayers } from '../shared/live-tree.mjs'
+import { listenWorld, sessionAuth } from '../src/session.js'
 import { treeLimit } from '../shared/ornaments.mjs'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
@@ -27,8 +27,11 @@ const stats = (values) => {
 
 // Separate event loops for the game and the driver. Never start the production entry point.
 if (process.send && process.argv[2] === '--child') {
-  const { createGameServer } = await import('../server/app.mjs')
-  const { twitchCatalog } = await import('../server/twitch.mjs')
+  // Use the chosen local checkout for both the server and its dist. Keep
+  // the test clients, observer, and temporary DB in this checkout.
+  const entry = (name) => import(pathToFileURL(resolve('server', name)).href)
+  const { createGameServer } = await entry('app.mjs')
+  const { twitchCatalog } = await entry('twitch.mjs')
   const game = createGameServer({
     dbPath: process.argv[3],
     twitch: () => false,
@@ -53,7 +56,9 @@ async function run() {
   const clients = []
   let child, exited
   try {
+    const variant = process.argv.find((arg) => arg.startsWith('--root='))?.slice(7)
     child = fork(fileURLToPath(import.meta.url), ['--child', dbPath], {
+      cwd: variant ? resolve(variant) : fileURLToPath(new URL('../', import.meta.url)),
       env: {
         ...process.env,
         TWITCH_EMOTES: '1',
@@ -139,11 +144,17 @@ async function benchmark(url, clients) {
       signal: AbortSignal.timeout(15000),
     })
     if (!response.ok) throw Error('HTTP ' + response.status)
-    const { me, world } = await response.json()
+    const { me, world, worldCursor } = await response.json()
     sessions.push(now() - start)
+    // Mixed rooms exercise both legacy snapshots and the first, object-only
+    // worldDelta clients alongside the current opt-in wire formats.
     const liveTree = !mixed || i % 10 !== 0
+    const objectOnly = mixed && i % 10 === 1
     const socket = io(url, {
-      auth: { liveTree, worldStats: liveTree, playerId: me.id },
+      auth:
+        liveTree && !objectOnly
+          ? sessionAuth(me.id, worldCursor, world)
+          : { liveTree, worldStats: liveTree, playerId: me.id },
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
@@ -154,10 +165,14 @@ async function benchmark(url, clients) {
     const c = { id: me.id, item: me.items[0].id, socket, chat: [], players: new Map(), states: 0 }
     clients[i] = c
     const update = (players) => updatePlayers(c.players, players)
-    socket.on('players', update).on('updates', update)
+    socket.on('players', (rows) => update(unpackRoster(rows))).on('updates', update)
     listenWorld(socket, world, (next) => {
       c.world = next
     })
+    if (objectOnly)
+      socket.on('worldDelta', (packet) => {
+        if (packet.items.some(Array.isArray)) throw Error('Packed copies reached a legacy client')
+      })
     socket.onAnyOutgoing((event) => {
       if (event === 'syncWorld') throw Error('Gap in shared tree updates')
     })
@@ -188,7 +203,9 @@ async function benchmark(url, clients) {
     if (failed) throw failed.reason
   }
   const online = () =>
-    clients.filter((c) => c.socket.connected && c.states > 0 && c.world?.online === count).length
+    clients.filter(
+      (c) => c.socket.connected && c.states > 0 && c.world?.online === count && c.players.size === count,
+    ).length
   for (let i = 0; i < 100 && online() !== count; i++) await sleep(50)
   console.log({
     sessionsMs: stats(sessions),

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { access } from 'node:fs/promises'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 
@@ -26,7 +27,7 @@ try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  browser = await launchGraphics()
   const timer = setTimeout(() => browser.close(), 150_000)
   try {
     for (const [i, screen] of screens.entries()) await exercise(url, i, ...screen)

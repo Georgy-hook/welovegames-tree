@@ -1,5 +1,15 @@
 import { arc, ease, mix } from './math.js'
-import { beat, cycle, fade, packedSnow, pose, track, turn } from './forestMotion.js'
+import {
+  beat,
+  cycle,
+  driftPastHorn,
+  fade,
+  windRoute,
+  packedSnow,
+  pose,
+  track,
+  turn,
+} from './forestMotion.js'
 
 // Hold the forward pose through the crest (0.48). On the steeper
 // descent over a hurdle, extend the forepaws a little earlier.
@@ -54,11 +64,16 @@ export function hurdles(s) {
   const p = mix(s.p, track(s), 0.3)
   const edge = -0.65 * size
   const span = w - edge * 2
-  // Reserve half a body on either side of the leap. The inner landing
-  // and its mirrored take-off should both be visible beside the fir.
-  const stride = Math.min(1.7 * size, Math.max(0.78 * size, 2 * stop - size), (w - 2 * stop) / 2)
-  const start = stop - stride / 2
-  const end = w - start
+  // Keep the landing marks in the clear on both banks. Shortening the
+  // whole stride to fit a phone put the muzzle and then the hind feet
+  // inside the snow. Move the take-off and obstacle together instead.
+  const room = Math.min(0.85 * size, Math.max(0.39 * size, stop - size / 2), (w - 2 * stop) / 4)
+  const firstLand = stop + room
+  const end = w - stop + room
+  const firstHalf = Math.max(0.535 * size, room)
+  const lastHalf = Math.max(0.625 * size, room)
+  const start = firstLand - 2 * firstHalf
+  const lastStart = end - 2 * lastHalf
   const steps = Math.max(8, Math.min(15, Math.round(span / size / 1.32)))
   const extra = Math.max(
     1,
@@ -67,17 +82,17 @@ export function hurdles(s) {
   const lane = p * steps
   const first = lane - extra
   const last = lane - (steps - extra - 1)
-  for (const [i, at] of [stop, w - stop].entries()) {
+  for (const [i, at] of [firstLand - firstHalf, end - lastHalf].entries()) {
     const d = size * (i ? 0.37 : 0.26)
     const kick = ease(beat(i ? last : first, 0.63, 0.96))
     packedSnow(s, 'drift' + i, at + 0.15 * d * kick, d, 17 * kick, fade(p))
   }
   if (first < 0) run(s, edge, start, extra, lane / extra, 0.29)
-  else if (first < 1) run(s, start, start + stride, 1, first, 0.68)
+  else if (first < 1) run(s, start, firstLand, 1, first, 0.68)
   else if (last < 0) {
     const middle = steps - 2 * extra - 2
-    run(s, start + stride, end - stride, middle, (first - 1) / middle, 0.35)
-  } else if (last < 1) run(s, end - stride, end, 1, last, 0.87)
+    run(s, firstLand, lastStart, middle, (first - 1) / middle, 0.35)
+  } else if (last < 1) run(s, lastStart, end, 1, last, 0.87)
   else run(s, end, w - edge, extra, (last - 1) / extra, 0.3)
   if (first >= 0.5) s.cue('frost', 0)
 }
@@ -141,14 +156,17 @@ export function leaf(s) {
   const y =
     mix(floor - 2.1 * size, tipY, ease(fall)) -
     size * (0.09 * flutter + 0.73 * ease(gust) + 0.26 * arc(gust) + 0.14 * Math.sin(turn * wind * 2))
-  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33, { x, y })
+  const held = ease(fall) * (1 - ease(gust))
+  const lane = mix(x, origin, held)
+  const leafX = fall < 1 ? driftPastHorn(s, x, y, d, mark + 0.38 * size, tipY, lane) : x
+  const leafY = gust ? windRoute(s, x, y, d, lane) : y
+  if (p < arrive) run(s, from, mark, hops, p / arrive, 0.33, { x: leafX, y: leafY })
   else if (p >= chase) {
     const exit = Math.max(5, Math.min(10, Math.round((to - mark) / size / 1.61)))
-    run(s, mark, to, exit, wind, 0.39, { x, y })
+    run(s, mark, to, exit, wind, 0.39, { x: leafX, y: leafY })
   }
   // The path bends near the gramophone. While attached, the leaf must
   // follow the slope at the rabbit, not the slope under its own centre.
-  const held = ease(fall) * (1 - ease(gust))
-  s.prop('leaf', 'leaf', x, y, d, angle, ease(p / 0.065), mix(x, origin, held))
+  s.prop('leaf', 'leaf', leafX, leafY, d, angle, ease(p / 0.065), lane)
   s.cue('wave', sneeze)
 }

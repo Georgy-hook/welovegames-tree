@@ -69,6 +69,26 @@ test('The elf watches a high throw, cushions the last catch and checks each leve
   }
 })
 
+test('Elf strides have a flight phase and do not drag either boot along the ground', () => {
+  for (const id of ['elf-mail', 'elf-gifts', 'elf-juggle']) {
+    const layout = layouts[1]
+    let planted
+    const seen = new Set()
+    for (let i = 0; i < 1000; i++) {
+      const { hero, feet } = capture(id, layout, i / 1000)
+      if (hero.frame >= 4 || feet.hero.lift) {
+        planted = undefined
+        continue
+      }
+      assert.ok(hero.frame === 1 || hero.frame === 3)
+      seen.add(hero.frame)
+      if (planted !== undefined) assert.ok(Math.abs(feet.hero.x - planted) < 0.008 * hero.width)
+      planted = feet.hero.x
+    }
+    assert.deepEqual([...seen].sort(), [1, 3])
+  }
+})
+
 test('A skater reads each marker and checks the runner after the overtake', () => {
   for (const layout of layouts) {
     const markers = new Set()

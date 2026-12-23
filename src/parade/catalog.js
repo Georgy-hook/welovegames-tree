@@ -10,18 +10,25 @@ const sprite = (id, actor, duration, ru, en, extra) => ({
 })
 const model = (id, actor, clip, duration, ru, en) => ({ id, actor, kind: '3d', clip, duration, ru, en })
 
-// Six 320px exposures in one lossless strip. The gallery shows the wink.
-export const snowFriend = '/parade/snow-friend.webp'
+export const snowFriend = '/parade/snowman.webp'
+export const snowEyes = '/parade/snowman-eyes.webp'
 
 // Reuse one portrait per guest. Opening the gallery shouldn't fetch every
 // expression from an actor's walk and jump cycles.
 const portrait = { cat: 54, fox: 4, rabbit: 6, elf: 5, penguin: 5, santa: 6 }
 
+// On phones a card occupies at most 48 CSS pixels. Keep the full
+// illustration for higher-density cards. The stage picks its own size.
+export function smallCover({ id, actor, kind }) {
+  if (kind !== '2d' || id === 'fox-hide') return
+  return '/parade/cards/' + actor + '.webp'
+}
+
 export function sceneCover({ id, kind, actor }) {
-  if (id === 'fox-hide') return snowFriend
+  if (id === 'fox-hide') return '/parade/snowman-wink.webp'
   if (kind !== '3d') return '/parade/' + actor + '/' + portrait[actor] + '.webp'
-  const updated = actor === 'keeper' || actor === 'georgy'
-  return '/parade/' + actor + '.webp' + (updated ? '?v=2' : '')
+  const updated = actor === 'keeper' || actor === 'georgy' || actor === 'flamingo'
+  return '/parade/' + actor + '.webp' + (updated ? '?v=3' : '')
 }
 
 export const scenes = [

@@ -1,10 +1,14 @@
+import { webglOptions } from '../webglOptions.js'
 import * as THREE from 'three'
+import { keeperDrawing, mergeKeeperGeometry } from './keeperBatch.js'
 import { createKeeperContacts } from './keeperContacts.js'
 import { createKeeperGaze, createKeeperPose } from './keeperPose.js'
 import { createGeorgyPose } from './georgyPose.js'
+import { dressGeorgy } from './georgyLighting.js'
+import { georgyHeight, georgySoleY, prepareGeorgyBounds } from './georgyBounds.js'
 import { createFlamingoGaze } from './gaze.js'
 import { loadModel } from '../packedModel.js'
-import { compileActor, graphicsStages } from './graphics.js'
+import { compileActor, graphicsStages, prepareRider, yieldToGame } from './graphics.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
@@ -35,18 +39,42 @@ function costume(material, mail) {
     vertexShader: `
       varying vec3 direction;
       varying vec3 paint;
+
+      #ifdef KEEPER_PARTS
+      uniform mat4 poses[KEEPER_PARTS];
+      uniform mat3 normals[KEEPER_PARTS];
+      uniform vec3 pigments[KEEPER_PARTS];
+      uniform vec2 finishes[KEEPER_PARTS];
+      attribute float piece;
+      flat out vec2 sheen;
+      #else
       uniform vec3 pigment;
+      #endif
       void main() {
+        #ifdef KEEPER_PARTS
+        int i = int(piece);
+        direction = normals[i] * normal;
+        paint = pigments[i] * color.rgb;
+        sheen = finishes[i];
+        gl_Position = projectionMatrix * poses[i] * vec4(position, 1.);
+        #else
         direction = normalMatrix * normal;
         paint = pigment * color.rgb;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        #endif
       }
     `,
     fragmentShader: `
       varying vec3 direction;
       varying vec3 paint;
+      #ifdef KEEPER_PARTS
+      flat in vec2 sheen;
+      #define gloss sheen.x
+      #define metal sheen.y
+      #else
       uniform float gloss;
       uniform float metal;
+      #endif
       uniform bool cabin;
       void main() {
         vec3 n = normalize(direction);
@@ -79,7 +107,7 @@ function costume(material, mail) {
 // Batch rigid siblings only, once per downloaded model. A feather never
 // crosses a wing joint, and the lids, pupils and contact meshes stay
 // individually addressable. The rider's skinned meshes bypass this pass.
-function batchCostume(scene, animations) {
+function batchCostume(scene, animations, merge) {
   const animated = new Set(animations.flatMap((clip) => clip.tracks.map((t) => t.name.split('.')[0])))
   const anchors = new Set(['Curved_bill_2', 'Non_slip_foot', 'Spout'])
   const batches = []
@@ -99,7 +127,7 @@ function batchCostume(scene, animations) {
   })
   const identity = new THREE.Matrix4()
   for (const group of batches) {
-    const geometry = mergeGeometries(
+    const geometry = merge(
       group.map((mesh) =>
         mesh.matrix.equals(identity) ? mesh.geometry : mesh.geometry.clone().applyMatrix4(mesh.matrix),
       ),
@@ -111,30 +139,33 @@ function batchCostume(scene, animations) {
   }
 }
 
-async function modelFor(actor, signal) {
+export function dressCostume(scene, animations, actor) {
+  batchCostume(scene, animations, actor === 'keeper' ? mergeKeeperGeometry : mergeGeometries)
+  const wardrobe = new Map()
+  scene.traverse((node) => {
+    if (!node.isMesh) return
+    const m = node.material
+    if (!wardrobe.has(m)) wardrobe.set(m, costume(m, actor === 'airmail'))
+    node.material = wardrobe.get(m)
+  })
+}
+
+async function modelFor(actor, signal, progress, interval) {
   if (actor !== 'cloud' && !Object.hasOwn(cast, actor)) throw new Error('Unknown parade actor')
   if (models.has(actor)) return models.get(actor)
-  const { scene, animations } = await loadModel('/parade/' + actor, signal)
+  const { scene, animations } = await loadModel('/parade/' + actor, signal, undefined, {
+    // Keep an auxiliary download from moving the rider's indicator to 100%.
+    progress: actor === 'cloud' && progress ? () => progress() : progress,
+    revision: actor === 'keeper' ? 3 : undefined,
+    interval,
+  })
   signal?.throwIfAborted()
   if (models.has(actor)) return models.get(actor)
   if (actor === 'georgy') {
-    // Separate the black sleeve from the torso with cool grazing light
-    // on the cotton fibres, without lifting the skin or the snow.
-    scene.traverse(({ material }) => {
-      if (!material?.isMeshPhysicalMaterial || !material.name.startsWith('Hoodie')) return
-      material.sheen = 0.41
-      material.sheenColor.set(0x9ebcea)
-      material.sheenRoughness = 0.76
-    })
+    dressGeorgy(scene)
+    prepareGeorgyBounds(scene)
   } else if (actor !== 'cloud') {
-    batchCostume(scene, animations)
-    const wardrobe = new Map()
-    scene.traverse((node) => {
-      if (!node.isMesh) return
-      const m = node.material
-      if (!wardrobe.has(m)) wardrobe.set(m, costume(m, actor === 'airmail'))
-      node.material = wardrobe.get(m)
-    })
+    dressCostume(scene, animations, actor)
   }
   // Only keep the bundled GLBs. Never retain the parser or request.
   models.set(actor, { scene, animations })
@@ -144,9 +175,7 @@ async function modelFor(actor, signal) {
 function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
-    alpha: true,
-    powerPreference: 'low-power',
+    ...webglOptions,
   })
   renderer.setClearColor(0, 0)
   return renderer
@@ -156,16 +185,22 @@ export function releaseStage(canvas) {
   stages.release(canvas, () => requests.delete(canvas))
 }
 
-export async function createActor(canvas, actor, signal) {
+export async function createActor(canvas, actor, signal, progress, interval) {
   signal?.throwIfAborted()
   const ticket = {}
   requests.set(canvas, ticket)
   const [resource, mount] = await Promise.all([
-    modelFor(actor, signal),
-    actor === 'georgy' ? modelFor('cloud', signal) : null,
+    modelFor(actor, signal, progress, interval),
+    actor === 'georgy' ? modelFor('cloud', signal, progress, interval) : null,
   ])
-  if (requests.get(canvas) !== ticket) throw new DOMException('Actor superseded', 'AbortError')
-  signal?.throwIfAborted()
+  // A cached template can be ready before the previous act has ended.
+  if (interval) await interval
+  function checkRequest() {
+    signal?.throwIfAborted()
+    if (requests.get(canvas) !== ticket) throw new DOMException('Actor superseded', 'AbortError')
+  }
+  if (actor === 'georgy') await yieldToGame()
+  checkRequest()
   // Clone transforms only. Geometry, shaders and animation data stay shared.
   const body = clone(resource.scene)
   // Bind the ornament to the lowest point on the curved bill in its
@@ -199,21 +234,13 @@ export async function createActor(canvas, actor, signal) {
   const birdGaze = bill && createFlamingoGaze(body, side)
   let waist, riderPose
   if (actor === 'georgy') {
-    // Every clip starts with the same bind pose. Resolve the skeleton
-    // and skin all vertices for exact framing only on the first flight.
-    if (!resource.bounds) {
-      body.updateMatrixWorld(true)
-      resource.bounds = new THREE.Box3().setFromObject(body, true)
-    }
-    const bounds = resource.bounds
-    const size = bounds.getSize(new THREE.Vector3())
     // Both feet stay in the recesses of the same mesh as it banks. The
     // Blender origin is the sole plane, with one unit across the cloud.
-    side = size.y * 1.36
-    y = bounds.min.y + size.y * 0.38
+    side = georgyHeight * 1.36
+    y = georgySoleY + georgyHeight * 0.38
     const cloud = clone(mount.scene)
-    cloud.scale.setScalar(size.y * 0.97)
-    cloud.position.y = bounds.min.y - y
+    cloud.scale.setScalar(georgyHeight * 0.97)
+    cloud.position.y = georgySoleY - y
     pivot.add(cloud)
     // Head, skinned jacket and glass are separate animated roots. Give
     // them a common pivot at the hip without changing any local keyframes.
@@ -235,9 +262,14 @@ export async function createActor(canvas, actor, signal) {
   }
   const camera = new THREE.OrthographicCamera(-side / 2, side / 2, side / 2, -side / 2, 0.01, side * 10)
   camera.position.z = side * 4
+  if (actor === 'georgy') {
+    await yieldToGame()
+    checkRequest()
+  }
   const stage = stages.get(canvas)
   stage.dispose?.()
-  stage.bind(scene)
+  const drawing = keeperPose ? keeperDrawing(resource, scene) : scene
+  stage.bind(drawing)
   const { renderer } = stage
   const compilation = new AbortController()
   let active,
@@ -301,7 +333,7 @@ export async function createActor(canvas, actor, signal) {
       birdGaze?.(focus)
     }
     scene.scale.x = facing < 0 ? -1 : 1
-    renderer.render(scene, camera)
+    renderer.render(drawing, camera)
     if (bill) {
       point.copy(tip).applyMatrix4(bill.matrixWorld)
       return { x: (point.x * scene.scale.x) / side, y: -point.y / side }
@@ -325,21 +357,10 @@ export async function createActor(canvas, actor, signal) {
   // Let the browser compile PBR and morph-target programs before the
   // director starts its clock, without starting an independent frame loop.
   try {
-    const pending = compileActor(renderer, scene, camera, compilation.signal)
-    if (pending) await pending
-    else {
-      // Without parallel compilation, resolve the host's PBR variants
-      // between input tasks, before any glass or morph draws can stall
-      // reflection on the next program. Older renderers can do this lazily.
-      if (actor === 'georgy' && !stage.warm) {
-        for (const program of renderer.info.programs ?? []) {
-          if (disposed) break
-          await new Promise((resolve) => setTimeout(resolve, 0))
-          if (!disposed) program.getUniforms?.()
-        }
-        stage.warm = !disposed
-      }
-    }
+    if (actor === 'georgy' && !stage.warm) {
+      await prepareRider(renderer, scene, camera, compilation.signal)
+      stage.warm = true
+    } else await compileActor(renderer, drawing, camera, compilation.signal)
     signal?.throwIfAborted()
     if (disposed || requests.get(canvas) !== ticket)
       throw new DOMException('Actor superseded', 'AbortError')

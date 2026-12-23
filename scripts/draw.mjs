@@ -1,10 +1,11 @@
 // In-memory players, real Socket.IO actions. Two views share the first player's session.
 import { once } from 'node:events'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { DRAW, HOURLY_COINS } from '../shared/draw.mjs'
 
-const browser = await chromium.launch({
+const browser = await launchGraphics({
   args: ['--disable-webgl', '--mute-audio', '--autoplay-policy=user-gesture-required'],
 })
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })

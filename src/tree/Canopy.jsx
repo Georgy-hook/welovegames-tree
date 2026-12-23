@@ -3,6 +3,7 @@ import { art, hud } from '../session'
 import { attach, leader } from './support'
 import { sameTree } from './growth'
 import { seatY, topperHeight } from './mounts'
+import { backupImage } from './ornamentPictures'
 import './canopy.css'
 
 export function useCanopy(model, positions, diameter) {
@@ -76,6 +77,7 @@ export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expa
         alt={shared ? label : ''}
         key={name}
         draggable={false}
+        {...(shared && backupImage(art('top-community')))}
         src={name === 'gold' ? hud('top-gold') : art('top-' + name)}
       />
     </Root>

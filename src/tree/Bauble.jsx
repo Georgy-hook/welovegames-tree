@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
+import { printConnection, remoteArt } from './remoteArt'
 import { shapes } from '../../shared/baubles.mjs'
 import { art, hud } from '../session'
+import { backupImage, retryMaster } from './ornamentPictures'
 import './bauble.css'
 
 export const glass = (key) => art('baubles/' + key)
@@ -14,27 +16,110 @@ export const shapeNames = {
   violet: ['Аметист', 'Amethyst'],
 }
 
-function Face({ entry }) {
-  const [retry, fail] = useState(0)
-  const source = entry?.image
-  const still = entry?.staticImage || source?.replace('/animated/', '/static/')
-  if (!source || retry >= 2)
-    return <img alt="" className="bauble-face" draggable={false} src={art('toy1')} />
+function fallback(event) {
+  if (retryMaster(event)) return
+  const image = event.currentTarget
+  image.removeAttribute('srcset')
+  const toy = art('toy1')
+  if (image.getAttribute('src') !== toy) image.src = toy
+}
+
+// Don't create a filter surface over every empty glass while the
+// native backup is decoding. Keep lazy images in layout so they can load.
+function waitForBackup(image) {
+  if (!image || image.complete) return
+  const button = image.closest('.hanging')
+  if (!button) return
+  button.setAttribute('data-waiting-backup', '')
+  function clear() {
+    button.removeAttribute('data-waiting-backup')
+    image.removeEventListener('load', clear)
+    image.removeEventListener('error', clear)
+  }
+  image.addEventListener('load', clear)
+  image.addEventListener('error', clear)
+  return clear
+}
+
+function PaintedFace({ entry, dense }) {
+  const src = entry?.image || art('toy1')
   return (
     <img
       className="bauble-face"
       draggable={false}
       alt=""
-      src={retry ? still : source}
-      onError={() => fail(!retry && still !== source ? 1 : 2)}
+      {...(dense && backupImage(src))}
+      ref={dense ? waitForBackup : undefined}
+      src={src}
+      onError={fallback}
     />
   )
 }
 
-export function Bauble({ entry, shape = 'classic', size }) {
+function TwitchFace({ entry, dense }) {
+  const [{ retry, revision }, setAttempt] = useState(printConnection.attempt)
+  const source = entry.image
+  const still = entry.staticImage || source.replace('/animated/', '/static/')
+  // The GL decal will need this exact CORS response. Two simultaneous
+  // image requests in different modes bypass the browser's in-flight cache.
+  // Animated faces stay native. A CDN without CORS gets a plain image retry.
+  const projected = !source.includes('/animated/')
+  const url = retry && !projected ? still : source
+  useEffect(() => {
+    if (!retry) return
+    return printConnection.recover(revision, () => setAttempt(printConnection.attempt()))
+  }, [retry, revision])
+  const fail = useCallback(() => {
+    if (!printConnection.current(revision)) {
+      setAttempt(printConnection.attempt())
+      return
+    }
+    setAttempt({ retry: !retry && (projected || still !== source) ? 1 : 2, revision })
+  }, [retry, revision, projected, still, source])
+  const assign = useCallback(
+    (node) => {
+      if (!node) return
+      const button = node.closest('.hanging')
+      // Even an empty perspective/filter layer participates in compositing.
+      // Wait until pixels exist. Never hide the glass or the real hit target.
+      const reveal = () => button?.removeAttribute('data-waiting-print')
+      button?.setAttribute('data-waiting-print', '')
+      node.addEventListener('load', reveal, { once: true })
+      node.addEventListener('error', reveal, { once: true })
+      const leave = remoteArt.load(node, url, fail)
+      return () => {
+        node.removeEventListener('load', reveal)
+        node.removeEventListener('error', reveal)
+        reveal()
+        leave()
+      }
+    },
+    [url, fail],
+  )
+  if (retry >= 2) return <img alt="" className="bauble-face" draggable={false} src={art('toy1')} />
+  return (
+    <img
+      className="bauble-face"
+      draggable={false}
+      alt=""
+      key={revision + '/' + retry}
+      crossOrigin={projected && !retry ? 'anonymous' : undefined}
+      fetchPriority={dense ? 'low' : undefined}
+      ref={dense ? assign : undefined}
+      src={dense ? undefined : url}
+      onError={fail}
+    />
+  )
+}
+
+// Position and suspension live on the button. Changes to a neighbouring
+// branch shouldn't reconcile the same print and glass images again.
+export const Bauble = memo(function Bauble({ entry, shape = 'classic', size, dense }) {
   const style = shapes.includes(shape) ? shape : 'classic'
   const framed = style !== 'classic'
-  const ring = !framed && entry?.key?.startsWith('twitch_') && entry.image !== art('toy1')
+  const twitch = entry?.key?.startsWith('twitch_')
+  const Face = twitch && /^https?:/.test(entry.image) ? TwitchFace : PaintedFace
+  const ring = !framed && twitch && entry.image !== art('toy1')
   // Gingerbread, candy cane and penguin have no eyelet in their artwork.
   const bare = !framed && ['toy4', 'toy6', 'toy7'].includes(entry?.key)
   return (
@@ -43,9 +128,17 @@ export function Bauble({ entry, shape = 'classic', size }) {
       className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
     >
-      {framed && <img className="bauble-glass" draggable={false} alt="" src={glass(style)} />}
-      <Face key={entry?.image} entry={entry} />
+      {framed && (
+        <img
+          className="bauble-glass"
+          draggable={false}
+          alt=""
+          {...(dense && backupImage(glass(style)))}
+          src={glass(style)}
+        />
+      )}
+      <Face key={entry?.image} entry={entry} dense={dense} />
       {ring && <img className="bauble-ring" alt="" draggable={false} src={hud('hanger')} />}
     </span>
   )
-}
+})

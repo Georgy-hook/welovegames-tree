@@ -1,5 +1,18 @@
 import { catFrames, looseBallFrames } from './cat.js'
 
+// In hide-and-seek the fox occupies at most 69% of a ground sprite.
+// Across both phone orientations, the ground sprite fits 25.5% of
+// the shorter side. Keep the 320px poses for larger or denser screens.
+export function smallPeek(id, width, height, dpr) {
+  const edge = Math.min(width, height)
+  return id === 'fox-hide' && edge > 0 && edge <= 400 && dpr > 0 && edge * dpr * 0.255 * 0.69 <= 144
+}
+export function peekPose(url) {
+  const match = /^\/parade\/fox\/(\d+)\.webp$/.exec(url)
+  if (!match) return
+  return match[1] === '4' ? '/parade/cards/fox.webp' : '/parade/peek/' + match[1] + '.webp'
+}
+
 // Only warm the poses in the current act. In a race or escort both actors
 // share a clock, but the second one needs only part of its own repertoire.
 const range = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => first + i)

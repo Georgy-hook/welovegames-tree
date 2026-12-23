@@ -31,6 +31,15 @@
 .gramophone-body[data-render='art'] canvas {
   visibility: hidden;
 }
+/* Reserve space for WebGL and passing visitors. Reveal the button, feet
+   and illustration together, including after a graphics context loss. */
+.gramophone-body[data-render='art']:has(> .gramophone-art:not([data-snow-ready])),
+.gramophone-body[data-render='art']:has(> .gramophone-art:not([data-snow-ready])) + .gramophone {
+  visibility: hidden;
+}
+.gramophone-body[data-render='art']:has(> .gramophone-art:not([data-snow-ready])) .gramophone-sounds {
+  display: none;
+}
 .gramophone-place .gramophone {
   position: absolute;
   top: 50%;

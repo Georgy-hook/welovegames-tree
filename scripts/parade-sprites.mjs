@@ -1,5 +1,4 @@
-// Export the artist's saved poses through Aseprite. No painting, scaling
-// or interpolation here. The vertical order is shared with parade/fox.js.
+// Pack the artist's saved poses from Aseprite. Frame order is shared with parade/fox.js.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
@@ -49,13 +48,81 @@ async function verify(file, frames) {
   return { file, bytes }
 }
 
+// All six poses share one coat. Normalise both layers by the same 2:1
+// ratio. Only the small eye strip changes during a peek. The card uses
+// the fully assembled wink so browsing the gallery never loads the set.
+async function peekaboo() {
+  const paths = []
+  async function exportLayer(name, flags, count) {
+    const inputs = Array.from({ length: count }, (_, i) => join(dir, name + '-' + i + '.png'))
+    paths.push(...inputs)
+    await run(
+      aseprite,
+      [
+        '-b',
+        ...flags,
+        resolve('models/sprites/Peekaboo.aseprite'),
+        ...(count === 1 ? ['--frame-range', '0,0'] : []),
+        '--save-as',
+        join(dir, name + '-{frame}.png'),
+      ],
+      { windowsHide: true },
+    )
+    return inputs
+  }
+  async function check(name, pipeline, options) {
+    const file = 'public/parade/' + name + '.webp'
+    const bytes = await pipeline.webp({ effort: 6, ...options }).toBuffer()
+    if (!write && !(await readFile(file)).equals(bytes))
+      throw new Error('Refresh ' + file + ' using --write')
+    return { file, bytes }
+  }
+  try {
+    const [coat] = await exportLayer('body', ['--layer', 'Snowman'], 1)
+    const [cover] = await exportLayer('portrait', [], 1)
+    const expressions = await exportLayer('eyes', ['--ignore-layer', 'Snowman'], 6)
+    const rect = { left: 528, top: 282, width: 330, height: 240 }
+    const poses = []
+    for (const src of expressions) {
+      const shape = await sharp(src).metadata()
+      assert.deepEqual([shape.width, shape.height], [1254, 1254])
+      const bounds = await sharp(src).trim({ threshold: 0 }).toBuffer({ resolveWithObject: true })
+      const { width, height, trimOffsetLeft, trimOffsetTop } = bounds.info
+      assert.ok(
+        -trimOffsetLeft > rect.left &&
+          -trimOffsetTop > rect.top &&
+          width - trimOffsetLeft < rect.left + rect.width &&
+          height - trimOffsetTop < rect.top + rect.height,
+        'Expression clipped on ' + src,
+      )
+      poses.push(await sharp(src).extract(rect).resize(165, 120).ensureAlpha().raw().toBuffer())
+    }
+    const strip = sharp(Buffer.concat(poses), { raw: { width: 165, height: 720, channels: 4 } })
+    return await Promise.all([
+      check('snowman', sharp(coat).resize(627), {
+        quality: 96,
+        alphaQuality: 100,
+        smartSubsample: true,
+      }),
+      check('snowman-eyes', strip, { lossless: true }),
+      check('snowman-wink', sharp(cover).resize(168), {
+        quality: 94,
+        alphaQuality: 100,
+        smartSubsample: true,
+      }),
+    ])
+  } finally {
+    for (const png of paths)
+      await unlink(png).catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+  }
+}
+
 try {
   const cat = await verify('public/parade/cat/60.webp', [await pose('Ambush')])
-  const friend = [await decode('public/art/snow-friend.webp')]
-  for (const expression of ['right', 'left', 'laugh', 'lowright', 'lowleft'])
-    friend.push(await pose('snow-' + expression))
-  const snow = await verify('public/parade/snow-friend.webp', friend)
-  for (const { file, bytes } of [cat, snow]) {
+  const snow = await peekaboo()
+  for (const { file, bytes } of [cat, ...snow]) {
     if (write) await writeFile(file, bytes)
     console.log(write ? 'Exported' : 'Verified', file)
   }

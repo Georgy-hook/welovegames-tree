@@ -1,20 +1,21 @@
 // Usage: node scripts/bench-web.mjs [projectRoot] [runs] [buildRoot] [--desktop] [--motion] [--no-webgl] [--return]
 // Point projectRoot at a previously built checkout to use its original server.
-import { chromium } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
-const source = resolve(process.argv[2] || '.')
-const runs = Number(process.argv[3] || 5)
+const [root, runCount, dist] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
+const source = resolve(root || '.')
+const runs = Number(runCount || 5)
 const motion = process.argv.includes('--motion')
 const noWebGL = process.argv.includes('--no-webgl')
 const entry = (p) => import(pathToFileURL(resolve(source, p)).href)
 const { createGameServer } = await entry('server/app.mjs')
 const { twitchCatalog } = await entry('server/twitch.mjs')
-process.chdir(process.argv[4] || source)
+process.chdir(dist || source)
 assert.ok(existsSync('dist/index.html'), 'Build the client first')
 const app = createGameServer({
   dbPath: ':memory:',
@@ -34,8 +35,8 @@ store.me = (...args) => ({ ...me(...args), color: 'green', species: 'fir', heigh
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
 const origin = 'http://127.0.0.1:' + app.server.address().port
-const browser = await chromium.launch({
-  args: [noWebGL ? '--disable-webgl' : '--enable-unsafe-swiftshader'],
+const browser = await launchGraphics({
+  args: noWebGL ? ['--disable-webgl'] : [],
 })
 const samples = []
 const median = (data) => {

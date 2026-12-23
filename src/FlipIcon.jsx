@@ -1,19 +1,89 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useState } from 'react'
+import {
+  Backpack,
+  Gamepad2,
+  Gift,
+  Heart,
+  House,
+  ListMusic,
+  Menu,
+  MessageCircle,
+  Moon,
+  Pause,
+  Play,
+  SkipForward,
+  Sprout,
+  Store,
+  Sun,
+  Trophy,
+  UserRound,
+  X,
+} from 'lucide-react'
 import { iconPose } from './iconPose'
 import { motionAllowed } from './motion'
 import './flip-icon.css'
 
-// Closing is the same action everywhere, including the detached playlist.
-// Always keep the red button and its white cross visible.
+// Keep the main controls recognisable while a sheet is loading, even if
+// the original drawing is offline. Reuse Lucide without extra requests.
+const hints = {
+  menu: Menu,
+  play: Play,
+  pause: Pause,
+  next: SkipForward,
+  list: ListMusic,
+  shop: Store,
+  avatar: UserRound,
+  chat: MessageCircle,
+  moon: Moon,
+  sun: Sun,
+  games: Gamepad2,
+  joystick: Gamepad2,
+  cup: Trophy,
+  bag: Backpack,
+  gift: Gift,
+  food: Sprout,
+  'heart-toy': Heart,
+  home: House,
+  profile: UserRound,
+}
+// CSS hides these in the compact layout. Let the browser request them
+// when they first become visible, e.g. after a change of orientation.
+const collapsible = new Set(['my-tree', 'forest', 'next', 'frame'])
+
+// On a warm cache the image is often ready at commit, but its load event
+// arrives after the next paint. Don't flash a substitute on each play/pause.
+const showCached = (show) => (img) => {
+  if (img?.complete && img.naturalWidth && img.currentSrc === img.src) show()
+}
+
 export function CloseIcon() {
-  return <img className="close-icon" alt="" src="/hud/close.webp" draggable={false} />
+  const [ready, setReady] = useState(false)
+  const reveal = () => setReady(true)
+  return (
+    <>
+      {!ready && <X className="icon-hint" aria-hidden="true" />}
+      <img
+        className="close-icon"
+        alt=""
+        src="/hud/close.webp"
+        data-icon-pending={!ready || undefined}
+        ref={ready ? undefined : showCached(reveal)}
+        onLoad={reveal}
+        fetchPriority="high"
+        draggable={false}
+      />
+    </>
+  )
 }
 
 export const StillIcons = createContext(false)
 
-export function FlipIcon({ name, src, ...props }) {
+// A live update to a tree, score or chat doesn't change an icon.
+export const FlipIcon = memo(function FlipIcon({ name, src, ...props }) {
   const reduced = useContext(StillIcons)
   const split = iconPose(name) === 4
+  const [painted, setPainted] = useState()
+  const pending = painted !== name
   // Keep the full sheet when motion is turned off mid-session. The two
   // split icons only need their open cell, even when animated.
   const [canUsePose, setCanUsePose] = useState(import.meta.env.PROD && (reduced || split))
@@ -28,32 +98,50 @@ export function FlipIcon({ name, src, ...props }) {
     window.addEventListener('online', retry)
     return () => window.removeEventListener('online', retry)
   }, [failed, keepPose])
-  if (name === failed) return <img alt="" {...props} src={src} />
+  const original = name === failed
   const still = canUsePose && (reduced || split || keepPose === name)
   const upgrading = canUsePose && !still
-  const image = {
-    alt: '',
-    src: (still ? '/hud/still/' : '/hud/motion/') + name + '.webp',
-    draggable: false,
+  function reveal() {
+    if (pending) setPainted(name)
     // A user can enable motion offline. Keep the existing pose until the
     // sheet actually loads, then reuse it for both motion preferences.
-    onLoad: upgrading ? () => setCanUsePose(false) : undefined,
+    if (!original && upgrading) setCanUsePose(false)
+  }
+  const image = {
+    alt: '',
+    src: original ? src : (still ? '/hud/still/' : '/hud/motion/') + name + '.webp',
+    draggable: false,
+    // Both layers of a split image use the same file. Wait for the bottom
+    // rows as well: some browsers paint strips of a WebP before load.
+    'data-icon-pending': pending || undefined,
+    loading: collapsible.has(name) ? 'lazy' : undefined,
+    // Above-the-fold images otherwise inherit high priority and can hold
+    // all six HTTP/1 connections ahead of an explicitly selected activity.
+    fetchPriority: name === 'menu' ? 'auto' : 'low',
+    ref: pending ? showCached(reveal) : undefined,
+    onLoad: reveal,
     onError() {
-      if (upgrading) setKeepPose(name)
+      if (original) setPainted(undefined)
+      else if (upgrading) setKeepPose(name)
       else if (still && keepPose !== name) setCanUsePose(false)
       else fail(name)
     },
   }
-  if (split) {
-    return (
-      <i {...props} className="flip-parts" data-flip={name} aria-hidden="true">
-        <img {...image} />
-        <img {...image} />
-      </i>
-    )
-  }
-  return <img {...props} {...image} data-flip={name} />
-}
+  const Hint = pending && hints[name]
+  return (
+    <>
+      {Hint && <Hint className="icon-hint" aria-hidden="true" />}
+      {split && !original ? (
+        <i {...props} className="flip-parts" data-flip={name} aria-hidden="true">
+          <img {...image} />
+          <img {...image} />
+        </i>
+      ) : (
+        <img {...props} {...image} data-flip={original ? undefined : name} />
+      )}
+    </>
+  )
+})
 
 // The two music buttons play the original five steps out and back, with
 // one extra beat at the top. Do not layer a second tap over a running one.

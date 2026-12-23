@@ -28,6 +28,13 @@ try {
       assert.ok(packed.size < original.size, model + suffix + ' has no transfer saving')
     }
   }
+  for (const actor of ['georgy', 'keeper']) {
+    for (const suffix of ['.br', '.gz']) {
+      const current = await stat('dist/parade/' + actor + '.meshopt.glb' + suffix)
+      const vectors = await stat('dist/parade/' + actor + '.v1.meshopt.glb' + suffix)
+      assert.ok(vectors.size < current.size, actor + suffix + ' vector stream regressed')
+    }
+  }
   const modelPaths = [
     ...models.map((name) => 'parade/' + name),
     'music/gramophone.glb',

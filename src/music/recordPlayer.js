@@ -1,3 +1,4 @@
+import { webglOptions } from '../webglOptions.js'
 import * as THREE from 'three'
 import { loadModel } from '../packedModel.js'
 import { createPickup, createRecordMotor } from './recordMotor.js'
@@ -202,10 +203,9 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     loading = true
     try {
       if (!window.WebGL2RenderingContext) throw new Error('WebGL2 unavailable')
-      const options = { alpha: true, antialias: true, powerPreference: 'low-power' }
-      const context = canvas.getContext('webgl2', options)
+      const context = canvas.getContext('webgl2', webglOptions)
       if (!context || context.isContextLost()) throw new Error('WebGL2 unavailable')
-      renderer = new THREE.WebGLRenderer({ canvas, context, ...options })
+      renderer = new THREE.WebGLRenderer({ canvas, context, ...webglOptions })
       // Avoid drawing a full-size frame for a small touch target. Redraw
       // once after a layout change, even when the platter is at rest.
       function fit() {

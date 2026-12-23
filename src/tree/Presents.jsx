@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
-import { snowPatch } from '../snowSeat.js'
+import { revealSnowArt, snowPatch } from '../snowSeat.js'
 import { fallbackYaw, packages, pitch, presentLayout } from './presentLayout.js'
 import { createRock } from './presentMotion.js'
 import './presents.css'
@@ -16,15 +16,17 @@ export function Wrapped({ seed, layer }) {
     const { shape, palette, pattern, width, x, bottom, yaw } = row[index]
     return (
       <span
-        key={shape}
+        key={shape + '-' + palette}
         className="still-present"
         data-parcel={index}
+        data-support={shape}
         style={{ left: left(x), bottom: bottom - 0.25 * width + '%', width: 2 * width + '%' }}
       >
         <img
           alt=""
           draggable={false}
           src={'/tree/presents/' + shape + '-' + palette + '.webp'}
+          onLoad={revealSnowArt}
           style={{
             left: -pattern * 100 + '%',
             transformOrigin: (pattern + 0.5) * 25 + '% 50%',
@@ -157,12 +159,13 @@ export function Presents({ seed, locked, t, reveal }) {
       </div>
       <Powder row={row} />
       {!locked &&
-        row.map(({ x, width, top, bottom }, i) => (
+        row.map(({ shape, x, width, top, bottom }, i) => (
           <button
             key={i}
             type="button"
             className="present-target"
             data-present={i}
+            data-support={shape}
             style={{
               left: left(x),
               width: width * 1.25 + '%',

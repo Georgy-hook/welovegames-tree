@@ -162,6 +162,36 @@ test('Santa releases the box from view once it falls behind the sack', () => {
   }
 })
 
+test('On a tall phone a tight gap beside the crown still leaves a clear delivery route', () => {
+  const stage = {
+    ...phone,
+    side: 'left',
+    top: 219,
+    treeWidth: 322,
+    groundSize: 67,
+    gramophone: { top: 423, bottom: 489, left: 22, right: 88 },
+  }
+  for (const id of ['santa-gift', 'airmail-letter']) {
+    let crossed = false
+    for (const { gift, mail } of flight(id, stage)) {
+      const item = gift ?? mail
+      if (
+        !item?.opacity ||
+        item.y + stage.top < stage.gramophone.top ||
+        item.y + stage.top > stage.gramophone.bottom
+      )
+        continue
+      crossed = true
+      assert.ok(item.x > item.width * 0.42)
+      assert.ok(
+        item.x + item.width * 0.5 < stage.gramophone.left ||
+          item.x - item.width * 0.5 > stage.gramophone.right,
+      )
+    }
+    assert.ok(crossed)
+  }
+})
+
 test('The mail plane points along its path on both steep and shallow flights', () => {
   for (const layout of [phone, desktop]) {
     const frames = flight('airmail-letter', layout)

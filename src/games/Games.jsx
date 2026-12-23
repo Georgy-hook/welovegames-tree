@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, RotateCcw, Timer } from 'lucide-react'
-import { preload } from './faces'
+import { ArrowLeft, ChevronRight, ImageOff, RotateCcw, Timer, WifiOff } from 'lucide-react'
+import { prepareRound } from './faces'
 import Match from './Match'
 import { Board } from './Board'
 import { PadSwitch } from './PadSwitch'
@@ -49,67 +49,69 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
     t('Соберите 72 очка за 12 ходов.', 'Score 72 points in 12 moves.'),
   ]
   const [g, update] = useState(null)
-  const [online, connect] = useState(!!socket?.connected)
+  // A transport connection can precede the roster and state by several seconds.
+  // Don't start a timed round until the session has caught up.
+  const online = status === 'online' && !!socket?.connected
   const active = useRef(null)
-  const prepare = useRef()
-  const faces = useRef([])
+  const loading = useRef(null)
+  const round = useRef(null)
   const serial = useRef(0)
-  useEffect(() => {
-    prepare.current = preload(catalog)
-  }, [catalog])
-  useEffect(() => {
-    for (const asset of [
-      'ice',
-      'snake-head',
-      'snake-segment',
-      'snake-tail',
-      'card',
-      'target',
-      'snowball',
-      ...Array.from({ length: 8 }, (_, i) => 'toy' + (i + 1)),
-    ])
-      new Image().src = '/art/' + asset + '.webp'
-  }, [])
+  function stop(connection) {
+    if (loading.current) loading.current.abort()
+    else if (active.current && connection?.connected) connection.emit('game:leave', serial.current)
+    loading.current = null
+    active.current = null
+    round.current = null
+  }
   useEffect(() => {
     function receive(state) {
       if (state.kind !== active.current || state.request !== serial.current) return
       if (state.result) active.current = null
       const received = performance.now()
-      update({ ...state, received, end: received + (state.remaining || 0) })
+      update({ ...state, faces: round.current?.faces, received, end: received + (state.remaining || 0) })
     }
     function offline() {
       if (active.current) {
-        update({ kind: active.current, result: 'offline' })
-        active.current = null
+        update({ kind: active.current, result: 'offline', beforeStart: !!loading.current })
+        stop()
       }
-      connect(false)
     }
-    const ready = () => connect(true)
     if (!socket) return
-    connect(socket.connected)
-    socket.on('connect', ready).on('disconnect', offline).on('game', receive)
+    socket.on('disconnect', offline).on('game', receive)
     return () => {
-      socket.off('game', receive).off('connect', ready).off('disconnect', offline)
-      if (active.current && socket.connected) socket.emit('game:leave', serial.current)
-      active.current = null
+      socket.off('game', receive).off('disconnect', offline)
+      stop(socket)
     }
   }, [socket])
 
   function leave() {
-    if (active.current && socket?.connected) socket.emit('game:leave', serial.current)
-    active.current = null
+    stop(socket)
     update(null)
   }
   async function play(kind) {
-    if (!socket?.connected || active.current) return
+    if (!online || !socket.connected || active.current) return
     active.current = kind
     update({ kind, starting: true })
     const ticket = ++requestSequence
     serial.current = ticket
-    const loaded = kind === 'snow' ? [] : await prepare.current(kind)
-    if (active.current !== kind || ticket !== serial.current || !socket.connected) return
-    faces.current = loaded
-    socket.emit('game:start', kind, ticket)
+    const controller = new AbortController()
+    loading.current = controller
+    const deadline = setTimeout(() => controller.abort(), 25000)
+    try {
+      const loaded = await prepareRound(kind, catalog, controller.signal)
+      controller.signal.throwIfAborted()
+      if (loading.current !== controller || !socket.connected) return
+      round.current = loaded
+      socket.emit('game:start', kind, ticket)
+    } catch {
+      if (loading.current !== controller) return
+      active.current = null
+      update({ kind, result: 'art' })
+    } finally {
+      clearTimeout(deadline)
+      controller.abort()
+      if (loading.current === controller) loading.current = null
+    }
   }
   function move(i) {
     // Ignore clicks while the replacement tiles are still passing through
@@ -163,7 +165,9 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
         if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
       }}
     >
-      {!online && status === 'offline' && <p role="status">{t('Ждём подключения…', 'Reconnecting…')}</p>}
+      {!online && (status === 'offline' || status === 'loading') && (
+        <p role="status">{t('Ждём подключения…', 'Connecting…')}</p>
+      )}
       {!g ? (
         <>
           <PadSwitch {...{ pad, togglePad, t }} />
@@ -237,13 +241,17 @@ export default function Games({ socket, lang, catalog = emptyCatalog, pad, toggl
             {g.result ? (
               <Result {...{ g, t, online, play }} />
             ) : g.starting ? (
-              <p>{t('Готовим поле…', 'Setting up…')}</p>
+              <div className="wg-center" role="status">
+                <img alt="" width="68" height="68" src={`/art/game${index + 1}.webp`} />
+                <strong>{t('Готовим поле…', 'Setting up…')}</strong>
+                <span>{t('Таймер ещё не идёт.', 'The clock hasn’t started yet.')}</span>
+              </div>
             ) : g.kind === 'memory' ? (
-              <Memory {...{ g, move, t, pad }} faces={faces.current} />
+              <Memory {...{ g, move, t, pad }} faces={g.faces} />
             ) : g.kind === 'snake' ? (
-              <SnakeRound {...{ g, move, t, pad }} faces={faces.current} />
+              <SnakeRound {...{ g, move, t, pad }} faces={g.faces} />
             ) : g.kind === 'match' ? (
-              <Match {...{ g, move, t, pad }} catalog={faces.current} />
+              <Match {...{ g, move, t, pad }} catalog={g.faces} />
             ) : g.searching ? (
               <Search {...{ g, t }} />
             ) : (
@@ -272,8 +280,11 @@ function Clock({ g }) {
 
 function Result({ g, t, online, play }) {
   const title = {
+    art: t('Не удалось загрузить поле.', 'Couldn’t load the board.'),
     busy: t('Игра уже открыта в другой вкладке.', 'You’re already playing in another tab.'),
-    offline: t('Связь прервалась. Партия завершена.', 'Connection lost. The round has ended.'),
+    offline: g.beforeStart
+      ? t('Связь прервалась. Игра не началась.', 'Connection lost before the game started.')
+      : t('Связь прервалась. Партия завершена.', 'Connection lost. The round has ended.'),
     failed: t('Не удалось начислить монеты', 'Couldn’t add coins'),
     win: t('Победа!', 'You won!'),
     loss:
@@ -285,9 +296,14 @@ function Result({ g, t, online, play }) {
     timeout: t('Время вышло!', 'Time’s up!'),
   }[g.result]
   const icon = g.result === 'win' ? 'cup' : g.result === 'crash' ? 'snake-head' : 'snow'
+  const ErrorIcon = g.result === 'offline' ? WifiOff : g.result === 'art' ? ImageOff : null
   return (
     <div className="wg-center" role="status" data-result={g.result}>
-      <img alt="" width="68" height="68" src={'/art/' + icon + '.webp'} />
+      {ErrorIcon ? (
+        <ErrorIcon aria-hidden="true" size={44} />
+      ) : (
+        <img alt="" width="68" height="68" src={'/art/' + icon + '.webp'} />
+      )}
       <strong>{title}</strong>
       {g.cards && (
         <span>
@@ -323,7 +339,7 @@ function Result({ g, t, online, play }) {
         </small>
       )}
       <button className="btn" disabled={!online} onClick={() => play(g.kind)}>
-        <RotateCcw size={17} /> {t('Ещё раз', 'Play again')}
+        <RotateCcw size={17} /> {ErrorIcon ? t('Повторить', 'Retry') : t('Ещё раз', 'Play again')}
       </button>
     </div>
   )

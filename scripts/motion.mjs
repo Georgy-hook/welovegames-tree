@@ -1,9 +1,10 @@
 // Run against a production build in ./dist, with a private browser profile and an in-memory game.
 import { once } from 'node:events'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 const issues = []
 

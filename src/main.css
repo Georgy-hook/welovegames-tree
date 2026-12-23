@@ -134,12 +134,13 @@ small {
   overflow: hidden;
   overflow: clip;
   color: var(--ink);
-  --village: url(/hud/night-wide.webp);
+  --village: var(--village-night-wide, none);
   --village-aspect: calc(1672 / 941);
   background: #19295a var(--village) center center/cover no-repeat;
 }
 .game.day {
-  --village: url(/hud/day-wide.webp);
+  --village: var(--village-day-wide, none);
+  background-color: #cef0ff;
   --ink: #172e50;
   --muted: #496388;
   --panel: #f5fbff;
@@ -153,22 +154,11 @@ small {
     --village-aspect: calc(628 / 941);
   }
   .game.night {
-    --village: url(/hud/night.webp);
+    --village: var(--village-night, none);
   }
   .game.day {
-    --village: url(/hud/day.webp);
+    --village: var(--village-day, none);
   }
-}
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 16px;
-  text-shadow: 0 2px 6px #000;
-}
-.loading img {
-  width: 88px;
 }
 .glass,
 .shortcut span {

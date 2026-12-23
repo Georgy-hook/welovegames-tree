@@ -19,7 +19,7 @@ export function snowCount(intensity, width, height) {
 
 // Plan once per flight, not once per frame. Nearby crystals share a gust,
 // then separate as the eddy passes. Each has its own mass and tumble axis.
-export function snowFlight(index, now, progress, random = Math.random) {
+export function snowFlight(index, now, progress, random = Math.random, skipPast = false) {
   const depth = [1, 0, 2, 0, 1][index % 5]
   const lane = (0.37 + index * laneStep + now * 0.009 + 0.18 * random()) % 1
   const size = 7 + depth * 5 + depth * depth + random() * (3 + depth)
@@ -32,7 +32,10 @@ export function snowFlight(index, now, progress, random = Math.random) {
   const frames = []
   const steps = Math.ceil(seconds * 2.7)
   const land = steps - 3
-  for (let i = 0; i <= steps; i++) {
+  // A new flake can start halfway down the screen. Keep the two keys
+  // bracketing its first frame, then every remaining sample through melt.
+  const first = skipPast ? Math.min(steps - 1, Math.floor(progress * steps)) : 0
+  for (let i = first; i <= steps; i++) {
     // At ground contact stop drift, catch the light once and tilt flat.
     const s = (seconds * Math.min(i, land)) / steps
     const t = start + s
@@ -56,7 +59,8 @@ export function snowFlight(index, now, progress, random = Math.random) {
       opacity: smooth(p * 8) * (light + 0.16 * Math.sin(Math.PI * melt)) * (1 - melt * melt),
     })
   }
-  return { frames, start, duration: seconds * 1000, size, lane }
+  const duration = seconds * 1000
+  return { frames, start, duration, delay: (first / steps) * duration, size, lane }
 }
 
 export function fallingSnow(host) {
@@ -73,11 +77,28 @@ export function fallingSnow(host) {
     // tab is hidden or a dialog is open, including several pauses in a row.
     const first = flakes[0]
     const now = first?.animation ? first.start + first.animation.currentTime / 1000 : startTime
-    const { frames, start, duration, size, lane } = snowFlight(flake.index, now, progress)
+    const { frames, start, duration, delay, size, lane } = snowFlight(
+      flake.index,
+      now,
+      progress,
+      Math.random,
+      true,
+    )
     const { node } = flake
-    node.style.left = fixed(96 * lane + 2) + '%'
-    node.style.width = fixed(size) + 'px'
-    const animation = node.animate(frames, duration)
+    // Keep the exact CSS values handy so a gust doesn't have to read
+    // styles back from the DOM for every active crystal.
+    flake.left = Number(fixed(96 * lane + 2))
+    flake.size = Number(fixed(size))
+    node.style.left = flake.left + '%'
+    node.style.width = flake.size + 'px'
+    // Let the browser parse two property arrays instead of a dictionary
+    // for every key. The delay is the already flown portion. Seeking to
+    // the original time preserves the shared wind and exact landing time.
+    const animation = node.animate(
+      { transform: frames.map((f) => f.transform), opacity: frames.map((f) => f.opacity) },
+      { delay, duration: duration - delay },
+    )
+    flake.duration = duration
     flake.start = start
     flake.animation = animation
     if (progress) animation.currentTime = duration * progress
@@ -101,7 +122,9 @@ export function fallingSnow(host) {
       const node = new Image()
       node.alt = ''
       node.draggable = false
-      node.fetchPriority = 'low'
+      // All six patterns together weigh 18 KB. Keep the whole snowfall
+      // moving before the optional buttons and card illustrations arrive.
+      node.fetchPriority = 'high'
       node.src = '/hud/flakes/' + (index % 6) + '.webp'
       host.append(node)
       const flake = { node, index }
@@ -137,18 +160,17 @@ export function fallingSnow(host) {
     if (kind !== 'gust' || frozen || signal?.aborted) return
     stopGust()
     gustSignal = signal
+    const side = x < 0.5 ? 1 : -1
     for (const flake of flakes) {
       const { node, animation } = flake
-      if (animation.effect.getComputedTiming().progress > 0.72) continue
-      const reach = parseFloat(node.style.width) * power
-      const delay = 360 * Math.abs(x - parseFloat(node.style.left) / 100)
-      const side = x < 0.5 ? 1 : -1
+      if (animation.currentTime > flake.duration * 0.72) continue
+      const reach = flake.size * power
+      const delay = 360 * Math.abs(x - flake.left / 100)
       flake.gust = node.animate(
-        [
-          { translate: '0px 0px' },
-          { translate: `${side * reach * 1.6}px ${-reach * 0.66}px`, offset: 0.39 },
-          { translate: '0px 0px' },
-        ],
+        {
+          translate: ['0px 0px', `${side * reach * 1.6}px ${-reach * 0.66}px`, '0px 0px'],
+          offset: [0, 0.39, 1],
+        },
         { duration: 1340, delay, easing: 'ease-in-out' },
       )
     }

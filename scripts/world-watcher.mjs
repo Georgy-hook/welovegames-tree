@@ -1,20 +1,27 @@
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { hardwareRenderer, launchGraphics, softwareRenderer } from './graphics-browser.mjs'
+import { snowCount } from '../src/snowfall.js'
+import { installSceneMeter, fullTreeInterval } from './scene-meter.mjs'
 
 // Start after the initial GLB downloads. Monitor the real tab without polling
 // layout or reading pixels back from the GPU during the burst.
-function measureWorld() {
+function measureWorld(withGuest) {
   const view = document.querySelector('.view[data-view="world"]')
   const canvas = view.querySelector('.winter-fir canvas')
   const gl = canvas.getContext('webgl2')
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
   const data = (window.rush = {
-    renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+    renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
     frames: [],
     tasks: null,
     draws: [],
     errors: [],
   })
+  if (withGuest) {
+    data.guest = window.keeperSample
+    data.guest.burst = performance.now()
+    data.guest.coverage = []
+  }
   let calls = 0
   for (const key of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
     const draw = gl[key].bind(gl)
@@ -43,10 +50,24 @@ function measureWorld() {
 
   // A copy may wait for its first model, but must never disappear once hung.
   new MutationObserver((records) => {
+    if (withGuest && records.some((record) => record.type === 'attributes')) {
+      const row = [
+        performance.now(),
+        view.querySelectorAll('.hanging[data-solid]').length,
+        view.querySelectorAll('.hanging[data-solid][data-projected]').length,
+      ]
+      const last = data.guest.coverage.at(-1)
+      if (!last || last[1] !== row[1] || last[2] !== row[2]) data.guest.coverage.push(row)
+    }
     for (const record of records) {
       if (record.type === 'attributes') {
         const node = record.target
-        if (node.dataset.ornament && record.oldValue && !node.dataset.solid)
+        if (
+          record.attributeName === 'data-solid' &&
+          node.dataset.ornament &&
+          record.oldValue &&
+          !node.dataset.solid
+        )
           data.errors.push('Lost 3D model ' + node.dataset.ornament)
       } else {
         for (const node of record.removedNodes)
@@ -57,7 +78,7 @@ function measureWorld() {
   }).observe(view, {
     subtree: true,
     childList: true,
-    attributeFilter: ['data-solid'],
+    attributeFilter: withGuest ? ['data-solid', 'data-projected'] : ['data-solid'],
     attributeOldValue: true,
   })
 }
@@ -66,10 +87,11 @@ export async function watchWorld(url, cookie, stats) {
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/)
   assert.match(cookie, /^wlgtree=[^;\s]+$/)
   const chrome = process.argv.includes('--chrome')
-  const phone = process.argv.includes('--phone')
-  const browser = await chromium.launch({
+  const withGuest = process.argv.includes('--busy-phone')
+  const phone = withGuest || process.argv.includes('--phone')
+  const browser = await launchGraphics({
     channel: chrome ? 'chrome' : undefined,
-    args: chrome ? ['--enable-gpu', '--use-angle=d3d11'] : ['--enable-unsafe-swiftshader'],
+    args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   })
   try {
     const page = await browser.newPage({
@@ -82,9 +104,30 @@ export async function watchWorld(url, cookie, stats) {
       deviceScaleFactor: phone ? 2 : 1,
     })
     await page.context().addCookies([{ url, name: 'wlgtree', value: cookie.slice('wlgtree='.length) }])
-    await page.route('**/*', (route) =>
-      new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
-    )
+    if (withGuest) {
+      // Retain Chrome's real cache. A Playwright route would disable it.
+      page.setDefaultTimeout(90000)
+      const session = await page.context().newCDPSession(page)
+      await session.send('Network.enable')
+      await session.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 210,
+        downloadThroughput: 90000,
+        uploadThroughput: 45000,
+        connectionType: 'cellular3g',
+      })
+      await session.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+      await page.addInitScript(installSceneMeter)
+      await page.addInitScript(() => {
+        localStorage.setItem('motion', 'on')
+        localStorage.setItem('paradeMode', 'off')
+        localStorage.setItem('snow-cover', '100')
+      })
+    } else {
+      await page.route('**/*', (route) =>
+        new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+      )
+    }
     await page.routeWebSocket(
       (ws) => new URL(ws).host !== new URL(url).host,
       (ws) => ws.close(),
@@ -113,8 +156,48 @@ export async function watchWorld(url, cookie, stats) {
       assert(dock.y - gift.y - gift.height > 12, 'Chat frame covers the gift label')
     }
     assert(connected, 'Missing initial Socket.IO state')
-    await page.evaluate(measureWorld)
+    if (withGuest) {
+      await page.waitForLoadState('networkidle')
+      await page.locator('.top .square').tap()
+      await page.locator('[data-parade]').tap()
+      // Attach before the button is pressed. Waiting for a visible canvas
+      // here would omit the entrance on a busy, throttled main thread.
+      await page.evaluate(() => {
+        const layer = document.querySelector('.parade')
+        const guest = (window.keeperSample = { poses: [] })
+        let stopSnow
+        window.observePoses(layer.querySelector('canvas'), guest.poses)
+        const observer = new MutationObserver(() => {
+          if (layer.dataset.scene === 'keeper-tea' && !guest.started) {
+            guest.started = performance.now()
+            guest.snow = window.snowInMotion()
+            stopSnow = window.watchFlakes()
+          } else if (guest.started && !layer.dataset.scene) {
+            guest.ended = performance.now()
+            guest.flakes = stopSnow()
+            guest.snow = Math.min(guest.snow, window.snowInMotion())
+            observer.disconnect()
+          }
+        })
+        observer.observe(layer, { attributes: true, attributeFilter: ['data-scene'] })
+      })
+      await page.locator('button[data-scene="keeper-tea"]').tap()
+      // Wait for the first real draw. A locator's increasing retry interval can
+      // otherwise let the actor move for half a second before clients arrive.
+      await page.waitForFunction(() => {
+        const { started, poses } = window.keeperSample
+        return started != null && poses.at(-1) >= started
+      })
+      await page.locator('.parade[data-scene="keeper-tea"] canvas[data-model="keeper"]').waitFor()
+      assert.equal(await page.locator('.falling-snow img').count(), snowCount(1, 390, 844))
+    }
+    await page.evaluate(measureWorld, withGuest)
+    if (!softwareRenderer) {
+      const renderer = await page.evaluate(() => window.rush.renderer)
+      assert(hardwareRenderer(renderer), 'Unverified tree renderer: ' + renderer)
+    }
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
+    let expected
     return {
       async check({ height, contribution, items }, started) {
         await page.waitForFunction(
@@ -137,6 +220,7 @@ export async function watchWorld(url, cookie, stats) {
           items.map(({ id, shape = 'classic' }) => [String(id), shape, shape]),
         )
         assert.deepEqual([...errors, ...(await page.evaluate(() => window.rush.errors))], [])
+        expected = actual
         console.log({
           browserContribution: contribution,
           solid: actual.length,
@@ -144,9 +228,50 @@ export async function watchWorld(url, cookie, stats) {
         })
       },
       async report() {
-        const { renderer, frames, tasks, draws, errors: lost } = await page.evaluate(() => window.rush)
+        if (withGuest) {
+          await page.waitForFunction(() => window.rush.guest.ended, undefined, { timeout: 35000 })
+          const prints = world.locator('.hanging[data-solid][data-projected]')
+          assert(expected?.length)
+          await prints.nth(expected.length - 1).waitFor()
+          assert.deepEqual(
+            await prints.evaluateAll((nodes) =>
+              nodes.map(({ dataset: d }) => [d.ornament, d.shape, d.solid]),
+            ),
+            expected,
+          )
+        }
+        const {
+          renderer,
+          frames,
+          tasks,
+          draws,
+          errors: lost,
+          guest,
+        } = await page.evaluate(() => window.rush)
         assert.deepEqual([...errors, ...lost], [])
         assert(frames.length && draws.length, 'No WebGL frames sampled')
+        if (withGuest) {
+          const elapsed = guest.ended - guest.started
+          console.log({
+            duration: Math.round(elapsed),
+            rushStart: Math.round(guest.burst - guest.started),
+          })
+          assert(guest.burst < guest.ended, 'The rush missed the guest')
+          const poses = guest.poses.filter((t) => t >= guest.started && t <= guest.ended)
+          const times = [guest.started, ...poses, guest.ended]
+          const gaps = times.slice(1).map((t, i) => t - times[i])
+          console.log({
+            profile: '390x844 DPR 2, 6x CPU, 720 kbit/s, 210 ms',
+            browser: browser.version(),
+            ...fullTreeInterval(guest, expected.length),
+            flakes: guest.flakes,
+            snow: guest.snow,
+            guestHz: +((1000 * poses.length) / (guest.ended - guest.started)).toFixed(2),
+            guestFrameMs: stats(gaps),
+            pausesOver100ms: gaps.filter((t) => t > 100).length,
+            printed: await world.locator('.hanging[data-projected]').count(),
+          })
+        }
         console.log({
           renderer,
           phone,
@@ -155,6 +280,30 @@ export async function watchWorld(url, cookie, stats) {
           longTasksMs: tasks && stats(tasks),
           drawCallsPerActiveFrame: stats(draws),
         })
+        if (withGuest) {
+          const samples = [
+            guest.started,
+            ...guest.poses.filter((t) => t >= guest.started && t <= guest.ended),
+            guest.ended,
+          ]
+          assert(
+            guest.ended - guest.started >= 15600,
+            'The keeper left before the last half-second of the scene',
+          )
+          assert(
+            samples.length >= 17 && samples.slice(1).every((t, i) => t - samples[i] < 2000),
+            'The keeper stopped drawing',
+          )
+          assert(guest.snow >= snowCount(1, 390, 844) - 1)
+          assert(
+            guest.flakes.moving > 0 && !guest.flakes.stopped && guest.flakes.minimum > 0,
+            'Snow stopped during rush',
+          )
+          const full = fullTreeInterval(guest, expected.length)
+          assert(full.completeMs > 1000, 'The guest and all prints did not overlap for a full second')
+          assert.equal(full.printedAtEnd, expected.length)
+          assert.equal(full.solidAtEnd, expected.length)
+        }
         if (process.argv.includes('--capture')) {
           await page.screenshot({ path: 'work/world-qa/' + (phone ? 'phone' : 'desktop') + '.png' })
         }

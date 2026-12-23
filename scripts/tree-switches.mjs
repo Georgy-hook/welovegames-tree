@@ -2,7 +2,8 @@
 // inside requestAnimationFrame. Waiting until the tree settles misses flashes.
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { WORLD_TREE } from '../shared/ornaments.mjs'
 import { growth } from '../src/tree/growth.js'
@@ -10,7 +11,7 @@ import { arrange } from '../src/tree/layout.js'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const { store } = app
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const errors = []
 
 function player(name, count, shape) {

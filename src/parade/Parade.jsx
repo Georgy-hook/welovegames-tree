@@ -1,16 +1,18 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { SkipForward, X } from 'lucide-react'
+import { LoaderCircle, SkipForward, X } from 'lucide-react'
 import { motionAllowed } from '../motion.js'
+import { remoteArt } from '../tree/remoteArt.js'
 import { scenes } from './catalog.js'
 import { program, screening } from './program.js'
 import './parade.css'
 
-export default function Parade({ mode, blocked, request, t }) {
+export default function Parade({ mode, blocked, request, notify, t }) {
   const host = useRef(null)
   const commands = useRef(null)
   const consumed = useRef(null)
   const deck = useRef(null)
   const stage = useRef(null)
+  const [loading, setLoading] = useState(null)
   const [index, setIndex] = useState(-1)
 
   useLayoutEffect(() => {
@@ -30,20 +32,81 @@ export default function Parade({ mode, blocked, request, t }) {
     const manual = request && request !== consumed.current ? request.id : null
     consumed.current = request
     setIndex(-1)
+    setLoading(null)
     if (blocked || (!manual && mode === 'off')) return
     const layer = host.current
     const view = layer.parentElement.querySelector(':scope > .view')
+    const failed = () =>
+      notify?.(
+        t('Не удалось показать сценку. Попробуйте ещё раз.', 'Couldn’t play the scene. Try again.'),
+      )
     const player = screening({
+      onTimeout: failed,
       picker: (deck.current ??= program()),
       mode,
       ready: () => !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
       showIndex: setIndex,
-      prepare: (scene, signal) => stage.current?.prepareScene(scene, signal, layer, view),
-      async render(scene, side, signal, prepared) {
+      prepare: (scene, signal, interval) =>
+        stage.current?.prepareScene(scene, signal, layer, view, interval),
+      async render(scene, side, signal, prepared, { requested, keepAlive, onStage, following }) {
         const requestedAt = performance.now()
-        stage.current ??= await import('./stage.js')
-        if (!signal.aborted)
-          await stage.current.runScene(layer, view, scene, side, signal, prepared, requestedAt)
+        let percent = -1
+        let last = requestedAt
+        let visible = false
+        let delay, release
+        function begin() {
+          if (!requested || signal.aborted) return
+          clearTimeout(delay)
+          release ??= remoteArt.reserve()
+          percent = -1
+          delay = setTimeout(() => {
+            visible = true
+            setLoading(percent)
+          }, 500)
+        }
+        function onProgress(portion) {
+          const value = Math.floor(portion * 100)
+          if (percent === value) return
+          percent = value
+          const now = performance.now()
+          if (visible && !signal.aborted && (now - last >= 240 || value === 100)) {
+            last = now
+            setLoading(value)
+          }
+        }
+        function clear() {
+          release?.()
+          release = undefined
+          visible = false
+          clearTimeout(delay)
+          if (requested) setLoading(null)
+        }
+        begin()
+        signal.addEventListener('abort', clear, { once: true })
+        try {
+          const hint = requested && document.getElementById('show-stage')
+          if (hint && hint.content.firstChild) document.head.append(hint.content)
+          stage.current ??= await import('./stage.js')
+          if (signal.aborted) return
+          keepAlive()
+          await stage.current.runScene(layer, view, scene, side, signal, prepared, requestedAt, {
+            keepAlive,
+            following,
+            onReady() {
+              clear()
+              onStage()
+            },
+            onPause: begin,
+            onResume: clear,
+            onProgress: requested ? onProgress : undefined,
+          })
+        } catch (error) {
+          if (requested && !signal.aborted) failed()
+          throw error
+        } finally {
+          signal.removeEventListener('abort', clear)
+          if (!signal.aborted) clear()
+        }
       },
     })
     function key(e) {
@@ -86,37 +149,67 @@ export default function Parade({ mode, blocked, request, t }) {
     }
   }, [blocked, mode, request])
 
+  const preparing = loading !== null
+  const transfer = preparing && loading >= 0 && loading < 100
   return (
     <>
       <div className="parade" ref={host} aria-hidden="true">
         <canvas />
         <div className="parade-cast" />
       </div>
-      {index >= 0 && !blocked && (
+      {(index >= 0 || preparing) && !blocked && (
         <div
           className="parade-remote glass"
+          data-loading={preparing || undefined}
+          data-playlist={index >= 0 || undefined}
           role="group"
           aria-label={t('Зимние сценки', 'Winter scenes')}
         >
           <span aria-live="polite">
-            <b>
-              {index + 1}/{scenes.length}
-            </b>
-            <span>{t(scenes[index].ru, scenes[index].en)}</span>
+            {preparing ? (
+              <>
+                <LoaderCircle size={17} aria-hidden="true" />
+                <span>
+                  {transfer
+                    ? t('Загрузка модели', 'Loading model')
+                    : t('Готовим сценку…', 'Preparing scene…')}
+                </span>
+                {transfer && <b aria-hidden="true">{loading}%</b>}
+              </>
+            ) : (
+              index >= 0 && (
+                <>
+                  <b>
+                    {index + 1}/{scenes.length}
+                  </b>
+                  <span>{t(scenes[index].ru, scenes[index].en)}</span>
+                </>
+              )
+            )}
           </span>
-          <button
-            data-next-scene=""
-            onClick={() => commands.current?.next()}
-            title={t('Следующая сценка', 'Next scene')}
-            aria-label={t('Следующая сценка', 'Next scene')}
-          >
-            <SkipForward size={17} />
-          </button>
+          {index >= 0 && (
+            <button
+              data-next-scene=""
+              onClick={() => commands.current?.next()}
+              title={t('Следующая сценка', 'Next scene')}
+              aria-label={t('Следующая сценка', 'Next scene')}
+            >
+              <SkipForward size={17} />
+            </button>
+          )}
           <button
             data-stop-scenes=""
             onClick={() => commands.current?.stop()}
-            title={t('Закончить просмотр', 'Stop watching')}
-            aria-label={t('Закончить просмотр', 'Stop watching')}
+            title={
+              preparing
+                ? t('Отменить загрузку', 'Cancel loading')
+                : t('Закончить просмотр', 'Stop watching')
+            }
+            aria-label={
+              preparing
+                ? t('Отменить загрузку', 'Cancel loading')
+                : t('Закончить просмотр', 'Stop watching')
+            }
           >
             <X size={18} />
           </button>

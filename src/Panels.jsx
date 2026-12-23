@@ -120,6 +120,17 @@ export function Modal({ title, close, kind, t, tools, children }) {
       document.removeEventListener('keydown', key)
       document.removeEventListener('wlg:back', dismiss)
       observer.disconnect()
+      // Drawer and character thumbnails stop competing with the selected
+      // activity once the dialog is gone. Keep completed images in cache.
+      if (kind === 'menu' || kind === 'parade')
+        queueMicrotask(() => {
+          if (el.isConnected) return
+          for (const image of el.querySelectorAll('img')) {
+            if (image.complete) continue
+            image.removeAttribute('srcset')
+            image.removeAttribute('src')
+          }
+        })
       for (const node of hidden) node.inert = false
       if (!el.contains(before) && before?.isConnected) before.focus?.({ preventScroll: true })
     }

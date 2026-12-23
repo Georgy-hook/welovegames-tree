@@ -142,10 +142,21 @@ export function hide(s) {
     const time = entering ? arrive : 1 - depart
     const path = cover(s, stop) - stop
     const t = entering ? (arrive - p) / time : (p - depart) / time
-    walk(s, stop + path * travel(t, true, false), stop, {
+    const x = stop + path * travel(t, true, false)
+    // On a very short landscape screen the hiding place can be outside
+    // the horn. Curve only the approach, keeping the peek on its mark.
+    let dip = 0
+    const horn = s.gramophone
+    if (s.side === 'left' && horn && stop < horn.left) {
+      const near = ease(beat(x, stop, horn.left)) * ease(beat(x, horn.right + fox, horn.right))
+      const snow = ground + (s.top ?? 0) + (s.slope?.(x) ?? 0)
+      const clearance = Math.min(horn.bottom + fox * 0.96, (s.growth?.top ?? Infinity) - 3)
+      dip = near * Math.max(0, clearance - snow)
+    }
+    walk(s, x, stop, {
       face: entering ? -1 : 1,
       width: fox,
-      ground,
+      ground: ground + dip,
       opacity: alpha,
       stride: strideFor(s, fox, path, time),
     })
@@ -206,7 +217,8 @@ export function lantern(s) {
     const t = (p - at) / hold
     if (t < 0 || t >= 1.7) continue
     const height = Math.min(1.11, headroom(s, mark))
-    const spread = clamp(((w - mark) / size - 0.45) / 0.57)
+    const edge = s.side === 'left' ? (s.dock ?? w) : w
+    const spread = clamp(((edge - mark) / size - 0.45) / 0.57)
     const scale = mix(0.75, 1, clamp((height - 0.46) * 2))
     // Follow the leading light. Keep its climb steady even when the
     // horn limits its height, so the fox never nods with the flutter.

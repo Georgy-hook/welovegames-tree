@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 
 import { fileURLToPath } from 'node:url'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { slots, cosmetics, byId } from '../shared/cosmetics.mjs'
 
@@ -145,7 +146,7 @@ try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   url = 'http://127.0.0.1:' + app.server.address().port
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+  browser = await launchGraphics()
   timer = setTimeout(() => browser.close(), 90000)
   const [a, b] = await Promise.all([register(false), register(true)])
   assert.notEqual(a.id, b.id)

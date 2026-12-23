@@ -34,16 +34,20 @@ export function nudge(element, velocity = 1.35) {
   }
   const speed = Math.max(-1.35, Math.min(1.35, velocity))
   const angles = []
+  // A projected print moves with the GLB. A plain timeline keeps the
+  // same cancellable clock without parsing 55 invisible CSS transforms.
+  const projected = element.hasAttribute?.('data-projected')
   const frames = []
   for (let i = 0; i <= 54; i++) {
     const theta =
       i === 54 ? 0 : Math.max(-0.14, Math.min(0.14, deflection(i / 30, length, speed, 2.65, initial)))
     angles.push(theta)
-    frames.push({
-      filter: 'brightness(' + (1 + theta * 1.15) + ')',
-      transform:
-        'rotateZ(' + theta + 'rad) rotateY(' + theta * 1.6 + 'rad) rotateX(' + theta * 0.48 + 'rad)',
-    })
+    if (!projected)
+      frames.push({
+        filter: 'brightness(' + (1 + theta * 1.15) + ')',
+        transform:
+          'rotateZ(' + theta + 'rad) rotateY(' + theta * 1.6 + 'rad) rotateX(' + theta * 0.48 + 'rad)',
+      })
   }
   const motion = target.animate(frames, { duration: 1800, easing: 'linear' })
   active.set(target, { motion, angles })

@@ -1,4 +1,5 @@
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { mkdir } from 'node:fs/promises'
 
@@ -6,7 +7,7 @@ const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 await mkdir('work/e2e', { recursive: true })
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r))
 const url = 'http://127.0.0.1:' + app.server.address().port
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const issues = []
 const hit = (p, name) => p.getByRole('button', { name, exact: true }).click()
 const click = (p, css) => p.locator(css).first().click()

@@ -1,24 +1,13 @@
 import React, { useMemo, useState } from 'react'
 import Board from './Board'
-import { winter } from './faces'
-
-const toys = [1, 4, 3, 7]
+import { matchFaces } from './faces'
 
 export default function Match({ g, move, t, catalog = [], pad }) {
   const [failed, setFailed] = useState([])
   const [hover, setHover] = useState(null)
   const [focus, setFocus] = useState(null)
   const [miss, setMiss] = useState(null)
-  const faces = winter.map((name, i) => {
-    const emote = catalog.find((item) => item.name === name && !item.animated)
-    if (emote?.image && !failed.includes(i)) return emote
-    return (
-      catalog.find((item) => item.key === 'toy' + toys[i]) || {
-        name: t('Игрушка ', 'Ornament ') + toys[i],
-        image: '/art/toy' + toys[i] + '.webp',
-      }
-    )
-  })
+  const faces = matchFaces(catalog, failed, t)
   const groups = useMemo(() => {
     const cells = []
     for (const group of g.choices) for (const i of group) cells[i] = group

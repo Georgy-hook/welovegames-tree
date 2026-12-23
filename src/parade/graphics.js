@@ -1,4 +1,22 @@
-import { BufferGeometry } from 'three'
+import { BufferGeometry, Vector4 } from 'three'
+
+export function yieldToGame() {
+  // Use ordinary priority. A chain of boosted scheduler.yield continuations
+  // can still run through several animation frames on a busy phone.
+  return globalThis.scheduler?.postTask?.(() => {}) ?? new Promise((resume) => setTimeout(resume, 0))
+}
+
+function checkDriver(renderer, signal) {
+  signal.throwIfAborted()
+  if (renderer.getContext().isContextLost()) throw new Error('Lost parade context')
+}
+
+function collectPrograms(renderer, materials, programs) {
+  for (const material of materials) {
+    const program = renderer.properties.get(material).currentProgram
+    if (program) programs.add(program)
+  }
+}
 
 // Three's compileAsync polls on a timer that cannot be cancelled. Track only
 // the programs used by this act and release the timer even if the driver stalls.
@@ -6,11 +24,13 @@ export function compileActor(renderer, scene, camera, signal) {
   signal.throwIfAborted()
   const materials = renderer.compile(scene, camera)
   if (!renderer.extensions.has('KHR_parallel_shader_compile')) return
-  const pending = new Set()
-  for (const material of materials) {
-    const program = renderer.properties.get(material).currentProgram
-    if (program) pending.add(program)
-  }
+  const programs = new Set()
+  collectPrograms(renderer, materials, programs)
+  return waitForPrograms(renderer, programs, signal)
+}
+
+function waitForPrograms(renderer, programs, signal) {
+  const pending = new Set(programs)
   return new Promise((resolve, reject) => {
     let timer
     function finish(error) {
@@ -24,8 +44,7 @@ export function compileActor(renderer, scene, camera, signal) {
     }
     function poll() {
       try {
-        signal.throwIfAborted()
-        if (renderer.getContext().isContextLost()) throw new Error('Lost parade context')
+        checkDriver(renderer, signal)
         for (const program of pending) if (program.isReady()) pending.delete(program)
         if (pending.size) timer = setTimeout(poll, 10)
         else finish()
@@ -36,6 +55,70 @@ export function compileActor(renderer, scene, camera, signal) {
     signal.addEventListener('abort', abort, { once: true })
     poll()
   })
+}
+
+// Compiling programs alone leaves the skin and morph buffers to be uploaded
+// on the first visible frame. Submit a few parts at a time with an empty
+// scissor. Keep the actual camera, lights, materials and target colour space.
+function uploadParts(renderer, scene, camera, parts, start, end) {
+  const area = renderer.getScissor(new Vector4())
+  const test = renderer.getScissorTest()
+  try {
+    for (let i = 0; i < parts.length; ++i) {
+      const { mesh } = parts[i]
+      if (i < start || i >= end) mesh.layers.mask = 0
+      else mesh.frustumCulled = false
+    }
+    renderer.setScissor(0, 0, 0, 0)
+    renderer.setScissorTest(true)
+    renderer.render(scene, camera)
+  } finally {
+    for (const { mesh, mask, culled } of parts) {
+      mesh.layers.mask = mask
+      mesh.frustumCulled = culled
+    }
+    renderer.setScissor(area)
+    renderer.setScissorTest(test)
+  }
+}
+
+// Only the first flight on a canvas needs this work. Let the browser paint
+// snow and respond to taps between the costly PBR and facial animation jobs.
+export async function prepareRider(renderer, scene, camera, signal) {
+  checkDriver(renderer, signal)
+  const parts = []
+  scene.traverseVisible((mesh) => {
+    if (mesh.isMesh && mesh.layers.test(camera.layers))
+      parts.push({ mesh, mask: mesh.layers.mask, culled: mesh.frustumCulled })
+  })
+  let start
+  async function pause() {
+    await yieldToGame()
+    checkDriver(renderer, signal)
+    start = performance.now()
+  }
+  await pause()
+  const programs = new Set()
+  for (const { mesh } of parts) {
+    checkDriver(renderer, signal)
+    collectPrograms(renderer, renderer.compile(mesh, camera, scene), programs)
+    if (performance.now() - start > 5) await pause()
+  }
+  if (renderer.extensions.has('KHR_parallel_shader_compile'))
+    await waitForPrograms(renderer, programs, signal)
+  for (const program of programs) {
+    checkDriver(renderer, signal)
+    program.getUniforms?.()
+    if (performance.now() - start > 5) await pause()
+  }
+  await pause()
+  const batch = 8
+  for (let i = 0; i < parts.length; i += batch) {
+    checkDriver(renderer, signal)
+    uploadParts(renderer, scene, camera, parts, i, i + batch)
+    if (performance.now() - start > 5) await pause()
+  }
+  checkDriver(renderer, signal)
 }
 
 // GPU disposal listeners belong to one canvas. Keep them off the shared
@@ -81,8 +164,9 @@ function graphicsStage(renderer) {
       resources.set(source, source.isBufferGeometry ? geometryView(source) : source.clone())
     return resources.get(source)
   }
-  return {
+  const stage = {
     renderer,
+    warm: false,
     bind(scene) {
       scene.traverse((node) => {
         if (!node.isMesh) return
@@ -91,6 +175,7 @@ function graphicsStage(renderer) {
       })
     },
     close() {
+      renderer.domElement?.removeEventListener('webglcontextrestored', restored)
       this.dispose?.()
       for (const resource of resources.values()) resource.dispose()
       resources.clear()
@@ -98,4 +183,11 @@ function graphicsStage(renderer) {
       if (!renderer.getContext().isContextLost()) renderer.forceContextLoss()
     },
   }
+  // A phone can discard the graphics context while the tab is backgrounded.
+  // Three rebuilds the renderer, but its previous vertex uploads are gone.
+  function restored() {
+    stage.warm = false
+  }
+  renderer.domElement?.addEventListener('webglcontextrestored', restored)
+  return stage
 }

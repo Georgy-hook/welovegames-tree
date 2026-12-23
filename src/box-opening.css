@@ -124,6 +124,7 @@
   background: transparent;
   padding: 0 10px 12px;
 }
+.prize-body .prize-loading,
 .prize-body .prize-skip span {
   display: flex;
   align-items: center;
@@ -134,6 +135,18 @@
   border-radius: 30px;
   background: #112556db;
   border: 1px solid #ffffff63;
+}
+.prize-body .prize-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: 90%;
+  padding-inline: 14px;
+}
+.prize-body[data-playing] .prize-loading {
+  display: none;
 }
 .prize-body .prize-skip:focus-visible span {
   outline: 2px solid #fff4ad;

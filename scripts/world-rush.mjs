@@ -57,11 +57,12 @@ export async function worldRush({ url, clients, stats }) {
       ),
     'Initial broadcast',
   )
-  const browser = process.argv.includes('--watch')
-    ? await (
-        await import('./world-watcher.mjs')
-      ).watchWorld(url, clients[0].socket.io.opts.extraHeaders.Cookie, stats)
-    : null
+  const browser =
+    process.argv.includes('--watch') || process.argv.includes('--busy-phone')
+      ? await (
+          await import('./world-watcher.mjs')
+        ).watchWorld(url, clients[0].socket.io.opts.extraHeaders.Cookie, stats)
+      : null
   const publicKeys = Object.keys(clients[0].players.get(clients[0].id))
   try {
     for (const c of clients) {
@@ -167,7 +168,12 @@ export async function worldRush({ url, clients, stats }) {
     await burst(2, 6000)
     assert.equal(copies.size, capacity)
     await burst(3)
-    await browser?.report()
+    // Keep validating replays and every saved copy even if the device
+    // missed a frame deadline. End the measurement before the replays.
+    const visualFailure = await browser?.report().then(
+      () => null,
+      (error) => error,
+    )
     const winner = clients.find((c) => c.accepted)
     // A lost response must not charge twice or create another ornament.
     assert((await command(winner, winner.accepted)).ok)
@@ -228,6 +234,7 @@ export async function worldRush({ url, clients, stats }) {
       unique: copies.size,
       replays: 2,
     })
+    if (visualFailure) throw visualFailure
   } finally {
     await browser?.close()
   }

@@ -1,5 +1,5 @@
 // Run from the project root: node scripts/present-frames.mjs [output-root] [--software]
-import { chromium } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -8,7 +8,6 @@ const root = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || '.'
 const out = path.join(root, 'public/tree/presents')
 const size = 192
 const columns = 4
-const software = process.argv.includes('--software') || process.platform !== 'win32'
 const files = new Map()
 
 // Check the compressed images themselves. Never trim them: the snow anchor
@@ -32,11 +31,7 @@ async function validate(buffer, name) {
   console.log(name, buffer.length, 'bytes')
 }
 
-const browser = await chromium.launch({
-  args: software
-    ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']
-    : ['--enable-gpu', '--use-angle=d3d11'],
-})
+const browser = await launchGraphics()
 try {
   const page = await browser.newPage()
   const errors = []

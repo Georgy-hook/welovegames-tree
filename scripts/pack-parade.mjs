@@ -5,6 +5,9 @@ import { brotliCompressSync, constants } from 'node:zlib'
 import { MeshoptEncoder } from 'meshoptimizer/encoder'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
+import { vectors } from '../src/actorVectors.js'
+import { packVectors } from './pack-vectors.mjs'
+
 const extension = 'KHR_meshopt_compression'
 const align = (size) => Math.ceil(size / 4) * 4
 const score = (data) =>
@@ -49,7 +52,7 @@ function encode(raw, accessor, isIndex) {
 
 // Only rewrite self-contained, two-chunk GLBs. An unfamiliar layout can be
 // served unchanged at the variant URL and read by the same GLTFLoader.
-export async function packModel(source) {
+export async function packModel(source, useVectors = false) {
   if (source.length < 28 || source.toString('ascii', 0, 4) !== 'glTF' || source.readUInt32LE(4) !== 2)
     return source
   const end = 20 + source.readUInt32LE(12)
@@ -80,6 +83,17 @@ export async function packModel(source) {
     single.set(id, single.has(id) ? null : i)
   }
 
+  const positions = new Set()
+  const normals = new Set()
+  if (useVectors) {
+    for (const mesh of doc.meshes ?? []) {
+      for (const p of mesh.primitives) {
+        positions.add(p.attributes.POSITION)
+        normals.add(p.attributes.NORMAL)
+      }
+    }
+  }
+  let hasVectors = false
   const parts = []
   const offsets = new Map()
   let size = 0
@@ -89,8 +103,27 @@ export async function packModel(source) {
     const raw = bin.subarray(offset, offset + view.byteLength)
     if (raw.length !== view.byteLength) return source
     const id = single.get(i)
-    const packed =
-      id != null && !view.byteStride ? encode(raw, doc.accessors[id], indices.has(id)) : null
+    let packed = id != null && !view.byteStride ? encode(raw, doc.accessors[id], indices.has(id)) : null
+    const attr = doc.accessors[id]
+    if (
+      id != null &&
+      (positions.has(id) || normals.has(id)) &&
+      !attr.sparse &&
+      !attr.byteOffset &&
+      !view.byteStride &&
+      attr.type === 'VEC3' &&
+      attr.componentType === 5126 &&
+      attr.count <= 65535 &&
+      raw.length === attr.count * 12 &&
+      raw.length >= 2048 &&
+      raw.byteOffset % 4 === 0
+    ) {
+      const normal = normals.has(id)
+      for (const unsigned of normal ? [true] : [false, true]) {
+        const candidate = packVectors(raw, normal, unsigned)
+        if (score(candidate.bytes) + 32 < score(packed?.bytes ?? raw)) packed = candidate
+      }
+    }
     const bytes = packed?.bytes ?? raw
     // Several exported views can refer to the same physical range.
     const key = createHash('sha256').update(bytes).digest('hex')
@@ -106,6 +139,13 @@ export async function packModel(source) {
     }
     compressed = true
     view.buffer = 1
+    if (packed.meta) {
+      hasVectors = true
+      view.extensions = {
+        [vectors]: { byteOffset, byteLength: bytes.length, ...packed.meta },
+      }
+      continue
+    }
     const { byteStride, count, mode } = packed
     view.extensions = {
       [extension]: { buffer: 0, byteOffset, byteLength: bytes.length, byteStride, count, mode },
@@ -114,6 +154,10 @@ export async function packModel(source) {
   if (!compressed) return source
   doc.extensionsRequired = [...(doc.extensionsRequired ?? []), extension]
   doc.extensionsUsed = [...(doc.extensionsUsed ?? []), extension]
+  if (hasVectors) {
+    doc.extensionsRequired.push(vectors)
+    doc.extensionsUsed.push(vectors)
+  }
   doc.buffers.push({ byteLength: bin.length, extensions: { [extension]: { fallback: true } } })
   doc.buffers[0].byteLength = size
   const result = serialize(doc, Buffer.concat(parts))
@@ -122,6 +166,11 @@ export async function packModel(source) {
 
 export async function packFile(dir, name) {
   const source = await readFile(join(dir, name))
+  // Preserve the standard URL for already-open tabs with an older loader.
+  if (name === 'georgy.glb' || name === 'keeper.glb') {
+    const variant = await packModel(source, true)
+    await writeFile(join(dir, name.replace(/\.glb$/, '.v1.meshopt.glb')), variant)
+  }
   const packed = await packModel(source)
   await writeFile(join(dir, name.replace(/\.glb$/, '.meshopt.glb')), packed)
 }

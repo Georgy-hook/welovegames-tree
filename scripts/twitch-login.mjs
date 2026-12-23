@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 
 // OAuth needs a fixed callback before createGameServer installs the routes.
@@ -40,12 +41,8 @@ let browser
 try {
   app.server.listen(port, host)
   await once(app.server, 'listening')
-  browser = await chromium.launch({
-    args: [
-      '--enable-unsafe-swiftshader',
-      '--no-proxy-server',
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-    ],
+  browser = await launchGraphics({
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   })
   const page = await browser.newPage({ locale: 'ru-RU', serviceWorkers: 'block' })
   page.setDefaultTimeout(10000)

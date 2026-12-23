@@ -1,12 +1,11 @@
 // Run after npm run build. All traffic stays on a temporary local game server.
-import { chromium, expect, webkit } from '@playwright/test'
+import { expect, webkit } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { createGameServer } from '../server/app.mjs'
 
 const useWebkit = process.env.BROWSER === 'webkit'
-const browser = await (useWebkit ? webkit : chromium).launch(
-  useWebkit ? {} : { args: ['--enable-unsafe-swiftshader'] },
-)
+const browser = await (useWebkit ? webkit.launch() : launchGraphics())
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')

@@ -55,16 +55,40 @@
   transition: none;
 }
 .game .winter-star[data-solid] > *,
-.game [data-solid] > .bauble > :is(.bauble-glass, .bauble-ring),
-.game .winter-bulb[data-covered] {
+.game [data-solid] > .bauble > :is(.bauble-glass, .bauble-ring) {
   visibility: hidden;
 }
+/* Do not composite another pulse underneath opaque glass. The element
+   keeps its branch and its place in the garland as ornaments move. */
+.game .winter-bulb[data-covered],
 .game [data-solid] > .bauble::before,
 .game [data-solid] > .bauble::after {
   display: none;
 }
 .game [data-solid][data-projected] > .bauble {
   opacity: 0;
+}
+/* The orthographic glass already casts a shadow. Don't project a second
+   perspective or duplicate the fallback's shadows on a tiny live emote. */
+.game .view .hanging[data-solid]:not(.preview):not(:focus-visible) {
+  perspective: none;
+  filter: none;
+}
+/* Only a single picture remains here. A nested 3D plane can resample
+   a stationary fallback as an adjacent animated image changes frame. */
+.game .view .hanging[data-solid] > .bauble {
+  transform-style: flat;
+}
+.game .view .hanging[data-solid] > .bauble > img.bauble-face {
+  filter: none;
+}
+/* Reserve the layout of a lazy backup until it finishes. Fully projected
+   prints, and remote prints still in their queue, need no second layer. */
+.game .view .hanging[data-solid][data-waiting-backup]:not(.preview) > .bauble {
+  visibility: hidden;
+}
+.game .view .hanging[data-solid]:is([data-projected], [data-waiting-print]):not(.preview) > .bauble {
+  display: none;
 }
 .game :is(.hanging, .fir-sample)[data-solid] > .bauble > img.bauble-face {
   width: var(--print-size);

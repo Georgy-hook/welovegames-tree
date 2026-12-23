@@ -1,7 +1,3 @@
-.scene-catalog button[data-scene='fox-hide'] img {
-  object-fit: cover;
-  object-position: center top;
-}
 .game .dialog:has(> .scene-showcase) {
   width: min(100%, 680px);
 }

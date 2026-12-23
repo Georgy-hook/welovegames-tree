@@ -16,7 +16,7 @@ export function frameLoader(limit) {
     }
   }
 
-  return async function loadFrames(urls, signal) {
+  return async function loadFrames(urls, signal, progress, interval, compact) {
     signal.throwIfAborted()
     if (!urls.length) return []
     const pending = new Set()
@@ -29,7 +29,7 @@ export function frameLoader(limit) {
       abort = () => reject(signal.reason)
       signal.addEventListener('abort', abort, { once: true })
     })
-    async function load(url) {
+    async function fetchFrame(url, backup) {
       const cached = recent.get(url)
       if (cached) {
         recent.delete(url)
@@ -39,10 +39,31 @@ export function frameLoader(limit) {
       const image = new Image()
       pending.add(image)
       image.decoding = 'async'
+      if (interval) image.fetchPriority = 'low'
       image.src = url
-      await image.decode()
-      if (pending.delete(image)) retain(url, image)
+      if (interval) {
+        await interval
+        signal.throwIfAborted()
+      }
+      try {
+        await image.decode()
+      } catch (error) {
+        // Removing src after a different pose failed rejects pending decodes.
+        // A discarded act must not start any new full-resolution requests.
+        signal.throwIfAborted()
+        if (!backup || !pending.delete(image)) throw error
+        return fetchFrame(backup)
+      }
+      if (pending.delete(image)) {
+        retain(url, image)
+        progress?.()
+      }
       return image
+    }
+    function load(url) {
+      // Prefer a full pose already decoded for a recent scene.
+      const small = !recent.has(url) && compact?.(url)
+      return small ? fetchFrame(small, url) : fetchFrame(url)
     }
     try {
       return await Promise.race([Promise.all(urls.map(load)), cancelled])

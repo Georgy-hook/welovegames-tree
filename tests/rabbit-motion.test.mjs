@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import { hop, hurdles, leaf } from '../src/parade/rabbit.js'
 import { visitorStop } from '../src/parade/visitorStop.js'
 
@@ -23,7 +25,7 @@ function stage(w = 1366, size = 105, stop = 441) {
     },
     prop(key, art, x, y, d, angle, opacity, originX = x) {
       if (art === 'leaf') this.stem = { x, y, d, angle, originX }
-      else this.drifts[key] = { x, d }
+      else this.drifts[key] = { x, y, d }
     },
   }
 }
@@ -73,6 +75,41 @@ test('Both obstacles are cleared on compact, wide and portrait tracks', () => {
     }
     assert.equal(crossed.size, 2)
     assert.deepEqual(s.cues, ['frost'])
+  }
+})
+
+test('On a phone neither the muzzle at take-off nor the hind feet on landing enter the snowball', async () => {
+  const outlines = []
+  for (let frame = 4; frame <= 15; frame++) {
+    const url = new URL(`../public/parade/rabbit/${frame}.webp`, import.meta.url)
+    const alpha = await sharp(fileURLToPath(url)).extractChannel('alpha').raw().toBuffer()
+    const points = []
+    for (let i = 0; i < alpha.length; i++) {
+      if (alpha[i] < 128) continue
+      if (alpha[i - 1] >= 128 && alpha[i + 1] >= 128 && alpha[i - 320] >= 128 && alpha[i + 320] >= 128)
+        continue
+      points.push([(i % 320) - 159.5, Math.floor(i / 320) - 159.5])
+    }
+    outlines[frame] = points
+  }
+  for (const s of [stage(320, 51, 34), stage(360, 53.7, 40.3), stage(390, 67, 47)]) {
+    for (let i = 0; i <= 480; i++) {
+      s.p = i / 480
+      hurdles(s)
+      const { frame, x, y, d, deg } = s.rabbit
+      const sin = (d / 320) * Math.sin((deg * Math.PI) / 180)
+      const cos = (d / 320) * Math.cos((deg * Math.PI) / 180)
+      for (const drift of Object.values(s.drifts)) {
+        if (Math.abs(drift.x - x) > d) continue
+        // The rotating 329px snowball extends up to 167.1px from centre.
+        const radius = (drift.d * 167.1) / 329
+        for (const [u, v] of outlines[frame]) {
+          const dx = x - drift.x + u * cos - v * sin
+          const dy = y - drift.y + u * sin + v * cos
+          assert.ok(dx * dx + dy * dy > radius * radius)
+        }
+      }
+    }
   }
 })
 

@@ -1,14 +1,13 @@
 // Browser navigation, recovery and multi-client checks on an isolated local server.
 import { once } from 'node:events'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
-import { chromium, webkit, expect } from '@playwright/test'
+import { webkit, expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 
 const useWebkit = process.env.BROWSER === 'webkit'
-const browser = await (useWebkit ? webkit : chromium).launch(
-  useWebkit ? {} : { args: ['--enable-unsafe-swiftshader'] },
-)
+const browser = await (useWebkit ? webkit.launch() : launchGraphics())
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
@@ -50,6 +49,285 @@ async function ready(page) {
   await expect(page.locator('.offline')).toHaveCount(0)
 }
 try {
+  // Hold back the game bundle. The entry screen must be readable before
+  // React starts, and a completed login must outlive the 12s header timeout.
+  const firstPaint = await tab()
+  await firstPaint.addInitScript(() => {
+    localStorage.setItem('lang', 'en')
+    localStorage.setItem('theme', 'day')
+    localStorage.setItem('motion', 'off')
+    const timer = window.setTimeout
+    window.setTimeout = (fn, delay, ...args) => timer(fn, delay === 12000 ? 800 : delay, ...args)
+  })
+  const gate = Promise.withResolvers()
+  const firstRequests = []
+  firstPaint.on('request', (req) => firstRequests.push(new URL(req.url()).pathname))
+  await firstPaint.route('**/assets/index-*.js', async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  await firstPaint.goto(origin, { waitUntil: 'commit' })
+  try {
+    await expect(firstPaint.locator('.loading.day [role=status]')).toHaveText('Turning on the lights…')
+    await expect(firstPaint.locator('html')).toHaveAttribute('data-motion', 'off')
+    await firstPaint.waitForFunction(() => window.wlgSession?.response)
+    await firstPaint.evaluate(() => window.wlgSession.response.then(() => true))
+    await firstPaint.waitForTimeout(900)
+    expect(await firstPaint.evaluate(() => window.wlgSession.controller.signal.aborted)).toBe(false)
+  } finally {
+    gate.resolve()
+  }
+  await ready(firstPaint)
+  expect(firstRequests.filter((path) => path === '/api/session')).toHaveLength(1)
+  expect(firstRequests.filter((path) => /\/hud\/(?:night|day-wide)/.test(path))).toHaveLength(0)
+  await firstPaint.close()
+
+  // Deliver JS before CSS. The isolated loading panel should paint and
+  // stay legible in either theme, without a flash of unstyled controls.
+  for (const [width, height, day] of [
+    [320, 455, true],
+    [1366, 768, false],
+  ]) {
+    const slowCSS = await tab()
+    await slowCSS.setViewportSize({ width, height })
+    if (day)
+      await slowCSS.addInitScript(() => {
+        localStorage.setItem('lang', 'en')
+        localStorage.setItem('theme', 'day')
+      })
+    let requests = 0
+    const styles = Promise.withResolvers()
+    await slowCSS.route('**/assets/index-*.css', async (route) => {
+      requests++
+      await styles.promise
+      await route.continue()
+    })
+    await slowCSS.goto(origin, { waitUntil: 'commit' })
+    try {
+      const first = slowCSS.locator('.loading[data-initial] .loading-panel')
+      await expect(first).toHaveCSS('background-color', day ? 'rgb(245, 251, 255)' : 'rgb(23, 44, 82)')
+      await expect(first.locator('[role=status]')).toHaveText(
+        day ? 'Turning on the lights…' : 'Зажигаем гирлянды…',
+      )
+      if (!useWebkit)
+        await slowCSS.waitForFunction(
+          () => performance.getEntriesByName('first-contentful-paint').length > 0,
+        )
+      await slowCSS.waitForFunction(() =>
+        performance
+          .getEntriesByType('resource')
+          .some((r) => r.initiatorType === 'script' && r.name.includes('/assets/index-')),
+      )
+      const box = await first.boundingBox()
+      expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1)
+      expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(1)
+      expect(Math.min(box.x, box.y)).toBeGreaterThan(0)
+      await expect(slowCSS.locator('.avatar')).toHaveCount(0)
+    } finally {
+      styles.resolve()
+    }
+    await ready(slowCSS)
+    if (!useWebkit) expect(requests).toBe(1)
+    await slowCSS.close()
+  }
+
+  for (const failed of ['css', 'js', 'both']) {
+    const missing = await tab()
+    const english = failed === 'js'
+    if (english) await missing.addInitScript(() => localStorage.setItem('lang', 'en'))
+    let blocked = true
+    await missing.route(/\/assets\/index-[^/]+\.(?:css|js)$/, (r) =>
+      blocked &&
+      (failed === 'both' ||
+        r
+          .request()
+          .url()
+          .endsWith('.' + failed))
+        ? r.abort()
+        : r.continue(),
+    )
+    await missing.goto(origin)
+    const panel = missing.locator('.loading[data-initial]')
+    await expect(panel.locator('[role=alert]')).toHaveText(
+      english
+        ? 'The game didn’t load. Check your connection.'
+        : 'Игра не загрузилась. Проверьте подключение.',
+    )
+    await expect(missing.locator('.avatar')).toHaveCount(0)
+    const retry = panel.getByRole('button')
+    await expect(retry).toHaveText(english ? 'Try again' : 'Попробовать снова')
+    expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    blocked = false
+    await retry.tap()
+    await ready(missing)
+    await missing.close()
+  }
+
+  // A slow entry can still finish. A real error before DOMContentLoaded
+  // should take precedence without creating a second retry control.
+  for (const failCSS of [true, false]) {
+    const held = await tab()
+    await held.addInitScript(() => {
+      const timer = window.setTimeout
+      window.setTimeout = (fn, delay, ...args) => timer(fn, delay === 25000 ? 300 : delay, ...args)
+    })
+    const code = Promise.withResolvers()
+    await held.route('**/assets/index-*.js', async (r) => {
+      await code.promise
+      await r.continue()
+    })
+    if (failCSS) await held.route('**/assets/index-*.css', (r) => r.abort())
+    await held.goto(origin, { waitUntil: 'commit' })
+    try {
+      const panel = held.locator('.loading[data-initial]')
+      if (failCSS) await expect(panel.locator('[role=alert]')).toBeVisible()
+      else await expect(panel.locator('[role=status]')).toContainText('Загрузка затянулась')
+      await expect(panel.getByRole('button')).toHaveCount(1)
+      expect(await held.evaluate(() => document.readyState)).not.toBe('complete')
+    } finally {
+      code.resolve()
+    }
+    if (failCSS) {
+      await held.waitForLoadState('load')
+      await expect(held.locator('.avatar')).toHaveCount(0)
+    } else {
+      await ready(held)
+      await expect(held.locator('.loading[data-initial]')).toHaveCount(0)
+    }
+    await held.close()
+  }
+
+  // A bad module can return HTTP 200 yet throw while executing.
+  const broken = await tab()
+  await broken.route(
+    '**/assets/index-*.js',
+    (r) =>
+      r.fulfill({
+        status: 200,
+        contentType: 'text/javascript',
+        body: 'throw new Error("test entry exception")',
+      }),
+    { times: 1 },
+  )
+  const exception = broken.waitForEvent('pageerror')
+  await broken.goto(origin)
+  expect((await exception).message).toContain('test entry exception')
+  expect(errors.length).toBe(1)
+  expect(errors.pop()).toContain('test entry exception')
+  await expect(broken.locator('.loading[data-initial] [role=alert]')).toBeVisible()
+  await broken.locator('.loading[data-initial] button').tap()
+  await ready(broken)
+  await broken.close()
+
+  const loadingSwap = await tab()
+  const village = Promise.withResolvers()
+  const login = Promise.withResolvers()
+  await loadingSwap.route('**/hud/night.webp', async (r) => {
+    await village.promise
+    await r.continue()
+  })
+  await loadingSwap.route('**/api/session*', async (r) => {
+    await login.promise
+    await r.continue()
+  })
+  await loadingSwap.goto(origin, { waitUntil: 'domcontentloaded' })
+  try {
+    await loadingSwap.waitForFunction(
+      () => !window.wlgSession && document.querySelector('.game.loading'),
+    )
+    await expect(loadingSwap.locator('.game.loading')).toHaveCSS('background-image', 'none')
+    village.resolve()
+    await expect(loadingSwap.locator('.game.loading')).toHaveCSS('background-image', /night\.webp/)
+  } finally {
+    village.resolve()
+    login.resolve()
+  }
+  await ready(loadingSwap)
+  await loadingSwap.close()
+
+  // The tree is interactive before its panorama arrives. A late night image
+  // must not expose a half-loaded day panorama after a theme switch.
+  const slowSky = await tab()
+  const night = Promise.withResolvers()
+  const day = Promise.withResolvers()
+  await slowSky.route('**/hud/night.webp', async (r) => {
+    await night.promise
+    await r.continue()
+  })
+  await slowSky.route('**/hud/day.webp', async (r) => {
+    await day.promise
+    await r.continue()
+  })
+  await slowSky.goto(origin, { waitUntil: 'domcontentloaded' })
+  try {
+    await ready(slowSky)
+    const surface = slowSky.locator('main.game')
+    await expect(surface).toHaveCSS('background-image', 'none')
+    await slowSky.locator('.square').tap()
+    await slowSky.locator('.menu-preferences .switch:first-child button:last-child').tap()
+    await expect(surface).toHaveClass(/day/)
+    night.resolve()
+    await slowSky.waitForFunction(
+      () => !!document.documentElement.style.getPropertyValue('--village-night'),
+    )
+    await expect(surface).toHaveCSS('background-image', 'none')
+    await expect(surface).toHaveCSS('background-color', 'rgb(206, 240, 255)')
+    await slowSky.setViewportSize({ width: 640, height: 360 })
+    await expect(surface).toHaveCSS('background-image', /day-wide\.webp/)
+    day.resolve()
+    await slowSky.waitForFunction(
+      () => !!document.documentElement.style.getPropertyValue('--village-day'),
+    )
+    await expect(surface).toHaveCSS('background-image', /day-wide\.webp/)
+    await slowSky.setViewportSize({ width: 320, height: 480 })
+    await expect(surface).toHaveCSS('background-image', /day\.webp/)
+  } finally {
+    night.resolve()
+    day.resolve()
+    await slowSky.close()
+  }
+
+  // Reopen the transport but keep the authoritative state in flight. All
+  // four timed games must remain disabled until the session confirms it.
+  const lobby = await tab()
+  let disconnect, releaseState
+  await lobby.routeWebSocket(/socket\.io/, (client) => {
+    const server = client.connectToServer()
+    if (!disconnect) {
+      disconnect = () => client.close()
+      return
+    }
+    server.onMessage((packet) => {
+      if (typeof packet === 'string' && packet.startsWith('42["state",'))
+        releaseState = () => client.send(packet)
+      else client.send(packet)
+    })
+  })
+  await lobby.goto(origin)
+  await ready(lobby)
+  await lobby.locator('.shortcut.games').tap()
+  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(4)
+  await disconnect()
+  await expect.poll(() => !!releaseState).toBe(true)
+  await expect(lobby.locator('.wg-games > [role=status]')).toBeVisible()
+  await expect(lobby.locator('.wg-choice:disabled')).toHaveCount(4)
+  releaseState()
+  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(4)
+  await lobby.close()
+
+  const missingArt = await tab()
+  await missingArt.route(/\/hud\/(?:green|blue|bubble)\.webp$/, (r) => r.abort())
+  await missingArt.goto(origin)
+  await ready(missingArt)
+  const visibleButtons = await missingArt
+    .locator('.actions .gamebtn')
+    .evaluateAll((nodes) => nodes.map((button) => getComputedStyle(button).backgroundColor))
+  expect(visibleButtons).toEqual(['rgb(17, 114, 77)', 'rgb(41, 83, 181)'])
+  await missingArt.unroute(/\/hud\/(?:green|blue|bubble)\.webp$/)
+  // No network change. A temporary response failure should recover by itself.
+  await expect(missingArt.locator('.actions .emerald')).toHaveCSS('background-image', /green\.webp/)
+  await missingArt.close()
+
   const page = await tab()
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined })

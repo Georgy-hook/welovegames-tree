@@ -168,7 +168,8 @@
 /* In landscape the status and the virtual controls move alongside the board. */
 @media (min-width: 732px), (min-width: 400px) and (max-height: 590px) {
   .wg-round .wg-stage {
-    grid-template-columns: minmax(0, 1fr) clamp(159px, 28%, 258px);
+    /* A three-column pad can reach 3 × 54px in short landscape. */
+    grid-template-columns: minmax(0, 1fr) clamp(162px, 28%, 258px);
     grid-template-areas: 'board stats' 'board response' 'board controls' 'board tip';
     grid-template-rows: 1fr auto auto 1fr;
     column-gap: clamp(10px, 2vw, 24px);

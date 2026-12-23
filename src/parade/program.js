@@ -34,18 +34,49 @@ export function program(random = Math.random) {
   }
 }
 
-// One alarm per screening: either a pause, a pending skip or a watchdog.
-// Abort releases the stage immediately, even while a dynamic import is pending.
-export function screening({ picker, mode, ready, render, prepare, showIndex }) {
+// The on-stage guest and the one pending playlist entry have separate
+// lifetimes. No speculation for ambient play or a single manual request.
+export function screening({ picker, mode, ready, render, prepare, showIndex, onTimeout }) {
   let timer,
+    ahead,
     controller,
     upcoming,
     cursor = -1
-  function cancel() {
+  function leave() {
     clearTimeout(timer)
+    clearTimeout(ahead)
     controller?.abort()
     controller = null
+  }
+  function cancel() {
+    leave()
+    upcoming?.controller.abort()
+    upcoming?.activate?.()
     upcoming = null
+  }
+  function warm(defer = false) {
+    const index = cursor + 1
+    if (!prepare || upcoming || cursor < 0 || !scenes[index] || !ready()) return
+    const next = new AbortController()
+    // The network can run under the current act, but leave decoding the
+    // rig, allocating buffers and drawing until the interval. A manual skip
+    // must also wait for the double-tap window before taking the stage.
+    let activate
+    const interval = defer
+      ? new Promise((resolve) => {
+          activate = resolve
+        })
+      : undefined
+    upcoming = {
+      index,
+      activate,
+      controller: next,
+      resources: Promise.resolve()
+        .then(() =>
+          !next.signal.aborted && ready() ? prepare(scenes[index], next.signal, interval) : undefined,
+        )
+        .catch(() => undefined),
+    }
   }
   function stop() {
     cancel()
@@ -57,7 +88,7 @@ export function screening({ picker, mode, ready, render, prepare, showIndex }) {
   }
   function select(index, wait) {
     if (index >= scenes.length || !ready()) return stop()
-    if (upcoming?.index === index) clearTimeout(timer)
+    if (upcoming?.index === index) leave()
     else cancel()
     cursor = index
     showIndex(cursor)
@@ -66,33 +97,47 @@ export function screening({ picker, mode, ready, render, prepare, showIndex }) {
   }
   function finish() {
     if (cursor < 0 || cursor + 1 >= scenes.length || !ready()) return stop()
-    cancel()
-    const index = cursor + 1
-    if (prepare) {
-      controller = new AbortController()
-      const { signal } = controller
-      // A failed warm-up must not skip the act. Retry on demand.
-      upcoming = {
-        index,
-        resources: Promise.resolve()
-          .then(() => (!signal.aborted && ready() ? prepare(scenes[index], signal) : undefined))
-          .catch(() => undefined),
-      }
-    }
+    leave()
+    upcoming?.activate?.()
+    warm()
     // Keep the previous title during the gap. Next still means the upcoming scene.
     timer = setTimeout(() => select(cursor + 1, 0), 900)
   }
   async function play(id) {
     if (!ready()) return stop()
-    controller ??= new AbortController()
+    controller = upcoming?.controller ?? new AbortController()
     const { signal } = controller
     const { scene, side } = picker.next(id)
-    // Allow the stage its own 15 s loading budget plus time to fetch the module.
-    timer = setTimeout(finish, scene.duration + 20000)
+    let staged = false
+    const following = cursor >= 0 ? scenes[cursor + 1] : undefined
+    // Keep an outer guard for the module import or a stalled animation.
+    // Only the current request can extend it while a transfer is active.
+    function keepAlive() {
+      if (signal.aborted) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (signal.aborted) return
+        if (id && !staged) onTimeout?.(scene)
+        finish()
+      }, scene.duration + 20000)
+    }
+    function onStage() {
+      staged = true
+      if (!following || signal.aborted || !prepare) return
+      // Give the entrance and rapid skips priority. Never warm a second
+      // live renderer on top of a 3D guest sharing this canvas.
+      if (scene.kind === '3d' && following.kind === '3d') return
+      clearTimeout(ahead)
+      ahead = setTimeout(() => {
+        if (!signal.aborted) warm(true)
+      }, 1000)
+    }
+    keepAlive()
     try {
+      upcoming?.activate?.()
       const resources = upcoming?.resources
       upcoming = null
-      await render(scene, side, signal, resources)
+      await render(scene, side, signal, resources, { keepAlive, requested: !!id, onStage, following })
     } catch (error) {
       if (!signal.aborted) console.warn('Winter scene skipped', scene.id, error)
     }

@@ -103,7 +103,7 @@ export function findToy(game, side, reachable = () => true) {
 // Work with the existing bulbs and their glow. Filter leaves their placement,
 // evergreen opacity and the growth animation's scale channel untouched.
 function lights(root) {
-  return Array.from(root.querySelectorAll('.winter-bulb'), (node) => ({
+  return Array.from(root.querySelectorAll('.winter-bulb:not([data-covered])'), (node) => ({
     node,
     x: parseFloat(node.style.left) / 100,
     y: parseFloat(node.style.top) / 100,

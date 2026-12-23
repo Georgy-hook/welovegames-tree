@@ -79,7 +79,8 @@ async function harness(t) {
     }
   }
   const online = () => network.dispatchEvent(new Event('online'))
-  return { view, pending, online, paths: () => pending.map(({ url }) => url) }
+  const offline = () => network.dispatchEvent(new Event('offline'))
+  return { view, pending, online, offline, paths: () => pending.map(({ url }) => url) }
 }
 
 test('Reconnect picks up a library fetched by another canvas after both attempts failed', async (t) => {
@@ -145,6 +146,27 @@ test('Repeated reconnects do not duplicate pending requests or revive a closed p
   home.close()
   online()
   assert.equal(pending.length, 4)
+})
+
+test('A second outage can interrupt the first retry even if both responses arrive late', async (t) => {
+  const { view, pending, online, offline, paths } = await harness(t)
+  const home = view()
+  home.select('moon')
+  offline()
+  online()
+  pending[0].reject(new Error('previous link'))
+  await setImmediate()
+  online()
+  assert.equal(pending.length, 2)
+  offline()
+  online()
+  pending[1].reject(new Error('second link'))
+  await setImmediate()
+  assert.deepEqual(paths(), Array(3).fill('/tree/top-moon.glb'))
+  pending[2].resolve('moon')
+  await setImmediate()
+  assert.equal(home.draw(), 'moon')
+  home.close()
 })
 
 test('Two canvases share a single topper download. Late results cannot change the active tree', async (t) => {

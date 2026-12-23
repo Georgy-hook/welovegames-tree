@@ -3,6 +3,7 @@ import { ChevronsRight } from 'lucide-react'
 import { rarityName } from './collection'
 import { motionAllowed } from './motion'
 import { PrizeBurst } from './PrizeBurst'
+import { readyDisplayedImage, readyImage } from './readyImages'
 import './box-opening.css'
 
 const light = { common: '#a5faff', rare: '#58adff', epic: '#df8bff', legendary: '#ffc34c' }
@@ -23,25 +24,51 @@ function OpeningStage({ cover, glow, tier, sounds, finish, t }) {
   useLayoutEffect(() => {
     const surface = canvas.current
     const host = surface.closest('.prize-body')
-    const controller = new AbortController()
-    const { signal } = controller
-    let frame, model, started
+    const loading = new AbortController()
+    const rigLoader = new AbortController()
+    const { signal } = loading
+    const sprite = cover === 'gift' ? 'Cube-0' : 'Cube-4'
+    let spriteReady = false
+    const still = readyImage('/tree/presents/' + sprite + '.webp', signal).then(
+      () => {
+        spriteReady = true
+        return true
+      },
+      () => false,
+    )
+    const prize = Promise.all(
+      Array.from(host.querySelectorAll('.reward img'), (image) => readyDisplayedImage(image, signal)),
+    ).then(Boolean, () => false)
+    let frame, model, started, chosen
     function release() {
       model?.dispose()
       model = null
     }
-    function play(rig) {
-      if (signal.aborted || started) {
+    function showResult() {
+      if (signal.aborted) return
+      loading.abort()
+      rigLoader.abort()
+      sounds.play(tier, performance.now(), true)
+      finish(true)
+    }
+    async function play(rig) {
+      if (signal.aborted || chosen) {
         rig?.dispose()
         return
       }
+      chosen = true
+      model = rig
       clearTimeout(deadline)
+      if (!rig) rigLoader.abort()
+      // Start the soundtrack and both animation clocks together. The server
+      // has paid out already, so an unavailable image can never trap the prize.
+      if (!(await prize) || (!rig && !(await still))) return showResult()
+      if (signal.aborted) return
+      clearTimeout(limit)
       if (!motionAllowed()) {
-        rig?.dispose()
         finish()
         return
       }
-      model = rig
       aim(host)
       host.dataset.playing = rig ? 'model' : 'sprite'
       started = performance.now()
@@ -59,23 +86,20 @@ function OpeningStage({ cover, glow, tier, sounds, finish, t }) {
         } catch {
           // A lost context must not reset the clock or restart the launch.
           release()
+          if (!spriteReady) return finish()
           host.dataset.playing = 'sprite'
         }
       }
       frame = requestAnimationFrame(tick)
     }
 
-    // The box and the tree share the downloaded Blender model. A slow load
-    // must not hold up the reveal, even on a phone without WebGL.
-    const deadline = setTimeout(() => {
-      play(null)
-      controller.abort()
-    }, 255)
+    const limit = setTimeout(showResult, 10000)
+    const deadline = setTimeout(() => play(null), 255)
     if (!window.WebGL2RenderingContext || navigator.connection?.saveData) play(null)
     else
       import('./tree/prizeBox')
         .then(({ preparePrizeBox }) => {
-          if (!signal.aborted && !started) return preparePrizeBox(surface, cover, glow, signal)
+          if (!rigLoader.signal.aborted) return preparePrizeBox(surface, cover, glow, rigLoader.signal)
         })
         .then(play, () => play(null))
 
@@ -83,8 +107,10 @@ function OpeningStage({ cover, glow, tier, sounds, finish, t }) {
     observer.observe(host)
     observer.observe(host.querySelector('.reward'))
     return () => {
-      controller.abort()
+      loading.abort()
+      rigLoader.abort()
       observer.disconnect()
+      clearTimeout(limit)
       clearTimeout(deadline)
       cancelAnimationFrame(frame)
       release()
@@ -109,6 +135,9 @@ function OpeningStage({ cover, glow, tier, sounds, finish, t }) {
         </div>
         <PrizeBurst tier={tier} />
       </div>
+      <span className="prize-loading" role="status">
+        {t('Готовим подарок…', 'Getting your gift ready…')}
+      </span>
       <button type="button" className="prize-skip" onClick={() => finish()}>
         <span>
           {t('Пропустить', 'Skip')}
@@ -143,13 +172,14 @@ export function BoxOpening({ cover, entry, sounds, t, reduced, reward, children 
     const hide = () => {
       if (document.hidden) finish()
     }
-    dialog.addEventListener('cancel', sounds.stop)
+    const close = () => finish()
+    dialog.addEventListener('cancel', close)
     document.addEventListener('visibilitychange', hide)
-    window.addEventListener('pagehide', sounds.stop)
+    window.addEventListener('pagehide', close)
     return () => {
-      dialog.removeEventListener('cancel', sounds.stop)
+      dialog.removeEventListener('cancel', close)
       document.removeEventListener('visibilitychange', hide)
-      window.removeEventListener('pagehide', sounds.stop)
+      window.removeEventListener('pagehide', close)
       sounds.stop()
     }
   }, [sounds, instant, entry.rarity, finish])

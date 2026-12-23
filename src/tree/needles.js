@@ -199,32 +199,40 @@ varying vec3 lightColor;
 varying vec3 surface;
 varying vec2 texcoord;
 float contact(vec2 delta) {
-  float caster = texture2D(contactDepth, contactPoint.xy + delta).r;
+  float caster = textureLod(contactDepth, contactPoint.xy + delta, 0.).r;
   float gap = (contactPoint.z - caster) * contactRange;
   return smoothstep(.08, .68, gap) * (1. - smoothstep(4., 9., gap));
 }
 void main() {
   vec4 needle = texture2D(pineMap, texcoord);
-  if (needle.a < .26) discard;
-  float detail = clamp(.54 + 2.45 * needle.g,.54,1.56);
-  float level = surface.x + .72 * accumulation;
-  float cap = smoothstep(1.14,1.46,level) * min(1., accumulation * 4.);
-  vec3 ice = snow * (.11 + .33 * surface.y + .23 * detail + .18 * cap);
-  vec3 bounce = vec3(.135,.082,.01) * surface.z;
-  gl_FragColor = vec4(mix(lightColor * detail, ice, cap) + bounce,1.);
-  #ifdef ORNAMENT_CONTACT
-  if (contactRange > 0. && !depthSample) {
-    // Four rotated taps, each with its own depth falloff. Never blur raw
-    // depth against empty space or project a solid spot deep into the tree.
-    vec2 texel = 1. / vec2(textureSize(contactDepth, 0));
-    vec2 a = vec2(1.25, .5) * texel;
-    vec2 b = vec2(-.5, 1.25) * texel;
-    float shadow = .25 * (contact(a) + contact(-a) + contact(b) + contact(-b));
-    gl_FragColor.rgb *= 1. - vec3(.51, .45, .35) * shadow;
-  }
+  #ifdef LINEAR_PINE
+    needle.a = needle.r;
   #endif
-  #include <colorspace_fragment>
-  // Encode the frontmost visible shoot depth only for picking. Alpha zero
-  // is reserved for transparent gaps in the actual needle texture.
-  if (depthSample) gl_FragColor.a = clamp(0.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
+  // Keep lighting and four depth taps inside the visible path. Discard
+  // alone can leave those calculations active on software rasterizers.
+  if (needle.a >= .26) {
+    float detail = clamp(.54 + 2.45 * needle.g,.54,1.56);
+    float level = surface.x + .72 * accumulation;
+    float cap = smoothstep(1.14,1.46,level) * min(1., accumulation * 4.);
+    vec3 ice = snow * (.11 + .33 * surface.y + .23 * detail + .18 * cap);
+    vec3 bounce = vec3(.135,.082,.01) * surface.z;
+    gl_FragColor = vec4(mix(lightColor * detail, ice, cap) + bounce,1.);
+    #ifdef ORNAMENT_CONTACT
+    if (contactRange > 0. && !depthSample) {
+      // Four rotated taps, each with its own depth falloff. Never blur raw
+      // depth against empty space or project a solid spot deep into the tree.
+      vec2 texel = 1. / vec2(textureSize(contactDepth, 0));
+      vec2 a = vec2(1.25, .5) * texel;
+      vec2 b = vec2(-.5, 1.25) * texel;
+      float shadow = .25 * (contact(a) + contact(-a) + contact(b) + contact(-b));
+      gl_FragColor.rgb *= 1. - vec3(.51, .45, .35) * shadow;
+    }
+    #endif
+    #include <colorspace_fragment>
+    // Encode the frontmost visible shoot depth only for picking. Alpha zero
+    // is reserved for transparent gaps in the actual needle texture.
+    if (depthSample) gl_FragColor.a = clamp(0.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
+  } else {
+    discard;
+  }
 }`

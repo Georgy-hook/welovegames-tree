@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { vectorPlugin, vectors } from '../src/actorVectors.js'
 import { packModel, packParade } from '../scripts/pack-parade.mjs'
 
 const source = (name) => readFile(new URL('../public/parade/' + name + '.glb', import.meta.url))
@@ -13,7 +14,10 @@ const load = (bytes, loader = new GLTFLoader()) =>
 
 async function compare(original, variant) {
   const before = await load(original)
-  const after = await load(variant, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  const after = await load(
+    variant,
+    new GLTFLoader().register(vectorPlugin).setMeshoptDecoder(MeshoptDecoder),
+  )
   const a = before.parser.json
   const b = after.parser.json
   assert.ok(b.extensionsRequired.includes('KHR_meshopt_compression'))
@@ -43,6 +47,16 @@ test('every parade variant decodes byte-for-byte in Three without changing the s
   for (const name of ['airmail', 'cloud', 'flamingo', 'georgy', 'keeper']) {
     const original = await source(name)
     await compare(original, await packModel(original))
+  }
+})
+
+test('vector variants restore exact positions, normals, ordered indices and animations', async () => {
+  for (const name of ['georgy', 'keeper']) {
+    const original = await source(name)
+    const variant = await packModel(original, true)
+    const doc = JSON.parse(variant.subarray(20, 20 + variant.readUInt32LE(12)))
+    assert.ok(doc.extensionsRequired.includes(vectors))
+    await compare(original, variant)
   }
 })
 

@@ -1,11 +1,12 @@
 // Run against a Vite build in ./dist. Browser and server share no production data.
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { createGameServer } from '../server/app.mjs'
 import { probeTree } from './tree-probe.mjs'
 import { seatY } from '../src/tree/mounts.js'
 
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const { store } = app
 const portrait = { width: 390, height: 844 }
@@ -69,6 +70,18 @@ try {
   await fullTree('my')
   const cap = view.locator('.winter-star')
   const presents = view.locator('button[data-present]')
+  async function checkSmallGifts() {
+    // At this height the gap between box centres is smaller than the
+    // extra touch padding. Each visible centre must rock its own parcel.
+    const previous = page.viewportSize()
+    await page.setViewportSize({ width: 456, height: 320 })
+    for (const gift of [presents.first(), presents.nth(1), presents.last()]) {
+      await gift.tap()
+      await expect(gift).toHaveAttribute('data-rocking', '')
+    }
+    await expect(view.locator('[data-rocking]')).toHaveCount(0)
+    await page.setViewportSize(previous)
+  }
   await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
   await expect(presents).toHaveCount(3)
   await expect(presents.first()).toBeHidden()
@@ -356,6 +369,7 @@ try {
     .toBe(true)
   await expect(view.locator('[data-rocking]')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.firFrames.parcelRoll.at(-1))).toEqual([0, 0, 0])
+  await checkSmallGifts()
   expect(store.me(id).giftAt).toBe(beforeGifts)
   await cap.click()
   await page.evaluate(() => (window.firFrames.socket.length = 0))
@@ -379,6 +393,7 @@ try {
   await press('Enter')
   await expect(presents.first()).toHaveAttribute('data-rocking', '')
   await expect(view.locator('[data-rocking]')).toHaveCount(0)
+  await checkSmallGifts()
   await expect(toy).not.toHaveAttribute('data-solid')
   await expect(toy.locator('.bauble-glass')).toBeVisible()
   await expect(cap.locator('.topper-art')).toBeVisible()

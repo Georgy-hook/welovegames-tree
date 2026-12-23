@@ -15,7 +15,8 @@ import {
 } from './mounts.js'
 import { createContact } from './contact.js'
 import { createReflections } from './reflections.js'
-import { createPrints } from './prints.js'
+import { createPrints, printBatch, uploadMatrices } from './prints.js'
+import { syncHitPose, resetHitPose } from './hitPose.js'
 
 // Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
@@ -97,8 +98,11 @@ function batchFor(parent, template, capacity, reflections) {
     const wire = part.material.name.startsWith('Gold')
     const geometry = part.geometry.clone()
     const material = wire ? flexWire(part.material) : reflections.coat(part.material.clone())
-    const mesh = new THREE.InstancedMesh(geometry, material, capacity)
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    // Glass and wire have identical slots and are always disposed together.
+    // Share their matrix buffer across both the depth and colour passes.
+    const mesh = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : capacity)
+    if (parts.length) mesh.instanceMatrix = parts[0].instanceMatrix
+    else mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     mesh.frustumCulled = false
     if (wire)
       geometry.setAttribute(
@@ -109,36 +113,51 @@ function batchFor(parent, template, capacity, reflections) {
     parent.add(mesh)
     parts.push(mesh)
   })
+  const poses = []
+  const tints = []
+  let first = capacity,
+    last = 0
   return {
     capacity,
     template,
-    reset() {
-      for (const mesh of parts) mesh.count = 0
-    },
-    push(matrix, depth, tint) {
+    count: 0,
+    write(i, pose, depth, tint, changed) {
+      // Server snapshots may append, remove or reorder slots even when
+      // the toys themselves haven't moved.
+      const recolor = tints[i] !== tint
+      if (!changed && poses[i] === pose && !recolor) return
+      poses[i] = pose
+      tints[i] = tint
+      first = Math.min(first, i)
+      last = Math.max(last, i + 1)
+      parts[0].setMatrixAt(i, pose.matrix)
       for (const mesh of parts) {
-        const i = mesh.count++
-        mesh.setMatrixAt(i, matrix)
         const wire = mesh.geometry.attributes.wireDepth
-        if (!wire && tint) {
+        if (!wire && tint && recolor) {
           mesh.setColorAt(i, tint)
           mesh.instanceColor.needsUpdate = true
         }
-        if (wire && wire.array[i] !== depth) {
+        // The flex amount is stored as Float32. Comparing an unrounded
+        // double here would reupload an unchanged wire on every swing.
+        if (wire && wire.array[i] !== Math.fround(depth)) {
           wire.setX(i, depth)
           wire.needsUpdate = true
         }
       }
     },
     commit() {
+      const { count } = this
+      const changed = first < last || poses.length !== count
+      if (!changed) return false
+      poses.length = tints.length = count
       for (const mesh of parts) {
-        mesh.visible = mesh.count > 0
-        if (mesh.visible) {
-          mesh.instanceMatrix.clearUpdateRanges()
-          mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16)
-          mesh.instanceMatrix.needsUpdate = true
-        }
+        mesh.count = count
+        mesh.visible = count > 0
       }
+      uploadMatrices(parts[0], first, last)
+      first = capacity
+      last = 0
+      return true
     },
     dispose() {
       for (const mesh of parts) {
@@ -153,6 +172,7 @@ function batchFor(parent, template, capacity, reflections) {
 
 function clearMark(node) {
   if (!node) return
+  resetHitPose(node)
   node.removeAttribute('data-solid')
   node.removeAttribute('data-projected')
   node.style.removeProperty('--print-size')
@@ -203,7 +223,7 @@ function warmUniforms(renderer, first) {
 // Both detail levels use the same three shader variants: tinted glass,
 // ordinary glass and gold wire. Link them and the curved print together,
 // before the first main-pass draw can block on synchronous shader queries.
-function prepareGlass(renderer, scene, camera, contact, reflections) {
+function prepareGlass(renderer, scene, camera, contact, reflections, multiMap) {
   // Compilation only needs the attribute layout. Do not fetch a GLB before
   // we know the required detail level or upload any geometry to the GPU.
   const geometry = new THREE.BufferGeometry()
@@ -219,6 +239,11 @@ function prepareGlass(renderer, scene, camera, contact, reflections) {
     new THREE.InstancedMesh(geometry, flexWire(glass), 1),
     new THREE.InstancedMesh(geometry, printMaterial(null), 1),
   )
+  if (multiMap) {
+    const batch = new THREE.InstancedMesh(geometry, printBatch(printMaterial(null)).material, 1)
+    batch.setColorAt(0, neutral)
+    samples.add(batch)
+  }
   const casters = new THREE.Group()
   casters.add(tinted.clone(), samples.children[1].clone())
   const first = renderer.info?.programs?.length
@@ -244,7 +269,7 @@ function prepareGlass(renderer, scene, camera, contact, reflections) {
   }
 }
 
-export function createFittings(renderer, scene, fir, root, schedule, camera) {
+export function createFittings(renderer, scene, fir, root, schedule, camera, multiMap = true) {
   const group = new THREE.Group()
   const solids = new THREE.Group()
   const contact = createContact(renderer, scene, fir)
@@ -258,16 +283,28 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   const assets = {}
   const failed = {}
   let visit = 0
+  // Several online events may refer to a single restored connection. A
+  // retry already issued on that link must be allowed to finish normally.
+  let connection = 0
+  function offline() {
+    connection++
+  }
   const swings = new Map()
   const batches = new Map()
   const tops = new Map()
   const pendulum = createPendantMotion()
   let pendant
-  let newPrints = false
-  const prints = createPrints(group)
-  const decals = createDecals(() => {
+  let newPrints = false,
+    artTimer
+  const prints = createPrints(group, multiMap)
+  const decals = createDecals((remote) => {
     newPrints = true
-    schedule()
+    // The aligned native face is already visible. Group new GPU transfers
+    // during a performance instead of redrawing the entire fir per download.
+    // Any other redraw (an interaction, a cue or a new toy) flushes them.
+    if (remote && toys.size >= 60 && root.ownerDocument?.querySelector('.parade[data-scene]')) {
+      artTimer ??= setTimeout(schedule, 480)
+    } else schedule()
   })
   let toys = new Map()
   let selectedTop,
@@ -281,7 +318,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     button,
     seated
   let releasePrograms
-  function request(kind) {
+  function request(kind, retryFor) {
     if (kind in assets || failed[kind] === visit) return
     const started = visit
     assets[kind] = null
@@ -289,19 +326,23 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       if (disposed) return
       if (!library) {
         delete assets[kind]
-        failed[kind] = started
+        const stale = started !== visit && retryFor !== connection
+        failed[kind] = stale ? started : visit
         // A pending download can span visits. Retry only if still needed.
-        if (started !== visit) {
+        if (stale) {
           const wanted =
             selectedLOD === 'baubles-small' && failed[selectedLOD] === visit ? 'baubles' : selectedLOD
-          if (kind === wanted || kind === selectedTop) request(kind)
-          if (kind === 'toppers' && failed[selectedTop] === visit) request(kind)
+          if (kind === wanted || kind === selectedTop) request(kind, connection)
+          if (kind === 'toppers' && selectedTop && failed[selectedTop] != null) {
+            if (failed[selectedTop] === visit) request(kind, connection)
+            else retryTop()
+          }
           return
         }
-        if (kind === 'baubles-small' && selectedLOD === kind) request('baubles')
+        if (kind === 'baubles-small' && selectedLOD === kind) request('baubles', retryFor)
         // Old servers only have the combined file. An abandoned preview
         // must never trigger that larger download for a different selection.
-        if (kind === selectedTop) request('toppers')
+        if (kind === selectedTop) request('toppers', retryFor)
         return
       }
       assets[kind] = library
@@ -323,9 +364,19 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     if (assets.toppers === null) return
     delete failed[selectedTop]
     delete failed.toppers
-    request(selectedTop)
+    request(selectedTop, connection)
   }
-  globalThis.addEventListener?.('online', retryTop)
+  function reconnect() {
+    if (disposed || !config) return
+    // Let late failures from the previous connection retry only if this
+    // camera still needs them. In-flight and decoded GLBs stay shared.
+    visit++
+    if (selectedLOD) request(selectedLOD, connection)
+    retryTop()
+    decals.reconnect()
+  }
+  globalThis.addEventListener?.('online', reconnect)
+  globalThis.addEventListener?.('offline', offline)
   function swing(event) {
     const { id } = event.detail
     if (id == null) return
@@ -374,7 +425,19 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
   function sync(now) {
     dirty = false
     if (config?.treeKey === 'world' && config.surface && !releasePrograms)
-      releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections)
+      releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections, multiMap)
+    // An empty shared tree can receive hundreds of simultaneous gifts. In
+    // a large live room warm the 10 KB compact library on small screens
+    // once the tree is ready. The camera still chooses the actual detail.
+    if (
+      config?.crowded &&
+      config.surface &&
+      !config.items.length &&
+      cssHeight > 0 &&
+      cssHeight < 620 &&
+      !globalThis.navigator?.connection?.saveData
+    )
+      request('baubles-small')
     setTop(now)
     const nodes = new Map(
       Array.from(root.querySelectorAll('[data-ornament]'), (node) => [node.dataset.ornament, node]),
@@ -414,7 +477,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
                 : neutral
         if (
           !toy.mount ||
-          toy.point !== point ||
+          toy.point.x !== point.x ||
+          toy.point.y !== point.y ||
+          toy.point.scale !== point.scale ||
           toy.surface !== surface ||
           toy.diameter !== config.diameter
         ) {
@@ -433,7 +498,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
           toy.diameter = config.diameter
           toy.mount = nextMount
         }
-        counts.set(shape, (counts.get(shape) ?? 0) + 1)
+        toy.slot = counts.get(shape) ?? 0
+        counts.set(shape, toy.slot + 1)
         next.set(key, toy)
       }
     }
@@ -451,7 +517,10 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
         batch = batchFor(
           solids,
           template,
-          THREE.MathUtils.ceilPowerOfTwo(Math.max(4, count)),
+          // A typical full world tree spreads 150 toys over seven shapes.
+          // Reserve 2 KiB per shape to avoid cloning and reuploading the GLB
+          // whenever a growing batch passes 4, 8 or 16 ornaments.
+          THREE.MathUtils.ceilPowerOfTwo(Math.max(config.treeKey === 'world' ? 32 : 4, count)),
           reflections,
         )
         batches.set(shape, batch)
@@ -463,6 +532,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       node.style.setProperty('--print-y', -print.y * 100 + '%')
     }
     for (const key of swings.keys()) if (!nodes.has(key)) swings.delete(key)
+    for (const [shape, batch] of batches) batch.count = counts.get(shape) ?? 0
     // The garland is a CSS light layer. Never shine it through solid glass.
     const active = [...toys.values()]
     for (const bulb of root.querySelectorAll('.winter-bulb')) {
@@ -478,6 +548,10 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     }
   }
 
+  const moved = new Set()
+  let wasPulsing = false,
+    settling = false,
+    transientShadow = false
   function update(now, uniforms, day) {
     const changed = dirty
     if (changed) sync(now)
@@ -514,41 +588,74 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       uniforms.socket.value.setScalar(0)
       glimmer.intensity = 0
     }
-    for (const batch of batches.values()) batch.reset()
-    let refit = false
-    for (const [id, toy] of toys) {
-      const { decal, shape } = toy
-      if (!motion) toy.from = null
-      const m = followMount(toy, now)
-      if (toy.from) moving = refit = true
-      const swing = swings.get(id)
-      const angle = swing && motion ? swingAt(swing) : null
-      if (angle == null) swings.delete(id)
-      else if (swing.motion.playState !== 'paused') moving = true
-      const distance = Math.hypot(m.x - origin.x, m.y - origin.y)
-      const pulse =
-        wave.w && wave.z && distance < 33
-          ? wave.z * (1 - distance / 33) * Math.max(0, 1 - Math.abs(distance - wave.x) / 11)
-          : 0
-      const tilt = (angle ?? 0) + pulse * Math.sign(m.x - origin.x) * 0.58
-      const pose = decal.object
-      pose.position.set(m.x, m.y + m.size * 0.012, m.z)
-      pose.rotation.set(-0.115 - 0.4 * tilt, m.x / 110 + 1.55 * tilt, -tilt, 'ZXY')
-      pose.scale.setScalar(m.size)
-      pose.updateMatrix()
-      batches.get(shape).push(pose.matrix, m.pin - m.z - 0.05 * m.size, toy.tint)
+    moved.clear()
+    let refit = false,
+      castersChanged = false
+    const pulsing = !!(wave?.w && wave.z)
+    // Keep the exact same slots while only the star, gifts or a tier of
+    // needles is moving. Include the settling frame after a local pulse.
+    const all = changed || settling || pulsing || wasPulsing
+    if (all || swings.size) {
+      // Slots stay stable between snapshots. A swing can update its own
+      // glass and loop without scanning all 150 mount points.
+      for (const [id, entry] of all ? toys : swings) {
+        const toy = all ? entry : toys.get(id)
+        if (!toy) continue
+        const { decal, shape } = toy
+        if (!motion) toy.from = null
+        const m = followMount(toy, now)
+        if (toy.from) moving = refit = true
+        const swing = swings.get(id)
+        const angle = swing && motion ? swingAt(swing) : null
+        if (angle == null) swings.delete(id)
+        else if (swing.motion.playState !== 'paused') moving = true
+        const distance = pulsing ? Math.hypot(m.x - origin.x, m.y - origin.y) : Infinity
+        const pulse =
+          distance < 33
+            ? wave.z * (1 - distance / 33) * Math.max(0, 1 - Math.abs(distance - wave.x) / 11)
+            : 0
+        const tilt = (angle ?? 0) + (pulse ? pulse * Math.sign(m.x - origin.x) * 0.58 : 0)
+        const pose = decal.object
+        const reposition = toy.lastMount !== m || toy.tilt !== tilt
+        if (reposition || changed) syncHitPose(toy, m)
+        if (reposition) {
+          toy.lastMount = m
+          toy.tilt = tilt
+          pose.position.set(m.x, m.y + m.size * 0.012, m.z)
+          pose.rotation.set(-0.115 - 0.4 * tilt, m.x / 110 + 1.55 * tilt, -tilt, 'ZXY')
+          pose.scale.setScalar(m.size)
+          pose.updateMatrix()
+          moved.add(pose)
+        }
+        if (changed || reposition)
+          batches.get(shape).write(toy.slot, pose, m.pin - m.z - 0.05 * m.size, toy.tint, reposition)
+      }
+      for (const batch of batches.values()) if (batch.commit()) castersChanged = true
     }
-    if (changed || newPrints) {
-      prints.bind(toys.values())
-      newPrints = false
+    wasPulsing = pulsing
+    // Repack only if crossing trajectories postponed a multi-map draw.
+    if (settling && !refit && prints.deferred) newPrints = true
+    if (changed || newPrints) prints.bind(toys.values())
+    if (changed || newPrints || moved.size) prints.commit(moved)
+    if (artTimer != null) {
+      clearTimeout(artTimer)
+      artTimer = undefined
     }
-    prints.commit()
-    for (const batch of batches.values()) batch.commit()
-    if (changed || (settling && !refit)) contact.update(toys.size ? solids : null)
+    newPrints = false
+    // A snapshot can arrive mid-swing. If the new casters were sampled
+    // in that pose, refresh their shadows once the last toy comes to rest.
+    const transient = pulsing || swings.size > 0
+    if (
+      (changed && (castersChanged || !uniforms.contactDepth)) ||
+      (settling && !refit) ||
+      (transientShadow && !transient)
+    ) {
+      contact.update(toys.size ? solids : null)
+      transientShadow = transient && toys.size > 0
+    }
     settling = refit
     return moving
   }
-  let settling = false
   return {
     group,
     restingSocket,
@@ -558,6 +665,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
       if (disposed || next === config) return
       if (config && config.treeKey !== next?.treeKey) {
         visit++
+        connection++
         selectedLOD = undefined
         highlight = seated = -Infinity
         pendulum.reset()
@@ -583,7 +691,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera) {
     },
     dispose() {
       disposed = true
-      globalThis.removeEventListener?.('online', retryTop)
+      clearTimeout(artTimer)
+      globalThis.removeEventListener?.('online', reconnect)
+      globalThis.removeEventListener?.('offline', offline)
       root.removeEventListener('fir-swing', swing)
       root.removeEventListener('pointerover', notice)
       root.removeEventListener('focusin', notice)

@@ -6,15 +6,16 @@ import { program, screening } from '../src/parade/program.js'
 function setup(t, mode = 'off') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const runs = []
-  const state = { ready: true }
+  const state = { ready: true, timeout: t.mock.fn() }
   const player = screening({
     mode,
     picker: program(() => 0),
     ready: () => state.ready,
     showIndex: (i) => (state.index = i),
-    render(scene, side, signal) {
+    onTimeout: state.timeout,
+    render(scene, side, signal, prepared, { keepAlive, requested, onStage, following }) {
       const { promise, resolve } = Promise.withResolvers()
-      runs.push({ scene, signal, resolve })
+      runs.push({ scene, signal, resolve, keepAlive, requested, onStage, following })
       return promise
     },
   })
@@ -119,5 +120,40 @@ test('Manual requests replace pending autoplay and never inherit the old playlis
   tick(22001)
   assert.equal(runs.length, 3)
   assert.notEqual(runs[2].scene.actor, 'cat')
+  player.cancel()
+})
+
+test('Progress can extend only the current scene and never the next visitor', (t) => {
+  const { player, runs, tick } = setup(t, 'off')
+  player.start('playlist')
+  assert.ok(runs[0].requested)
+  tick(14500)
+  runs[0].keepAlive()
+  tick(14500)
+  assert.equal(runs[0].signal.aborted, false)
+  player.next()
+  tick(80)
+  tick(scenes[1].duration)
+  runs[0].keepAlive()
+  tick(20000)
+  assert.equal(runs[1].signal.aborted, true)
+  tick(900)
+  assert.equal(runs.length, 3)
+  player.cancel()
+})
+
+test('a stalled manual import reports once, ambient and skipped requests stay quiet', (t) => {
+  const { player, runs, state, tick } = setup(t, 'normal')
+  player.start('cat-paw')
+  player.start('keeper-tea')
+  tick(100000)
+  assert.equal(state.timeout.mock.callCount(), 1)
+  assert.equal(state.timeout.mock.calls[0].arguments[0].id, 'keeper-tea')
+  assert.equal(runs[0].following, undefined)
+  player.start('playlist')
+  assert.equal(runs.at(-1).following, scenes[1])
+  runs.at(-1).onStage()
+  tick(scenes[0].duration + 20000)
+  assert.equal(state.timeout.mock.callCount(), 1)
   player.cancel()
 })

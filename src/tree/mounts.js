@@ -83,16 +83,27 @@ export function mounting(map, point, diameter) {
   const y = (1 - point.y) * 100 + size / 2
   const { x: u, y: v, side: step } = hookPixel(map, point, diameter)
   const hook = depthAt(map, u, v)
-  const front = []
+  // The disc contains at most 57 samples. Its 90th percentile is always
+  // among the six largest depths. Keep duplicates, as in the full sort.
+  const front = [0, 0, 0, 0, 0, 0]
+  let count = 0
   for (let j = -4; j <= 4; j++) {
+    const row = v + Math.round(step * (0.56 + j * 0.09))
     for (let i = -4; i <= 4; i++) {
       if (i * i + j * j > 17) continue
-      const d = depthAt(map, u + Math.round(step * i * 0.09), v + Math.round(step * (0.56 + j * 0.09)))
-      if (d) front.push(d)
+      const d = depthAt(map, u + Math.round(step * i * 0.09), row)
+      if (!d) continue
+      count++
+      if (d <= front[5]) continue
+      let k = 5
+      while (k && d > front[k - 1]) {
+        front[k] = front[k - 1]
+        k--
+      }
+      front[k] = d
     }
   }
-  front.sort((a, b) => a - b)
-  const skin = front[Math.floor(front.length * 0.9)] ?? hook
+  const skin = count ? front[count - 1 - Math.floor(count * 0.9)] : hook
   const depth = (byte) => (byte ? (byte / 255 - 0.5) * 88 : 0)
   const pin = depth(hook || skin)
   const z = Math.max(pin - 0.045 * size, depth(skin) - size * 0.065)

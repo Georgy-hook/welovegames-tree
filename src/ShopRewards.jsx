@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Clock3, ZoomIn } from 'lucide-react'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
@@ -8,6 +8,7 @@ import { rarityName } from './collection'
 import { Coins } from './Wardrobe'
 import { ScratchTicket, TicketPrint } from './ScratchTicket'
 import { ticketSymbols } from './scratchSurface'
+import { readyImages } from './readyImages'
 import { createLotterySounds } from './music/lotterySounds'
 import { motionAllowed } from './motion'
 import { FlipIcon } from './FlipIcon'
@@ -132,11 +133,37 @@ export function ShopRewards({ ctx, busy, enter }) {
   )
 }
 
-function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge, sounds }) {
+// Prepare a local draw while the player is still scratching. A stalled CDN
+// must not postpone access to the paid result or the wallet indefinitely.
+function useDrawArt(ticket, image, full) {
+  const [loaded, setLoaded] = useState(null)
+  const at = ticket?.at
+  useEffect(() => {
+    if (!ticket) return
+    const loading = new AbortController()
+    const finish = (images) => {
+      if (loading.signal.aborted) return
+      clearTimeout(limit)
+      setLoaded({ at, images })
+      loading.abort()
+    }
+    const limit = setTimeout(() => finish(null), 6000)
+    const icons = ticketSymbols(ticket, full).map(art)
+    readyImages([image, art('draw/card'), ...icons], loading.signal).then(finish, () => finish(null))
+    return () => {
+      clearTimeout(limit)
+      loading.abort()
+    }
+  }, [at, image, full])
+  return loaded?.at === at ? loaded : null
+}
+
+function DrawStage({ ctx, result, image, full, origin, reveal, animate, enlarged, enlarge, sounds }) {
   const { t, me, lookup, open } = ctx
   const receipt = useRef(null)
   const played = useRef(false)
-  const [entering, setEntering] = useState(() => reveal && motionAllowed())
+  const [printed, setPrinted] = useState(true)
+  const [entering, setEntering] = useState(() => reveal && animate && motionAllowed())
   useLayoutEffect(() => {
     // Only the tab that played this ticket gets a finale. An old receipt
     // can be opened or enlarged any number of times in silence.
@@ -162,20 +189,17 @@ function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge, sound
   const entry = gift && lookup(gift)
   const own = gift && me.items.some((item) => item.id === gift.id)
   const converted = result.kind === 'gift' && !gift
-  let image, title, subtitle
+  let title, subtitle
   if (result.kind === 'miss') {
-    image = art('draw/fox')
     title = t('В этот раз без приза', 'No prize this time')
     subtitle = t('Монеты остались у вас', 'You kept all your coins')
   } else if (gift) {
-    image = entry.image
     // The subtitle already identifies animated emotes.
     title = entry.name.replace(/ ✦$/, '')
     subtitle = own
       ? rarityName(entry, t) + t(' игрушка', ' ornament') + (entry.animated ? ' · GIF' : '')
       : t('Этой игрушки уже нет в рюкзаке', 'This prize is no longer in your bag')
   } else {
-    image = art('draw/pouch')
     title = '+' + coins(result.coins, t)
     subtitle = converted
       ? t(
@@ -200,7 +224,10 @@ function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge, sound
             className="draw-object"
             src={image}
             alt=""
-            onError={gift ? fallback : undefined}
+            onError={(event) => {
+              if (gift && !event.target.src.endsWith(art('toy1'))) fallback(event)
+              else event.target.style.visibility = 'hidden'
+            }}
             onAnimationEnd={(event) => {
               if (event.animationName === 'draw-land') setEntering(false)
             }}
@@ -208,6 +235,11 @@ function DrawStage({ ctx, result, full, origin, reveal, enlarged, enlarge, sound
           <button
             type="button"
             className="ticket-view"
+            hidden={!printed}
+            onError={() => {
+              setPrinted(false)
+              enlarge(false)
+            }}
             aria-expanded={enlarged}
             inert={entering}
             aria-label={
@@ -294,13 +326,19 @@ export function Draw({ ctx, back }) {
   const [revision, reset] = useState(0)
   const activeTicket = useRef(null)
   const covered = scratch && !scratch.revealing
-  const result = covered ? null : ticket
   const countdown = !covered && !!remaining
   // Keep the previous receipt in place as the server replaces me.lastDraw.
   // Removing its line would move the ticket beneath the player's pointer.
   const previous = scratch ? scratch.previous : me.lastDraw
   const full =
-    scratch?.full ?? (result?.kind === 'gift' ? !result.item : me.items.length >= BAG_CAPACITY)
+    scratch?.full ?? (ticket?.kind === 'gift' ? !ticket.item : me.items.length >= BAG_CAPACITY)
+  const image = ticket?.item
+    ? ctx.lookup(ticket.item).image
+    : art(ticket?.kind === 'miss' ? 'draw/fox' : 'draw/pouch')
+  const loaded = useDrawArt(scratch && ticket, image, full)
+  const preparing = !!scratch && !!ticket && !loaded
+  const result = covered || preparing ? null : ticket
+  const animate = !!loaded?.images
   const finish = useCallback(() => {
     setScratch((current) => current && { ...current, revealing: true })
   }, [])
@@ -360,7 +398,7 @@ export function Draw({ ctx, back }) {
     // Both balances and the short flight to the purse follow the caption.
     // Only the presentation waits. The server has already paid the ticket.
     const settle = () => setScratch(null)
-    if (!result.coins || ctx.reduced || !motionAllowed()) return settle()
+    if (!result.coins || !animate || ctx.reduced || !motionAllowed()) return settle()
     const timer = setTimeout(settle, 1450)
     const hide = () => {
       if (document.hidden) settle()
@@ -370,7 +408,7 @@ export function Draw({ ctx, back }) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', hide)
     }
-  }, [scratch, result?.at, result?.coins, ctx.reduced])
+  }, [scratch, result?.at, result?.coins, animate, ctx.reduced])
   useLayoutEffect(() => {
     // On short screens players can scroll below the counter to reach the ticket.
     // Bring the prize back into view without waiting for a network acknowledgement.
@@ -417,9 +455,11 @@ export function Draw({ ctx, back }) {
             sounds={sounds}
             ctx={ctx}
             result={result}
+            image={image}
             full={full}
             origin={origin}
             reveal={!!scratch}
+            animate={animate}
             enlarged={enlarged}
             enlarge={enlarge}
           />
@@ -433,7 +473,7 @@ export function Draw({ ctx, back }) {
             origin={origin}
             begin={begin}
             finish={finish}
-            waiting={pending && !ticket}
+            waiting={(pending && !ticket) || (preparing && !covered)}
             disabled={scratch?.revealing || (!scratch && disabled)}
           />
         )}

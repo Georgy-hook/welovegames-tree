@@ -1,5 +1,7 @@
 import { crownFor, stages } from './stages.js'
 
+// Keep geometry, lights and attachment movements on the same growth cycle.
+export const wavePeriod = 1500
 const maxTiers = 28
 const initial = stages[0].from
 const clampedHeight = (height) => Math.max(initial, height || initial)
@@ -76,7 +78,7 @@ export function sameTree(previous, model) {
   )
 }
 
-export function growth({ seed = 1, species, height, color, secondary }) {
+export function growth({ seed = 1, species, height, color, secondary }, { lights = true } = {}) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
   const form = forms[crownFor({ seed }).id]
   const levels = continuousTiers(height)
@@ -120,7 +122,9 @@ export function growth({ seed = 1, species, height, color, secondary }) {
       branches.push({ i, yaw, pitch, length, needles: back ? needles * 1.12 : needles, tint, origin })
     }
 
-    lightWhorl(branches, start, bulbs, rand, i)
+    // Each whorl has its own stream, and these are its final random draws.
+    // Hook-only models can skip the bulb sort and spacing checks entirely.
+    if (lights) lightWhorl(branches, start, bulbs, rand, i)
     // A compact upright tuft hides bare wood between the lateral fans.
     // Its upper end stays inside the crown, clear of the terminal shoot.
     const tuft = 6 + stagger * 0.6

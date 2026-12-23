@@ -15,6 +15,21 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       {
+        name: 'paint-loading-panel-first',
+        apply: 'build',
+        transformIndexHtml(html) {
+          // Discover the stylesheet immediately but let the preceding status
+          // panel paint before it arrives. Keep the native stylesheet loader.
+          const entry = html.match(
+            /<link rel="stylesheet" crossorigin href="\/assets\/index-[^"]+\.css"\s*\/?>/,
+          )?.[0]
+          if (!entry) return html
+          return html
+            .replace(entry, entry.replace('rel="stylesheet"', 'rel="preload" as="style"'))
+            .replace('</body>', entry.replace('<link ', '<link id="game-style" ') + '\n  </body>')
+        },
+      },
+      {
         name: 'preload-tree-engine',
         apply: 'build',
         transformIndexHtml(html, { bundle }) {
@@ -26,6 +41,23 @@ export default defineConfig(({ mode }) => {
           const engine = view?.imports.find((name) =>
             bundle[name]?.moduleIds?.some((id) => id.includes('/three/build/')),
           )
+          // Dynamic imports normally sit behind a whole queue of pictures on
+          // an HTTP/1 connection. Keep the high-priority hint inert until play.
+          for (const id of ['stage', 'actors']) {
+            const target = Object.values(bundle).find(
+              (chunk) =>
+                chunk.type === 'chunk' && chunk.facadeModuleId?.endsWith('/src/parade/' + id + '.js'),
+            )
+            if (target)
+              html = html.replace(
+                '<template id="fir-assets">',
+                '<template id="show-' +
+                  id +
+                  '"><link rel="modulepreload" crossorigin fetchpriority="high" href="/' +
+                  target.fileName +
+                  '" /></template>\n    $&',
+              )
+          }
           if (!engine) return html
           return html.replace(
             '<template id="fir-assets">',

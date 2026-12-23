@@ -34,6 +34,141 @@
   --icon-frame: calc(4 * var(--icon-active));
   object-position: calc(25% * var(--icon-frame, 0)) 50%;
 }
+/* The short landscape layout used to give a 26px-wide icon a 35px height,
+   cropping the far side of the sheet. Always size a full square cell. */
+.game .actions .gamebtn img[data-flip] {
+  height: auto;
+}
+
+/* Preserve the final image's footprint and the full tap target while the
+   custom artwork is in flight. These badges disappear on the image's load. */
+.game img[data-icon-pending] {
+  aspect-ratio: 1;
+  visibility: hidden;
+}
+.game .square {
+  position: relative;
+}
+.game .icon-hint {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: #193872;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #ffcf69;
+  border-radius: 50%;
+  padding: 5px;
+  width: 82%;
+  height: 82%;
+  max-width: 46px;
+  max-height: 46px;
+}
+.game
+  :is(
+    .square,
+    .close,
+    .music-close,
+    .music-controls button,
+    .music-library,
+    .music-next,
+    .music-radio,
+    .look-portrait
+  )
+  > .icon-hint {
+  display: block;
+}
+.game :is(.close, .music-close) > .icon-hint {
+  background: #b51a24;
+  stroke-width: 3;
+}
+.game :is(.music-play, .music-radio) > .lucide-play {
+  background: #136041;
+}
+.game :is(.music-play, .music-radio) > .lucide-pause {
+  background: #b51a24;
+}
+.game .music-radio > img:not([data-icon-pending]) + .icon-hint {
+  width: 47%;
+  height: 47%;
+  inset: auto -1% 3% auto;
+  padding: 2px;
+}
+.game .music-radio > img[data-icon-pending]:first-child + img {
+  width: 84%;
+  inset: auto 8% 8% auto;
+}
+.game .market > .icon-hint {
+  display: block;
+  color: #57300b;
+  background: transparent;
+  box-shadow: none;
+  inset-inline: 5px auto;
+  width: 36px;
+}
+.game .shortcut > .icon-hint {
+  display: block;
+  inset: 0 0 min(41%, 30px);
+  width: auto;
+  height: calc(100% - min(41%, 30px));
+  aspect-ratio: 1;
+  padding: 4px;
+}
+.game .hourly > .icon-hint {
+  color: #ffdd74;
+  background: #991b2c;
+}
+.game .actions .gamebtn > .icon-hint {
+  display: block;
+  width: 1.5em;
+  height: 1.5em;
+  inset: 0 auto 0 6%;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.game .wg-pad-switch.compact > .icon-hint {
+  display: block;
+  inset-inline: 5px auto;
+  width: 31px;
+  height: 31px;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+.game .chat-button > .icon-hint {
+  display: block;
+  inset: 0 auto 4px 13px;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 1180px) {
+  .game .market > .icon-hint {
+    inset-inline: 0;
+  }
+}
+@media (max-width: 860px), (max-height: 700px) {
+  .game .chat-button > .icon-hint {
+    inset: 0 auto 4px 9px;
+    width: 23px;
+    height: 23px;
+  }
+}
+@media (max-height: 560px) and (max-width: 479px) {
+  .game .menu-preferences .switch button {
+    position: relative;
+  }
+  .game .menu-preferences .switch .icon-hint {
+    display: block;
+    color: inherit;
+    background: transparent;
+    box-shadow: none;
+  }
+}
 
 /* Give the smaller menu drawings time to read without slowing the HUD. */
 .game .menu-layout [data-flip] {
@@ -101,6 +236,18 @@
 }
 .game img[data-flip='snow'] {
   --frame-fit: 1.12;
+}
+@media (max-width: 375px) {
+  .game .tree-tabs img[data-flip] {
+    --frame-fit: 1.16;
+  }
+}
+/* A 23px menu cell leaves the face barely 10px across. Its transparent
+   sides can expand inside the same button without displacing the label. */
+@media (max-width: 540px) {
+  .game img[data-flip='snowman'] {
+    --frame-fit: 1.15;
+  }
 }
 .game img[data-flip='radio'] {
   --frame-fit: 1.08;

@@ -1,7 +1,7 @@
 // Run from the project root: node scripts/georgy-frames.mjs [output-root] [--software]
 // Sample scene time, not mixer time. A held toast still has cloud motion and
 // the two nods can share a clip time while banking in different directions.
-import { chromium } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -13,10 +13,7 @@ const clips = scenes.filter((scene) => scene.actor === 'georgy')
 const tile = 210
 const out = path.join(process.argv.slice(2).find((arg) => !arg.startsWith('--')) || '.', 'public/parade')
 const files = new Map()
-const software = process.argv.includes('--software') || process.platform !== 'win32'
-const browser = await chromium.launch({
-  args: software ? ['--enable-unsafe-swiftshader'] : ['--enable-gpu', '--use-angle=d3d11'],
-})
+const browser = await launchGraphics()
 
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
@@ -38,7 +35,7 @@ try {
       return route.fulfill({ path: 'public' + file })
     }
     if (
-      file === '/src/packedModel.js' ||
+      ['/src/packedModel.js', '/src/actorVectors.js', '/src/webglOptions.js'].includes(file) ||
       /^\/(three\/(build|examples\/jsm)|src\/parade)\/[\w./-]+\.js$/.test(file)
     )
       return route.fulfill({

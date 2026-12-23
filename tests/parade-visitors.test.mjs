@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import sharp from 'sharp'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Box3 } from 'three'
-import { scenes, snowFriend } from '../src/parade/catalog.js'
+import { scenes, snowFriend, snowEyes, sceneCover } from '../src/parade/catalog.js'
 import { cloudFlight, cloudSheet, georgyPoseAt } from '../src/parade/cloudFlight.js'
 import { playForest } from '../src/parade/forest.js'
 import { playVisitors } from '../src/parade/visitors.js'
@@ -104,29 +104,40 @@ test('All cloud rides clear the horn and the top bar, including the second nod',
   }
 })
 
-test('The six snowman expressions preserve the original wink, silhouette and planted base', async () => {
-  const original = await sharp(await readFile(asset('art/snow-friend.webp')))
-    .ensureAlpha()
+test('All six gazes fit the face, keep the same opaque backing and use less memory than six full frames', async () => {
+  const bodyFile = await readFile(asset(snowFriend.slice(1)))
+  const eyesFile = await readFile(asset(snowEyes.slice(1)))
+  const previewFile = await readFile(asset(sceneCover({ id: 'fox-hide' }).slice(1)))
+  const body = await sharp(bodyFile).metadata()
+  const card = await sharp(previewFile).metadata()
+  assert.deepEqual([body.width, body.height, card.width, card.height], [627, 627, 168, 168])
+  const backing = await sharp(bodyFile)
+    .extract({ left: 264, top: 141, width: 165, height: 120 })
+    .extractChannel('alpha')
     .raw()
     .toBuffer()
-  const { data, info } = await sharp(await readFile(asset(snowFriend.slice(1))))
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-  assert.deepEqual([info.width, info.height], [320, 1920])
-  const cells = []
+  const { data, info } = await sharp(eyesFile).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height], [165, 720])
+  assert.ok(previewFile.length < 16000 && bodyFile.length + eyesFile.length < 140000)
+  assert.ok(body.width * body.height + info.width * info.height < 6 * 320 * 320)
+  const cells = new Set()
+  const length = info.width * 120 * 4
   for (let frame = 0; frame < 6; frame++) {
-    const bytes = data.subarray(frame * original.length, (frame + 1) * original.length)
-    assert.ok(!cells.some((cell) => cell.equals(bytes)))
-    cells.push(bytes)
-    for (let i = 0; i < bytes.length; i += 4) {
-      const x = (i / 4) % 320
-      const y = Math.floor(i / 1280)
-      if (frame && x >= 132 && x < 220 && y >= 78 && y < 131) continue
-      if (!original[i + 3] && !bytes[i + 3]) continue
-      assert.equal(bytes.readUInt32LE(i), original.readUInt32LE(i))
-    }
+    const cell = data.subarray(frame * length, (frame + 1) * length)
+    cells.add(createHash('sha256').update(cell).digest('hex'))
+    let visible = 0
+    for (let i = 3; i < cell.length; i += 4)
+      if (cell[i]) {
+        const px = i >> 2,
+          x = px % info.width,
+          y = Math.floor(px / info.width)
+        assert.ok(x > 2 && x < 162 && y > 2 && y < 117, 'eye touches edge of cell ' + frame)
+        assert.ok(backing[px] >= 250, 'outside face on frame ' + frame)
+        visible++
+      }
+    assert.ok(visible > 900)
   }
+  assert.equal(cells.size, 6)
 })
 
 test('The fox turns behind opaque snow, then shows its face and lantern on both sides', async () => {
@@ -136,7 +147,11 @@ test('The fox turns behind opaque snow, then shows its face and lantern on both 
       .extractChannel('alpha')
       .raw()
       .toBuffer()
-  const snow = await alpha('art/snow-friend.webp')
+  const snow = await sharp(await readFile(asset(snowFriend.slice(1))))
+    .resize(320)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer()
   const coat = await alpha('parade/fox/4.webp')
   for (const [w, stop, size] of [
     [320, 46, 46],

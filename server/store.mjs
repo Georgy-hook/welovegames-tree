@@ -346,7 +346,19 @@ export function createStore(
     return sharedTree
   }
   const snapshot = ({ stats, items }) => ({ ...stats, items: copyItems(items) })
-  const world = () => snapshot(currentWorld())
+  // Feeding only replaces the stats. Reuse the digest until another share
+  // or an independent database write replaces the immutable item array.
+  const worldTags = new WeakMap()
+  function world(tagged = false) {
+    const current = currentWorld()
+    const result = snapshot(current)
+    if (tagged === true && current.items.length) {
+      if (!worldTags.has(current.items))
+        worldTags.set(current.items, digest('sha256', '[' + current.encoded + ']', 'base64url'))
+      result.itemsTag = worldTags.get(current.items)
+    }
+    return result
+  }
   let history = get('chat', [])
   let encodedHistory = history.map((message) => JSON.stringify(message))
   const chat = () => history.map((message) => ({ ...message }))

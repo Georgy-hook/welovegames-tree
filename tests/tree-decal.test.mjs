@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Group, Raycaster, SRGBColorSpace, Vector3 } from 'three'
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
+import { Euler, Group, Raycaster, ShaderChunk, ShaderLib, SRGBColorSpace, Vector3 } from 'three'
 import { shapes } from '../shared/baubles.mjs'
-import { createDecals, decalFrame } from '../src/tree/decal.js'
+import { createDecals, decalFrame, printMaterial } from '../src/tree/decal.js'
 
 const bytes = await readFile(new URL('../public/tree/baubles.glb', import.meta.url))
 const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
@@ -17,7 +18,6 @@ function images(t) {
     naturalWidth = 112
     naturalHeight = 112
     set src(url) {
-      assert.equal(this.crossOrigin, 'anonymous')
       requests.push({ url, image: this })
     }
     removeAttribute(key) {
@@ -38,6 +38,7 @@ test('Each ornament projects a single readable front print onto the curved Blend
   t.after(() => decals.dispose())
   const faces = shapes.map((shape) => decals.create(template(shape), shape, '/art/toy1.webp').object)
   assert.equal(requests.length, 1)
+  assert.equal(requests[0].image.crossOrigin, undefined)
   requests[0].image.onload()
   await Promise.resolve()
   for (const [i, shape] of shapes.entries()) {
@@ -93,6 +94,7 @@ test('Decals preserve image aspect, retry once, share resources and retire safel
   c.dispose()
   assert.equal(requests.length, 1)
   const image = requests[0].image
+  assert.equal(image.crossOrigin, 'anonymous')
   image.onerror()
   assert.equal(requests[1].url, '/still')
   image.naturalWidth = 224
@@ -125,6 +127,71 @@ test('Decals preserve image aspect, retry once, share resources and retire safel
   await Promise.resolve()
   assert.equal(pending.object.visible, false)
   assert.equal(paints, 2)
+})
+
+test('A mixed retry chain keeps anonymous CORS even when its first image is local', async (t) => {
+  const requests = images(t)
+  const decals = createDecals(() => {})
+  t.after(() => decals.dispose())
+  decals.create(template('classic'), 'classic', '/art/toy5.webp', 'https://example.test/emote')
+  assert.equal(requests[0].image.crossOrigin, 'anonymous')
+  requests[0].image.onerror()
+  assert.equal(requests[1].image.crossOrigin, 'anonymous')
+  requests[1].image.onload()
+  await Promise.resolve()
+})
+
+test('The installed Lambert shader exposes its diffuse sample for the matching emissive print', () => {
+  const material = printMaterial(null)
+  const shader = { fragmentShader: ShaderLib.lambert.fragmentShader }
+  material.onBeforeCompile(shader)
+  assert.equal(material.emissiveMap, null)
+  assert.match(ShaderChunk.map_fragment, /vec4\s+sampledDiffuseColor\s*=/)
+  assert.match(shader.fragmentShader, /totalEmissiveRadiance \*= sampledDiffuseColor\.rgb/)
+  assert.ok(shader.fragmentShader.includes('#include <map_fragment>'))
+  material.map.dispose()
+  material.dispose()
+})
+
+test('Rejecting distant faces preserves every projected vertex, normal and UV at both zoom levels', async (t) => {
+  const requests = images(t)
+  const decals = createDecals(() => {})
+  t.after(() => decals.dispose())
+  const file = await readFile(new URL('../public/tree/baubles-small.glb', import.meta.url))
+  const small = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, '')
+  for (const [level, library] of [scene, small.scene].entries()) {
+    library.updateMatrixWorld()
+    for (const width of [47, 112, 203]) {
+      const aspect = width / 112
+      const projections = shapes.map((shape) => {
+        const orb = library.getObjectByName('Orb_' + shape)
+        const { object } = decals.create(orb, shape, '/art/' + level + '-' + width)
+        return { orb, shape, object }
+      })
+      const { image } = requests.at(-1)
+      image.naturalWidth = width
+      image.onload()
+      await Promise.resolve()
+      for (const { orb, shape, object } of projections) {
+        const { y, size } = decalFrame(shape)
+        const center = new Vector3(0, y, 0.25)
+        const extent = new Vector3(size * Math.min(1, aspect), size / Math.max(1, aspect), 0.5)
+        let piece = 0
+        orb.traverse((part) => {
+          if (!part.material?.name.startsWith('Glass')) return
+          // Grouped transparent patches rely on the glass to hide rear faces.
+          assert.equal(part.material.transparent, false)
+          assert.equal(part.material.depthWrite, true)
+          const full = new DecalGeometry(part, center, new Euler(), extent)
+          const actual = object.children[piece++].geometry.attributes
+          for (const key of ['position', 'normal', 'uv'])
+            assert.deepEqual(actual[key].array, full.attributes[key].array, shape + ' ' + key)
+          full.dispose()
+        })
+        assert.ok(piece && piece === object.children.length)
+      }
+    }
+  }
 })
 
 test('A missing static image leaves the original ornament visible and retries on remount', async (t) => {

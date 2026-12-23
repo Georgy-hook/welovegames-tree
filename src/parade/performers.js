@@ -1,6 +1,18 @@
 import { arc, clamp, ease, mix } from './math.js'
 import { parcel } from './sky.js'
-import { beat, cycle, fade, packedSnow, pose, track, trackPace, turn } from './forestMotion.js'
+import {
+  bankRise,
+  beat,
+  cycle,
+  driftPastHorn,
+  fade,
+  windRoute,
+  packedSnow,
+  pose,
+  track,
+  trackPace,
+  turn,
+} from './forestMotion.js'
 import { hop } from './rabbit.js'
 
 // The bow moves with the hands. Each pair marks its upper loop in the
@@ -67,7 +79,7 @@ function ribbon(p, keys, rest) {
   return bows[timedPose(p, keys, rest) - skyward]
 }
 
-function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size) {
+function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, station) {
   if (s.p < arrival || s.p >= departure) {
     // Short push-off into a steady run. A second full easing curve here
     // used to make the elf sprint across the far clearing.
@@ -76,12 +88,24 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size) {
     const t = beat(s.p, 0, arrival)
     const x =
       s.p < arrival ? mix(-0.55 * s.size, mark, t * (1 + t - t * t)) : mix(mark, s.w + 0.62 * size, run)
-    const step = cycle((x - mark) / Math.max(size * 0.9, s.w / 18) + 0.375)
-    const rock = 2.7 * Math.sin(turn * 2 * (step - 0.375))
-    pose(s, 'hero', 'elf', Math.floor(4 * step), x, size, rock)
+    const stride = Math.max(size * 0.9, s.w / 18)
+    const step = cycle((x - mark) / stride + 0.375)
+    const frame = Math.floor(4 * step)
+    // The extended poses are airborne. Only the supporting boots in 1
+    // and 3 load the snow, rolling from heel to toe over one fixed print.
+    const swing = cycle(2 * (step - 0.385))
+    const lift = size * 0.055 * arc(beat(swing, 0, 0.75))
+    const rock = -2.7 * Math.sin(turn * 2 * (step - 0.375))
+    const sole = frame === 1 ? 4.5 : -22
+    const print = x + (sole * size) / 320 + stride * (0.3225 - (step % 0.5))
+    // Approach the parcel stack along its own contour. On a slope, the
+    // old path put the first landed box at eye level instead of boot level.
+    const lane =
+      station == null ? undefined : mix(x, station, ease(1 - Math.abs(x - mark) / (0.48 * size)))
+    pose(s, 'hero', 'elf', frame, x, size, rock, lift, s.floor, 1, 1, lift ? undefined : print, lane)
     return [mark + 0.26 * size, s.floor - 0.56 * size, mark]
   }
-  const point = pose(s, 'hero', 'elf', frame, mark, size, lean)
+  const point = pose(s, 'hero', 'elf', frame, mark, size, lean, 0, s.floor, 1, 1, undefined, station)
   // While seated on the parcel, props follow the same slope as the boots.
   if (bow) return [...point(...bow), point(160, 160)[0]]
 }
@@ -157,15 +181,17 @@ export function mail(s) {
   const targetY = mix(floor - size * 0.57, by - size * 0.03, grip)
   const lx = fly ? airX : mix(mark + size * 0.56, targetX, ease(land)) + size * 0.32 * curl
   const ly = fly ? airY : mix(floor - 2.2 * size, targetY, land * land) - size * 0.15 * curl
+  const lane = mix(origin, lx, ease(fly * 3))
+  const width = 0.233 * size
   s.prop(
     'letter',
     'mail',
-    lx,
-    ly,
-    0.233 * size,
+    land < 1 ? driftPastHorn(s, lx, ly, width, mark + size * 0.345, targetY, lane) : lx,
+    fly ? windRoute(s, lx, ly, width, lane) : ly,
+    width,
     -6 + 56 * curl + 360 * ease(fly) + catchLean,
     ease(p / 0.065),
-    mix(origin, lx, ease(fly * 3)),
+    lane,
   )
   s.cue('wave', release)
 }
@@ -223,11 +249,25 @@ export function tower(s) {
     }
     const skid = beat(roll, 0.49, 1)
     const angle = tilt * 7 + 270 * fall + 90 * hop + 6 * Math.sin(skid * turn * 2) * (1 - skid)
-    if (drop > 0) parcel(s, key, i === 1 ? 'box' : 'gift', x, y, d, angle, 1, i ? ease(fall) : drop)
+    if (drop > 0 && roll < 1) {
+      const drift = drop < 1 ? driftPastHorn(s, x, y, d, stack, rest) : x
+      parcel(
+        s,
+        key,
+        i === 1 ? 'box' : 'gift',
+        drift,
+        y,
+        d,
+        angle,
+        1,
+        i ? ease(fall) : drop,
+        roll ? x : stack,
+      )
+    }
     // Allow the next box to seat on the lid, covering only the ribbon.
     base = rest - d * (i === 1 ? 0.325 : 0.263)
   }
-  perform(s, mark, 0.18, 0.67, face, -8 * recoil + 3 * flinch, null, size)
+  perform(s, mark, 0.18, 0.67, face, -8 * recoil + 3 * flinch, null, size, stack)
   s.cue('bells', landings[2]) // The last parcel lands.
 }
 
@@ -269,9 +309,12 @@ export function bells(s) {
   const { stop, floor, size, w } = s
   const p = track(s)
   const x = mix(-size * 0.63, w + size * 0.63, p)
+  // Keep the outside bell clear of pinned chat. The four markers still
+  // alternate on the near and far lanes at the new spacing.
+  const spacing = Math.max(size * 0.32, Math.min(size * 0.63, (s.dock ?? w) - w + stop - size * 0.24))
   const markers =
     stop > size * 1.64
-      ? [stop - 0.63 * size, stop + 0.63 * size, w - stop - 0.63 * size, w - stop + 0.63 * size]
+      ? [stop - spacing, stop + spacing, w - stop - spacing, w - stop + spacing]
       : [stop, w - stop]
   let weave = 0,
     watch = 0
@@ -283,7 +326,9 @@ export function bells(s) {
       const ring = beat(dx, -0.07, 1.14)
       const bounce = 0.096 * size * arc(beat(ring, 0.15, 0.52))
       const d = 0.29 * size
-      const ground = floor - (front ? 0 : 0.31 * size)
+      // The rear bell passes behind a wing, below the beak even while
+      // the skater dips its head to read the next turn.
+      const ground = floor - (front ? 0 : 0.21 * size)
       const key = 'bell' + i
       const angle = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
       // The bell rolls along its curved lip while the clapper stays above it.
@@ -331,7 +376,7 @@ function finish(s, entry, span) {
   // curves up behind the gramophone. Otherwise the ball climbs into
   // the descending skate on a right-hand entrance.
   const bank =
-    s.side === 'right' && s.rail && s.gramophone
+    s.side === 'right' && s.rail && s.gramophone && s.stop > s.gramophone.left
       ? Math.min(s.stop + 0.42 * size, s.gramophone.left + 0.87 * size)
       : 0
   const stop = Math.max(s.stop, size * (0.725 + runout), bank)
@@ -369,7 +414,8 @@ export function race(s) {
   const stride = jumping ? 2 * (half * path - margin) : ((to - from) * path) / count
   const phase = jumping ? pass : cycle(beat(p, from, to) * count)
   const runner = jumping ? w - stop + (pass - 0.5) * stride : x + lead
-  hop(s, runner, phase, jumping ? 1.275 : 0.44, size * 0.8, floor - 0.085 * size, 0, stride)
+  const height = jumping ? 1.275 + 0.52 * bankRise(s, w - stop, size) : 0.44
+  hop(s, runner, phase, height, size * 0.8, floor - 0.085 * size, 0, stride)
   // Hold the upward stroke while the rabbit clears the headphones.
   // Its lead changes faster than its distance along the track, so wait
   // for it to clear the shoulder before turning, even on a short leap.
@@ -387,7 +433,7 @@ export function race(s) {
 }
 
 export function avalanche(s) {
-  const { size, path, at, half, p, x } = finish(s, 0.63, 1.03)
+  const { size, stop, path, at, half, p, x } = finish(s, 0.63, 1.03)
   const growth = at - half
   const over = beat(p, growth, at + half)
   // The snowball steadily closes the gap. Integrate distance over
@@ -409,7 +455,8 @@ export function avalanche(s) {
   // The tucked drawing carries its mass 11px behind the spring and
   // 19px behind the extension. Align the torso as the blades swing out.
   const shift = frame === tuck ? 11 : frame === extend ? -8 * ease((1 - over) / 0.23) : 0
-  const lift = size * Math.max(0, 0.965 * arc(over) + feet)
+  const bank = over > 0 && over < 1 ? bankRise(s, s.w - stop, size) : 0
+  const lift = size * Math.max(0, (0.99 + 0.32 * bank) * arc(over) + feet)
   const lean =
     5 * arc(beat(t, -0.225, -0.055)) + arc(over) * (-14 + 31 * over) + 6 * arc(beat(t, 0.95, 1.095))
   const strokeWeight = 1 - ease(beat(t, -0.91, -0.74)) + ease(beat(t, 1.24, 1.42))

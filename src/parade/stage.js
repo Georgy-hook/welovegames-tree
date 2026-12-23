@@ -1,7 +1,9 @@
+import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
-import { framesFor } from './sceneFrames.js'
-import { snowFriend } from './catalog.js'
+import { loadAct } from './loading.js'
+import { framesFor, peekPose, smallPeek } from './sceneFrames.js'
+import { snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
@@ -24,10 +26,12 @@ function asset(name, i) {
   if (i != null) return '/parade/' + name + '/' + i + '.webp'
   return name === 'snow-friend' ? snowFriend : '/art/' + name + '.webp'
 }
-const frameList = (name, n) => Array.from({ length: n }, (_, i) => asset(name, i))
+const frameList = (name, n) =>
+  Array.from({ length: n }, (_, i) => asset(name, i) + (name.endsWith('-v2') ? '?v=3' : ''))
 
 function sceneUrls(scene, group) {
   const urls = [scene.actor, ...group[scene.id]].flatMap((name) => {
+    if (name === 'snow-friend') return [snowFriend, snowEyes]
     const poses = framesFor(name, scene.id, scene.target)
     if (poses) return poses.map((frame) => asset(name, frame))
     return name === scene.actor ? [] : [asset(name)]
@@ -41,35 +45,56 @@ function sceneUrls(scene, group) {
   return urls
 }
 
-async function sceneImages(scene, group, view, signal, side) {
+async function sceneImages(scene, group, view, signal, side, progress, interval) {
   const variant = pawVariant(scene, view, side)
-  return { variant, frames: await loadFrames(sceneUrls(variant, group), signal) }
+  const urls = sceneUrls(variant, group)
+  const compact =
+    typeof window !== 'undefined' &&
+    window.screen &&
+    smallPeek(scene.id, window.screen.width, window.screen.height, window.devicePixelRatio) &&
+    smallPeek(scene.id, window.innerWidth, window.innerHeight, window.devicePixelRatio)
+  const images = await loadFrames(urls, signal, progress, interval, compact ? peekPose : undefined)
+  return { variant, frames: new Map(urls.map((url, i) => [url, images[i]])) }
 }
 
-function loadCast(layer, view, scene, signal, side) {
+function loadCast(layer, view, scene, signal, side, progress, interval) {
   const [group] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
   return Promise.all([
-    sceneImages(scene, group, view, signal, side),
-    scene.kind === '3d' ? performer(layer.firstElementChild, scene, signal) : null,
+    sceneImages(scene, group, view, signal, side, progress, interval),
+    scene.kind === '3d' ? performer(layer.firstElementChild, scene, signal, progress, interval) : null,
   ])
 }
 
-// Only the next act of an explicit playlist, after the previous renderer
-// has stopped. Prepare a single representation (3D or frames). No clock,
-// pose, footprints or tree interactions run during this pause.
-export function prepareScene(scene, signal, layer, view) {
+function allowPreparation() {
   const network = navigator.connection
-  if (signal.aborted || network?.saveData || ['slow-2g', '2g', '3g'].includes(network?.effectiveType))
-    return
+  return !network?.saveData && !['slow-2g', '2g'].includes(network?.effectiveType)
+}
+
+// Fetch one representation (3D or frames) for the next playlist entry.
+// Never borrow the running guest's clock, footprints or canvas.
+export function prepareScene(scene, signal, layer, view, interval) {
+  if (signal.aborted || !allowPreparation()) return
   const controller = new AbortController()
   const cancel = () => controller.abort()
   signal.addEventListener('abort', cancel, { once: true, signal: controller.signal })
-  const ready = loadCast(layer, view, scene, controller.signal).catch(() => {
+  const prepared = { cancel }
+  prepared.ready = loadCast(
+    layer,
+    view,
+    scene,
+    controller.signal,
+    undefined,
+    (portion) => {
+      if (Number.isFinite(portion)) prepared.portion = portion
+      prepared.progress?.(portion)
+    },
+    interval,
+  ).catch(() => {
     // Release the other half of a failed load before the on-demand retry.
     cancel()
     return null
   })
-  return { ready, cancel }
+  return prepared
 }
 
 // A 2D-only visit must not import Three.js just to clean up an unused canvas.
@@ -81,18 +106,14 @@ export function releaseCanvas(canvas) {
 function canRender(canvas) {
   if (!window.WebGL2RenderingContext) return false
   try {
-    return (
-      canvas
-        .getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
-        ?.isContextLost() === false
-    )
+    return canvas.getContext('webgl2', webglOptions)?.isContextLost() === false
   } catch {
     // A browser policy may throw when creating the context instead of returning null.
     return false
   }
 }
 
-async function performer(canvas, scene, signal) {
+async function performer(canvas, scene, signal, progress, interval) {
   const { actor } = scene
   // Avoid fetching any GLB on devices that cannot display one.
   if (canRender(canvas)) {
@@ -113,9 +134,13 @@ async function performer(canvas, scene, signal) {
       )
     })
     try {
+      const hint = !interval && document.getElementById('show-actors')
+      if (hint && hint.content.firstChild) document.head.append(hint.content)
       const model = import('./actors.js').then((module) => {
         actors = module
-        return actors.createActor(canvas, actor, interrupted)
+        interrupted.throwIfAborted()
+        progress?.()
+        return actors.createActor(canvas, actor, interrupted, progress, interval)
       })
       return { ...(await Promise.race([model, lost])), interrupted }
     } catch (error) {
@@ -124,21 +149,22 @@ async function performer(canvas, scene, signal) {
       console.warn('Using rendered frames for ' + actor, error)
     }
   }
-  return renderedFrames(scene, signal)
+  return renderedFrames(scene, signal, progress, interval)
 }
 
-async function renderedFrames({ actor, clip, duration: length }, signal) {
+async function renderedFrames({ id, actor, clip, duration: length }, signal, progress, interval) {
   if (actor === 'flamingo') {
+    const frames = (urls, token) => loadFrames(urls, token, progress, interval)
     const { flamingoFrames } = await import('./flamingoFrames.js')
     signal.throwIfAborted()
-    return flamingoFrames(loadFrames, signal)
+    return flamingoFrames(frames, signal, id === 'flamingo-santa')
   }
   if (actor === 'keeper') {
     const sheet = keeperSheet(clip)
     const [offsets, contacts, sheets] = await Promise.all([
       import('./keeperFrames.json').then((data) => data.default[clip]),
       import('./keeperContacts.json').then((data) => data.default[clip]),
-      loadFrames(frameList('fallback/' + clip + '-v2', sheet.pages), signal),
+      loadFrames(frameList('fallback/' + clip + '-v2', sheet.pages), signal, progress, interval),
     ])
     signal.throwIfAborted()
     return {
@@ -154,7 +180,7 @@ async function renderedFrames({ actor, clip, duration: length }, signal) {
     const { pages, cells } = sheet
     // The rider's bank was captured in scene time.
     const urls = frameList('fallback/' + clip + '-v2', pages)
-    const sheets = await loadFrames(urls, signal)
+    const sheets = await loadFrames(urls, signal, progress, interval)
     return {
       sheet,
       frame(seconds) {
@@ -168,7 +194,7 @@ async function renderedFrames({ actor, clip, duration: length }, signal) {
     }
   }
   // Only the propeller plane has a single repeating sequence.
-  const frames = await loadFrames(frameList('fallback/' + clip, 6), signal)
+  const frames = await loadFrames(frameList('fallback/' + clip, 6), signal, progress, interval)
   return {
     frame(seconds) {
       const t = Math.max(0, seconds) * 5.48
@@ -217,6 +243,16 @@ function measure(game, view, side, id) {
     },
   }
   if (!id) return layout
+  const remote = game.querySelector(':scope > .parade-remote')
+  const badge = remote?.hasAttribute('data-playlist') ? remote : game.querySelector(':scope > .growth')
+  const bounds = badge?.getBoundingClientRect()
+  if (bounds?.width && (remote || getComputedStyle(badge).visibility === 'visible'))
+    layout.growth = {
+      left: bounds.left - origin.left,
+      top: bounds.top - origin.top,
+      right: bounds.right - origin.left,
+      bottom: bounds.bottom - origin.top,
+    }
   const horn = game.querySelector('.gramophone-place')?.getBoundingClientRect()
   if (horn?.width) {
     layout.gramophone = {
@@ -242,7 +278,7 @@ function measure(game, view, side, id) {
   return layout
 }
 
-function projection(layer, view, scene, side, player, frames, play, signal) {
+function projection(layer, view, scene, side, player, decoded, play, signal) {
   const game = layer.parentElement
   const canvas = layer.firstElementChild
   const cast = layer.lastElementChild
@@ -263,7 +299,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
   const supports = new Map()
   const liveModel = { el: canvas }
   const tracks = snowTracks()
-  const decoded = new Map(frames.map((img) => [img.getAttribute('src'), img]))
+
   let serial = 0,
     order = 0,
     fired = false,
@@ -301,6 +337,10 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       layout.skyRoom !== stage.skyRoom ||
       layout.gramophone?.left !== stage.gramophone?.left ||
       layout.gramophone?.bottom !== stage.gramophone?.bottom ||
+      layout.growth?.left !== stage.growth?.left ||
+      layout.growth?.top !== stage.growth?.top ||
+      layout.growth?.right !== stage.growth?.right ||
+      layout.growth?.bottom !== stage.growth?.bottom ||
       layout.size !== stage.size ||
       layout.top !== stage.top ||
       layout.stop !== stage.stop ||
@@ -352,7 +392,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     }
   }
   function move(body, x, y, width, rotate, opacity, facing, ratio = 1, originX = x) {
-    const { el } = body
+    const el = body.track ?? body.el
     const center = screenX(x)
     const left = center - 105
     const top = stage.top + y + offset(screenX(originX)) - 105 * ratio
@@ -376,9 +416,27 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
     body.order = order
     el.style.zIndex = order
   }
+  // Both layers come from one Aseprite document. A single pivot keeps
+  // the gaze registered to the face when the snowman tips or mirrors.
+  function snowman() {
+    const el = document.createElement('div')
+    el.className = 'snowman'
+    for (const url of [snowFriend, snowEyes]) {
+      const img = document.createElement('img')
+      img.alt = ''
+      img.draggable = false
+      img.src = decoded.get(url).src
+      el.append(img)
+    }
+    return el
+  }
   function place(key, src, actor, x, y, width, rotate, opacity, facing, originX = x) {
     let node = pieces.get(key)
-    if (!node) {
+    if (!node && src === snowFriend) {
+      node = { el: snowman(), src }
+      cast.append(node.el)
+      pieces.set(key, node)
+    } else if (!node) {
       const el = document.createElement('img')
       el.alt = ''
       el.draggable = false
@@ -392,8 +450,14 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
         el.style.left = (210 - w) / 2 + 'px'
         el.style.top = (210 - h) / 2 + 'px'
       }
-      cast.append(el)
-      node = { el }
+      // Apply night lighting before the last scale. Filtering an already
+      // transformed image blurs eyes, toy prints and small gift ribbons.
+      const track = document.createElement('div')
+      track.className = 'sprite-track'
+      if (actor === 'santa') track.style.height = (210 * 336) / 624 + 'px'
+      track.append(el)
+      node = { el, track }
+      cast.append(track)
       pieces.set(key, node)
     }
     const { el } = node
@@ -436,7 +500,7 @@ function projection(layer, view, scene, side, player, frames, play, signal) {
       art === 'box' ? sign : 1,
       originX,
     )
-    if (art === 'snow-friend') el.style.objectPosition = 'center ' + cell * 20 + '%'
+    if (art === 'snow-friend') el.lastElementChild.style.objectPosition = 'center ' + cell * 20 + '%'
     if (art !== 'snowball') return
     // The snow grains turn with the ball but the village light stays
     // above it. Sample a small patch at its base so that the ball won't
@@ -575,6 +639,7 @@ export async function runScene(
   signal,
   prepared,
   requestedAt = performance.now(),
+  { keepAlive, following, onReady, onProgress, onPause, onResume } = {},
 ) {
   signal.throwIfAborted()
   active.get(layer)?.()
@@ -595,11 +660,13 @@ export async function runScene(
   }
   active.set(layer, stop)
   signal.addEventListener('abort', stop, { once: true })
-  async function resources() {
+  async function resources(progress) {
     const warm = await prepared
     local.signal.throwIfAborted()
     if (warm) {
       local.signal.addEventListener('abort', warm.cancel, { once: true })
+      warm.progress = progress
+      if (warm.portion != null) progress(warm.portion)
       const cast = await warm.ready
       local.signal.throwIfAborted()
       // The WebGL context can disappear after compilation, before the
@@ -607,19 +674,26 @@ export async function runScene(
       if (cast && !cast[1]?.interrupted?.aborted) return cast
       warm.cancel()
     }
-    return loadCast(layer, view, scene, local.signal, side)
+    return loadCast(layer, view, scene, local.signal, side, progress)
   }
-  const timeout = setTimeout(stop, 15000)
   try {
-    const ready = resources()
-    // Image decoding and driver shader compilation are not abortable.
-    // Free the playlist immediately even if the driver never resolves.
-    const cancelled = new Promise((_, reject) => {
-      local.signal.addEventListener('abort', () => reject(local.signal.reason), { once: true })
-    })
-    const [{ variant, frames }, player] = await Promise.race([ready, cancelled])
+    // Ask for the first 3D context at a cut, never in the middle of
+    // a sprite's run. No imports for a canvas without WebGL2.
+    if (
+      !actors &&
+      scene.kind === '2d' &&
+      following?.kind === '3d' &&
+      allowPreparation() &&
+      canRender(canvas)
+    )
+      import('./actors.js')
+        .then((module) => {
+          actors = module
+        })
+        .catch(() => {})
+    const [{ variant, frames }, player] = await loadAct(local.signal, resources, keepAlive, onProgress)
     local.signal.throwIfAborted()
-    clearTimeout(timeout)
+    onReady?.()
     // Pick an entrance once. A docked chat can occupy the right-hand mark,
     // but toggling it mid-walk must never flip a visitor or move the tree.
     const dock = layer.parentElement.querySelector(':scope > .chat-dock')
@@ -648,16 +722,19 @@ export async function runScene(
         if (projectionFrame.interrupted) {
           // Pause at this instant while the sheets decode. Keep the
           // entrance, cue and footprints. Retry WebGL on the next act.
-          const deadline = setTimeout(stop, 15000)
-          renderedFrames(scene, local.signal)
-            .then((replacement) => {
-              if (local.signal.aborted) return
-              projectionFrame.useFrames(replacement)
-              start += performance.now() - now
-              previous = -1
-              raf = requestAnimationFrame(draw)
-            }, reject)
-            .finally(() => clearTimeout(deadline))
+          onPause?.()
+          loadAct(
+            local.signal,
+            (progress) => renderedFrames(scene, local.signal, progress),
+            keepAlive,
+          ).then((replacement) => {
+            if (local.signal.aborted) return
+            projectionFrame.useFrames(replacement)
+            onResume?.()
+            start += performance.now() - now
+            previous = -1
+            raf = requestAnimationFrame(draw)
+          }, reject)
           return
         }
         const frame = Math.floor(((elapsed + 1) * rate) / 1000)
@@ -683,7 +760,6 @@ export async function runScene(
       raf = requestAnimationFrame(draw)
     })
   } finally {
-    clearTimeout(timeout)
     signal.removeEventListener('abort', stop)
     stop()
   }

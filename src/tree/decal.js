@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   Euler,
   Group,
   Matrix4,
@@ -9,6 +10,7 @@ import {
   Vector3,
 } from 'three'
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
+import { remoteArt } from './remoteArt.js'
 
 // Same local frame for projected animated images and the static print on the GLB.
 export function decalFrame(shape) {
@@ -26,6 +28,36 @@ export function decalFrame(shape) {
   }
 }
 
+// DecalGeometry expands the whole index into position/normal pairs before
+// clipping. Reject a triangle only if all three corners lie past the same
+// box plane. Keep crossing faces in their original order for exact clipping.
+function candidateFaces(geometry, matrix, center, extent) {
+  const { position, normal } = geometry.attributes
+  const { index } = geometry
+  if (!index) return geometry
+  const outside = new Uint8Array(position.count)
+  const half = extent.clone().multiplyScalar(0.5).addScalar(1e-8)
+  const vertex = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    vertex.fromBufferAttribute(position, i).applyMatrix4(matrix).sub(center)
+    const { x, y, z } = vertex
+    outside[i] =
+      (x > half.x ? 1 : x < -half.x ? 2 : 0) |
+      (y > half.y ? 4 : y < -half.y ? 8 : 0) |
+      (z > half.z ? 16 : z < -half.z ? 32 : 0)
+  }
+  const faces = []
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i),
+      b = index.getX(i + 1),
+      c = index.getX(i + 2)
+    if (!(outside[a] & outside[b] & outside[c])) faces.push(a, b, c)
+  }
+  const view = new BufferGeometry().setIndex(faces).setAttribute('position', position)
+  if (normal) view.setAttribute('normal', normal)
+  return view
+}
+
 function project(template, shape, aspect) {
   const { y, size } = decalFrame(shape)
   // Orthographic object-fit: contain. Only clip triangles on the +Z side,
@@ -40,8 +72,9 @@ function project(template, shape, aspect) {
     // GLTFLoader splits glass and gold primitives into individual meshes.
     if (!part.isMesh || !part.material?.name?.startsWith('Glass') || !part.geometry?.attributes.position)
       return
-    const source = new Mesh(part.geometry, part.material)
-    source.matrixWorld.multiplyMatrices(local, part.matrixWorld)
+    const matrix = new Matrix4().multiplyMatrices(local, part.matrixWorld)
+    const source = new Mesh(candidateFaces(part.geometry, matrix, center, extent), part.material)
+    source.matrixWorld.copy(matrix)
     const patch = new DecalGeometry(source, center, rotation, extent)
     if (!patch.attributes.position.count) return
     if (!patch.attributes.normal) patch.computeVertexNormals()
@@ -59,7 +92,6 @@ export function printMaterial(image) {
   // in the key light. Leave the actual depth buffer to the opaque glass.
   const material = new MeshLambertMaterial({
     map,
-    emissiveMap: map,
     emissive: 0xffffff,
     emissiveIntensity: 0.34,
     toneMapped: false,
@@ -71,38 +103,69 @@ export function printMaterial(image) {
     polygonOffsetUnits: -2,
   })
   material.color.setScalar(0.6)
+  // Both layers use exactly the same UVs, sampler and sRGB conversion.
+  // Reuse Three's colour sample instead of binding a second copy per print.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      'totalEmissiveRadiance *= sampledDiffuseColor.rgb;',
+    )
+  }
   return material
 }
 
 function loadPrint(urls) {
   const image = new Image()
-  image.crossOrigin = 'anonymous'
+  // Match the native <img> fallback's request for the game's own files.
+  // Mixing CORS modes here fetches another copy on a cold mobile visit.
+  // Other URLs, including Twitch and mixed retry chains, still require CORS.
+  if (!urls.every((url) => /^\/(art|tree)\//.test(url))) {
+    image.crossOrigin = 'anonymous'
+    // Keep an entire catalogue of prints from queuing before the tree,
+    // a manual guest or controls on a slow first visit.
+    image.fetchPriority = 'low'
+  }
   image.decoding = 'async'
-  const entry = { image, users: 0, material: null }
-  entry.ready = new Promise((resolve) => {
-    function finish(ok) {
-      if (!image.onload) return
-      image.onload = image.onerror = null
-      if (ok) entry.material = printMaterial(image)
-      resolve(entry.material)
+  const entry = { image, users: 0, material: null, waiting: new Set() }
+  // One retry per shared print, including when online arrives just before
+  // the failed response. A permanent 404 or CORS denial cannot loop.
+  let index = 0,
+    failed = false,
+    reconnected = false,
+    retried = false
+  function next() {
+    if (!image.onerror) return
+    if (index >= urls.length) {
+      failed = true
+      if (!reconnected || retried) return
+      failed = false
+      retried = true
+      index = 0
     }
-    function next() {
-      if (!image.onerror) return
-      const url = urls.shift()
-      if (!url) return finish(false)
-      try {
-        image.src = url
-      } catch {
-        next()
-      }
+    try {
+      entry.leave?.()
+      const url = urls[index++]
+      if (/^https?:/.test(url) && image.addEventListener) entry.leave = remoteArt.load(image, url, next)
+      else image.src = url
+    } catch {
+      next()
     }
-    image.onerror = next
-    image.onload = () => {
-      if (image.naturalWidth && image.naturalHeight) finish(true)
-      else next()
-    }
-    next()
-  })
+  }
+  entry.reconnect = () => {
+    if (reconnected || entry.material) return
+    reconnected = true
+    if (failed) next()
+  }
+  image.onerror = next
+  image.onload = () => {
+    if (!image.onload) return
+    if (!image.naturalWidth || !image.naturalHeight) return image.onerror()
+    image.onload = image.onerror = null
+    entry.material = printMaterial(image)
+    for (const ready of entry.waiting) ready()
+    entry.waiting.clear()
+  }
+  next()
   return entry
 }
 
@@ -131,8 +194,9 @@ export function createDecals(invalidate) {
     live.add(dispose)
 
     let patch
-    entry.ready.then((material) => {
+    function ready() {
       if (!live.has(dispose)) return
+      const { material } = entry
       if (material) {
         const aspect = entry.image.naturalWidth / entry.image.naturalHeight
         const id = template.uuid + ':' + shape + ':' + aspect
@@ -146,10 +210,13 @@ export function createDecals(invalidate) {
         }
         object.visible = patch.pieces.length > 0
       }
-      invalidate()
-    })
+      invalidate(/^https?:/.test(urls[0]))
+    }
+    if (entry.material) queueMicrotask(ready)
+    else entry.waiting.add(ready)
     function dispose() {
       if (!live.delete(dispose)) return
+      entry.waiting.delete(ready)
       object.removeFromParent()
       object.clear()
       object.visible = false
@@ -159,6 +226,7 @@ export function createDecals(invalidate) {
       }
       if (--entry.users) return
       prints.delete(key)
+      entry.leave?.()
       entry.image.onload = entry.image.onerror = null
       if (entry.material) {
         entry.material.map.dispose()
@@ -170,6 +238,9 @@ export function createDecals(invalidate) {
 
   return {
     create,
+    reconnect() {
+      for (const entry of prints.values()) entry.reconnect()
+    },
     dispose() {
       closed = true
       for (const release of live) release()

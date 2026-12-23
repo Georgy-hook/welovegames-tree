@@ -53,12 +53,25 @@ function landing(s, paper) {
   const { w, h, sideControls, gramophone } = s
   const stop = sideControls ? s.stop : Math.min(s.stop, Math.max(0.073 * w, 0.5 * w - 0.43 * h))
   const width = Math.min((s.groundSize ?? s.size) * (paper ? 0.4 : 0.46), stop * 1.04)
-  // On a short phone the mark may be directly behind the gramophone.
-  // Drop through the gap between its bell and the tree when it fits.
-  if (s.side === 'left' && gramophone && stop < gramophone.right) {
-    const gap = 0.5 * w - 0.32 * s.treeWidth - gramophone.right
-    if (gap > 0.9 * width)
-      return { stop: gramophone.right + 0.5 * gap, width: Math.min(width, gap * 0.68), gap }
+  // Keep the entire tumbling box in an opening. On a tall phone the
+  // crown can touch the bell, leaving only the strip along the screen edge.
+  if (
+    s.side === 'left' &&
+    gramophone &&
+    stop - width * 0.56 < gramophone.right &&
+    stop + width * 0.56 > (gramophone.left ?? 0)
+  ) {
+    const outside = (gramophone.left ?? 0) - (s.rail || 0)
+    const inside = 0.5 * w - 0.32 * s.treeWidth - gramophone.right
+    const before = outside > inside && outside > 0.58 * width
+    if (before) {
+      // The box rotates as it leaves the sack. Allow for the diagonal
+      // and the small initial travel even at the edge of a narrow phone.
+      const d = Math.min(width, outside * (paper ? 0.72 : 0.8))
+      return { stop: gramophone.left - outside / 2, width: d, gap: outside - 0.82 * d }
+    }
+    const gap = Math.max(inside, width * 0.91)
+    return { stop: gramophone.right + gap / 2, width: Math.min(width, gap * 0.72), gap }
   }
   return { stop, width, gap: Infinity }
 }
@@ -128,21 +141,32 @@ const parcels = {
   ],
 }
 
-export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = opacity) {
-  const [w, h, points] = parcels[art]
+// Object-fit normalisation is independent of the flight. Store the two
+// coordinates consecutively so three tumbling gifts do not allocate dozens
+// of short-lived arrays on every frame.
+const corners = Object.fromEntries(
+  Object.entries(parcels).map(([key, [w, h, points]]) => [
+    key,
+    points.flatMap(([u, v]) => [(u - w / 2) / w, (v - h / 2) / w]),
+  ]),
+)
+
+export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = opacity, origin = x) {
+  const points = corners[art]
   const rad = angle / degrees
   const sin = Math.sin(rad)
   const cos = Math.cos(rad)
-  const projected = points.map(([u, v]) => [
-    ((u - w / 2) * cos - (v - h / 2) * sin) / w,
-    ((u - w / 2) * sin + (v - h / 2) * cos) / w,
-  ])
-  const bottom = Math.max(...projected.map((point) => point[1]))
+  let bottom = 0
+  for (let i = 0; i < points.length; i += 2)
+    bottom = Math.max(bottom, points[i] * sin + points[i + 1] * cos)
   // Transfer the load continuously between corners as the parcel tumbles.
   let mass = 0,
     center = 0,
     spread = 0
-  for (const [dx, dy] of projected) {
+  for (let i = 0; i < points.length; i += 2) {
+    const dy = points[i] * sin + points[i + 1] * cos
+    if (bottom - dy >= 0.05) continue
+    const dx = points[i] * cos - points[i + 1] * sin
     const load = ease(1 - (bottom - dy) / 0.05)
     mass += load
     center += load * dx
@@ -156,8 +180,8 @@ export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = 
   const base = art === 'mail' ? 0.4 : art === 'box' ? 0.43 : 0.47
   const gap = Math.max(0, s.floor - y - width * base)
   const lift = gap + width * (base - bottom) * ease(gap / (0.5 * width))
-  s.ground?.(key, x + width * center, s.floor, width * span, lift, pressure, x)
-  s.prop(key, art, x, s.floor - width * bottom - lift, width, angle, opacity)
+  s.ground?.(key, x + width * center, s.floor, width * span, lift, pressure, origin)
+  s.prop(key, art, x, s.floor - width * bottom - lift, width, angle, opacity, origin)
 }
 
 const giftFall = 0.165
@@ -206,7 +230,8 @@ function delivery(s, release, x, y, paper, zone) {
 
 function flight(s) {
   const { p, id, prop, cue, w, h, size, time } = s
-  const width = Math.min(size * 2.08, w * 0.34, h * 0.44)
+  const gap = s.gramophone ? Math.max(h * 0.18, s.gramophone.top - s.top - 2) : h
+  const width = Math.min(size * 2.08, w * 0.34, h * 0.44, gap / 0.56)
   const run = w + width * 1.1
   const at = (t) => run * t - width * 0.55
   const bells = id === 'santa-bells'
@@ -219,7 +244,7 @@ function flight(s) {
   }
   // The gramophone can reach into the flight path in a short portrait
   // view. Compress the vertical excursion, keeping room for the antlers.
-  const room = skyHeight(s)
+  const room = Math.min(skyHeight(s), gap)
   const margin = 0.31 * width
   const fit = clamp((room - 2 * margin) / (0.355 * h - margin))
   const height = (t) => mix(margin, path(t), fit)

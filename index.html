@@ -4,6 +4,72 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101d46" />
+    <style>
+      /* The status panel can paint before the full game stylesheet loads. */
+      .loading[data-initial] {
+        --panel: #172c52;
+        --ink: #f6fbff;
+        --line: #ffffff2e;
+        height: 100dvh;
+        background-color: #19295a;
+        font:
+          800 16px/1.35 system-ui,
+          sans-serif;
+      }
+      .loading[data-initial].day {
+        --panel: #f5fbff;
+        --ink: #172e50;
+        --line: #213c6229;
+        background-color: #cef0ff;
+      }
+      .loading[data-initial] .loading-panel {
+        box-sizing: border-box;
+      }
+      .loading[data-initial] p {
+        margin: 0;
+      }
+      .loading {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 16px;
+        text-shadow: 0 2px 6px #000;
+      }
+      .loading img {
+        width: 88px;
+      }
+
+      .loading-panel {
+        background: var(--panel);
+        color: var(--ink);
+        max-width: min(390px, 90vw);
+        max-height: 90dvh;
+        overflow: auto;
+        display: grid;
+        justify-items: center;
+        gap: 12px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        text-align: center;
+        text-shadow: none;
+      }
+      .loading-panel h1 {
+        font-size: 23px;
+        margin: 0;
+      }
+      .loading[data-initial] button {
+        min-height: 44px;
+        padding: 10px 24px;
+        border: 0;
+        border-radius: 22px;
+        font: inherit;
+        cursor: pointer;
+        color: #172e50;
+        background: #ffda69;
+      }
+    </style>
     <title>WELOVEYOLKI</title>
     <meta property="og:site_name" content="WELOVEYOLKI" />
     <meta property="og:title" content="WELOVEYOLKI" />
@@ -12,6 +78,54 @@
       content="WELOVEYOLKI — новогодняя игра для чата WELOVEGAMES. Растите свою ёлку, собирайте смайлики Twitch и наряжайте общую ёлку вместе."
     />
     <script>
+      const root = document.documentElement
+      let theme = 'night'
+      try {
+        if (localStorage.getItem('theme') === 'day') theme = 'day'
+        if (localStorage.getItem('lang') === 'en') root.lang = 'en'
+        if (localStorage.getItem('motion') === 'off') root.dataset.motion = 'off'
+      } catch {
+        // Keep the game defaults when storage is disabled.
+      }
+      // An error in one entry file should not have to wait for the other
+      // request (or DOMContentLoaded). Statements in the module can fail too.
+      let entryFailed = false
+      function offerReload() {
+        const panel = document.querySelector('.loading[data-initial]')
+        if (!panel) return
+        const status = panel.querySelector('p')
+        const en = root.lang === 'en'
+        if (entryFailed) {
+          status.setAttribute('role', 'alert')
+          status.textContent = en
+            ? 'The game didn’t load. Check your connection.'
+            : 'Игра не загрузилась. Проверьте подключение.'
+        } else {
+          status.textContent = en
+            ? 'Still loading. You can wait or try again.'
+            : 'Загрузка затянулась. Можно подождать или попробовать снова.'
+        }
+        if (panel.querySelector('button')) return
+        const retry = document.createElement('button')
+        retry.type = 'button'
+        retry.textContent = en ? 'Try again' : 'Попробовать снова'
+        retry.addEventListener('click', () => location.reload())
+        status.after(retry)
+      }
+      function entryError({ target, filename }) {
+        if (
+          target.id !== 'game-style' &&
+          !target.matches?.('script[type="module"][src]') &&
+          !(target === window && filename?.startsWith(location.origin + '/assets/'))
+        )
+          return
+        entryFailed = true
+        offerReload()
+      }
+      window.addEventListener('error', entryError, true)
+      window.addEventListener('load', () => window.removeEventListener('error', entryError, true), {
+        once: true,
+      })
       // Start the single session handshake alongside the client bundle.
       if (!document.prerendering) {
         const controller = new AbortController()
@@ -20,8 +134,23 @@
           controller,
           timeout,
           response: fetch('/api/session?compact=1', { method: 'POST', signal: controller.signal })
-            .then((response) => ({ response, received: Date.now() }))
+            .then((response) => {
+              // The session can arrive before the rest of the JS. Don't
+              // cancel a good response while the phone loads the game.
+              clearTimeout(timeout)
+              return { response, received: Date.now(), tick: performance.now() }
+            })
             .catch(() => null),
+        }
+        // The narrow village is small enough to finish alongside the first
+        // stylesheet. Queue just the selected theme, ahead of the icon sheets.
+        if (matchMedia('(max-aspect-ratio: 2/3)').matches) {
+          const village = document.createElement('link')
+          village.rel = 'preload'
+          village.as = 'image'
+          village.fetchPriority = 'high'
+          village.href = '/hud/' + theme + '.webp'
+          document.head.append(village)
         }
       }
     </script>
@@ -29,6 +158,17 @@
       <link rel="preload" as="image" href="/src/tree/pine.webp" fetchpriority="high" />
     </template>
     <script>
+      // Set the preference before the first context. A warmed canvas cannot
+      // switch adapters when it is later handed to Three.js. Let the browser
+      // manage power on touch devices and when the player requests savings.
+      window.wlgGraphics = Object.freeze({
+        alpha: true,
+        antialias: true,
+        powerPreference:
+          matchMedia('(hover: hover) and (pointer: fine)').matches && !navigator.connection?.saveData
+            ? 'high-performance'
+            : 'default',
+      })
       // Some browsers expose the WebGL API with graphics disabled. Try the
       // player's real surface before preloading the engine. The tree itself
       // can still open its own context if the first attempt was refused.
@@ -43,11 +183,7 @@
             canvas.width = canvas.height = 1
             let context
             try {
-              context = canvas.getContext('webgl2', {
-                alpha: true,
-                antialias: true,
-                powerPreference: 'low-power',
-              })
+              context = canvas.getContext('webgl2', window.wlgGraphics)
             } catch {
               // Policy may deny a context by throwing instead of returning null.
             }
@@ -75,7 +211,80 @@
     <link rel="icon" type="image/webp" href="/hud/fir-icon.webp" />
   </head>
   <body style="margin: 0; background: #101d46">
-    <div id="root"></div>
+    <div id="root">
+      <main class="loading" data-initial>
+        <div class="loading-panel">
+          <img alt="" src="/hud/fir-icon.webp" width="88" height="88" />
+          <h1>WELOVEYOLKI</h1>
+          <p role="status">Зажигаем гирлянды…</p>
+        </div>
+      </main>
+    </div>
+    <script>
+      // Show the same panel before React starts, in the player's own theme.
+      {
+        const panel = document.querySelector('#root .loading')
+        panel.classList.add('game', theme)
+        if (root.lang === 'en') panel.querySelector('p').textContent = 'Turning on the lights…'
+        // A slow connection can still finish. Never cancel it automatically.
+        if (entryFailed) offerReload()
+        else
+          setTimeout(() => {
+            if (!entryFailed) offerReload()
+          }, 25000)
+        // Keep the same request through React startup. Each panorama owns
+        // its CSS variable so a late response can't reveal a different one.
+        const narrow = matchMedia('(max-aspect-ratio: 2/3)')
+        const villages = new Map()
+        let retry, failed
+        const selected = () => theme + (narrow.matches ? '' : '-wide')
+        const showVillage = (day, second = false) => {
+          theme = day ? 'day' : 'night'
+          const name = selected()
+          if (failed && failed !== name) forgetFailure()
+          if (villages.has(name)) return villages.get(name)
+          const image = new Image()
+          const loaded = new Promise((resolve) => {
+            const reveal = () => {
+              root.style.setProperty('--village-' + name, 'url(/hud/' + name + '.webp)')
+              resolve(true)
+            }
+            const fail = () => {
+              resolve(false)
+              if (name !== selected()) {
+                villages.delete(name)
+                return
+              }
+              failed = name
+              if (!second && navigator.onLine) retry = setTimeout(() => refresh(true), 2400)
+              window.addEventListener('online', resume, { once: true })
+            }
+            if (!image.decode) {
+              image.onload = reveal
+              image.onerror = fail
+            }
+            image.src = '/hud/' + name + '.webp'
+            if (image.decode) image.decode().then(reveal, fail)
+          })
+          villages.set(name, loaded)
+          return loaded
+        }
+        function forgetFailure() {
+          clearTimeout(retry)
+          window.removeEventListener('online', resume)
+          villages.delete(failed)
+          failed = undefined
+        }
+        const refresh = (second) => {
+          forgetFailure()
+          showVillage(theme === 'day', second)
+        }
+        const resume = () => refresh(false)
+        window.wlgVillage = showVillage
+        narrow.addEventListener('change', () => showVillage(theme === 'day'))
+        showVillage(theme === 'day')
+      }
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

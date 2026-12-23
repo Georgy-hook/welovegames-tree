@@ -10,6 +10,16 @@ function position(cell) {
   return { left: ((col(cell) + 0.5) / 12) * 100 + '%', top: ((row(cell) + 0.5) / 12) * 100 + '%' }
 }
 
+// Show the reward beside the snake, away from the next snack. Leave room
+// at the edges for the label itself and for its short vertical drift.
+function scorePosition(cell, next) {
+  const x = col(cell)
+  const y = row(cell)
+  const dx = x < 2 || (x < 10 && x > col(next)) ? 1 : -1
+  const dy = y < 3 || (y < 9 && y > row(next)) ? 1 : -1
+  return { ...position(cell + dx + dy * 12), '--drift': dy * 14 + 'px' }
+}
+
 // Each joint glides from its predecessor's old position, one server tick at a time.
 // The second copy lets a sprite exit one edge while entering the opposite edge.
 function Joint({ g, i, cell, grew }) {
@@ -31,6 +41,7 @@ function Joint({ g, i, cell, grew }) {
   const sprite = (
     <img
       className={'wg-part-' + part}
+      data-turn={!!bend || undefined}
       src={'/art/snake-' + part + '.webp'}
       alt=""
       draggable={false}
@@ -129,7 +140,7 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
           }}
         >
           <div className="wg-rink" style={{ '--tick': g.interval + 'ms' }}>
-            <div key={g.tick} className={g.grew ? 'wg-chomp' : undefined}>
+            <div data-step={g.tick % 2} className={g.grew ? 'wg-chomp' : undefined}>
               {g.body.map((cell, i) => (
                 <Joint key={i} {...{ g, i, cell }} grew={g.grew} />
               ))}
@@ -156,7 +167,11 @@ export default function Snake({ g, move, t, faces, ready, pad }) {
               </span>
             )}
             {g.count > 0 && (
-              <span className="wg-score-float" key={'earn' + g.count} style={position(g.lastFood)}>
+              <span
+                className="wg-score-float"
+                key={'earn' + g.count}
+                style={scorePosition(g.lastFood, g.food)}
+              >
                 +{g.count % 3 === 0 ? 5 : 3}
               </span>
             )}

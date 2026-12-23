@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { readdir, stat } from 'node:fs/promises'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import sharp from 'sharp'
 import { createGameServer } from '../server/app.mjs'
 
@@ -27,14 +28,14 @@ for (const file of await readdir('dist/hud/motion')) {
 }
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
-const browser = await chromium.launch({ args: ['--disable-webgl', '--mute-audio'] })
+const browser = await launchGraphics({ args: ['--disable-webgl', '--mute-audio'] })
 const errors = []
 try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
   let missing = false
-  async function open(phone = false, still = false) {
+  async function open(phone = false, still = false, setup) {
     const page = await browser.newPage({
       viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 768 },
       hasTouch: phone,
@@ -55,7 +56,8 @@ try {
       return route.continue()
     })
     await page.addInitScript(() => localStorage.setItem('paradeMode', 'off'))
-    await page.goto(url)
+    if (setup) await setup(page)
+    await page.goto(url, { waitUntil: setup ? 'domcontentloaded' : 'load' })
     await expect(page.locator('.avatar')).toBeVisible()
     await expect(page.locator('.offline')).toHaveCount(0)
     return page
@@ -362,6 +364,78 @@ try {
   await expect(pack).toHaveAttribute('src', '/hud/motion/bag.webp')
   await expect(pack).toHaveCSS('object-position', '0% 50%')
   await quietPage.close()
+
+  // Hold all icon files back, including the two-layer gift. A cold phone
+  // can already be connected and ready to play before their first byte.
+  let release
+  const held = new Promise((resolve) => (release = resolve))
+  let outage = true
+  const slow = await open(true, false, async (p) => {
+    await p.setViewportSize({ width: 320, height: 480 })
+    await p.route('**/hud/**', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (/^\/hud\/(motion\/|still\/|close\.webp)/.test(path)) await held
+      if (outage && path.endsWith('/chat.webp')) return route.abort('internetdisconnected')
+      return route.fallback()
+    })
+  })
+  const controls = [
+    '.square',
+    '.music-toggle',
+    '.music-library',
+    '.avatar',
+    '.market',
+    '.chat-button',
+    '.shortcut.games',
+    '.shortcut.social',
+    '.shortcut.bag',
+    '.hourly',
+    '.actions .emerald',
+    '.actions .azure',
+  ]
+  try {
+    for (const selector of controls) {
+      const button = slow.locator(selector)
+      const hint = button.locator('.icon-hint')
+      await expect(hint).toBeVisible()
+      await expect(hint).toHaveAttribute('aria-hidden', 'true')
+      await expect(button).toHaveAccessibleName(/\S/)
+    }
+    await slow.locator('.square').tap()
+    await expect(slow.locator('.modal-menu .close .icon-hint')).toBeVisible()
+    await expect(slow.locator('.menu-preferences .switch .icon-hint:visible')).toHaveCount(2)
+  } finally {
+    release()
+  }
+  await expect(slow.locator('.modal-menu .close-icon')).toBeVisible()
+  await slow.locator('.modal-menu .close').tap()
+  const chat = slow.locator('.chat-button')
+  await slow.waitForFunction(() => {
+    const img = document.querySelector('.chat-button img[src="/hud/chat.webp"]')
+    return img?.complete && !img.naturalWidth
+  })
+  await expect(chat.locator('.icon-hint')).toBeVisible()
+  outage = false
+  await slow.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(chat.locator('img[data-flip="chat"]')).toBeVisible()
+  await expect(slow.locator('.icon-hint:visible')).toHaveCount(0)
+  // A non-square cover box crops the first and last cells horizontally.
+  for (const [width, height] of [
+    [320, 480],
+    [568, 320],
+    [620, 455],
+    [621, 455],
+    [390, 844],
+  ]) {
+    await slow.setViewportSize({ width, height })
+    const sizes = await slow
+      .locator('.actions img[data-flip]')
+      .evaluateAll((icons) =>
+        icons.map((img) => img.clientWidth > 0 && img.clientHeight === img.clientWidth),
+      )
+    expect(sizes, width + '×' + height).toEqual([true, true])
+  }
+  await slow.close()
   expect(errors).toEqual([])
   console.log(
     'Icon motion passed: player, menu, close, GitHub, layers, coin, reversal, keyboard, fallback, settings and touch',

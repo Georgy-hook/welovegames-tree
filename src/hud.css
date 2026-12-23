@@ -703,10 +703,26 @@
     padding: 4px 7px;
   }
 }
-@media (max-width: 452px) and (max-height: 455px) {
+.game .growth .world-short {
+  display: none;
+}
+/* Measure the space between cutouts, keeping the absolutely positioned
+   scenery and buttons on the full viewport's coordinate system. */
+@media (max-width: 680px) and (max-height: 455px) {
   .game:not(.loading) {
+    container: compact-hud / size;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  }
+}
+@container compact-hud (max-width: 475px) {
+  .game > * {
     --sky: calc(var(--head) + 94px);
     --lane: 67px;
+  }
+  .game .soundtrack .music-title {
+    top: calc(var(--sky) - var(--head) + 2px);
+    left: calc(var(--lane) - 44px);
+    width: min(220px, 100cqw - 2 * (var(--lane) + var(--side)));
   }
   .game .top .tree-tabs {
     position: absolute;
@@ -741,6 +757,73 @@
   .game .camera button {
     width: 37px;
     height: 37px;
+  }
+  /* At full zoom the sideways arrows must clear both ends of the meter. */
+  .game > button.tree-pan {
+    bottom: calc(var(--bottom) + var(--action-h) + 1px);
+    width: 40px;
+    height: 37px;
+  }
+  .game > .tree-pan.left {
+    left: var(--left-edge);
+  }
+  .game > .tree-pan.right {
+    right: var(--right-edge);
+  }
+  .game:has(> .tree-pan) .growth {
+    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 90px);
+  }
+  .game .growth .world-full {
+    display: none;
+  }
+  .game .growth .world-short {
+    display: block;
+  }
+  .game .growth .tree-votes {
+    flex: none;
+  }
+}
+
+/* In a very short window, use the empty space beside the height meter
+   for the camera controls and the last shortcut. */
+@container compact-hud (max-width: 475px) and (max-height: 319px) {
+  .game .rail,
+  .game .camera {
+    bottom: calc(var(--bottom) + var(--action-h) + 2px);
+  }
+  .game .growth {
+    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 2 * var(--lane));
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  .game .growth i {
+    margin-inline: 1px;
+  }
+  .game .camera:has(button + button) {
+    grid-auto-flow: column;
+    gap: 1px;
+  }
+  .game .camera:has(button + button) button {
+    width: 33px;
+  }
+}
+@container compact-hud (max-width: 475px) and (max-height: 283px) {
+  .game .rail .shortcut {
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+  }
+  .game .rail .shortcut img {
+    /* Share the space left by the two header rows, actions and rail gaps. */
+    width: clamp(20px, (100cqh - 158px) / 3, 29px);
+  }
+  .game .rail .shortcut > .icon-hint {
+    inset: 0;
+    height: 90%;
+  }
+  .game .rail .shortcut span {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 
@@ -827,9 +910,6 @@
   .game > .chat-dock .blank small {
     font-size: 12px;
   }
-}
-.game .growth .world-short {
-  display: none;
 }
 @media (max-width: 400px) {
   .game .growth .world-short {

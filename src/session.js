@@ -1,6 +1,85 @@
-import { useEffect, useRef, useState } from 'react'
+import { startTransition, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
-import { applyWorldDelta, updatePlayers } from '../shared/live-tree.mjs'
+import {
+  applyWorldDelta,
+  rosterVersion,
+  unpackRoster,
+  updatePlayers,
+  worldRowsVersion,
+} from '../shared/live-tree.mjs'
+
+// Verify the actual HTTP copies while Socket.IO opens the transport. If the
+// digest is late, unavailable or stale, the handshake requests a full world.
+export function sessionAuth(playerId, cursor, world) {
+  let first = true
+  let verified
+  async function check({ from, height, contribution, tag }) {
+    if (
+      !globalThis.crypto?.subtle ||
+      from !== world.items.length ||
+      height !== world.height ||
+      contribution !== world.contribution
+    )
+      return
+    const bytes = new TextEncoder().encode(JSON.stringify(world.items))
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    if (!first) return
+    const local = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/, '')
+    if (local === tag) verified = { from, height, contribution, tag }
+  }
+  if (cursor) check(cursor).catch(() => {})
+  return (send) => {
+    const worldCursor = first ? verified : undefined
+    first = false
+    send({
+      liveTree: true,
+      worldStats: true,
+      playerId,
+      worldCursor,
+      roster: rosterVersion,
+      worldRows: worldRowsVersion,
+    })
+  }
+}
+
+// A large snapshot can take longer than 30 s. Abort the fetch only when
+// no bytes arrive for that long. Older browsers expose only response.json().
+export async function readSessionBody(response, controller) {
+  const abort = () => controller.abort()
+  let idle = setTimeout(abort, 30000)
+  let reader
+  try {
+    if (!response.body?.getReader || typeof TextDecoder === 'undefined') return await response.json()
+    reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return JSON.parse(text + decoder.decode())
+      if (!value.byteLength) continue
+      clearTimeout(idle)
+      idle = setTimeout(abort, 30000)
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    clearTimeout(idle)
+    reader?.releaseLock()
+  }
+}
+
+// Both stamps originate on the server. The larger offset lost less time
+// in transit. A busy room can put a whole roster in front of the first
+// socket stamp. Discard the HTTP sample after a sleep or local clock change.
+export function clockSample(serverTime, received, tick, earlier) {
+  const offset = serverTime - received
+  const age = earlier && tick - earlier.tick
+  if (earlier && age >= 0 && age < 60000 && Math.abs(received - earlier.received - age) < 250)
+    return { offset: Math.max(offset, earlier.offset), received, tick }
+  return { offset, received, tick }
+}
 
 function sameItems(current, previous) {
   return (
@@ -87,6 +166,7 @@ export function useSession(t, notify) {
   const retry = useRef(null)
   const socket = useRef(null)
   const readySocketId = useRef(null)
+  const pendingWorldActions = useRef(0)
   const onNotice = useRef(null)
   onNotice.current = (kind) => {
     const messages = {
@@ -161,15 +241,16 @@ export function useSession(t, notify) {
         }
         if (res.status === 408 || res.status >= 500) return recover()
         if (!res.ok) return connect('failed')
-        const initial = await res.json()
+        clearTimeout(deadline)
+        const received = early?.received ?? Date.now()
+        const tick = early?.tick ?? performance.now()
+        const { worldCursor, ...initial } = await readSessionBody(res, controller)
         if (!active) return
         baseline = Date.now() - performance.now()
-        set({
-          ...initial,
-          clockOffset: initial.serverTime ? initial.serverTime - (early?.received ?? Date.now()) : 0,
-        })
+        let header = initial.serverTime && clockSample(initial.serverTime, received, tick)
+        set({ ...initial, clockOffset: header?.offset ?? 0 })
         const s = (socket.current = io({
-          auth: { liveTree: true, worldStats: true, playerId: initial.me.id },
+          auth: sessionAuth(initial.me.id, worldCursor, initial.world),
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))
@@ -189,10 +270,12 @@ export function useSession(t, notify) {
           connect(reason === 'io server disconnect' ? 'expired' : 'offline')
         })
         s.on('state', (changes) => {
-          if (changes.serverTime) baseline = Date.now() - performance.now()
-          patch(
-            changes.serverTime ? { ...changes, clockOffset: changes.serverTime - Date.now() } : changes,
-          )
+          if (changes.serverTime) {
+            const stamp = clockSample(changes.serverTime, Date.now(), performance.now(), header)
+            baseline = stamp.received - stamp.tick
+            header = undefined
+            patch({ ...changes, clockOffset: stamp.offset })
+          } else patch(changes)
           // The initial state follows the world and roster on every connection.
           if (changes.serverTime && readySocketId.current !== s.id) {
             readySocketId.current = s.id
@@ -200,8 +283,21 @@ export function useSession(t, notify) {
           }
         })
         s.on('notice', (kind) => onNotice.current(kind))
-        listenWorld(s, initial.world, (world) => patch({ world }))
-        s.on('players', (players) => patch({ players }))
+        listenWorld(s, initial.world, (world) => {
+          // Consume and validate every ordered socket delta immediately.
+          // In a busy room allow the browser to paint or handle input while
+          // React reconciles the tree. The first snapshot and an actor's own
+          // changes must be ready as soon as the server acknowledges them.
+          if (
+            !pendingWorldActions.current &&
+            world.online >= 60 &&
+            s.id &&
+            readySocketId.current === s.id
+          ) {
+            startTransition(() => patch({ world }))
+          } else patch({ world })
+        })
+        s.on('players', (players) => patch({ players: unpackRoster(players) }))
         s.on('updates', (updates) =>
           set((old) => {
             const all = new Map(old.players.map((p) => [p.id, p]))
@@ -236,6 +332,8 @@ export function useSession(t, notify) {
     }
   }, [])
   async function act(payload) {
+    const affectsWorld = payload.type === 'feed' || payload.type === 'share'
+    if (affectsWorld) pendingWorldActions.current++
     try {
       const connection = socket.current
       if (!connection?.connected || readySocketId.current !== connection.id) throw Error('OFFLINE')
@@ -262,6 +360,8 @@ export function useSession(t, notify) {
       if (payload.type !== 'place' || !['TREE_FULL', 'BRANCH_BUSY'].includes(e.message))
         notify(t(...(errors[e.message] || errors.SERVER)))
       throw e
+    } finally {
+      if (affectsWorld) pendingWorldActions.current--
     }
   }
   return { data, status, socket: socket.current, act, retryAt, retry: () => retry.current?.() }

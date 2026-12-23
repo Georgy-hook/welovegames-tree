@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { art } from './session'
+import { readyImages } from './readyImages'
 import { scratchSurface, ticketSymbols } from './scratchSurface'
 
 // Use the very same printed ticket, symbols and registration on the receipt.
-export function TicketPrint({ symbols, cleared, ready }) {
+export function TicketPrint({ symbols, cleared }) {
   return (
     <>
       <img className="scratch-print" alt="" draggable="false" src={art('draw/card')} />
@@ -12,7 +13,7 @@ export function TicketPrint({ symbols, cleared, ready }) {
           {symbols[index] && (
             <img className="scratch-icon" alt="" src={art(symbols[index])} draggable="false" />
           )}
-          {cleared && <canvas width="160" height="160" data-loading={ready !== 'ready' || undefined} />}
+          {cleared && <canvas width="160" height="160" />}
         </span>
       ))}
     </>
@@ -53,31 +54,39 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
   }, [origin])
 
   useEffect(() => {
-    const image = new Image()
-    const fail = () => setReady('unavailable')
-    image.onerror = fail
-    image.onload = () => {
-      try {
+    const loading = new AbortController()
+    const { signal } = loading
+    // Load the print and every possible symbol before the first paid gesture.
+    // A quick swipe must never expose an empty cell on a slow connection.
+    const images = ['draw/foil', 'draw/card', 'coin', 'draw/pouch', full ? 'draw/globe' : 'gift']
+    const fail = () => {
+      if (signal.aborted) return
+      loading.abort()
+      setReady('unavailable')
+    }
+    const deadline = setTimeout(fail, 15000)
+    setReady('loading')
+    readyImages(images.map(art), signal)
+      .then(([foil]) => {
+        if (signal.aborted) return
         surface.current = scratchSurface(
           root.current,
-          image,
+          foil,
           (index) => setCleared((prev) => [...prev, index]),
           setHolding,
           sounds,
         )
+        clearTimeout(deadline)
         setReady('ready')
-      } catch {
-        // The instant button also works with a blocked canvas or broken image.
-        fail()
-      }
-    }
-    image.src = art('draw/foil')
+      })
+      .catch(fail)
     return () => {
-      image.onload = image.onerror = null
+      clearTimeout(deadline)
+      loading.abort()
       surface.current?.dispose()
       surface.current = null
     }
-  }, [sounds])
+  }, [sounds, full])
 
   useEffect(() => {
     if (!complete || holding) return
@@ -103,6 +112,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
   let hint = t('Сотрите снежинки', 'Scratch the snowflakes')
   if (waiting) hint = t('Проверяем билет…', 'Checking ticket…')
   else if (disabled) hint = t('Ждём подключения…', 'Waiting for connection…')
+  else if (ready === 'loading') hint = t('Готовим билет…', 'Getting your ticket ready…')
   else if (ready === 'unavailable') hint = t('Нажмите «Открыть сразу»', 'Choose “Reveal now”')
   else if (complete) {
     hint =
@@ -123,7 +133,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
   }
 
   return (
-    <div className="draw-stage scratch-stage">
+    <div className="draw-stage scratch-stage" data-unprinted={ready !== 'ready' || undefined}>
       <div className="scratch-hint">
         <h3>{hint}</h3>
         <p>{detail}</p>
@@ -144,7 +154,7 @@ export function ScratchTicket({ t, result, full, origin, begin, finish, disabled
         onPointerLeave={() => surface.current?.leave()}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <TicketPrint symbols={symbols} cleared={cleared} ready={ready} />
+        <TicketPrint symbols={symbols} cleared={cleared} />
         <span data-scratch-coin="">
           <img alt="" src={art('coin')} draggable="false" />
         </span>

@@ -1,5 +1,6 @@
 // Real browser against a separate in-memory database. Never credits a live account.
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { twitchCatalog } from '../server/twitch.mjs'
 import { mkdir } from 'node:fs/promises'
@@ -10,7 +11,7 @@ const app = createGameServer({ dbPath: ':memory:', extras, twitch: () => false }
 await mkdir('work/v2', { recursive: true })
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r))
 const url = 'http://127.0.0.1:' + app.server.address().port
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launchGraphics()
 const issues = []
 try {
   const p = await browser.newPage({ viewport: { width: 1366, height: 840 } })

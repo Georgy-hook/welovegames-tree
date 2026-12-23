@@ -1,3 +1,4 @@
+import { webglOptions } from '../webglOptions.js'
 import {
   Color,
   DirectionalLight,
@@ -115,9 +116,9 @@ export async function preparePrizeBox(canvas, cover, glow, signal) {
   if (signal?.aborted) return null
   const models = await loadPresents()
   if (signal?.aborted) return null
-  const context = canvas.getContext('webgl2', { antialias: true, alpha: true })
+  const context = canvas.getContext('webgl2', webglOptions)
   if (!context) return null
-  const renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true })
+  const renderer = new WebGLRenderer({ canvas, context, ...webglOptions })
   const scene = new Scene()
   let disposed = false
   function dispose() {

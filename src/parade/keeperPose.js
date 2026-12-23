@@ -154,6 +154,8 @@ function pupil(body, right) {
 // turned. The two eyes acquire a target before his shoulders settle.
 export function createKeeperGaze(body, side) {
   const head = body.getObjectByName('Head')
+  const anchor = head.position.clone()
+  const forward = new Vector3()
   const kettle = body.getObjectByName('Red_kettle')
   const spout = kettle.getObjectByName('Spout')
   const cup = body.getObjectByName('Porcelain')
@@ -162,6 +164,8 @@ export function createKeeperGaze(body, side) {
   const line = sightLine(head, side, 0.022)
   const other = new Vector3()
   return (clip, t, dx, focus) => {
+    // Start from the unkeyed neck joint, even when seeking a previous frame.
+    head.position.copy(anchor)
     const greet = clip === 'Greet'
     const tea = clip === 'Tea'
     let weight
@@ -195,11 +199,25 @@ export function createKeeperGaze(body, side) {
       line.angles()
       const follow = weight * weight
       head.rotateY(limitTurn(line.yaw, tea ? 0.38 : 0.98) * follow)
-      head.rotateX(limitTurn(line.pitch, greet ? 0.06 : 0.33) * follow)
+      head.rotateX(limitTurn(line.pitch, greet ? 0.06 : 0.3) * follow)
+    }
+
+    // The head pivots at skull height. Roll the neck forward on a bow
+    // so the curls skim the scarf. The first 0.04 rad belong to the
+    // drinking pose, where his lips are already on the rim.
+    forward.set(0, 0, 1).applyQuaternion(head.quaternion)
+    const dip = Math.max(0, -forward.y - 0.04)
+    const bow = dip * ease(dip / 0.055)
+    head.position.addScaledVector(forward, 0.26 * bow)
+    head.position.y = anchor.y + 0.04 * bow
+
+    if (weight > 0) {
+      // The cup and spout are close enough for parallax to matter.
+      if (tea && bow > 0) line.ray.add(other).sub(head.getWorldPosition(other))
       line.angles()
       const lead = ease(weight * 1.8)
       yaw = limitTurn(line.yaw, 0.21) * lead
-      pitch = limitTurn(line.pitch, 0.18) * lead
+      pitch = limitTurn(line.pitch, tea ? 0.195 : 0.18) * lead
     }
     left(yaw, pitch)
     right(yaw, pitch)

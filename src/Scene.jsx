@@ -16,6 +16,8 @@ import { useCamera, usePanGesture, limit } from './tree/camera'
 import { useTreeMotion, catchOrnament } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
 import { Bauble } from './tree/Bauble'
+import { useSharedGrowth } from './tree/sharedGrowth'
+import { hitPosition } from './tree/hitPose'
 import Shapes from './tree/Shapes'
 
 function styleFor(p, diameter) {
@@ -46,9 +48,10 @@ function Scene({ ctx }) {
   } = ctx
   const { height, seed, species, color, secondary } = tree
   const key = guest?.id || (shared ? 'world' : 'my')
+  const sharedHeight = useSharedGrowth(key, height, tree.items)
   const model = useMemo(
-    () => ({ ...growth({ height, seed, species, color, secondary }), treeKey: key }),
-    [key, height, seed, species, color, secondary],
+    () => ({ ...growth({ height: sharedHeight, seed, species, color, secondary }), treeKey: key }),
+    [key, sharedHeight, seed, species, color, secondary],
   )
   const view = useRef(null)
   const ref = useRef()
@@ -93,8 +96,8 @@ function Scene({ ctx }) {
     [tree.items, height, selected],
   )
   const { positions, diameter, nearest, start, blocked, suggest, alternative } = useMemo(
-    () => arrange(tree.items, height, full ? null : selected, model),
-    [tree.items, height, selected, full, model],
+    () => arrange(tree.items, sharedHeight, full ? null : selected, model),
+    [tree.items, sharedHeight, selected, full, model],
   )
   const onPage = (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge)
   const requested = visiblePosition(cursor, size, page, detail)
@@ -121,23 +124,40 @@ function Scene({ ctx }) {
     () => preview && { id: 'preview', point: locate(preview), shape, entry: lookup(selected) },
     [preview?.x, preview?.y, preview?.scale, locate, shape, lookup, selected],
   )
+  const crowded = community && world.online >= 60
   const decorations = useMemo(
     () => ({
       treeKey: key,
+      crowded,
       topper: shared && !guest ? 'community' : topper,
       items: ghost ? [...fitted, ghost] : fitted,
       diameter,
       surface,
     }),
-    [key, shared, guest, topper, fitted, ghost, diameter, surface],
+    [key, shared, guest, topper, fitted, ghost, diameter, surface, crowded],
   )
+  const dense = community || fitted.length >= 60
+  // Many copies can share the same immutable artwork. React still mounts
+  // a separate component (and native animation) under each keyed button.
+  const artFor = useMemo(() => {
+    const byEntry = new WeakMap()
+    return (entry, shape) => {
+      let variants = byEntry.get(entry)
+      if (!variants) {
+        variants = new Map()
+        byEntry.set(entry, variants)
+      }
+      if (!variants.has(shape)) variants.set(shape, <Bauble entry={entry} shape={shape} dense={dense} />)
+      return variants.get(shape)
+    }
+  }, [dense])
   const ornaments = useMemo(() => {
     // Keep the entire community collection at one Tab stop. Copy order stays
     // stable when the tree grows or other players send more ornaments.
-    const current = mounted.findIndex(({ item }) => item.id === lastCopy)
+    const current = fitted.findIndex(({ id }) => id === lastCopy)
     function browse(event, index) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-      const count = mounted.length
+      const count = fitted.length
       const next = {
         ArrowLeft: (index + count - 1) % count,
         ArrowRight: (index + 1) % count,
@@ -148,52 +168,51 @@ function Scene({ ctx }) {
       event.preventDefault()
       ref.current.querySelectorAll('button.hanging')[next]?.focus({ preventScroll: true })
     }
-    return mounted.map(({ item: i, point }, index) => {
-      const e = lookup(i)
+    const hint = community
+      ? t(
+          'Стрелки влево и вправо выбирают игрушку. Enter покажет автора.',
+          'Use Left and Right to select an ornament. Press Enter to see who hung it.',
+        )
+      : undefined
+    const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
+    return fitted.map(({ id, shape, point, entry }, index) => {
       const attrs = {
         className: 'hanging',
         style: styleFor(point, diameter),
-        'data-shape': i.shape || 'classic',
-        'data-ornament': i.id,
-        title: e.name,
+        'data-shape': shape,
+        'data-ornament': id,
+        title: entry.name,
         onPointerEnter: (event) => {
           if (event.pointerType === 'mouse') nudge(event.currentTarget, point.x < 0.5 ? -1.35 : 1.35)
         },
       }
-      const bauble = <Bauble entry={e} shape={i.shape} />
+      const bauble = artFor(entry, shape)
       return (own || community) && !selected ? (
         <button
           {...attrs}
-          key={i.id}
+          key={id}
           type="button"
           tabIndex={community && index !== Math.max(current, 0) ? -1 : 0}
           onKeyDown={community ? (event) => browse(event, index) : undefined}
           aria-keyshortcuts={community ? 'ArrowLeft ArrowRight Home End' : undefined}
-          aria-description={
-            community
-              ? t(
-                  'Стрелки влево и вправо выбирают игрушку. Enter покажет автора.',
-                  'Use Left and Right to select an ornament. Press Enter to see who hung it.',
-                )
-              : undefined
-          }
+          aria-description={hint}
           onFocus={(event) => {
-            if (community) rememberCopy(i.id)
+            if (community) rememberCopy(id)
             if (event.currentTarget.matches(':focus-visible')) showSpot.current(point.y, point.x)
           }}
-          onClick={() => openPanel.current(community ? 'ornament' : 'bag', i.id)}
+          onClick={() => openPanel.current(community ? 'ornament' : 'bag', id)}
           aria-haspopup="dialog"
-          aria-label={community ? e.name + ' · ' + t('Кто повесил?', 'Who hung it?') : e.name}
+          aria-label={entry.name + author}
         >
           {bauble}
         </button>
       ) : (
-        <span {...attrs} key={i.id}>
+        <span {...attrs} key={id}>
           {bauble}
         </span>
       )
     })
-  }, [mounted, lookup, diameter, own, community, !!selected, t, lastCopy])
+  }, [fitted, artFor, diameter, own, community, !!selected, t, lastCopy])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -284,7 +303,11 @@ function Scene({ ctx }) {
     const box = ref.current.getBoundingClientRect()
     let nearestItem,
       best = 17
-    for (const { point, item } of mounted) {
+    const buttons = ref.current.querySelectorAll('button.hanging')
+    for (const [index, { point: target, item }] of mounted.entries()) {
+      // The expanded touch area must follow the same toy while a feed
+      // shifts branches. The final hook may still be under a neighbour.
+      const point = hitPosition(buttons[index], target)
       const d = Math.hypot(
         box.left + box.width * point.x - e.clientX,
         box.top + box.height * point.y - e.clientY,
@@ -581,7 +604,8 @@ export default React.memo(
       (a.world.items === b.world.items &&
         a.world.height === b.world.height &&
         a.world.contribution === b.world.contribution &&
-        a.world.topper === b.world.topper)) &&
+        a.world.topper === b.world.topper &&
+        a.world.online >= 60 === b.world.online >= 60)) &&
     a.guest === b.guest &&
     a.selected === b.selected &&
     a.day === b.day &&

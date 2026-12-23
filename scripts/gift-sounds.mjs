@@ -1,9 +1,10 @@
 // Exercise a real Web Audio decoder on an isolated game, without making noise on the host.
 import { once } from 'node:events'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 
-const browser = await chromium.launch({
+const browser = await launchGraphics({
   args: ['--disable-webgl', '--mute-audio', '--autoplay-policy=user-gesture-required'],
 })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })

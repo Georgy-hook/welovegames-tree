@@ -7,6 +7,13 @@
 .present-shadows {
   z-index: -1;
 }
+/* On a short stage the soft outer shadow reaches beyond the snow line.
+   Fade only that layer, leaving the ribbons and the snow rims intact. */
+@container (height < 520px) {
+  .present-shadows {
+    mask-image: linear-gradient(black 98%, transparent);
+  }
+}
 .present-shadows .snow-contact::before {
   filter: brightness(0.16) saturate(1.8) blur(2px);
   opacity: 0.53;
@@ -34,7 +41,15 @@
 .fir-portrait .winter-fir {
   isolation: isolate;
 }
-.winter-fir:not([data-presents]) ~ :is(.present-powder, .present-shadows, .present-target) {
+.winter-fir:is([data-waiting], :not([data-presents]))
+  ~ :is(.present-powder, .present-shadows, .present-target) {
+  visibility: hidden;
+}
+/* A missing box must hide only its own snow, shadow and hit area.
+   The same rule covers the two fallback layers on a working 3D tree. */
+.plant:has(> .winter-fir > [data-support='Cube'] > img:not([data-snow-ready])) [data-support='Cube'],
+.plant:has(> .winter-fir > [data-support='Wide'] > img:not([data-snow-ready])) [data-support='Wide'],
+.plant:has(> .winter-fir > [data-support='Round'] > img:not([data-snow-ready])) [data-support='Round'] {
   visibility: hidden;
 }
 .winter-fir[data-presents='still'] .winter-trunk {
@@ -91,6 +106,11 @@
     left: auto;
     right: 0;
     translate: 0 -50%;
+  }
+  /* The front parcel is almost as wide as the gap between side centres.
+     Its extended target must still leave both neighbours tappable. */
+  .present-target[data-present='1']::before {
+    width: clamp(100%, 26px, 125%);
   }
   .present-target[data-present='2']::before {
     left: 0;
