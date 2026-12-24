@@ -65,7 +65,7 @@ for (const [name, width] of [
   ['blue', 54],
   ['gold', 54],
   ['orb-blue', 24],
-  ['ticket-snow', 39],
+  ...kinds.map((kind) => ['ticket-' + kind, 39]),
   ['label-navy', 58],
   ['label-frost', 58],
 ]) {

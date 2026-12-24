@@ -55,7 +55,9 @@ async function tab(primary = false) {
     // a small, strictly local cache for its lifetime, even across disconnects.
     page.on('request', (request) => {
       const file = new URL(request.url()).pathname
-      if (/^\/(?:art|arcade)\/(?:game\d|arc-lamp|snake-head|fair\/ribbon)\.webp$/.test(file))
+      if (
+        /^\/(?:art|arcade)\/(?:game\d|arc-lamp|snake-head|fair\/(?:ribbon|ticket-\w+))\.webp$/.test(file)
+      )
         downloads.set(file, (downloads.get(file) || 0) + 1)
     })
     await page.route('**/art/game2.webp', (route) => route.abort(), { times: 1 })
@@ -127,9 +129,32 @@ try {
     await get('.wg-lobby').waitFor()
   }
   const covers = get('.wg-poster[data-ready]')
+  const ribbon = '/arcade/fair/ribbon.webp'
+  const guideRibbon = () =>
+    get('.wg-guide-index').evaluate(
+      (index) => getComputedStyle(index.closest('.wg-bar'), '::before').backgroundImage,
+    )
   await expect(covers).toHaveCount(5)
   await expect(get('#modalHeading')).toHaveCSS('background-image', /blob:/)
   await expect(get('[data-kind=snow] .wg-poster')).toHaveCSS('content', /data:image\/webp/)
+  const frames = get('.wg-choice')
+  await expect
+    .poll(() =>
+      frames.evaluateAll(
+        (nodes) =>
+          nodes.filter((el) => getComputedStyle(el).backgroundImage.startsWith('url("blob:')).length,
+      ),
+    )
+    .toBe(6)
+  // Slow connections must see the correct enamel colour immediately.
+  const plates = await frames.evaluateAll((nodes) =>
+    nodes.map((el) => {
+      const css = getComputedStyle(el)
+      return [css.getPropertyValue('--ticket'), css.getPropertyValue('--fair-small-ticket')]
+    }),
+  )
+  for (const index of [0, 1]) assert.equal(new Set(plates.map((pair) => pair[index])).size, 6)
+  const memoryPlate = plates[0][0].trim()
   await tap('.wg-trophies')
   await expect(get('.wg-records img[data-menu-art*="/game"][data-ready]')).toHaveCount(6)
   await back()
@@ -140,13 +165,12 @@ try {
   await expect(get('.wg-guide')).toBeVisible()
   await expect
     .poll(() =>
-      get('.wg-guide-index').evaluate(
-        (index) => getComputedStyle(index.closest('.wg-bar'), '::before').backgroundImage,
-      ),
+      get('.wg-guide').evaluate((el) => getComputedStyle(el).getPropertyValue('--ticket').trim()),
     )
-    .toMatch(/blob:/)
+    .toBe(memoryPlate)
+  await expect.poll(guideRibbon).toMatch(/blob:/)
   await back()
-  assert.equal(downloads.get('/arcade/fair/ribbon.webp'), 1)
+  assert.equal(downloads.get(ribbon), 1)
 
   // Cancel a round while the mandatory background is still arriving.
   const interrupted = Promise.withResolvers()
@@ -231,37 +255,59 @@ try {
   assert.equal(downloads.get('/art/arc-lamp.webp'), 2)
   assert.equal(downloads.get('/arcade/snake-head.webp'), 1)
   await expect(get('#modalHeading')).toHaveCSS('background-image', /blob:/)
-  assert.equal(downloads.get('/arcade/fair/ribbon.webp'), 1)
+  assert.equal(downloads.get(ribbon), 1)
+  assert.equal(downloads.get('/arcade/fair/ticket-memory.webp'), 1)
+  assert.equal(downloads.get('/arcade/fair/ticket-catch.webp'), 1)
   // Reopening the dialog must fetch a new set after clearing the previous one.
   await p.keyboard.press('Escape')
   await expect(get('.wg-lobby')).toHaveCount(0)
+  // HTTP 200 does not guarantee a decodable image. A truncated ribbon must
+  // leave the inline preview intact and be retried within this same dialog.
+  await p.route(
+    host + ribbon,
+    (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: 'RIFF....WEBP' }),
+    { times: 1 },
+  )
   // Keep the last full-size cover pending while the player selects another
-  // game. Its HTTP slot must be free before the board can start. Only that
-  // aborted download should be retried on return.
+  // game. Its HTTP slot must be free before the board can start.
   const held = Promise.withResolvers()
   await p.route(
-    '**/art/game1.webp',
+    /\/(?:art\/game1|arcade\/fair\/ticket-memory)\.webp$/,
     async (route) => {
       await held.promise
       await route.continue().catch(() => {})
     },
-    { times: 1 },
+    { times: 2 },
   )
   await p.evaluate(() => {
     const fetchResource = window.fetch
     window.fetch = (url, init) => {
       if (url === '/art/game1.webp' && !window.coverSignal) window.coverSignal = init.signal
+      if (url === '/arcade/fair/ticket-memory.webp' && !window.ticketSignal)
+        window.ticketSignal = init.signal
       return fetchResource(url, init)
     }
   })
   try {
-    await tap('.shortcut.games')
+    await Promise.all([
+      p.waitForEvent('requestfinished', (request) => request.url() === host + ribbon),
+      tap('.shortcut.games'),
+    ])
     await expect(covers).toHaveCount(5)
     assert.equal(downloads.get('/art/game1.webp'), 2)
     assert.equal(await p.evaluate(() => window.coverSignal.aborted), false)
+    await expect.poll(() => p.evaluate(() => window.ticketSignal?.aborted)).toBe(false)
+    await expect(get('.wg-choice[data-kind=memory]')).toHaveCSS(
+      'background-image',
+      /^none, url\("data:image\/webp/,
+    )
+    await expect(get('.wg-choice[data-kind=catch]')).toHaveCSS('background-image', /blob:/)
+    await expect(get('#modalHeading')).toHaveCSS('background-image', /^url\("data:image\/webp/)
+    assert.equal(downloads.get(ribbon), 2)
     await tap('[data-kind=lights]')
     await get('.wg-lights').waitFor()
     assert.equal(await p.evaluate(() => window.coverSignal.aborted), true)
+    assert.equal(await p.evaluate(() => window.ticketSignal.aborted), true)
   } finally {
     held.resolve()
   }
@@ -272,12 +318,25 @@ try {
   await expect(covers).toHaveCount(6)
   assert.equal(downloads.get('/art/game1.webp'), 3)
   assert.equal(downloads.get('/art/game3.webp'), 2)
+  await expect(get('.wg-choice[data-kind=memory]')).toHaveCSS('background-image', /blob:/)
+  assert.equal(downloads.get('/arcade/fair/ticket-memory.webp'), 3)
+  assert.equal(downloads.get('/arcade/fair/ticket-catch.webp'), 2)
+  await expect(get('#modalHeading')).toHaveCSS('background-image', /blob:/)
+  const restored = await get('#modalHeading').evaluate(async (heading) => {
+    const background = getComputedStyle(heading).backgroundImage
+    const image = new Image()
+    image.src = background.match(/^url\("(blob:[^"]+)"\)$/)[1]
+    await image.decode()
+    return background
+  })
   await tap('.wg-trophies')
   await get('.wg-records').waitFor()
   await p.goBack({ waitUntil: 'commit' })
   await expect(get('.wg-trophies')).toBeFocused()
   await tap('.wg-help')
   await get('.wg-guide').waitFor()
+  await expect.poll(guideRibbon).toBe(restored)
+  assert.equal(downloads.get(ribbon), 3)
   await tap('.modal-games .close')
   await expect(get('.modal-games')).toHaveCount(0)
   // A stale acknowledgement arrives AFTER the other tab's real payment.
@@ -355,7 +414,7 @@ try {
   assert.equal(app.store.me(id).coins, baseline + 90)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed: Back and close, stylesheet and cover retry, shared guide ribbon, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, ranking retry, recovered win without double payment, disconnect and replay',
+    'Passed: Back and close, stylesheet and cover retry, corrupted ribbon recovery and reuse, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, ranking retry, recovered win without double payment, disconnect and replay',
   )
 } finally {
   clearTimeout(timeout)

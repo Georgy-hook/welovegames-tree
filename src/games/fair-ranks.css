@@ -227,24 +227,6 @@
 }
 
 /* Reuse the selected game's lobby artwork in the vacant podium. */
-.wg-ranks[data-kind='memory'] {
-  --prize-ticket: url('/arcade/fair/ticket-memory.webp');
-}
-.wg-ranks[data-kind='snow'] {
-  --prize-ticket: url('/arcade/fair/ticket-snow.webp');
-}
-.wg-ranks[data-kind='snake'] {
-  --prize-ticket: url('/arcade/fair/ticket-snake.webp');
-}
-.wg-ranks[data-kind='match'] {
-  --prize-ticket: url('/arcade/fair/ticket-match.webp');
-}
-.wg-ranks[data-kind='lights'] {
-  --prize-ticket: url('/arcade/fair/ticket-lights.webp');
-}
-.wg-ranks[data-kind='catch'] {
-  --prize-ticket: url('/arcade/fair/ticket-catch.webp');
-}
 .wg-ranks .wg-rank-empty:has(> img) strong {
   color: var(--gold);
   text-wrap: balance;
@@ -258,7 +240,9 @@
     height: clamp(98px, 20vh, 174px);
     max-height: none;
     padding: clamp(19px, 4vh, 35px);
-    background: var(--prize-ticket) center / contain no-repeat;
+    background:
+      var(--ticket) center / contain no-repeat,
+      var(--fair-small-ticket) center / 95% 94% no-repeat;
     margin-bottom: 6px;
   }
 }

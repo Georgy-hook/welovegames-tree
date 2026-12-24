@@ -562,7 +562,7 @@ export default function Games({
   }
   const board = { g, move, t, pad, left: g?.finishing ? left + g.coins : left, inputRef }
   return (
-    <MenuGallery images={gallery} lobby={!g} panel={panel}>
+    <MenuGallery images={gallery} browsing={!g || !!(g.guide || g.records || g.ranks)} panel={panel}>
       <section
         ref={panel}
         className={

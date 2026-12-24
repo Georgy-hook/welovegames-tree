@@ -439,11 +439,15 @@ async function play(kind) {
     .poll(() =>
       page.evaluate(() => {
         const menu = new Set([...document.querySelectorAll('[data-menu-art]')].map((img) => img.src))
-        // The reused dialog heading is a CSS background. Only the exact
-        // live URL on this heading may outlive a round along with menu art.
-        const heading = document.querySelector('.modal-games #modalHeading')
-        const ribbon = getComputedStyle(heading).backgroundImage.match(/^url\("(blob:[^"]+)"\)$/)
-        if (ribbon) menu.add(ribbon[1])
+        // Keep only the exact live CSS backgrounds of the ribbon and six
+        // tickets. Round sprites must be released even when art is cached.
+        const surfaces = document.querySelectorAll(
+          '.modal-games #modalHeading, .modal-games .wg-lobby .wg-choice',
+        )
+        for (const surface of surfaces) {
+          const live = getComputedStyle(surface).backgroundImage.match(/^url\("(blob:[^"]+)"\)(?:,|$)/)
+          if (live) menu.add(live[1])
+        }
         return [...window.roundURLs].filter((src) => !menu.has(src)).length
       }),
     )
@@ -484,6 +488,10 @@ try {
   await expect(get('.wg-trophies')).toBeFocused()
   const cues = await page.evaluate(() => window.cues)
   assert(cues > 0)
+  // Verify a complete six-game session before reload can discard URLs for us.
+  await press('Escape')
+  await expect(get('.modal-games')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.roundURLs.size)).toBe(0)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await openArcade()
   await expect(get('.wg-won')).toHaveCount(count)

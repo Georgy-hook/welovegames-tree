@@ -1,31 +1,37 @@
 /* Each game keeps its enamel colour when the player opens the rule book. */
-:is(.wg-guide, .wg-choice)[data-kind='memory'] {
-  --ticket: url('/arcade/fair/ticket-memory.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='memory'] {
+  --ticket: var(--wg-ticket-memory, none);
+  --fair-small-ticket: url('./previews/fair-ticket-memory.webp?inline');
   --ticket-ink: #e7d6ff;
   --ticket-move: fair-turn;
 }
-:is(.wg-guide, .wg-choice)[data-kind='snow'] {
-  --ticket: url('/arcade/fair/ticket-snow.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='snow'] {
+  --ticket: var(--wg-ticket-snow, none);
+  --fair-small-ticket: url('./previews/fair-ticket-snow.webp?inline');
   --ticket-ink: #cceeff;
   --ticket-move: fair-throw;
 }
-:is(.wg-guide, .wg-choice)[data-kind='snake'] {
-  --ticket: url('/arcade/fair/ticket-snake.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='snake'] {
+  --ticket: var(--wg-ticket-snake, none);
+  --fair-small-ticket: url('./previews/fair-ticket-snake.webp?inline');
   --ticket-ink: #a4ffcf;
   --ticket-move: fair-slither;
 }
-:is(.wg-guide, .wg-choice)[data-kind='match'] {
-  --ticket: url('/arcade/fair/ticket-match.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='match'] {
+  --ticket: var(--wg-ticket-match, none);
+  --fair-small-ticket: url('./previews/fair-ticket-match.webp?inline');
   --ticket-ink: #dddeff;
   --ticket-move: fair-drop;
 }
-:is(.wg-guide, .wg-choice)[data-kind='lights'] {
-  --ticket: url('/arcade/fair/ticket-lights.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='lights'] {
+  --ticket: var(--wg-ticket-lights, none);
+  --fair-small-ticket: url('./previews/fair-ticket-lights.webp?inline');
   --ticket-ink: #bbfff4;
   --ticket-move: fair-light;
 }
-:is(.wg-guide, .wg-choice)[data-kind='catch'] {
-  --ticket: url('/arcade/fair/ticket-catch.webp');
+:is(.wg-guide, .wg-choice, .wg-ranks)[data-kind='catch'] {
+  --ticket: var(--wg-ticket-catch, none);
+  --fair-small-ticket: url('./previews/fair-ticket-catch.webp?inline');
   --ticket-ink: #ffe1d6;
   --ticket-move: fair-catch;
 }

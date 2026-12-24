@@ -1,7 +1,6 @@
 /* One set of illustrations for menu, boards, collections and results.
    The native controls keep keyboard focus, hit areas and translated labels. */
 .game .modal-games {
-  --fair-small-ticket: url('./previews/fair-ticket-snow.webp?inline');
   --fair-small-plate: url('./previews/fair-blue.webp?inline');
   --fair-small-orb: url('./previews/fair-orb-blue.webp?inline');
   --fair-small-gold: url('./previews/fair-gold.webp?inline');
