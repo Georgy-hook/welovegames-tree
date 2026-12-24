@@ -1,6 +1,7 @@
 import { plantedBounds } from './bounds.js'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
+import { playFx } from '../music/effects.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
 import { fallbackYaw, packages, pitch, presentLayout } from './presentLayout.js'
 import { createRock } from './presentMotion.js'
@@ -115,17 +116,31 @@ function rockStill(button, image, { shape }, direction) {
   }
 }
 
-export function Presents({ seed, locked, t, reveal }) {
+export function Presents({ seed, locked, t, reveal, reduced }) {
   const row = useMemo(() => presentLayout(seed), [seed])
-  const labels = [
-    t('Качнуть подарок слева', 'Rock the gift on the left'),
-    t('Качнуть подарок в центре', 'Rock the gift in the middle'),
-    t('Качнуть подарок справа', 'Rock the gift on the right'),
-  ]
+  const labels = reduced
+    ? [
+        t('Постучать по подарку слева', 'Tap the gift on the left'),
+        t('Постучать по подарку в центре', 'Tap the gift in the middle'),
+        t('Постучать по подарку справа', 'Tap the gift on the right'),
+      ]
+    : [
+        t('Качнуть подарок слева', 'Rock the gift on the left'),
+        t('Качнуть подарок в центре', 'Rock the gift in the middle'),
+        t('Качнуть подарок справа', 'Rock the gift on the right'),
+      ]
   function tap(event, index) {
     const button = event.currentTarget
     const plant = button.closest('.plant')
-    if (!motionAllowed() || locked || plant.hasAttribute('data-panning')) return
+    if (locked || plant.hasAttribute('data-panning')) return
+    const { shape, x } = row[index]
+    playFx('bounce', {
+      scope: 'tree',
+      volume: 0.8,
+      pan: x / 26,
+      rate: shape === 'Wide' ? 0.9 : shape === 'Round' ? 1.1 : 1,
+    })
+    if (!motionAllowed()) return
     const rect = button.getBoundingClientRect()
     const direction = event.detail
       ? event.clientX >= rect.left + rect.width / 2

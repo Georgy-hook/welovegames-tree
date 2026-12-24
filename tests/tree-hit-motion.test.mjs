@@ -1,10 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hitPosition, resetHitPose, syncHitPose } from '../src/tree/hitPose.js'
+import { hitPosition, hitsNeedles, resetHitPose, syncHitPose } from '../src/tree/hitPose.js'
 import { followMount } from '../src/tree/mounts.js'
 import { canHoldGrowth, growthDelay } from '../src/tree/sharedGrowth.js'
-import { wavePeriod } from '../src/tree/growth.js'
+import { growth, projectBranch, wavePeriod } from '../src/tree/growth.js'
 import { nudge } from '../src/tree/sway.js'
+
+test('a tap can bridge a small gap in a spray but the depth map rules out empty sky', () => {
+  const map = { width: 400, height: 500, pixels: new Uint8Array(400 * 500 * 4) }
+  map.pixels[4 * (250 * 400 + 200) + 3] = 90
+  assert.equal(hitsNeedles(map, null, 0.5, 0.5), true)
+  assert.equal(hitsNeedles(map, null, 0.507, 0.5), true)
+  assert.equal(hitsNeedles(map, null, 0.5, 0.6), false)
+  assert.equal(hitsNeedles(map, null, NaN, 0.5), false)
+})
+
+test('worker and fallback taps follow boughs of the current tree without a depth readback', () => {
+  for (const species of ['pine', 'spruce', 'fir']) {
+    const model = growth({ seed: 53, height: 1760, species })
+    for (const surface of [null, { layout: {} }]) {
+      for (const branch of model.branches) {
+        const { x, y } = projectBranch(branch, 0.74)
+        assert.ok(hitsNeedles(surface, model, x, y))
+      }
+      assert.equal(hitsNeedles(surface, model, 0.04, 0.2), false)
+    }
+  }
+})
 
 test('the 150 live tap areas follow the actual mount, through reversals and camera changes', () => {
   const close = (x, y) => assert(Math.abs(x - y) < 1e-8)

@@ -7,12 +7,12 @@ export function GiftSoundButton({ t, enabled, toggle }) {
     <button
       type="button"
       className="gift-sound"
-      aria-label={t('Звуки подарков и лотереи', 'Gift and lottery sounds')}
+      aria-label={t('Звуковые эффекты', 'Sound effects')}
       aria-pressed={enabled}
       title={
         enabled
-          ? t('Выключить звуки подарков и лотереи', 'Mute gift and lottery sounds')
-          : t('Включить звуки подарков и лотереи', 'Unmute gift and lottery sounds')
+          ? t('Выключить все эффекты', 'Mute all effects')
+          : t('Включить все эффекты', 'Enable all effects')
       }
       onClick={toggle}
     >

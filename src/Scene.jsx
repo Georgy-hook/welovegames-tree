@@ -13,7 +13,7 @@ import { Topper, useCanopy, useSurface } from './tree/Canopy'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
-import { useTreeMotion, catchOrnament } from './tree/ornament-motion'
+import { useTreeMotion, catchOrnament, tapOrnament, tapBough } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
 import { Bauble } from './tree/Bauble'
 import { motif } from './tree/mounts'
@@ -293,7 +293,10 @@ function Scene({ ctx }) {
               showSpot.current(p.y, p.x)
             }
           }}
-          onClick={() => openPanel.current(community ? 'ornament' : 'bag', id)}
+          onClick={(event) => {
+            tapOrnament(event.currentTarget, point)
+            openPanel.current(community ? 'ornament' : 'bag', id)
+          }}
           aria-haspopup="dialog"
           aria-label={entry.name + author}
         >
@@ -392,11 +395,24 @@ function Scene({ ctx }) {
   }
   // Expand small targets into empty space, never over a neighbouring toy.
   function pickNearby(e) {
-    if ((!own && !community) || selected || e.target.closest('button')) return
-    const box = ref.current.getBoundingClientRect()
-    const buttons = ref.current.querySelectorAll('button.hanging')
-    const id = nearbyOrnament(buttons, targets, box, e.clientX, e.clientY)
-    if (id != null) open(community ? 'ornament' : 'bag', id)
+    const root = e.currentTarget
+    if (selected || !e.detail || e.target !== root || root.hasAttribute('data-panning')) return
+    if (root.querySelector('.winter-fir[data-waiting]')) return
+    const box = root.getBoundingClientRect()
+    if (!box.width || !box.height) return
+    const toys = root.querySelectorAll('.hanging[data-ornament]')
+    // Guest ornaments are passive spans even in close-up.
+    const radius = guest ? Math.max(17, box.width * diameter * 0.005) : 17
+    const id = nearbyOrnament(toys, targets, box, e.clientX, e.clientY, radius)
+    if (id != null) {
+      const index = targets.findIndex((target) => target.id === id)
+      tapOrnament(toys[index], targets[index].point)
+      if (own || community) open(community ? 'ornament' : 'bag', id)
+      return
+    }
+    const x = (e.clientX - box.left) / box.width
+    const y = (e.clientY - box.top) / box.height
+    tapBough(root, surface, model, x, y)
   }
   function highlight() {
     const spot = alternative(requested, onPage)
@@ -489,12 +505,19 @@ function Scene({ ctx }) {
               shared={shared && !guest}
               value={topper}
               anchor={star}
+              interactive={!selected}
               t={t}
               expanded={choosing}
               reveal={() => reveal(0)}
               toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
             />
-            <Presents seed={seed} t={t} locked={!!selected || choosing} reveal={reveal} />
+            <Presents
+              seed={seed}
+              t={t}
+              locked={!!selected || choosing}
+              reveal={reveal}
+              reduced={ctx.reduced}
+            />
             {ornaments}
           </React.Fragment>
           {preview && (
@@ -690,6 +713,7 @@ export default React.memo(
         a.world.online >= 60 === b.world.online >= 60)) &&
     a.guest === b.guest &&
     a.selected === b.selected &&
+    a.reduced === b.reduced &&
     a.day === b.day &&
     a.snow === b.snow &&
     a.feedback === b.feedback &&

@@ -48,6 +48,7 @@ async function tab(mobile, session = token, simulateTime = false) {
     window.cues = []
     const { start } = AudioBufferSourceNode.prototype
     AudioBufferSourceNode.prototype.start = function (when, offset) {
+      if (this.buffer.numberOfChannels === 1) return start.apply(this, arguments)
       const cue = { when, offset, loop: this.loop, ended: false }
       this.addEventListener('ended', () => (cue.ended = true))
       window.cues.push(cue)

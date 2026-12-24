@@ -1,4 +1,6 @@
 import { plantedBounds } from '../tree/bounds.js'
+import { playFx } from '../music/effects.js'
+import { sceneFeedback } from './feedback.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
@@ -10,7 +12,6 @@ import { playSky, sky } from './sky.js'
 import { playVisitors, visitors } from './visitors.js'
 import { cloudSheet } from './cloudFlight.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
-import { treeCue } from './treeEffects.js'
 import { clamp, ease } from './math.js'
 import { clearing, dockEntrance } from './clearing.js'
 import { visitorStop } from './visitorStop.js'
@@ -304,11 +305,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
   const pieces = new Map()
   const supports = new Map()
   const liveModel = { el: canvas }
-  const tracks = snowTracks()
 
   let serial = 0,
     order = 0,
-    fired = false,
     front = false
   const stage = {
     ...scene,
@@ -318,11 +317,14 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
     sprite,
     prop,
     model,
-    cue,
     signal,
     ground,
     foreground,
   }
+  const feedback = sceneFeedback(stage, playFx)
+  const tracks = snowTracks(feedback.impact)
+  stage.sound = feedback.once
+  stage.cue = feedback.cue
   function foreground(on) {
     // Only the kitten touching an exposed bauble can step in front.
     const next = on && scene.toy === true
@@ -567,11 +569,6 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
     move(liveModel, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
     return anchor
   }
-  function cue(type, at) {
-    if (fired || stage.p < at) return
-    fired = true
-    treeCue(game, type, side, signal, scene.id)
-  }
   function snow(key, texture, x, y, width, opacity, facing) {
     const hollow = texture === 'hollow'
     let patch = pieces.get(key)
@@ -607,6 +604,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
     for (const piece of pieces.values()) {
       if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
     }
+    feedback.commit(stage.size > 0 && layer.isConnected && !document.hidden)
   }
   resize()
   const observer = new ResizeObserver(resize)

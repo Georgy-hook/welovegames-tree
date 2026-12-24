@@ -50,6 +50,7 @@ try {
     const { start, stop } = AudioBufferSourceNode.prototype
     const records = new WeakMap()
     AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      if (this.buffer.numberOfChannels === 1) return start.apply(this, arguments)
       const samples = this.buffer.getChannelData(0)
       const rate = this.buffer.sampleRate
       let peak = 0
@@ -117,7 +118,7 @@ try {
 
   await page.goto(url)
   await market.tap()
-  await expect(sound).toHaveAccessibleName('Звуки подарков и лотереи')
+  await expect(sound).toHaveAccessibleName('Звуковые эффекты')
   expect(downloads).toBe(0)
   await sound.tap()
   await page.reload()

@@ -84,7 +84,12 @@ try {
   }
   await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
   await expect(presents).toHaveCount(3)
-  await expect(presents.first()).toBeHidden()
+  // With reduced motion a parcel can still be tapped, including by keyboard.
+  await expect(presents.first()).toHaveAccessibleName('Постучать по подарку слева')
+  await presents.first().focus()
+  await expect(presents.first()).toBeFocused()
+  await press('Enter')
+  await expect(view.locator('[data-rocking]')).toHaveCount(0)
   await expect(cap).toHaveAttribute('data-solid', 'gold')
   await expect(cap.locator('.topper-art')).toBeHidden()
   await expect(cap).toHaveAttribute('aria-expanded', 'false')

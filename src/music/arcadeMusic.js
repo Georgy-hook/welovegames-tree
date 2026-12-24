@@ -1,4 +1,5 @@
 import { prefs } from '../prefs.js'
+import { mixMusic } from './mix.js'
 
 export const arcadeTracks = ['memory', 'snow', 'snake', 'match', 'lights', 'catch']
 const preference = 'arcade-music'
@@ -16,7 +17,7 @@ export function createArcadeMusic({
 } = {}) {
   let enabled = storage.getItem(preference) === 'on'
   let status = enabled ? 'ready' : 'off'
-  let kind, name, audio, timer
+  let kind, name, audio, timer, unmix
   let reserved = false
   let resumeOnShow = false
   let attempt = 0
@@ -36,6 +37,7 @@ export function createArcadeMusic({
     invalidate()
     resumeOnShow = false
     if (!audio) return
+    unmix?.()
     const old = audio
     audio = null
     if (old.readyState >= 1 && Number.isFinite(old.currentTime)) positions.set(kind, old.currentTime)
@@ -60,7 +62,7 @@ export function createArcadeMusic({
     const player = (audio = createAudio())
     player.loop = true
     player.preload = 'none'
-    player.volume = 0.38
+    unmix = mixMusic(player, 0.9)
     player.onloadedmetadata = () => {
       const at = positions.get(kind)
       if (audio !== player || !at || at >= player.duration) return

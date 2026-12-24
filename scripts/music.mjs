@@ -136,9 +136,9 @@ async function check(origin, phone) {
       await expect(toggle).toHaveAccessibleDescription(title)
       await expect(plaque).toHaveText(title)
     }
-    const { bars, beats, bpm } = playlist.get(path)
+    const { seconds } = playlist.get(path)
     const duration = await page.evaluate(() => track.duration)
-    expect(Math.abs(duration - (60 * bars * beats) / bpm), path).toBeLessThan(0.1)
+    expect(Math.abs(duration - seconds), path).toBeLessThan(0.1)
     if (await page.evaluate(() => 'mediaSession' in navigator && 'MediaMetadata' in window)) {
       await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(title)
     }

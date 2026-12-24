@@ -7,16 +7,6 @@ import { seatOnNeedles, leader } from './support.js'
 import { receiveGlass, recordGlass } from './glassLayer.js'
 import { serveTreeImages, startTreeImages } from './treeImages.js'
 
-export function treeTap(event, plant, canvas) {
-  if (event.target !== plant || !event.detail || plant.hasAttribute('data-panning')) return
-  const box = canvas.getBoundingClientRect()
-  if (!box.width || !box.height) return
-  return {
-    x: ((event.clientX - box.left) / box.width - 0.5) * 80,
-    y: ((box.bottom - event.clientY) / box.height) * 100,
-  }
-}
-
 export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   const root = canvas.closest('.plant')
   const glass = receiveGlass(root)
@@ -166,14 +156,6 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   )
   worker.addEventListener('error', fallback, listen)
   worker.addEventListener('messageerror', fallback, listen)
-  root.addEventListener(
-    'click',
-    (event) => {
-      const point = treeTap(event, root, canvas)
-      if (point) send({ type: 'tap', point })
-    },
-    listen,
-  )
   root.addEventListener(
     'fir-present',
     (event) => {
@@ -393,9 +375,6 @@ export function runFirWorker(createView, scope = self) {
                 ? previous
                 : (surface ?? previous ?? null),
         })
-        break
-      case 'tap':
-        view.tap(data.point)
         break
       case 'gift':
         view.gift(data)

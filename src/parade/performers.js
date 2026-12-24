@@ -130,6 +130,7 @@ export function juggle(s, toys) {
   toys.forEach((art, i) => {
     const time = toss - i / 3
     if (time <= 0 || time >= 2) return
+    if (time >= 0.93) s.sound?.('glass', bx, 0.55, 0.97 + i * 0.06, i)
     const flight = cycle(time)
     const air = beat(flight, 0.045, 0.93)
     const up = arc(air)
@@ -193,7 +194,8 @@ export function mail(s) {
     ease(p / 0.065),
     lane,
   )
-  s.cue('wave', release)
+  if (p >= reach) s.sound?.('rustle', lx, 0.66)
+  s.cue('wave', release, 'whoosh', lx)
 }
 
 export function tower(s) {
@@ -217,6 +219,7 @@ export function tower(s) {
     const key = 'parcel' + i
     const d = size * (0.46 - i * 0.04)
     const at = landings[i]
+    if (p >= at) s.sound?.(i ? 'bounce' : 'land', stack, 0.71 - i * 0.08, 0.92 + i * 0.11, i)
     const drop = beat(p, at - 0.18, at)
     // Each bounce ends before the next impact or the start of the roll.
     const settle = beat(p, at, at + 0.044)
@@ -330,6 +333,7 @@ export function bells(s) {
       // the skater dips its head to read the next turn.
       const ground = floor - (front ? 0 : 0.21 * size)
       const key = 'bell' + i
+      if (dx >= 0) s.sound?.('bell', at, 0.64, front ? 1 : 1.08, key)
       const angle = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
       // The bell rolls along its curved lip while the clapper stays above it.
       const tilt = Math.sin((angle * turn) / 360)
@@ -429,7 +433,7 @@ export function race(s) {
     strokeWeight: (1 - spot) * (1 - lookBack),
     frame: lookBack > 0 ? behind : pass > 0.08 && pass < 0.6 ? 1 : undefined,
   })
-  if (p >= at) s.cue('frost', 0)
+  if (p >= at) s.cue('frost', 0, 'whoosh', runner)
 }
 
 export function avalanche(s) {
@@ -468,5 +472,5 @@ export function avalanche(s) {
     strokeWeight,
   })
   packedSnow(s, 'drift', bx, d, 360 * turns)
-  if (p >= at) s.cue('frost', 0)
+  if (p >= at) s.cue('frost', 0, 'snowball', bx)
 }

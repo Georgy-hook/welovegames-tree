@@ -4,6 +4,7 @@ import { attach, leader, seatOnNeedles } from './support'
 import { sameTree } from './growth'
 import { seatY, topperHeight } from './mounts'
 import { backupImage } from './ornamentPictures'
+import { tapTopper } from './ornament-motion'
 import './canopy.css'
 
 export function useSurface(model) {
@@ -34,34 +35,39 @@ export function useCanopy(surface, positions, diameter) {
   return { mounted, locate }
 }
 
-export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expanded }) {
+export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expanded, interactive }) {
   const base = useMemo(() => leader(surface), [surface])
   const name = shared ? 'community' : value
   const height = Math.min(base.y - 0.002, topperHeight(name) / 100)
   const solidHeight = topperHeight(name)
   const size = height * 125
-  const Root = toggle ? 'button' : 'span'
-  const label = shared
-    ? t('Звезда WELOVEGAMES', 'WELOVEGAMES star')
-    : t('Сменить верхушку', 'Change topper')
-  const interactive = toggle
+  const Root = interactive ? 'button' : 'span'
+  const label = toggle
+    ? t('Сменить верхушку', 'Change topper')
+    : shared
+      ? t('Коснуться звезды WELOVEGAMES', 'Tap the WELOVEGAMES star')
+      : t('Коснуться верхушки', 'Tap the topper')
+  const controls = interactive
     ? {
         ref: anchor,
         type: 'button',
-        'aria-haspopup': 'dialog',
-        'aria-expanded': expanded,
+        'aria-haspopup': toggle ? 'dialog' : undefined,
+        'aria-expanded': toggle ? expanded : undefined,
         'aria-controls': expanded ? 'topper-picker' : undefined,
         'aria-label': label,
         title: label,
         onFocus: (e) => {
           if (e.currentTarget.matches(':focus-visible')) reveal()
         },
-        onClick: toggle,
+        onClick: (event) => {
+          tapTopper(event.currentTarget)
+          toggle?.()
+        },
       }
     : {}
   return (
     <Root
-      {...interactive}
+      {...controls}
       className={'winter-star' + (toggle ? ' replace-star' : '')}
       data-top={name}
       style={{
@@ -76,7 +82,7 @@ export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expa
     >
       <img
         className="topper-art"
-        alt={shared ? label : ''}
+        alt=""
         key={name}
         draggable={false}
         {...(shared && backupImage(art('top-community')))}

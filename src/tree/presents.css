@@ -98,7 +98,7 @@
   padding: 0;
   pointer-events: auto;
 }
-.game .plant .present-target:focus-visible {
+.game .plant .present-target:is(:focus-visible, :active) {
   outline: 2px solid #fff4bd;
   outline-offset: 0;
   box-shadow: 0 0 7px #ffae00;
@@ -128,13 +128,5 @@
   .present-target[data-present='2']::before {
     left: 0;
     translate: 0 -50%;
-  }
-}
-:root[data-motion='off'] .present-target {
-  visibility: hidden;
-}
-@media (prefers-reduced-motion: reduce) {
-  .present-target {
-    visibility: hidden;
   }
 }

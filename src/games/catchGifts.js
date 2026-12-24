@@ -1,4 +1,16 @@
 import { arcade } from '../../shared/arcade.mjs'
+import { catchWindow } from '../../shared/catch.mjs'
+
+// The gift touches the rim one catch window before the flight ends. A
+// restored tab can mount rows that have already crossed it. Skip those.
+export function scheduleLanding(contact, land, now = () => performance.now()) {
+  const wait = contact - now()
+  if (wait <= 0) return
+  const timer = setTimeout(() => {
+    if (!globalThis.document?.hidden && now() < contact + catchWindow) land()
+  }, Math.ceil(wait))
+  return () => clearTimeout(timer)
+}
 
 // A miss consumes a gift. A shield consumes a wave but never a gift.
 // Count only earlier gifts in the moving three-row preview.

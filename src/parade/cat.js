@@ -199,6 +199,7 @@ function gallop(s, x, mark, goal, facing = 1, stride = 268) {
 function pivot(s, x, progress) {
   const i = Math.min(4, Math.floor(clamp(progress) * 5))
   const pose = [36, 37, 38, 37, 54][i]
+  if (pose === 38) s.sound?.('meow', x, 0.85, s.id === 'cat-ambush' ? 1.05 : 1)
   kitten(s, x, pose, 0, i < 3 ? 1 : -1, 0, x)
 }
 
@@ -298,10 +299,13 @@ function aim(s) {
   return s.hit
 }
 
+const firstBounce = 0.45
 function rebound(t) {
   // A low skim across packed snow. The paw sends the ball forwards,
   // and each subsequent hop loses both height and air time.
-  return 0.24 * arc(t / 0.45) + 0.095 * arc((t - 0.45) / 0.29) + 0.035 * arc((t - 0.74) / 0.18)
+  return (
+    0.24 * arc(t / firstBounce) + 0.095 * arc((t - firstBounce) / 0.29) + 0.035 * arc((t - 0.74) / 0.18)
+  )
 }
 
 function swat(stage) {
@@ -324,6 +328,7 @@ function swat(stage) {
     // to the apex just because this is the first sample after contact.
     if (!s.struck && p >= 0.52) {
       stage.struck = true
+      s.sound?.('glass', goal.x)
       touchToy(s.target, s.side, s.signal)
       s.layer.dataset.touched = 'true'
     }
@@ -335,8 +340,11 @@ function swat(stage) {
       distance *
       ((1 - clamp((p - pawEntrance) / 0.398)) ** 1.55 + 1 - (1 - clamp((p - 0.52) / 0.46)) ** 1.4)
     const lane = mix(land, strike + travel, ease(travel / size))
-    goal = bauble(s, strike + travel, size * rebound((p - 0.52) / 0.18), travel, lane)
-    s.cue('wave', 0.52)
+    const hop = (p - 0.52) / 0.18
+    goal = bauble(s, strike + travel, size * rebound(hop), travel, lane)
+    if (p < 0.46 && goal.x < s.w - size * 0.2) s.sound?.('roll', goal.x, 0.7)
+    s.cue('wave', 0.52, 'glass', goal.x)
+    if (!s.struck && hop >= firstBounce) s.sound?.('bounce', goal.x, 0.5, 1.11)
   }
 
   if (p < 0.29) return enter(s, rest, (p - pawEntrance) / 0.228, goal)
@@ -405,7 +413,8 @@ function chase(s) {
   const x = mix(from, to, pace)
   const gap = leg < 0 ? 0.5 * (1 - t * t) : leg === 0 ? 0.55 * arc(t) : 0.74 * (1 - (1 - t) ** 2)
   const ball = x + size * (0.49 + gap)
-  const hop = leg < 0 ? 0 : rebound((p - (leg ? 0.76 : 0.24)) / 0.22)
+  const after = (p - (leg ? 0.76 : 0.24)) / 0.22
+  const hop = leg < 0 ? 0 : rebound(after)
   const distance = (320 * (end - start)) / size
   const stride = distance / Math.max(1, Math.min(10, Math.round(distance / 268)))
   const toLand = 0.07
@@ -414,6 +423,10 @@ function chase(s) {
   // a bend can climb the bank before the kitten has even touched it.
   const lane = mix(x + size * ((52 - 128 * toLand) / 320), ball, ease(gap / 0.42))
   const goal = bauble(s, ball, size * hop, ball, lane)
+  if (leg < 0 && ball > size * 0.3) s.sound?.('roll', ball, 0.74, 1.08)
+  if (p >= tap) s.sound?.('glass', ball, 0.78, leg ? 1.08 : 1, tap)
+  if (leg === 0 && after >= 0.92 && ball > w / 2 + s.treeWidth * 0.26)
+    s.sound?.('roll', ball, 0.62, 1.12, 'far')
   const untilTap = tap - p
   goal.reaching = untilTap < 0.028 && untilTap >= -0.006
   gallop(s, x, mark, goal, 1, stride)
@@ -478,7 +491,7 @@ function ambush(stage) {
   } else {
     leave(s, land, (p - 0.745) / 0.255)
   }
-  s.cue('frost', 0.57)
+  s.cue('frost', 0.57, 'snowball', bx)
 }
 
 export function playCat(s) {

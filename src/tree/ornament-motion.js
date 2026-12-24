@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { motionAllowed } from '../motion'
+import { playFx } from '../music/effects.js'
 import { nudge } from './sway'
 import { wavePeriod } from './growth.js'
+import { hitPosition, hitsNeedles } from './hitPose.js'
 import './ornament-motion.css'
 
 // The light travels along the projected tree, so changing species, zoom or
@@ -15,8 +17,7 @@ function play(node, frames, duration, delay = 0) {
   return motion
 }
 
-function cascade(root, travel, origin) {
-  if (!motionAllowed()) return
+function pulseLights(root, travel, origin, radius = Infinity) {
   const bulbs = root.querySelectorAll('.winter-bulb:not([data-covered])')
   // Sample the garland in branch order, keeping the animation budget fixed.
   const stride = Math.max(1, Math.ceil(bulbs.length / 30))
@@ -27,6 +28,7 @@ function cascade(root, travel, origin) {
     const distance = origin
       ? Math.hypot((x - origin.x) * 0.8, y - origin.y)
       : Math.max(0, (0.9 - y) / 0.8)
+    if (distance > radius) continue
     play(
       bulb,
       [{ scale: 1 }, { scale: 2.15, offset: 0.32 }, { scale: 0.86, offset: 0.76 }, { scale: 1 }],
@@ -34,6 +36,11 @@ function cascade(root, travel, origin) {
       distance * travel,
     )
   }
+}
+
+function cascade(root, travel, origin) {
+  if (!motionAllowed()) return
+  pulseLights(root, travel, origin)
   play(
     root.querySelector('.winter-star .topper-art') ?? root.querySelector('.winter-star'),
     [
@@ -48,9 +55,49 @@ function cascade(root, travel, origin) {
   )
 }
 
+// Route taps only after the camera and expanded ornament targets have
+// had their say. The local canvas and the worker receive the same point.
+const nextRustle = new WeakMap()
+export function tapBough(root, surface, model, x, y) {
+  const now = performance.now()
+  if (nextRustle.get(model) > now || !hitsNeedles(surface, model, x, y)) return
+  nextRustle.set(model, now + 110)
+  playFx('rustle', { scope: 'tree', volume: 0.8, pan: x - 0.5, rate: 1.09 - 0.18 * y })
+  if (!motionAllowed()) return
+  root.dispatchEvent(
+    new CustomEvent('fir-cue', {
+      detail: { kind: 'rustle', x, y, power: 0.7, color: 0x9feaff },
+    }),
+  )
+  pulseLights(root, 650, { x, y }, 0.16)
+}
+
+export function tapTopper(node) {
+  playFx('bell', { scope: 'tree', volume: 0.8 })
+  if (!motionAllowed()) return
+  const root = node.closest('.plant')
+  const x = 0.5
+  const y = 0.12
+  root.dispatchEvent(
+    new CustomEvent('fir-cue', {
+      detail: { kind: 'shine', x, y, power: 0.84, color: 0xffe6a8 },
+    }),
+  )
+  cascade(root, 540, { x, y })
+}
+
+export function tapOrnament(node, point) {
+  const { x } = hitPosition(node, point)
+  const shape = node.dataset.shape
+  const rate = shape === 'drop' ? 0.92 : shape === 'star' ? 1.08 : 1
+  playFx('glass', { scope: 'tree', volume: 0.8, pan: x - 0.5, rate })
+  nudge(node, x < 0.5 ? -1.35 : 1.35)
+}
+
 // Only move artwork. The focus ring, hit area and saved point stay fixed.
 // Rotation is owned by the shape-dependent pendulum in sway.js.
 export function catchOrnament(node, point) {
+  playFx('hang', { scope: 'tree', pan: point.x - 0.5 })
   if (!motionAllowed()) return
   play(
     node.querySelector('.bauble'),

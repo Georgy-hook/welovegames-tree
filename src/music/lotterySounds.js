@@ -1,3 +1,5 @@
+import { effectsBus, makeRoom } from './mix.js'
+import { playFx } from './effects.js'
 import { openChimes as open } from './rewardAudio.js'
 
 // See scripts/ticket_audio.py. The foil has a 100 ms guard on each side,
@@ -7,12 +9,14 @@ const lift = 0.72 // The prize starts to rise after the ticket folds away.
 
 export function createLotterySounds() {
   let enabled = false
-  let session, idle, friction
+  let session, idle, friction, rewardTimer, reward
   let lastStroke = 0,
     nextNote = 0
 
   function stop() {
     clearTimeout(idle)
+    clearTimeout(rewardTimer)
+    reward?.abort()
     const audio = session
     if (!audio) return
     session = friction = null
@@ -48,7 +52,7 @@ export function createLotterySounds() {
         audio.voices = new Set()
         audio.bus = audio.context.createGain()
         audio.bus.gain.value = 0.72
-        audio.bus.connect(audio.context.destination)
+        audio.bus.connect(effectsBus(audio.context))
       })
       .catch(() => {
         if (session === audio) stop()
@@ -156,7 +160,24 @@ export function createLotterySounds() {
     }
     const kind = result.kind === 'gift' && !result.item ? 'coins' : result.kind
     const index = endings.indexOf(kind)
-    if (index >= 0) cue(2.75 + index * 1.75, 1.7, animated ? lift : 0)
+    if (index >= 0) {
+      cue(2.75 + index * 1.75, 1.7, animated ? lift : 0)
+      const at = performance.now() + (animated ? lift * 1000 : 0)
+      reward = new AbortController()
+      rewardTimer = setTimeout(
+        () => {
+          if (document.hidden || performance.now() - at > 120 || !enabled) return
+          makeRoom(kind === 'jackpot' ? 1400 : 850)
+          if (kind !== 'miss')
+            playFx(kind === 'gift' ? 'sparkle' : kind, {
+              scope: 'reward',
+              volume: 0.68,
+              signal: reward.signal,
+            })
+        },
+        animated ? lift * 1000 : 0,
+      )
+    }
     expire(2800)
   }
 

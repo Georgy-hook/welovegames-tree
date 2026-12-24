@@ -1,3 +1,4 @@
+import { effectsBus, makeRoom } from './mix.js'
 import { soundSprite } from './rewardAudio'
 
 // scripts/parcel_audio.py packs five 1.5 s slots into a single stereo file.
@@ -65,7 +66,8 @@ export function createGiftSounds() {
         // A late start can land in the middle of a waveform.
         level.gain.setValueAtTime(0, now)
         level.gain.linearRampToValueAtTime(0.72, now + 0.004)
-        level.connect(context.destination)
+        level.connect(effectsBus(context))
+        makeRoom(instant ? 880 : 1850)
         const voices = new Set()
         active = { level, voices }
         function cue(index, at) {

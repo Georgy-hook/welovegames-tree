@@ -2,14 +2,16 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { CloseIcon, FlipIcon } from '../FlipIcon'
 import { tracks, pulseMs } from './tracks'
 import './music.css'
+import { Mixer, MixerButton } from './Mixer'
 
 function art(name) {
   return '/music/art/' + name + '.webp'
 }
 
-function lengthOf({ beats, bars, bpm }) {
-  return Math.round((beats * bars * 60) / bpm)
+function lengthOf({ seconds }) {
+  return Math.round(seconds)
 }
+const minutes = Math.round(tracks.reduce((sum, item) => sum + item.seconds, 0) / 60)
 
 function time(seconds) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -52,6 +54,7 @@ function Playhead({ audioRef, track, t }) {
 
 function Library({ player, t, title, label, skip, album, close }) {
   const dialog = useRef(null)
+  const [mixing, setMixing] = useState(false)
   const { track, on, loading, error, audioRef, toggle, next, select } = player
   const current = !error && track
   function dismiss() {
@@ -86,7 +89,8 @@ function Library({ player, t, title, label, skip, album, close }) {
       }}
     >
       <div className="music-heading">
-        <h2>{album}</h2>
+        <MixerButton t={t} active={mixing} onClick={() => setMixing(!mixing)} />
+        <h2>{mixing ? t('Звук', 'Sound') : album}</h2>
         <button
           className="music-close"
           type="button"
@@ -96,73 +100,81 @@ function Library({ player, t, title, label, skip, album, close }) {
           <CloseIcon />
         </button>
       </div>
-      <div className="music-desk">
-        <div className="music-deck" data-playing={on && !loading}>
-          <div className="music-sleeve" key={current?.id} aria-hidden="true">
-            <img className="music-disc" src={art('vinyl')} alt="" />
-            <img
-              className="music-cover"
-              src={art(current ? current.id : 'gramophone')}
-              alt=""
-              data-art={current ? 'cover' : 'horn'}
-            />
-          </div>
-          <div className="music-info">
-            <strong aria-live="polite" aria-atomic="true">
-              {error
-                ? t('Не удалось включить музыку', 'Couldn’t play music')
-                : title || t('10 треков · 21 мин', '10 tracks · 21 min')}
-            </strong>
-            {current ? (
-              <Playhead audioRef={audioRef} track={current} t={t} key={current.id} />
-            ) : (
-              <p>
+      {mixing ? (
+        <Mixer t={t} back={() => setMixing(false)} fromLibrary />
+      ) : (
+        <div className="music-desk">
+          <div className="music-deck" data-playing={on && !loading}>
+            <div className="music-sleeve" key={current?.id} aria-hidden="true">
+              <img className="music-disc" src={art('vinyl')} alt="" />
+              <img
+                className="music-cover"
+                src={art(current ? current.id : 'gramophone')}
+                alt=""
+                data-art={current ? 'cover' : 'horn'}
+              />
+            </div>
+            <div className="music-info">
+              <strong aria-live="polite" aria-atomic="true">
                 {error
-                  ? t('Попробуйте ещё раз', 'Try again')
-                  : t('Выберите трек или включите случайный', 'Pick a song or let it shuffle')}
-              </p>
-            )}
-          </div>
-          <div className="music-controls">
-            <button
-              type="button"
-              className="music-play"
-              onClick={toggle}
-              aria-label={label}
-              aria-pressed={on}
-              aria-busy={loading}
-              title={label}
-            >
-              <FlipIcon key={String(on)} name={on ? 'pause' : 'play'} src={art(on ? 'pause' : 'play')} />
-            </button>
-            <button type="button" className="music-skip" onClick={next} aria-label={skip} title={skip}>
-              <FlipIcon name="next" src={art('next')} />
-            </button>
-          </div>
-        </div>
-        <div className="music-list" role="group" aria-label={t('Плейлист', 'Playlist')}>
-          {tracks.map((item) => {
-            const active = item === current
-            const action = active && on ? t('Пауза', 'Pause') : t('Слушать', 'Play')
-            return (
+                  ? t('Не удалось включить музыку', 'Couldn’t play music')
+                  : title || t('10 треков · ' + minutes + ' мин', '10 tracks · ' + minutes + ' min')}
+              </strong>
+              {current ? (
+                <Playhead audioRef={audioRef} track={current} t={t} key={current.id} />
+              ) : (
+                <p>
+                  {error
+                    ? t('Попробуйте ещё раз', 'Try again')
+                    : t('Выберите трек или включите случайный', 'Pick a song or let it shuffle')}
+                </p>
+              )}
+            </div>
+            <div className="music-controls">
               <button
                 type="button"
-                className="music-song"
-                data-track={item.id}
-                key={item.id}
-                aria-current={active || undefined}
-                aria-label={action + ' · ' + t(item.ru, item.en)}
-                onClick={() => select(item)}
+                className="music-play"
+                onClick={toggle}
+                aria-label={label}
+                aria-pressed={on}
+                aria-busy={loading}
+                title={label}
               >
-                <img alt="" src={art(item.id)} />
-                <span>{t(item.ru, item.en)}</span>
-                {active && <img alt="" className="music-current" src={art(on ? 'pause' : 'play')} />}
-                <time dateTime={'PT' + lengthOf(item) + 'S'}>{time(lengthOf(item))}</time>
+                <FlipIcon
+                  key={String(on)}
+                  name={on ? 'pause' : 'play'}
+                  src={art(on ? 'pause' : 'play')}
+                />
               </button>
-            )
-          })}
+              <button type="button" className="music-skip" onClick={next} aria-label={skip} title={skip}>
+                <FlipIcon name="next" src={art('next')} />
+              </button>
+            </div>
+          </div>
+          <div className="music-list" role="group" aria-label={t('Плейлист', 'Playlist')}>
+            {tracks.map((item) => {
+              const active = item === current
+              const action = active && on ? t('Пауза', 'Pause') : t('Слушать', 'Play')
+              return (
+                <button
+                  type="button"
+                  className="music-song"
+                  data-track={item.id}
+                  key={item.id}
+                  aria-current={active || undefined}
+                  aria-label={action + ' · ' + t(item.ru, item.en)}
+                  onClick={() => select(item)}
+                >
+                  <img alt="" src={art(item.id)} />
+                  <span>{t(item.ru, item.en)}</span>
+                  {active && <img alt="" className="music-current" src={art(on ? 'pause' : 'play')} />}
+                  <time dateTime={'PT' + lengthOf(item) + 'S'}>{time(lengthOf(item))}</time>
+                </button>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </dialog>
   )
 }

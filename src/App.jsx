@@ -30,6 +30,10 @@ import './winter.css'
 import MusicButton from './music/MusicButton'
 import Gramophone from './music/Gramophone'
 import { useMusic } from './music/useMusic'
+import { listenForEffects, playFx } from './music/effects'
+import { menuFeedback, confirmedFx } from './music/feedback'
+import { useEffects } from './music/useEffects'
+import { Mixer, MixerButton } from './music/Mixer'
 import { createGiftSounds } from './music/giftSounds'
 import { GiftSoundButton } from './music/GiftSoundButton'
 import { useVirtualPad } from './games/PadSwitch'
@@ -67,11 +71,12 @@ export default function App() {
   const day = lighting === 'day'
   const music = useMusic(t)
   const [giftSounds] = useState(createGiftSounds)
-  const [giftSound, setGiftSound] = usePreference('giftSound', ['on', 'off'])
-  const prepareGift = giftSound === 'on' ? giftSounds.prepare : undefined
+  useEffect(listenForEffects, [])
+  const { enabled: effectsOn, setEnabled } = useEffects()
+  const prepareGift = effectsOn ? giftSounds.prepare : undefined
   useLayoutEffect(() => {
-    if (giftSound === 'off') giftSounds.stop()
-  }, [giftSounds, giftSound])
+    if (!effectsOn) giftSounds.stop()
+  }, [giftSounds, effectsOn])
   const [toast, say] = useState(''),
     timer = useRef()
   const [feedback, mark] = useState('')
@@ -243,7 +248,10 @@ export default function App() {
     return () => wide.removeEventListener('change', resize)
   }, [pinned, kind, selected])
   function choose(i) {
-    if (i) festivities.pickUp()
+    if (i) {
+      festivities.pickUp()
+      playFx('glass', { scope: 'tree', volume: 0.72 })
+    }
     changingScreen()
     show({})
     home()
@@ -349,6 +357,7 @@ export default function App() {
         else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
       } else if (screen === generation.current) {
         festivities.feed()
+        playFx('growth', { scope: 'tree' })
         const { next, index } = stageFor(me.height)
         const stage = next && next <= me.height + 10 ? stages[index + 1] : null
         // A mutation can also trigger a notification on the very same feed.
@@ -389,7 +398,7 @@ export default function App() {
   const ctx = {
     ...data,
     giftSounds,
-    rewardSoundOn: giftSound === 'on',
+    rewardSoundOn: effectsOn,
     prepareGift,
     topperChoice,
     previewTopper,
@@ -426,7 +435,11 @@ export default function App() {
     language,
     day,
     theme: (v) => change(v ? 'day' : 'night'),
-    act,
+    async act(payload) {
+      const result = await act(payload)
+      if (currentModal.current === modal) confirmedFx(payload, result)
+      return result
+    },
     open: inContext(open),
     notify,
     choose: inContext(choose),
@@ -448,6 +461,7 @@ export default function App() {
     ],
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
+    audio: [t('Звук', 'Sound'), <Mixer t={t} back={() => open('menu')} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={{ ...ctx, setTicketWallet }} initial={extra} />],
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} draft={extra} />],
@@ -515,7 +529,10 @@ export default function App() {
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       data-modal={!!kind || undefined}
       data-signin={!me.registered || undefined}
-      onClickCapture={festivities.capture}
+      onClickCapture={(e) => {
+        festivities.capture(e)
+        menuFeedback(e)
+      }}
       onPointerDownCapture={touchIcon}
     >
       <Scenery day={day} />
@@ -709,12 +726,12 @@ export default function App() {
           kind={kind}
           t={t}
           tools={
-            (kind === 'shop' || (kind === 'prize' && (!extra?.shop || extra.shop.key === 'box'))) && (
-              <GiftSoundButton
-                t={t}
-                enabled={giftSound === 'on'}
-                toggle={() => setGiftSound(giftSound === 'on' ? 'off' : 'on')}
-              />
+            kind === 'menu' ? (
+              <MixerButton t={t} onClick={() => open('audio')} />
+            ) : (
+              (kind === 'shop' || (kind === 'prize' && (!extra?.shop || extra.shop.key === 'box'))) && (
+                <GiftSoundButton t={t} enabled={effectsOn} toggle={() => setEnabled(!effectsOn)} />
+              )
             )
           }
           close={() => {

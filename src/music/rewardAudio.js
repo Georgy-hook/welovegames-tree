@@ -57,5 +57,5 @@ export function soundSprite(path) {
   }
 }
 
-// One in-flight download and decoded buffer for both the arcade and the ticket.
+// Lottery foil, seals and reveals have their own lazy bank.
 export const openChimes = soundSprite('/sounds/lottery.mp3')

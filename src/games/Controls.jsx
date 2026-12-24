@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useContext } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check } from 'lucide-react'
+import { ArcadeFeedback } from './arcadeSounds'
 import './controls.css'
 
 const directions = [
@@ -30,6 +31,12 @@ export function directionOf(e) {
 }
 
 function PadKey({ icon: Icon, label, slot, activate }) {
+  const feedback = useContext(ArcadeFeedback)
+  function press(stamp) {
+    // Keep an on-screen key distinct from the eventual move on the board.
+    activate(stamp)
+    feedback('pad', { volume: 0.55, rate: slot === 'action' ? 1.1 : 1 })
+  }
   return (
     <button
       type="button"
@@ -41,17 +48,17 @@ function PadKey({ icon: Icon, label, slot, activate }) {
         if (document.hidden || e.button !== 0 || e.defaultPrevented) return
         // Keep keyboard focus on the board when switching between input methods.
         e.preventDefault()
-        activate(e.timeStamp)
+        press(e.timeStamp)
       }}
       onKeyDown={(e) => {
         if (document.hidden || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return
         e.preventDefault()
-        if (!e.repeat && !e.isComposing && !e.nativeEvent.isComposing) activate(e.timeStamp)
+        if (!e.repeat && !e.isComposing && !e.nativeEvent.isComposing) press(e.timeStamp)
       }}
       onClick={(e) => {
         // Screen readers and programmatic clicks may not send pointer or key events.
         if (!document.hidden && !e.defaultPrevented && e.detail === 0 && !e.nativeEvent.pointerType)
-          activate(e.timeStamp)
+          press(e.timeStamp)
       }}
     >
       <Icon aria-hidden strokeWidth={2.8} />

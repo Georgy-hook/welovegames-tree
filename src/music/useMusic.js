@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { shuffleQueue } from './shuffle.js'
 import { tracks } from './tracks.js'
+import { mixMusic } from './mix.js'
 
 const silent = { on: false, loading: false, error: false, track: null }
 
@@ -33,7 +34,7 @@ export function useMusic(t) {
       suspended = false,
       attempt = 0,
       timer
-    let mediaSession
+    let mediaSession, unmix
 
     function invalidate() {
       clearTimeout(timer)
@@ -71,6 +72,7 @@ export function useMusic(t) {
     }
     function connect() {
       audio = new Audio()
+      unmix = mixMusic(audio)
       audioRef.current = audio
       audio.onerror = () => {
         if (audio.error) skipFailed()
@@ -111,7 +113,7 @@ export function useMusic(t) {
       if (document.hidden || suspended) return
       try {
         if (!audio) connect()
-        const src = '/music/' + track.id + '.mp3'
+        const src = '/music/' + track.id + '.mp3?v=sound1'
         if (retry || audio.getAttribute('src') !== src || audio.error || audio.ended) audio.src = src
         waiting()
         await audio.play()
@@ -171,6 +173,7 @@ export function useMusic(t) {
     return () => {
       invalidate()
       requested = false
+      unmix?.()
       controls.current = null
       audioRef.current = null
       document.removeEventListener('visibilitychange', visibility)

@@ -1,44 +1,169 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { setImmediate, setTimeout as delay } from 'node:timers/promises'
-import { arcadeCue } from '../src/games/arcadeCues.js'
+import { EventEmitter } from 'node:events'
+import { setImmediate } from 'node:timers/promises'
+import { arcadeCues } from '../src/games/arcadeCues.js'
 import { createArcadeSounds } from '../src/games/arcadeSounds.js'
-import { openChimes, soundSprite } from '../src/music/rewardAudio.js'
+import { scheduleLanding } from '../src/games/catchGifts.js'
+import { catchWindow } from '../shared/catch.mjs'
+import { listenForEffects } from '../src/music/effects.js'
+import { clips } from '../src/music/fxClips.js'
+import { soundSprite } from '../src/music/rewardAudio.js'
 
-test('only new game events sound, including bonuses and zero-index hints', () => {
-  function check(kind, state, change) {
-    const prev = { kind, id: 'a', ...state }
-    const next = { ...prev, ...change }
-    assert.equal(arcadeCue(null, next), undefined)
-    assert.equal(arcadeCue({ ...prev, id: 'b' }, next), undefined)
-    assert.equal(arcadeCue(next, { ...next, ack: 123 }), undefined)
-    const cue = arcadeCue(prev, next)
-    assert.ok(cue, kind)
-    return cue
-  }
-  check('memory', { pairs: 0 }, { pairs: 1 })
-  check('memory', { hint: null }, { hint: 0 })
-  const bonus = check('snow', { mine: 2 }, { mine: 3, hintRow: 0 })
-  assert.equal(check('snake', { tick: 2 }, { tick: 3, picked: 'leaf' }), bonus)
-  assert.equal(check('match', { turn: 1 }, { turn: 2, allBonus: true }), bonus)
-  assert.equal(check('catch', { wave: 5 }, { wave: 6, event: 'shield' }), bonus)
-  assert.equal(
-    check('lights', { turn: 3 }, { turn: 4, action: 'tap', closer: true, charged: true }),
-    bonus,
-  )
-  const gift = (streak) => check('catch', { wave: 2 }, { wave: 3, event: 'gift', streak })
-  assert.notEqual(gift(1).offset, gift(2).offset)
+function events(kind, state, change) {
+  const prev = { kind, id: 'a', ...state }
+  const next = { ...prev, ...change }
+  const names = []
+  const play = (name) => names.push(name)
+  arcadeCues(null, next, play)
+  arcadeCues({ ...prev, id: 'b' }, next, play)
+  arcadeCues(next, { ...next, ack: 123 }, play)
+  assert.deepEqual(names, [], 'initial, unrelated and repeated boards stay silent')
+  arcadeCues(prev, next, play)
+  return names
+}
+
+test('memory reveals both cards once, skips re-flipping an exposed hint and ignores the unlock', () => {
+  const first = { turn: 1, first: 0, pairs: 1 }
+  const miss = { ...first, first: null, blocked: true, turn: 2 }
+  const pair = { ...first, first: null, pairs: 2, turn: 2, hintReady: true }
+  assert.deepEqual(events('memory', { ...first, first: null }, first), ['card'])
+  assert.deepEqual(events('memory', first, miss), ['card', 'miss'])
+  assert.deepEqual(events('memory', miss, { blocked: false }), [])
+  assert.deepEqual(events('memory', first, pair), ['card', 'pair'])
+  assert.deepEqual(events('memory', { ...first, first: 1 }, { hint: 0 }), ['bonus'])
+  assert.deepEqual(events('memory', { ...first, hint: 1 }, { ...pair, hint: null }), ['pair'])
 })
 
-test('ordinary movement stays silent and results override even the last scoring event', () => {
-  const prev = { kind: 'snake', tick: 20, count: 9 }
-  assert.equal(arcadeCue(prev, { ...prev, tick: 21 }), undefined)
-  for (const result of ['win', 'draw', 'timeout', 'loss', 'crash']) {
-    const cue = arcadeCue(prev, { ...prev, result, tick: 21, count: 10 })
-    assert.equal(cue, arcadeCue(null, { result }))
-    assert.ok(cue.length > 0.7)
+test('two quick pairs keep their distinct bounces despite a duplicate reply', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const names = []
+  const sound = createArcadeSounds(
+    (name) => names.push(name),
+    () => {},
+  )
+  sound.prepare()
+  const start = { kind: 'memory', turn: 0, pairs: 0, first: 1 }
+  const pair = { ...start, turn: 1, pairs: 1, first: null }
+  sound.update(start, pair)
+  t.mock.timers.tick(70)
+  sound.update(pair, { ...pair })
+  sound.update({ ...pair, first: 3 }, { ...pair, turn: 2, pairs: 2 })
+  t.mock.timers.tick(20)
+  assert.deepEqual(names, ['card', 'card', 'pair'])
+  t.mock.timers.tick(70)
+  assert.deepEqual(names, ['card', 'card', 'pair', 'pair'])
+})
+
+test('duel, matches, catch and lamps distinguish the confirmed outcome from a new board', () => {
+  const snow = { turn: 2, mine: 2, missedCell: -1 }
+  assert.deepEqual(events('snow', snow, { mine: 3, hintRow: 0 }), ['hit', 'bonus'])
+  assert.deepEqual(events('snow', snow, { missedCell: 0, missed: false }), ['miss'])
+  assert.deepEqual(events('snow', { ...snow, missedCell: 0, missed: true }, { missed: false }), [])
+  assert.deepEqual(events('match', { turn: 1 }, { turn: 2 }), ['pop'])
+  assert.deepEqual(events('match', { turn: 1 }, { turn: 2, multiplier: 2 }), ['combo'])
+  for (const [event, name] of Object.entries({
+    gift: 'catch',
+    bonus: 'bonus',
+    shield: 'bonus',
+    miss: 'miss',
+    snow: 'hit',
+  }))
+    assert.deepEqual(events('catch', { wave: 5 }, { wave: 6, event }), [name])
+  const light = (action, state) => events('lights', { turn: 3 }, { turn: 4, action, ...state })
+  assert.deepEqual(light('tap', { closer: true, charged: true }), ['light', 'bonus'])
+  assert.deepEqual(light('tap', { closer: false }), ['switch'])
+  assert.deepEqual(light('clear'), ['combo'])
+  assert.deepEqual(light('hint'), ['bonus'])
+  assert.deepEqual(light('restore'), ['switch'])
+  assert.deepEqual(light(null), [])
+})
+
+test('only a real turn sounds, even with a pickup and duplicate snapshots during the glide', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const g = { kind: 'snake', dir: 1, tick: 20, count: 4 }
+  assert.deepEqual(events('snake', g, { queued: [0], ack: 1 }), [])
+  assert.deepEqual(events('snake', g, { tick: 21 }), [])
+  assert.deepEqual(events('snake', g, { tick: 21, dir: 0 }), ['turn'])
+  assert.deepEqual(events('snake', g, { tick: 21, picked: 'leaf' }), ['bonus'])
+  assert.deepEqual(events('snake', g, { tick: 21, saved: true }), ['bonus'])
+  const names = []
+  const audio = createArcadeSounds(
+    (name) => names.push(name),
+    () => {},
+  )
+  audio.prepare()
+  const pickup = { ...g, tick: 21, dir: 2, grew: true, count: 5 }
+  audio.update(g, pickup, 120)
+  t.mock.timers.tick(80)
+  audio.update(pickup, { ...pickup, ack: 2 }, 40)
+  assert.deepEqual(names, ['turn'])
+  t.mock.timers.tick(40)
+  assert.deepEqual(names, ['turn', 'eat'])
+})
+
+test('the rim sounds at visible contact, even before a reply, never after cancellation or a stall', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100 })
+  let landings = 0
+  const watch = (at) => scheduleLanding(at, () => landings++, Date.now)
+  watch(180)() // resync the animated row
+  watch(190)
+  t.mock.timers.tick(89)
+  assert.equal(landings, 0)
+  t.mock.timers.tick(1)
+  assert.equal(landings, 1)
+  watch(185)
+  watch(250)
+  t.mock.timers.tick(60 + catchWindow)
+  assert.equal(landings, 1)
+})
+
+test('mute, replay, visibility and results cancel delayed sounds within the arcade only', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  globalThis.document = { hidden: false }
+  t.after(() => delete globalThis.document)
+  const heard = []
+  const sound = createArcadeSounds(
+    (name, { scope }) => {
+      assert.equal(scope, 'arcade')
+      heard.push(name)
+    },
+    (scope) => assert.equal(scope, 'arcade'),
+  )
+  sound.play('pad')
+  sound.prepare()
+  sound.play('pad')
+  sound.play('pair', {}, 90)
+  sound.stop()
+  sound.play('card')
+  sound.prepare()
+  t.mock.timers.tick(90)
+  assert.deepEqual(heard, ['pad'])
+  document.hidden = true
+  sound.play('turn')
+  document.hidden = false
+  sound.play('pad')
+  assert.deepEqual(heard, ['pad'])
+  const g = { kind: 'match', turn: 2 }
+  for (const [result, cue] of [
+    ['win', 'win'],
+    ['draw', 'bonus'],
+    ['timeout', 'lose'],
+    ['loss', 'lose'],
+    ['crash', 'lose'],
+    ['busy', null],
+    ['failed', null],
+  ]) {
+    sound.prepare()
+    heard.length = 0
+    sound.play('bonus', {}, 90)
+    const final = { ...g, turn: 3, result }
+    sound.update(g, final)
+    sound.update(g, final)
+    sound.play('pad')
+    t.mock.timers.tick(90)
+    assert.deepEqual(heard, cue ? [cue] : [])
   }
-  assert.equal(arcadeCue(null, { result: 'busy' }), undefined)
 })
 
 test('without an audio device, starting, finishing and leaving are safe', () => {
@@ -48,7 +173,8 @@ test('without an audio device, starting, finishing and leaving are safe', () => 
   sound.stop()
 })
 
-test('shared download, burst suppression, final fade, replay and release', async (t) => {
+test('concurrent effects share one decode and releasing them keeps a running gift audible', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const voices = []
   let decodes = 0
   class AudioContext extends EventTarget {
@@ -73,81 +199,74 @@ test('shared download, burst suppression, final fade, replay and release', async
     }
     createBufferSource() {
       return {
+        context: this,
         playbackRate: {},
         connect() {},
         disconnect() {},
-        start(at, offset) {
+        start(at, offset, duration) {
+          this.clip = [offset, duration]
           voices.push(this)
-          this.at = at
-          this.offset = offset
         },
-        stop(end) {
-          this.end = end
+        stop() {
+          this.stopped = true
+          this.onended?.()
         },
       }
     }
   }
-  globalThis.window = Object.assign(new EventTarget(), { AudioContext })
-  globalThis.document = { hidden: false }
+  const saved = new Map()
+  const localStorage = { getItem: (key) => saved.get(key) }
+  const gestures = new EventEmitter()
+  globalThis.window = {
+    AudioContext,
+    localStorage,
+    addEventListener: gestures.on.bind(gestures),
+    removeEventListener: gestures.off.bind(gestures),
+  }
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false })
   t.mock.method(globalThis, 'fetch', async () => new Response('sprite'))
+  const leave = listenForEffects()
   const sound = createArcadeSounds()
-  const ticket = openChimes()
   t.after(() => {
-    ticket.release()
     sound.stop()
+    leave()
     delete globalThis.window
     delete globalThis.document
   })
-  const tap = (turn) => sound.update({ kind: 'match', turn: turn - 1 }, { kind: 'match', turn })
+  gestures.emit('keydown', { type: 'keydown', isTrusted: true })
   sound.prepare()
-  tap(1)
+  sound.play('pad')
+  sound.play('pad')
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 1)
-  assert.equal(decodes, 1)
-  assert.equal(voices.length, 0)
-  ticket.release()
-  const output = ticket.context
-  output.state = 'interrupted'
-  tap(2)
-  assert.equal(voices.length, 0)
-  window.dispatchEvent(new Event('pointerup'))
-  assert.equal(output.state, 'running')
-  tap(2)
-  tap(3)
+  assert.equal(fetch.mock.calls[0].arguments[0], '/sounds/winter.mp3')
+  assert.deepEqual(
+    voices.map((v) => v.clip),
+    [clips.pad],
+  )
+  saved.set('arcade-sounds', 'off')
+  sound.play('card')
+  await setImmediate()
   assert.equal(voices.length, 1)
-  sound.update(null, { result: 'win' })
-  sound.update(null, { result: 'win' })
-  assert.equal(voices.length, 2)
-  assert.equal(voices[0].end, voices[1].at)
-  voices[0].onended()
-  voices[1].onended()
-  ticket.context.currentTime = 3
-  tap(4)
-  assert.equal(voices.length, 2)
-
-  sound.prepare()
-  await setImmediate()
-  sound.update(null, { result: 'draw' })
-  sound.prepare()
-  voices[2].onended()
-  await setImmediate()
-  tap(5)
-  assert.equal(voices.length, 4)
-  // Releasing the arcade must never pause a gift that still owns the output.
+  saved.set('arcade-sounds', 'on')
   const gift = soundSprite('/sounds/gifts.mp3')()
+  const output = voices[0].context
   assert.equal(gift.context, output)
-  document.hidden = true
-  tap(6)
-  assert.equal(voices[3].end, 3.02)
+  sound.update(null, { result: 'win' })
+  await setImmediate()
+  assert.equal(voices[0].stopped, true)
+  assert.deepEqual(voices[1].clip, clips.win)
+  sound.stop()
+  assert.equal(voices[1].stopped, true)
   assert.ok(await gift.ready)
   assert.equal(decodes, 2)
   output.dispatchEvent(new Event('statechange'))
   assert.equal(output.state, 'running')
   output.state = 'interrupted'
   gift.release()
-  await delay(75)
-  document.hidden = false
-  window.dispatchEvent(new Event('pointerup'))
+  t.mock.timers.tick(75)
+  leave()
+  gestures.emit('pointerup', { type: 'pointerup', isTrusted: true })
   assert.equal(output.state, 'interrupted')
   output.state = 'running'
   output.dispatchEvent(new Event('statechange'))

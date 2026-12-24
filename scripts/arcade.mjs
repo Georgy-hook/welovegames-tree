@@ -9,6 +9,7 @@ import { createGameServer } from '../server/app.mjs'
 import { kinds, coinLimit } from '../shared/arcade.mjs'
 import { HINT } from '../shared/lights.mjs'
 import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
+import { clips } from '../src/music/fxClips.js'
 import { choose, detours, toggle } from './arcade-strategy.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
@@ -98,14 +99,15 @@ async function setup() {
     })
   } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
   await page.addInitScript(
-    ({ id, desktop }) => {
+    ({ id, desktop, clips }) => {
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('lang', 'ru')
       localStorage.setItem('theme', 'night')
       localStorage.setItem('virtualPad', desktop ? 'off' : 'on')
       localStorage.setItem('paradeMode', 'off')
       const start = AudioBufferSourceNode.prototype.start
-      window.cues = 0
+      const byOffset = new Map(Object.entries(clips).map(([name, [offset]]) => [offset, name]))
+      window.cues = []
       window.roundURLs = new Set()
       const makeURL = URL.createObjectURL
       const revokeURL = URL.revokeObjectURL
@@ -119,11 +121,13 @@ async function setup() {
         revokeURL(url)
       }
       AudioBufferSourceNode.prototype.start = function (...args) {
-        window.cues++
-        return start.apply(this, args)
+        const result = start.apply(this, args)
+        const cue = byOffset.get(args[1])
+        if (cue) window.cues.push(cue)
+        return result
       }
     },
-    { id, desktop },
+    { id, desktop, clips },
   )
   await page.goto(host)
   await get('.gamebtn.emerald').waitFor()
@@ -140,9 +144,10 @@ async function setup() {
     })
   }
   await openArcade()
-  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
-  await press('m')
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  await press('m')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
+  assert.equal(await page.evaluate(() => localStorage.getItem('arcade-sounds')), 'off')
   await page.waitForFunction(() =>
     [...document.querySelectorAll('.wg-poster')].every((i) => i.naturalWidth),
   )
@@ -180,6 +185,7 @@ async function rapidLights() {
     }),
   )
   const [a, b, c] = detours(g)
+  const muted = await page.evaluate(() => window.cues.length)
   for (const index of [a, a, b, c]) {
     const [x, y] = centers[index]
     if (desktop) await page.mouse.click(x, y)
@@ -189,6 +195,14 @@ async function rapidLights() {
   await expect(get('.wg-lights [data-pending]')).toHaveCount(0)
   assert.equal(g.turn, 3)
   assert(g.canRestore)
+  const duringMute = await page.evaluate((from) => window.cues.slice(from), muted)
+  assert(!duringMute.some((name) => ['switch', 'light', 'bonus', 'pad'].includes(name)))
+  await press('m')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  if (!desktop) {
+    await tap('.wg-key[data-slot="1"]')
+    await expect.poll(() => page.evaluate(() => window.cues)).toContain('pad')
+  }
   await get('.wg-pad-switch').focus()
   await press('r')
   await until(() => g.action === 'restore')
@@ -237,6 +251,7 @@ async function play(kind) {
   assert.equal(g.kind, kind)
   assert(g.medal)
   await get('.wg-' + kind).waitFor()
+  const cueStart = await page.evaluate(() => window.cues.length)
   console.log(kind, 'ready in', Math.round(performance.now() - loading), 'ms')
   const realSprites = get('.wg-playfield img')
   if (['lights', 'memory', 'match', 'snake', 'catch'].includes(kind)) {
@@ -377,6 +392,18 @@ async function play(kind) {
   const outcome = g
   const frames = await page.evaluate(() => window.finishFrames())
   await expect(get('.wg-final')).toHaveAttribute('data-result', g.result)
+  const roundCues = () => page.evaluate((from) => window.cues.slice(from), cueStart)
+  await expect.poll(roundCues).toContain(g.result === 'win' ? 'win' : 'lose')
+  const heard = await roundCues()
+  const required = {
+    memory: ['card', 'pair'],
+    catch: ['land', 'catch'],
+    snake: g.count > 1 ? ['turn', 'eat'] : ['turn'],
+    snow: ['snowball', 'hit'],
+    lights: ['light', 'combo'],
+    match: [heard.includes('combo') ? 'combo' : 'pop'],
+  }
+  for (const name of required[kind]) assert(heard.includes(name), kind + ' missing ' + name)
   await expect(get('.wg-result-buttons button').first()).toBeVisible()
   assert(['win', 'loss', 'timeout', 'crash'].includes(g.result))
   assert.equal(g.badge, g.result === 'win' && (kind !== 'snow' || g.mine >= 8))
@@ -486,7 +513,7 @@ try {
   await take('records', 350)
   await press('Escape')
   await expect(get('.wg-trophies')).toBeFocused()
-  const cues = await page.evaluate(() => window.cues)
+  const cues = await page.evaluate(() => window.cues.length)
   assert(cues > 0)
   // Verify a complete six-game session before reload can discard URLs for us.
   await press('Escape')

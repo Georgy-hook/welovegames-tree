@@ -3,7 +3,7 @@ import { arc, clamp, ease } from './math.js'
 // This is part of the current performance, with the same clock and projection.
 // Only an actual landing, step or skate stroke can displace powder. The marks
 // stay on the ground as the actor moves away, including after a change of gait.
-export function snowTracks() {
+export function snowTracks(onImpact) {
   const feet = new Map()
   const marks = []
   let next = 0
@@ -37,6 +37,7 @@ export function snowTracks() {
       foot.last = time
       foot.strength = strength
       foot.start = x
+      onImpact?.(key, x, foot.high, opacity)
     }
     foot.x = x
     foot.time = time

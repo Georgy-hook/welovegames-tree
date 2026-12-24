@@ -1,5 +1,5 @@
 import { webglOptions } from '../webglOptions.js'
-import { runFirWorker, connectFirWorker, treeTap } from './offscreen.js'
+import { runFirWorker, connectFirWorker } from './offscreen.js'
 import { motionAllowed } from '../motion.js'
 import { stages } from './stages.js'
 import { branchCapacity as capacity, growth, growthFrame, sameTree, wavePeriod } from './growth'
@@ -743,19 +743,6 @@ export function createView(
     }
   }
 
-  function ripple(event) {
-    const point = treeTap(event, plant, canvas)
-    if (point) tap(point)
-  }
-
-  function tap({ x, y }) {
-    if (!fir.prior || pending || transition?.grow || !animateHere()) return
-    if (y < 6 || y > 94 || Math.abs(x) > 40 - y * 0.32) return
-    fir.leavesMesh.material.uniforms.touchPoint.value.set(x, y)
-    transition = { tap: true, duration: 580, power: 0.7, flex: -0.16, color: 0x9feaff }
-    schedule()
-  }
-
   function reactToScene(event) {
     const cue = event.detail
     if (!cue || cue.signal?.aborted || !animateHere() || !fir.prior || pending || transition?.grow)
@@ -763,6 +750,11 @@ export function createView(
     const { x, y, power, kind, color, signal } = cue
     if (![x, y, power].every(Number.isFinite)) return
     fir.leavesMesh.material.uniforms.touchPoint.value.set((x - 0.5) * 80, (1 - y) * 100)
+    if (kind === 'rustle') {
+      transition = { tap: true, duration: 580, power, flex: -0.16, color }
+      schedule()
+      return
+    }
     const impulse = { paw: 0.28, snow: 0.23, gust: 0.32, shine: 0.055 }
     transition = {
       tap: true,
@@ -794,7 +786,6 @@ export function createView(
     }
   }
   if (!host) document.addEventListener('visibilitychange', visibility)
-  plant?.addEventListener('click', ripple)
   plant?.addEventListener('fir-cue', reactToScene)
   // CSS animates the camera over multiple frames. Let the existing texture
   // scale during the transition and reallocate the GL buffer once it settles.
@@ -828,7 +819,6 @@ export function createView(
     visibility,
     resize,
     schedule,
-    tap,
     cue: (detail) => reactToScene({ detail }),
     swing: fittings.swing,
     gift: presents.tap,
@@ -860,7 +850,6 @@ export function createView(
         else clearTimeout(warm)
       }
       if (!host) document.removeEventListener('visibilitychange', visibility)
-      plant?.removeEventListener('click', ripple)
       plant?.removeEventListener('fir-cue', reactToScene)
       presents.dispose()
       fittings.dispose()

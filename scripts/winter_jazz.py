@@ -1,4 +1,4 @@
-"""Offline score player for WELOVEYOLKI. See docs/MUSIC.md for the render command."""
+"""Legacy score player. Exports outside the live Sound playlist."""
 
 import json
 import random
@@ -212,7 +212,8 @@ def render(track):
     peak = float(re.findall(rb'Peak:\s+([-\d.]+) dBFS', measurement)[-1])
     # Match First Snow (-23.6 LUFS decoded). LAME at 128k attenuates by ~0.45 dB.
     gain = min(-23.6 + .45 - level, -2 - peak)
-    output = ROOT / 'public/music' / (slug + '.mp3')
+    output = ROOT / 'work/legacy-jazz' / (slug + '.mp3')
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(exist_ok=True, parents=True)
     run(ff + ['-loglevel', 'error', '-af', f'volume={gain:.2f}dB',
               '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata',
@@ -224,7 +225,7 @@ def render(track):
 
 
 if __name__ == '__main__':
-    tracks = json.loads((ROOT / 'src/music/tracks.json').read_text(encoding='utf-8'))
+    tracks = json.loads((ROOT / 'scripts/winter_scores/legacy-tracks.json').read_text(encoding='utf-8'))
     selected = sys.argv[1:] or list(SCORES)
     if set(selected) - SCORES.keys():
         raise SystemExit('Available scores: ' + ', '.join(SCORES))

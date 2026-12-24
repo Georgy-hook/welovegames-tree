@@ -28,7 +28,9 @@ function keeper(s) {
   const inspect = id === 'keeper-window'
   const tea = id === 'keeper-tea'
   const width = Math.min(256, size * 1.65, stop * 2.3)
-  s.cue(inspect ? 'wave' : tea ? 'warm' : 'bells', inspect ? 0.51 : tea ? 0.39 : 0.357)
+  if (inspect) s.cue('wave', 0.51, 'sparkle')
+  else if (tea) s.cue('warm', 0.39, 'glass')
+  else s.cue('bells', 0.357, 'bell')
 
   const end = duration / 1000
   let t,
@@ -74,6 +76,10 @@ function keeper(s) {
 function georgy(s) {
   const { clip, time, floor, prop } = s
   const { x, y, width, altitude, opacity } = cloudFlight(s)
+  // The cloud starts fully offstage. Wait for its centre to enter the
+  // opening, which happens at different times on phones and wide screens.
+  if (s.p < 0.238 && x >= 0 && opacity > 0.6) s.sound?.('fly', x, 0.9)
+  if (s.p >= 0.8) s.sound?.('whoosh', x, 0.45, 0.94)
   const { clipTime, yaw, pitch, roll, bank } = georgyPoseAt(clip, time)
   const lift = Math.max(width * 0.13, floor - y - width * 0.455)
   s.ground?.('cloud', x, floor, width * 0.49, lift, opacity * 0.57)
@@ -85,7 +91,7 @@ function georgy(s) {
     })
   if (clip === 'Toast') {
     s.model(x, y, width, clipTime, yaw, pitch, roll, opacity, bank)
-    s.cue('warm', 0.412)
+    s.cue('warm', 0.412, 'glass', x + width * 0.17)
   } else if (clip === 'Look') {
     // All four sparks fly along the same arc in the sky, including when
     // the rider changes altitude. The eyes follow the brightest one.
@@ -112,7 +118,7 @@ function georgy(s) {
         ease(q / 0.12) * ease((1 - q) / 0.17) * (1 - i * 0.22),
       )
     }
-    s.cue('star', 0.46)
+    s.cue('star', 0.46, 'sparkle', sx)
   } else {
     // Release one heart at each nod. Let it rise independently as the
     // cloud coasts beneath it, clear of the glass, hand and hat.
@@ -136,6 +142,7 @@ function georgy(s) {
         15 * Math.sin(q * 7),
         release,
       )
+    if (q >= 0.06) s.sound?.('pop', px, 0.6, 1 + 0.08 * i, i)
     s.cue('wave', 0.262)
   }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, X, Check } from 'lucide-react'
 import { toppers } from '../toppers'
 import { hud } from '../session'
+import { playFx } from '../music/effects.js'
 import './topper-picker.css'
 
 // The tree can pan independently of the HUD, and a docked chat changes the play area.
@@ -105,15 +106,17 @@ export default function TopperPicker({ ctx, value, preview, close, anchor }) {
   }, [anchor, close])
   if (!own) return null
 
-  function step(delta) {
-    if (!pending.current) preview(toppers[(index + delta + toppers.length) % toppers.length].key)
+  function step(delta, repeat = false) {
+    if (pending.current) return
+    if (!repeat) playFx('tap', { scope: 'tree', volume: 0.6, rate: delta > 0 ? 1.08 : 0.95 })
+    preview(toppers[(index + delta + toppers.length) % toppers.length].key)
   }
   function keydown(e) {
     if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
     if (e.repeat && (e.key === ' ' || e.key === 'Enter')) e.preventDefault()
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
-      step(e.key === 'ArrowLeft' ? -1 : 1)
+      step(e.key === 'ArrowLeft' ? -1 : 1, e.repeat)
     }
   }
   async function apply() {
@@ -129,6 +132,7 @@ export default function TopperPicker({ ctx, value, preview, close, anchor }) {
     try {
       await act({ type: 'equipTopper', key: item.key })
       if (!panel.current) return
+      playFx('sparkle', { scope: 'tree', volume: 0.85 })
       dismiss()
       notify(t('Новая верхушка на вашей ёлке!', 'Your tree has a new topper!'))
     } catch {

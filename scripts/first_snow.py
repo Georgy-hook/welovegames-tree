@@ -1,6 +1,6 @@
 """First Snow, a 64-bar winter swing for WELOVEGAMES.
 
-Optional offline source of public/music/first-snow.mp3. Run under Python 3
+Legacy track, separate from the current Sound recording. Run under Python 3
 with numpy, scipy and imageio-ffmpeg. No recordings, soundfonts or network.
 """
 from functools import lru_cache
@@ -331,7 +331,8 @@ def finish():
     mix[:] *= (.056 / np.sqrt(np.mean(mix ** 2)))
     print('Stereo peak %.2f dBFS' % (20 * np.log10(np.max(np.abs(mix)))))
     assert np.max(np.abs(mix)) < .88
-    output = Path(__file__).resolve().parents[1] / 'public/music/first-snow.mp3'
+    output = Path(__file__).resolve().parents[1] / 'work/legacy-jazz/first-snow.mp3'
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(exist_ok=True, parents=True)
     run([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-loglevel', 'error',
          '-f', 'f32le', '-ar', str(RATE), '-ac', '2', '-i', 'pipe:0', '-c:a', 'libmp3lame',

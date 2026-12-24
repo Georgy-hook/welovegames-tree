@@ -57,6 +57,7 @@ function Body({ frame, start, look }) {
   const root = useRef(null)
   const motion = useRef({ angles: 0, samples: [] })
   const { tick, dir, grew, body, previousTail, interval, pictures } = frame
+  const turning = body.length > 2 && ahead(body[2], dir) !== body[1]
   const cells = body.join(',')
   const path = useMemo(() => makeTrail(frame), [tick, dir, grew, cells, previousTail])
   const aim = dir * 90 + (look == null ? 0 : (((look - dir + 6) % 4) - 2) * 35)
@@ -133,7 +134,7 @@ function Body({ frame, start, look }) {
     return () => cancelAnimationFrame(raf)
   }, [path, start, interval])
   return (
-    <div ref={root} className={'wg-trail' + (frame.grew ? ' wg-chomp' : '')}>
+    <div ref={root} className={'wg-trail' + (grew ? ' wg-chomp' : '')} data-turn={turning || undefined}>
       <TrailSprites path={path} pictures={pictures} />
     </div>
   )

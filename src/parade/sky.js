@@ -193,6 +193,7 @@ function delivery(s, release, x, y, paper, zone) {
   const after = p - release - drop
   const opacity = ease((p - release) / 0.018) * ease((0.97 - p) / 0.11)
   const key = paper ? 'envelope' : 'box'
+  if (p >= release) s.sound?.(paper ? 'rustle' : 'whoosh', x, 0.61, paper ? 1 : 1.09)
   let angle, lift, center
   if (paper) {
     // Air drag bends the flight into two decreasing swings. The bottom
@@ -211,6 +212,7 @@ function delivery(s, release, x, y, paper, zone) {
     const slide = first + second
     const skid = ((stop - x) * slide) / (2 * drop + slide)
     center = mix(x, stop - skid, t) + skid * (1 - (1 - clamp(after / slide)) ** 2)
+    if (after >= first) s.sound?.('bounce', center, 0.46, 0.93)
     lift = (floor - y - 0.47 * width) * (1 - t * t + bounce)
     angle = -360 * (1 - t) + bounce * 170
   }
@@ -224,7 +226,7 @@ function delivery(s, release, x, y, paper, zone) {
     angle,
     opacity,
   )
-  s.cue('warm', release + drop)
+  s.cue('warm', release + drop, 'land', center)
   return center
 }
 
@@ -323,14 +325,21 @@ function flight(s) {
         )
       }
     }
-    cue(bells ? 'bells' : 'star', bells ? 0.48 : 0.5)
+    cue(bells ? 'bells' : 'star', bells ? 0.48 : 0.5, bells ? 'bell' : 'sparkle', at(t))
   }
+  if (at(t) >= 0) s.sound?.('bell', at(t), 0.5, 1.05, 'sleigh')
   sleigh(s, at(t), height(t) - 0.014 * width * recoil, width, bank(t) + 1.7 * recoil, gaze)
 }
 
 // Use scene time for follow-through so a dropped frame or a seek cannot
 // change the pose. The feet lag the body by just over a tenth of a second.
 const legDelayMs = 115
+
+function flyBy(s, x) {
+  if (x < 0) return
+  const plane = s.actor === 'airmail'
+  s.sound?.('fly', x, plane ? 0.68 : 0.47, plane ? 0.87 : 1.12)
+}
 
 function dive(s, width, h) {
   const { p, w, time, size } = s
@@ -343,6 +352,7 @@ function dive(s, width, h) {
   const dip = depth * hill(delta / 0.128)
   const bottom = 0.213 * h + depth
   const x = p * run - 0.56 * width
+  flyBy(s, x)
   const y = 0.213 * h + dip
   const bank = (u, height) => 0.68 * Math.tanh((2 * u * height) / (0.128 ** 2 * run))
   const roll = bank(delta, dip)
@@ -391,7 +401,7 @@ function dive(s, width, h) {
     swing * degrees,
     ease(1 + elapsed / 1.53),
   )
-  s.cue('warm', catchAt)
+  s.cue('warm', catchAt, 'glass', eyeX)
 }
 
 function bird(s) {
@@ -410,6 +420,7 @@ function bird(s) {
     const lift = train * mix(0.26, 0.14, tight)
     const run = w + gap + 0.56 * (scout + train)
     const x = pass(p) * run - 0.56 * scout
+    flyBy(s, x)
     const wave = (u) => tau * ((1.29 * u) / w - 0.1)
     const turn = wave(x)
     const follow = turn - 0.32
@@ -440,10 +451,12 @@ function bird(s) {
     }
     sleigh(s, x - gap, seat, train, 8 * Math.cos(follow) - 2, greeting(s, hello) ? salute : forward)
     s.model(x, y, scout, time, 0.24 * Math.sin(turn), 0.18 * Math.sin(turn), roll, 1, 0, focus)
-    s.cue('wave', 0.44)
+    s.cue('wave', 0.44, 'bell', riderX)
     return
   }
   const u = pass(p)
+  const x = mix(-0.56 * width, w + 0.56 * width, u)
+  flyBy(s, x)
   const turn = tau * (1.48 * u - 0.16)
   const bank = Math.sin(turn)
   const span = width * (0.76 + 0.24 * arc(p))
@@ -454,19 +467,13 @@ function bird(s) {
   const incline = (phase) => -Math.atan(amplitude * frequency * Math.cos(phase))
   const roll = incline(turn)
   const trail = incline(tau * (1.48 * pass(p - legDelayMs / s.duration) - 0.16)) - roll
-  s.model(
-    mix(-0.56 * width, w + 0.56 * width, u),
-    0.27 * h + amplitude * bank,
-    span,
-    time,
-    0.42 * bank,
-    0.25 * Math.cos(turn),
-    roll,
-    1,
-    0,
-    { x: 0.92, y: (amplitude * (Math.sin(ahead) - bank)) / span, trail, weight: 1 },
-  )
-  s.cue('wave', 0.46)
+  s.model(x, 0.27 * h + amplitude * bank, span, time, 0.42 * bank, 0.25 * Math.cos(turn), roll, 1, 0, {
+    x: 0.92,
+    y: (amplitude * (Math.sin(ahead) - bank)) / span,
+    trail,
+    weight: 1,
+  })
+  s.cue('wave', 0.46, 'whoosh', x)
 }
 
 function plane(s) {
@@ -480,9 +487,11 @@ function plane(s) {
     const release = (hatch + 0.56 * width) / run
     const phase = (t) => tau * (t - release)
     const y = (t) => h * (0.256 + 0.086 * Math.cos(phase(t)))
+    const x = p * run - 0.56 * width
+    flyBy(s, x)
     delivery(s, release, hatch, y(release) + 0.104 * width, true, zone)
     model(
-      p * run - 0.56 * width,
+      x,
       y(p),
       width,
       time * 0.76,
@@ -504,6 +513,7 @@ function plane(s) {
   const base = h * 0.205 + radius * 2
   const climb = base - h * 0.211
   const x = cx + Math.min(dist, 0) + Math.max(dist - radius * tau, 0) + radius * Math.sin(theta)
+  flyBy(s, x)
   const y = base + radius * (Math.cos(theta) - 1) - climb * ease(exit)
   const pitch = Math.atan2(6 * climb * exit * (1 - exit), 0.5 * w - cx)
   model(
@@ -515,7 +525,7 @@ function plane(s) {
     0.15 * Math.sin(theta),
     theta + pitch,
   )
-  s.cue('frost', (cx + 0.6 * span + Math.PI * radius) / length)
+  s.cue('frost', (cx + 0.6 * span + Math.PI * radius) / length, 'whoosh', x)
 }
 
 export function playSky(s) {

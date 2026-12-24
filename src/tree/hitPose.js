@@ -1,3 +1,35 @@
+import { projectBranch } from './growth.js'
+import { depthAt } from './support.js'
+
+// Use the existing needle-only readback. A little tolerance bridges the
+// transparent gaps inside a spray without reacting to the sky beside it.
+export function hitsNeedles(surface, model, x, y) {
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return false
+  if (surface?.pixels) {
+    const u = Math.floor(x * surface.width)
+    const v = Math.floor(y * surface.height)
+    for (let j = -4; j <= 4; j++) {
+      for (let i = -4; i <= 4; i++) {
+        if (depthAt(surface, u + i, v + j)) return true
+      }
+    }
+    return false
+  }
+  // The worker keeps its depth map off the main thread. The 2D fallback
+  // has none. Test the projected boughs of this particular seed in both.
+  const across = (x - 0.5) * 80
+  const up = (1 - y) * 100
+  return model.branches.some((branch) => {
+    const tip = projectBranch(branch)
+    const dx = (tip.x - 0.5) * 80
+    const dy = (1 - tip.y) * 100 - branch.origin
+    const height = up - branch.origin
+    const dot = (across * dx + height * dy) / (dx * dx + dy * dy || 1)
+    const t = Math.max(0, Math.min(1, dot))
+    return (across - t * dx) ** 2 + (height - t * dy) ** 2 <= (branch.needles * 0.6) ** 2
+  })
+}
+
 // The glass already travels between branch hooks in followMount. Bind the
 // pointer target and any animated Twitch print to that exact pose instead of
 // restarting two CSS layout transitions per button on every world update.
@@ -11,9 +43,9 @@ export function hitPosition(node, target) {
 // Expand taps only into empty space. A stationary button has no tracking
 // entry, so its native centre is the correct fallback even if the worker has
 // already sent the destination of the next refit.
-export function nearbyOrnament(buttons, targets, box, x, y) {
+export function nearbyOrnament(buttons, targets, box, x, y, radius = 17) {
   let nearest,
-    best = 17
+    best = radius
   for (const [i, { id, point, home }] of targets.entries()) {
     const button = buttons[i]
     if (button?.dataset.ornament !== String(id)) continue

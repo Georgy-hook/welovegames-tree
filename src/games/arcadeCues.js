@@ -1,60 +1,63 @@
-// Slots in scripts/ticket_audio.py. Length is in output seconds, including
-// the fade. Keep the tail inside the slot even when transposing upwards.
-function note(offset, rate, length, volume) {
-  return { offset, rate, length, volume }
-}
-
-const steps = [note(1.25, 0.84, 0.14, 0.28), note(1.75, 0.84, 0.16, 0.27), note(2.25, 0.84, 0.18, 0.25)]
-const bonus = note(2.75, 0.94, 0.33, 0.31)
-const hint = note(4.5, 0.89, 0.21, 0.23)
-const soft = note(8, 0.84, 0.13, 0.22)
-const clear = note(2.75, 1, 0.49, 0.33)
-const win = note(4.5, 1, 1.45, 0.38)
-const draw = note(2.75, 0.84, 0.81, 0.29)
-const loss = note(8, 0.94, 0.85, 0.31)
-
-function step(n) {
-  return steps[(n - 1) % steps.length]
-}
-
-// Compare authoritative snapshots. Input acknowledgements, countdowns and
-// re-sent boards need no feedback, even if they still carry the last event.
-export function arcadeCue(prev, g) {
+// Only confirmed changes earn feedback. Input acknowledgements and recovery
+// packets often carry the previous score, pickup or target a second time.
+export function arcadeCues(prev, g, play, contactDelay = 0) {
+  if (prev && (prev.id !== g.id || prev.kind !== g.kind || prev.result)) return
   if (g.result) {
-    if (g.result === 'win') return win
-    if (g.result === 'draw') return draw
-    if (['timeout', 'loss', 'crash'].includes(g.result)) return loss
+    if (g.result === 'win') play('win')
+    else if (g.result === 'draw') play('bonus', { rate: 0.9 })
+    else if (['timeout', 'loss', 'crash'].includes(g.result)) play('lose')
     return
   }
-  if (!prev || prev.id !== g.id || prev.kind !== g.kind || prev.result) return
+  if (!prev || g.turn < prev.turn) return
+
   switch (g.kind) {
-    case 'memory':
-      if (g.pairs > prev.pairs) return g.hintReady && !prev.hintReady ? bonus : step(g.streak || g.pairs)
-      if (g.hint != null && prev.hint == null) return hint
+    case 'memory': {
+      if (g.hint != null && prev.hint == null) return play('bonus', { volume: 0.75 })
+      if (g.first != null && prev.first == null) return play('card')
+      if (g.turn <= prev.turn || (!g.blocked && g.pairs <= prev.pairs)) return
+      // The hint has already turned its card face up. On a regular reveal
+      // let the paper flip lead into the bounce of the pair or the miss.
+      const flip = prev.hint == null
+      if (flip) play('card', { rate: 1.08, volume: 0.8 })
+      if (g.blocked) play('miss', { volume: 0.65 }, 150)
+      else play('pair', { rate: g.hintReady && !prev.hintReady ? 1.12 : 1 }, flip ? 90 : 0)
       break
+    }
     case 'snow':
-      if (g.mine > prev.mine) return g.hintRow != null ? bonus : step(g.streak || g.mine)
-      if (g.missed && !prev.missed) return soft
+      if (g.mine > prev.mine) {
+        play('hit')
+        if (g.hintRow != null) play('bonus', { volume: 0.8 }, 140)
+      } else if ((g.missed && !prev.missed) || (g.missedCell >= 0 && prev.missedCell < 0)) play('miss')
+      else if (g.theirs > prev.theirs) play('hit', { rate: 0.85, volume: 0.58 })
       break
     case 'snake':
       if (g.tick <= prev.tick) return
-      if (g.saved) return hint
-      if (g.picked || (g.grew && prev.value === 5)) return bonus
-      if (g.count > prev.count) return step(g.count)
+      // A steering request may be queued or rejected. A turn and a pickup
+      // can share a step, but only the pickup waits for the cell centre.
+      if (g.tick === prev.tick + 1 && Math.abs(g.dir - prev.dir) % 2 === 1) play('turn', { volume: 0.8 })
+      if (g.saved || g.picked) play('bonus', {}, contactDelay)
+      else if (g.count > prev.count) play('eat', { rate: prev.value === 5 ? 1.12 : 1 }, contactDelay)
       break
     case 'match':
-      if (g.turn > prev.turn) return g.allBonus || g.multiplier === 2 ? bonus : step(g.turn)
+      if (g.turn > prev.turn) play(g.allBonus || g.multiplier === 2 ? 'combo' : 'pop')
       break
-    case 'catch':
+    case 'catch': {
       if (g.wave <= prev.wave) return
-      if (g.event === 'gift') return step(g.streak || g.wave)
-      if (g.event === 'bonus' || g.event === 'shield') return bonus
-      if (g.event === 'snow') return soft
+      const pan = ((g.landed ?? 2) - 2) * 0.18
+      if (g.event === 'gift') play('catch', { pan, rate: 1 + ((g.streak || 1) % 4) * 0.035 })
+      else if (g.event === 'bonus' || g.event === 'shield') play('bonus', { pan })
+      else if (g.event === 'snow') play('hit', { pan, rate: 0.85 })
+      else if (g.event === 'miss') play('miss', { pan, volume: 0.55 })
       break
+    }
     case 'lights':
       if (g.turn <= prev.turn) return
-      if (g.action === 'clear') return clear
-      if (g.action === 'hint' || g.action === 'restore') return hint
-      if (g.action === 'tap' && g.closer) return g.charged ? bonus : step(g.streak || g.level)
+      if (g.action === 'clear') play('combo')
+      else if (g.action === 'hint') play('bonus', { volume: 0.7 })
+      else if (g.action === 'restore') play('switch', { rate: 0.86 })
+      else if (g.action === 'tap') {
+        play(g.closer ? 'light' : 'switch')
+        if (g.charged) play('bonus', { volume: 0.75 }, 90)
+      }
   }
 }

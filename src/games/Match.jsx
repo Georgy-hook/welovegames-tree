@@ -1,10 +1,12 @@
-import React, { useLayoutEffect, useMemo, useState } from 'react'
+import React, { useContext, useLayoutEffect, useMemo, useState } from 'react'
 import Board from './Board'
+import { ArcadeFeedback } from './arcadeSounds'
 import { createMatchInput, matchSelection } from '../../shared/match-input.mjs'
 import { matchFaces } from './faces'
 import './match-extras.css'
 
 export default function Match({ g, move, t, catalog = [], pad }) {
+  const play = useContext(ArcadeFeedback)
   const [pending, setPending] = useState(null)
   const [input] = useState(() => createMatchInput(setPending))
   const [failed, setFailed] = useState([])
@@ -104,6 +106,8 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       <div className="match-stats" aria-live="polite">
         <span
           className="match-progress"
+          key={g.turn}
+          data-gain={g.gain || undefined}
           style={{
             '--score': `${(g.score / g.goal) * 100}%`,
             '--projected': `${Math.min(100, (total / g.goal) * 100)}%`,
@@ -192,7 +196,10 @@ export default function Match({ g, move, t, catalog = [], pad }) {
               }}
               onClick={() => {
                 if (pending !== null || document.hidden) return
-                if (!group) return setMiss({ turn: g.turn, cell: i })
+                if (!group) {
+                  play('miss', { volume: 0.55 })
+                  return setMiss({ turn: g.turn, cell: i })
+                }
                 setHover(null)
                 input.press(i)
               }}

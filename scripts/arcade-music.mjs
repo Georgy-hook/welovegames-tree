@@ -31,7 +31,7 @@ try {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== host) return route.abort()
-    if (!url.pathname.endsWith('.mp3')) return route.continue()
+    if (!url.pathname.endsWith('.mp3') || url.pathname === '/sounds/winter.mp3') return route.continue()
     if (/^\/music\/[^/]+\.mp3$/.test(url.pathname)) return route.continue({ url: host + fixture })
     if (!arcadeTracks.some((kind) => path(kind) === url.pathname)) {
       errors.push('Unexpected audio ' + url.pathname)
@@ -53,6 +53,8 @@ try {
     localStorage.setItem('motion', 'off')
     localStorage.setItem('paradeMode', 'off')
     localStorage.setItem('lang', 'ru')
+    localStorage.setItem('giftSound', 'off')
+    localStorage.setItem('arcade-sounds', 'on')
     window.players = []
     window.overlap = false
     const play = HTMLAudioElement.prototype.play
@@ -127,7 +129,11 @@ try {
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('m')
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  assert.equal(await page.evaluate(() => localStorage.getItem('giftSound')), 'on')
   await page.keyboard.press('m')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
+  assert.equal(await page.evaluate(() => localStorage.getItem('giftSound')), 'on')
+  assert.equal(await page.evaluate(() => localStorage.getItem('arcade-sounds')), 'off')
   await expect(music).toHaveAttribute('aria-pressed', 'true')
   assert.deepEqual(downloads, [])
   await playing()
@@ -195,6 +201,7 @@ try {
   await expect.poll(silent).toBe(true)
   await open()
   await expect(music).toHaveAttribute('data-state', 'ready')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
   for (const kind of arcadeTracks) {
     await enter(kind)
     await playing(kind)

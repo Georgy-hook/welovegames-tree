@@ -1,6 +1,7 @@
 import { rewardChange } from './arcadeProgress'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArcadeFeedback } from './arcadeSounds'
 import { directionOf } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
 import {
@@ -11,7 +12,7 @@ import {
   createSledSender,
   steerSled,
 } from '../../shared/catch.mjs'
-import { catchPopupDuration, fallingGift, landedGift } from './catchGifts'
+import { catchPopupDuration, fallingGift, landedGift, scheduleLanding } from './catchGifts'
 import { giftParade, replaceFailedGift, wrappedGift, streakName } from './giftParade'
 import './catch.css'
 
@@ -52,6 +53,7 @@ function Countdown({ start, t }) {
 // Keep the original clock across renders. Only resync a noticeably late
 // wave, e.g. after coming back from a background tab.
 function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onFailure }) {
+  const play = useContext(ArcadeFeedback)
   const node = useRef(null)
   const flight = useRef(null)
   const { at, fall, kind, lane, snow } = row
@@ -61,10 +63,20 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
     // Avoid reading layout or restarting in-flight animations on movement.
     if (!flight.current || Math.abs(flight.current.start - start) > 90) {
       flight.current?.animation.cancel()
+      flight.current?.cancelLanding?.()
       const travel = fall - inputLead
       const duration = travel + catchWindow
       flight.current = {
         start,
+        // A soft impact belongs to the moving parcel. Its score, miss or
+        // bonus arrives separately when the server closes this wave.
+        cancelLanding:
+          kind === 'gift'
+            ? scheduleLanding(start + at - inputLead, () => {
+                node.current.dataset.landed = ''
+                play('land', { pan: (lane - 2) * 0.18, volume: 0.7 })
+              })
+            : undefined,
         animation: node.current.animate(
           // The rim sits 6% of the field width above the runners. The gift
           // extends another half sprite below its center. After contact let
@@ -82,16 +94,17 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
         ),
       }
     }
-  }, [at, fall, start, inputLead])
+  }, [at, fall, start, inputLead, kind, lane, play])
   useLayoutEffect(
     () => () => {
       flight.current?.animation.cancel()
+      flight.current?.cancelLanding?.()
       flight.current = null
     },
     [],
   )
   return (
-    <div className="catch-drop" aria-hidden ref={node}>
+    <div className="catch-drop" aria-hidden ref={node} style={{ '--contact': catchWindow + 'ms' }}>
       {present ? (
         <span
           className="catch-present"
@@ -119,6 +132,7 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
 // The sled responds locally. Coalesce only fast drag samples, preserving
 // the last lane, and always send absolute positions instead of deltas.
 function useSled(g, move, pad, nextContact) {
+  const play = useContext(ArcadeFeedback)
   const [{ lane, moved }, setLane] = useState({ lane: g.lane, moved: 0 })
   const sled = useRef(null)
   const slide = useRef(steerSled(null, g.lane, 0))
@@ -131,7 +145,13 @@ function useSled(g, move, pad, nextContact) {
   const send = useRef(move)
   // The starting lane is visible before the player has selected any lane.
   const [sender] = useState(() =>
-    createSledSender((x) => send.current(x, ++seq.current), g.ack ? g.lane : null),
+    createSledSender(
+      (x) => {
+        send.current(x, ++seq.current)
+        play('pad', { volume: 0.5, pan: (x - 2) * 0.18 })
+      },
+      g.ack ? g.lane : null,
+    ),
   )
   useLayoutEffect(() => {
     send.current = move
@@ -241,7 +261,7 @@ function useSled(g, move, pad, nextContact) {
       onPointerCancel: (e) => held.stop(e.pointerId),
       onLostPointerCapture: (e) => held.stop(e.pointerId),
       onClick(e) {
-        if (!e.detail) go(target.current + delta)
+        if (!e.detail && !e.nativeEvent.pointerType) go(target.current + delta)
       },
     }
   }
@@ -392,7 +412,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
                 data-danger={danger || undefined}
                 data-protected={(shield > 0 && Math.abs(x - lane) <= 1) || undefined}
                 onClick={(e) => {
-                  if (!e.detail) go(x)
+                  if (!e.detail && !e.nativeEvent.pointerType) go(x)
                 }}
               />
             )

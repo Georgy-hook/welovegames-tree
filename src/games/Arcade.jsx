@@ -72,18 +72,20 @@ export function Clock({ g }) {
   )
 }
 
-export function SoundButton({ sound, toggleSound, t }) {
+export function SoundButton({ sound, globalMuted, toggleSound, t }) {
   const Icon = sound ? Volume2 : VolumeX
+  const help = globalMuted
+    ? t('Включить звуки мини-игр и общие эффекты (M)', 'Enable game sounds and global effects (M)')
+    : sound
+      ? t('Выключить звуки игр (M)', 'Mute game sounds (M)')
+      : t('Включить звуки игр (M)', 'Enable game sounds (M)')
   return (
     <button
       type="button"
       className="wg-sound"
       aria-pressed={sound}
-      title={
-        sound
-          ? t('Выключить звуки игр (M)', 'Mute game sounds (M)')
-          : t('Включить звуки игр (M)', 'Enable game sounds (M)')
-      }
+      title={help}
+      aria-description={globalMuted ? help : undefined}
       aria-keyshortcuts="M"
       aria-label={t('Звуки мини-игр', 'Mini-game sounds')}
       onClick={toggleSound}
@@ -244,6 +246,7 @@ export function Lobby({
   pad,
   togglePad,
   sound,
+  globalMuted,
   toggleSound,
   medal,
   changeMode,
@@ -263,7 +266,7 @@ export function Lobby({
   const help = t('Правила игр', 'Game rules')
   return (
     <>
-      <SoundButton {...{ sound, toggleSound, t }} />
+      <SoundButton {...{ sound, globalMuted, toggleSound, t }} />
       <div className="wg-options">
         <Modes {...{ t, medal, changeMode }} />
         <button

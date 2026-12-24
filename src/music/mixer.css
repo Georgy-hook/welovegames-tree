@@ -1,0 +1,204 @@
+.game .mixer-button {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #ffe49d;
+  border-radius: 50%;
+  background: #193969;
+  border: 2px solid #e8b764;
+  box-shadow:
+    inset 0 3px 4px #72baff6b,
+    0 2px 3px #0005;
+}
+.game .music-heading .mixer-button {
+  left: 4px;
+  width: 40px;
+  height: 40px;
+}
+.game .mixer-button:hover,
+.game .mixer-button[aria-pressed='true'] {
+  background: #29599a;
+}
+.game .modal-menu .dialog > header:has(.mixer-button) > h2 {
+  max-width: min(260px, 100% - 88px);
+  margin-inline: auto;
+}
+.game .fx-mixer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  text-shadow: none;
+  line-height: 1.28;
+  text-align: left;
+  white-space: normal;
+}
+.fx-mixer svg {
+  flex: none;
+}
+.game .music-dialog .fx-mixer {
+  overflow-y: auto;
+  padding: 14px clamp(8px, 3vw, 24px);
+  overscroll-behavior: contain;
+}
+.game .fx-mixer button {
+  position: relative;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 46px;
+  border-radius: 14px;
+  color: #f9fbff;
+  background: #163564;
+  border: 1px solid #648bb8;
+  padding: 9px 12px;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+.game .fx-mixer button:disabled {
+  opacity: 0.67;
+}
+.game .fx-switch i {
+  margin-left: auto;
+  flex: none;
+  width: 39px;
+  height: 23px;
+  border-radius: 20px;
+  background: #091e42;
+  box-shadow: inset 0 0 0 1px #98b5de;
+}
+.fx-switch i::after {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #c9dcf9;
+}
+.game .fx-switch[aria-checked='true'] i {
+  background: #20766e;
+  box-shadow: inset 0 0 0 1px #95e9db;
+}
+.fx-switch[aria-checked='true'] i::after {
+  translate: 16px;
+  background: #ffe395;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .fx-switch i::after {
+    transition: translate 0.15s ease-out;
+  }
+}
+.game .fx-fader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 1px 5px;
+  align-items: center;
+  padding: 6px 6px 0;
+  min-width: 0;
+}
+.fx-fader > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fx-fader b {
+  font-variant-numeric: tabular-nums;
+}
+.game .fx-fader input[type='range'] {
+  grid-column: 1/-1;
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  height: 38px;
+  min-height: 38px;
+  min-width: 0;
+  width: 100%;
+  cursor: pointer;
+  border: none;
+  accent-color: #f8bf5a;
+  box-shadow: none;
+  touch-action: pan-y;
+}
+.game .fx-mixer p {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.42;
+  margin: 0 6px 6px;
+  max-width: 62ch;
+  color: inherit;
+}
+.game .fx-mixer .fx-back {
+  justify-content: center;
+  color: #ffdf91;
+}
+.game .fx-mixer button:not(:disabled):hover {
+  background: #254f85;
+}
+@media (max-width: 360px) {
+  .game .fx-mixer {
+    font-size: 14px;
+  }
+  .game .fx-mixer button {
+    gap: 7px;
+    padding-inline: 8px;
+  }
+}
+@media (max-height: 520px) {
+  .game .fx-mixer {
+    gap: 5px;
+  }
+  .game .music-dialog .fx-mixer {
+    padding-block: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .modal-bag .item-detail .reward > :is(img, .bauble) {
+    animation: fx-inspect 0.34s cubic-bezier(0.16, 0.76, 0.25, 1.22);
+  }
+  :root:not([data-motion='off']) .shop-perk[data-wait='credited'] > span b {
+    display: inline-block;
+    animation: fx-credit 0.57s ease-out 0.12s;
+  }
+  :root:not([data-motion='off']) .draw-scene[data-reveal]:not([data-kind='miss']) .draw-caption h3 {
+    animation: fx-credit 0.68s ease-out 0.82s;
+  }
+}
+@keyframes fx-inspect {
+  from {
+    scale: 0.82;
+    rotate: -7deg;
+    filter: brightness(1.42);
+  }
+  66% {
+    scale: 1.035;
+    rotate: 2deg;
+  }
+  to {
+    scale: 1;
+    rotate: 0deg;
+    filter: brightness(1);
+  }
+}
+@keyframes fx-credit {
+  0%,
+  100% {
+    filter: none;
+    translate: 0;
+  }
+  40% {
+    filter: brightness(1.2) drop-shadow(0 1px 4px #ffcf52aa);
+    translate: 0 -2px;
+  }
+}

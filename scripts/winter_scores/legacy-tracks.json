@@ -1,0 +1,82 @@
+[
+  {
+    "id": "first-snow",
+    "ru": "Первый снег",
+    "en": "First Snow",
+    "bpm": 106.666667,
+    "beats": 4,
+    "bars": 64
+  },
+  {
+    "id": "skate-race",
+    "ru": "Гонки на коньках",
+    "en": "Skate Race",
+    "bpm": 152,
+    "beats": 4,
+    "bars": 80
+  },
+  {
+    "id": "lantern-waltz",
+    "ru": "Вальс фонарей",
+    "en": "Lantern Waltz",
+    "bpm": 114,
+    "beats": 3,
+    "bars": 80
+  },
+  {
+    "id": "tangerine-bossa",
+    "ru": "Мандариновая босса",
+    "en": "Tangerine Bossa",
+    "bpm": 108,
+    "beats": 4,
+    "bars": 56
+  },
+  {
+    "id": "toy-parade",
+    "ru": "Парад игрушек",
+    "en": "Toy Parade",
+    "bpm": 128,
+    "beats": 4,
+    "bars": 64
+  },
+  {
+    "id": "polar-lights",
+    "ru": "Полярное сияние",
+    "en": "Polar Lights",
+    "bpm": 84,
+    "beats": 3,
+    "bars": 60
+  },
+  {
+    "id": "last-tram",
+    "ru": "Последний трамвай",
+    "en": "Last Tram",
+    "bpm": 174,
+    "beats": 4,
+    "bars": 88
+  },
+  {
+    "id": "gingerbread",
+    "ru": "Имбирный пряник",
+    "en": "Gingerbread",
+    "bpm": 102,
+    "beats": 4,
+    "bars": 52
+  },
+  {
+    "id": "after-midnight",
+    "ru": "За полночь",
+    "en": "After Midnight",
+    "bpm": 72,
+    "beats": 4,
+    "bars": 40
+  },
+  {
+    "id": "silver-chimes",
+    "ru": "До боя курантов",
+    "en": "Before the Chimes",
+    "bpm": 124,
+    "beats": 5,
+    "bars": 52
+  }
+]

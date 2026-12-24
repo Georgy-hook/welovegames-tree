@@ -113,6 +113,7 @@ export function star(s) {
     const recoil = 3.2 * arc(beat(p, 0.442, 0.505)) - 3.4 * arc(beat(p, 0.523, 0.603))
     const point = watch(s, mark, right, up, attention, recoil)
     const [lx, ly] = point(255, 216)
+    if (drop === 1) s.sound?.('bell', lx, 0.56)
     s.prop(
       'star',
       'top-gold',
@@ -124,7 +125,7 @@ export function star(s) {
       point(160, 160)[0],
     )
   }
-  s.cue('star', 0.692)
+  s.cue('star', 0.692, 'sparkle', mark + 0.4 * size)
 }
 
 export function hide(s) {
@@ -173,6 +174,7 @@ export function hide(s) {
     if (reveal === 0 || Math.abs(reveal) >= 0.963) {
       const blink = local >= 0.391 && local < 0.403
       const frame = local < 0.34 || local >= 0.412 ? 4 : blink ? 9 : 8
+      if (frame === 8) s.sound?.('pop', x, 0.5, 1 + face * 0.05, face)
       pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face)
     } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
   }
@@ -231,6 +233,7 @@ export function lantern(s) {
       watching = true
     }
     const [lampX, lampY] = point ? point(255, 216) : [mark, floor]
+    if (t >= 0.16) s.sound?.('sparkle', lampX, 0.68, 1 + i * 0.08, i)
     for (let j = 0; j < 3; j++) {
       const age = t - 0.11 - j * 0.18
       const lift = ease(age / 0.66)

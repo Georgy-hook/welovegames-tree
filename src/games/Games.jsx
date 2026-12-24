@@ -2,12 +2,13 @@ import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } f
 import { kinds } from '../../shared/arcade.mjs'
 import { contactDelay } from '../../shared/snake.mjs'
 import { deferred } from '../deferred'
-import { prefs } from '../prefs'
+import { useEffects } from '../music/useEffects.js'
+import { usePreference } from '../navigation'
 import { nextReward, payoutDeadlines } from './arcadeProgress'
 import { prepareRound } from './faces'
 import { menuGallery, roundImages } from './roundImages'
 import { title, firstMove } from './arcadeCopy'
-import { createArcadeSounds } from './arcadeSounds'
+import { ArcadeFeedback, createArcadeSounds } from './arcadeSounds'
 import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
 import {
   BackButton,
@@ -55,7 +56,6 @@ function loadBoards() {
 let requestSequence = 0
 const Ranks = deferred(() => import('./Ranks'))
 const emptyCatalog = []
-const soundPref = 'arcade-sounds'
 
 export default function Games({
   socket,
@@ -80,7 +80,9 @@ export default function Games({
   const [audio] = useState(createArcadeSounds)
   const music = useArcadeMusic(soundtrackHost)
   const [gallery] = useState(menuGallery)
-  const [sound, setSound] = useState(() => prefs.getItem(soundPref) === 'on')
+  const { enabled, setEnabled } = useEffects()
+  const [localSound, setLocalSound] = usePreference('arcade-sounds', ['on', 'off'])
+  const sound = enabled && localSound === 'on'
   const [entries, setEntries] = useState(null)
   const [retryWallet, setRetryWallet] = useState(false)
   const [query, setQuery] = useState(0)
@@ -105,6 +107,14 @@ export default function Games({
   const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
 
+  useLayoutEffect(() => {
+    if (!sound) audio.stop()
+    else if (active.current && !document.hidden) {
+      active.current.quiet = false
+      audio.prepare()
+    }
+  }, [sound, audio])
+
   function stop(connection) {
     const run = active.current
     active.current = null
@@ -112,7 +122,6 @@ export default function Games({
     music.leave()
     if (!run) return
     clearTimeout(run.watchdog)
-    clearTimeout(run.cue)
     clearTimeout(run.outro)
     run.controller.abort()
     run.images.release()
@@ -234,12 +243,7 @@ export default function Games({
         update({ ...snapshot, result: undefined, finishing: true })
         return
       }
-      if (delay && !state.result) {
-        clearTimeout(run.cue)
-        run.cue = setTimeout(() => {
-          if (active.current === run) audio.update(prev, snapshot)
-        }, delay)
-      } else audio.update(prev, snapshot)
+      audio.update(prev, snapshot, delay)
       run.checking = false
       if (state.result) {
         if (state.result === 'busy' || state.result === 'failed') music.leave()
@@ -403,17 +407,14 @@ export default function Games({
     const token = continuous ? sequence : g.turn
     if (!continuous && !run.checking) watch(run, 3200)
     socket.emit('game:move', g.id, i, token)
+    // Duel accepts at most one throw per target, across all input methods.
+    if (g.kind === 'snow') audio.play('snowball', { pan: ((i % 3) - 1) * 0.25 })
   }
 
   function toggleSound() {
-    const enabled = !sound
-    prefs.setItem(soundPref, enabled ? 'on' : 'off')
-    setSound(enabled)
-    if (!enabled) audio.stop()
-    else if (active.current) {
-      active.current.quiet = false
-      audio.prepare()
-    }
+    // Muting here affects games only. An explicit unmute opens both gates.
+    setLocalSound(sound ? 'off' : 'on')
+    if (!enabled) setEnabled(true)
   }
 
   useLayoutEffect(() => {
@@ -550,6 +551,7 @@ export default function Games({
     pad,
     togglePad,
     sound,
+    globalMuted: !enabled,
     toggleSound,
     left,
     entries,
@@ -615,7 +617,7 @@ export default function Games({
               <strong>{title(g.kind, t)}</strong>
               {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} />}
               <ArcadeMusicButton music={music} t={t} />
-              <SoundButton {...{ t, sound, toggleSound }} />
+              <SoundButton {...{ t, sound, toggleSound }} globalMuted={!enabled} />
               <PadSwitch {...{ pad, togglePad, t }} compact />
             </div>
             <div className="wg-stage">
@@ -636,7 +638,9 @@ export default function Games({
                   <p>{firstMove(g.kind, t)}</p>
                 </div>
               ) : (
-                <Round {...board} />
+                <ArcadeFeedback value={audio.play}>
+                  <Round {...board} />
+                </ArcadeFeedback>
               )}
             </div>
           </>

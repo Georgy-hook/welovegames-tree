@@ -173,5 +173,5 @@ export function leaf(s) {
   // The path bends near the gramophone. While attached, the leaf must
   // follow the slope at the rabbit, not the slope under its own centre.
   s.prop('leaf', 'leaf', leafX, leafY, d, angle, ease(p / 0.065), lane)
-  s.cue('wave', sneeze)
+  s.cue('wave', sneeze, 'rustle', leafX)
 }

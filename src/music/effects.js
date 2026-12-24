@@ -1,0 +1,247 @@
+import { prefs } from '../prefs.js'
+import { soundSprite } from './rewardAudio.js'
+import { clips } from './fxClips.js'
+import { getMix, effectsBus, makeRoom, refreshMix, subscribeMix } from './mix.js'
+
+const open = soundSprite('/sounds/winter.mp3')
+const active = new Set()
+const last = new Map()
+const variants = { step: ['step', 'step2', 'step3'], rustle: ['rustle', 'rustle2'] }
+const rotations = new Map()
+const delays = {
+  tap: 70,
+  tick: 55,
+  pad: 42,
+  turn: 57,
+  step: 130,
+  meow: 1800,
+  coins: 260,
+  bell: 260,
+  glass: 140,
+  rustle: 125,
+  pop: 50,
+  land: 120,
+  fly: 900,
+}
+const levels = {
+  pad: 0.29,
+  turn: 0.44,
+  tap: 0.4,
+  tick: 0.37,
+  page: 0.47,
+  card: 0.8,
+  switch: 0.41,
+  hit: 0.67,
+  miss: 0.39,
+  light: 0.49,
+  pop: 0.52,
+  glass: 0.43,
+  hang: 0.75,
+  pair: 0.57,
+  bonus: 0.66,
+  win: 0.78,
+  lose: 0.62,
+  growth: 0.75,
+  bell: 0.55,
+  eat: 0.55,
+  bounce: 0.46,
+  combo: 0.62,
+  bag: 0.65,
+  roll: 0.71,
+  fly: 0.61,
+  step: 0.84,
+  meow: 0.69,
+}
+const accents = { win: 1000, jackpot: 1300, coins: 680, growth: 540, hang: 330, fly: 600 }
+let unlocked = false
+let warmed = false
+let warm = null
+let retryAfter = 0
+
+function allowed(scope) {
+  const { enabled, scenes } = getMix()
+  if (!unlocked || !enabled || !globalThis.document || document.hidden) return false
+  if (scope === 'scene') return scenes
+  return scope !== 'arcade' || prefs.getItem('arcade-sounds') !== 'off'
+}
+
+function ready() {
+  if (performance.now() < retryAfter) return
+  const session = open()
+  if (!session) return
+  session.ready.then((buffer) => {
+    if (!buffer) retryAfter = performance.now() + 5000
+  })
+  return session
+}
+
+// Never play a delayed click after a slow download or a closed overlay.
+export function stopFx(scope) {
+  for (const item of active) if (!scope || scope === item.scope) item.stop()
+  for (const key of last.keys()) if (!scope || key.startsWith(scope + ':')) last.delete(key)
+}
+
+export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, signal } = {}) {
+  if (!Object.hasOwn(clips, name) || !allowed(scope) || signal?.aborted || volume <= 0) return
+  const key = scope + ':' + name
+  const at = performance.now()
+  if (at - (last.get(key) ?? -Infinity) < (delays[name] ?? 85)) return
+  const priority = accents[name]
+    ? 3
+    : scope === 'scene'
+      ? 0
+      : ['tap', 'pad', 'tick'].includes(name)
+        ? 1
+        : 2
+  if (active.size >= 6) {
+    const old = Array.from(active).find((v) => v.priority < priority)
+    if (!old) return
+    old.stop()
+  }
+  const session = ready()
+  if (!session) return
+  const { context } = session
+  last.set(key, at)
+  let node, gain, stereo
+  const item = { scope, priority, stop }
+  active.add(item)
+  const maxDelay = scope === 'scene' ? 115 : priority === 3 ? 350 : 165
+  const deadline = setTimeout(stop, maxDelay)
+  signal?.addEventListener('abort', stop, { once: true })
+
+  function dispose() {
+    clearTimeout(deadline)
+    active.delete(item)
+    signal?.removeEventListener('abort', stop)
+    session.release()
+  }
+  function clean() {
+    node?.disconnect()
+    gain?.disconnect()
+    stereo?.disconnect()
+    dispose()
+  }
+  function stop() {
+    if (!active.has(item)) return
+    dispose()
+    if (!node) return
+    try {
+      const now = context.currentTime
+      if (context.state !== 'running') {
+        node.stop()
+        clean()
+        return
+      }
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setTargetAtTime(0, now, 0.003)
+      node.stop(now + 0.018)
+    } catch {
+      clean()
+    }
+  }
+
+  session.ready
+    .then((buffer) => {
+      if (!active.has(item)) return
+      clearTimeout(deadline)
+      if (!buffer || !allowed(scope) || context.state !== 'running' || performance.now() - at > maxDelay)
+        return stop()
+      const choices = variants[name]
+      let id = name
+      if (choices) {
+        const index = (rotations.get(name) ?? 0) % choices.length
+        id = choices[index]
+        rotations.set(name, index + 1)
+      }
+      const [offset, length] = clips[id]
+      node = context.createBufferSource()
+      gain = context.createGain()
+      node.buffer = buffer
+      node.playbackRate.value = Math.min(1.7, Math.max(0.63, rate))
+      const bus = effectsBus(context)
+      const start = context.currentTime
+      const end = start + length / node.playbackRate.value
+      gain.gain.value = (levels[name] ?? 0.69) * Math.min(volume, 1.3)
+      gain.gain.setTargetAtTime(0, end - Math.min(0.016, length * 0.15), 0.003)
+      node.connect(gain)
+      if (pan && context.createStereoPanner) {
+        stereo = context.createStereoPanner()
+        stereo.pan.value = Math.max(-0.8, Math.min(0.8, pan))
+        gain.connect(stereo)
+        stereo.connect(bus)
+      } else gain.connect(bus)
+      node.onended = clean
+      node.start(start, offset, length)
+      if (accents[name]) makeRoom(accents[name])
+    })
+    .catch(clean)
+}
+
+// A browser may unlock only on release (touch) or on keydown. Warm the one
+// small bank on a real gesture, never on a background scene or on page load.
+export function listenForEffects() {
+  function unlock(e) {
+    if (e.repeat || document.hidden || !getMix().enabled || (!e.isTrusted && e.type)) return
+    if (e.target?.closest?.('textarea,input:not([type="range"]),[contenteditable=true]')) return
+    // Before the first successful resume, a touch release must still be able
+    // to unblock a pending touchstart. Later idle suspensions are intentional.
+    if (warmed && warm && ['running', 'suspended'].includes(warm.context.state)) return
+    unlocked = true
+    const s = ready()
+    if (!s) {
+      unlocked = false
+      return
+    }
+    warm = s
+    warmed = false
+    const timer = setTimeout(s.release, 1500)
+    s.ready.then((buffer) => {
+      clearTimeout(timer)
+      if (warm === s) {
+        warmed = !!buffer && s.context.state === 'running'
+        unlocked = warmed
+      }
+      s.release()
+    })
+  }
+  function visibility() {
+    if (document.hidden) stopFx()
+  }
+  function leave() {
+    stopFx()
+  }
+  let on = getMix().enabled
+  const unsubscribe = subscribeMix(() => {
+    const next = getMix()
+    if (!next.enabled) stopFx()
+    else if (!next.scenes) stopFx('scene')
+    if (
+      !on &&
+      next.enabled &&
+      !document.hidden &&
+      document.hasFocus() &&
+      window.navigator?.userActivation?.isActive !== false
+    ) {
+      unlock({})
+      playFx('switch')
+    }
+    on = next.enabled
+  })
+  const gestures = ['keydown', 'pointerdown', 'pointerup', 'click']
+  for (const name of gestures) window.addEventListener(name, unlock, true)
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('pagehide', leave)
+  window.addEventListener('storage', refreshMix)
+  return () => {
+    for (const name of gestures) window.removeEventListener(name, unlock, true)
+    window.removeEventListener('pagehide', leave)
+    window.removeEventListener('storage', refreshMix)
+    document.removeEventListener('visibilitychange', visibility)
+    unsubscribe()
+    warm?.release()
+    warm = null
+    warmed = false
+    unlocked = false
+    stopFx()
+  }
+}
