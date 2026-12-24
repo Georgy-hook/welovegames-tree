@@ -300,7 +300,7 @@ try {
               '.wg-stage .wg-grid,.wg-stage .wg-snake,.wg-stage .wg-catch,.wg-stage .wg-pad,.wg-stage .wg-feedback,.wg-stage .wg-stats,.wg-stage .wg-track,.wg-stage .lights-actions,.wg-stage .catch-stats,.wg-stage .catch-notice,.wg-stage .match-stats,.wg-stage .memory-note',
             )
             cross('.wg-menu button,.close')
-            cross('header #modalHeading,.wg-menu .wg-options')
+            cross('header #modalHeading,.wg-menu .wg-options,.wg-menu > .wg-music,.wg-menu > .wg-sound')
             for (const poster of arr('.wg-poster')) {
               // object-fit contains the picture within the element's box.
               // Only the visible area needs to clear the payout and medal.
@@ -313,8 +313,27 @@ try {
               const gap = (outer.width - poster.naturalWidth * scale) / 2
               const top = outer.top + (outer.height - poster.naturalHeight * scale) / 2
               const pay = r(poster.parentElement.querySelector('.wg-gold'))
-              if (outer.right - gap > pay.left + 2 && top < pay.bottom - 2)
+              const bottom = top + poster.naturalHeight * scale
+              if (
+                outer.right - gap > pay.left + 2 &&
+                outer.left + gap < pay.right - 2 &&
+                top < pay.bottom - 2 &&
+                bottom > pay.top + 2
+              )
                 issues.push('payout covers poster')
+              // The payout sits in the caption's reserved bottom padding.
+              // Test the actual label and mission, including multi-line text.
+              for (const line of poster.parentElement.querySelectorAll('.wg-caption > *')) {
+                const caption = r(line)
+                if (
+                  caption.height &&
+                  caption.bottom > pay.top + 2 &&
+                  caption.top < pay.bottom - 2 &&
+                  caption.left < pay.right - 2 &&
+                  caption.right > pay.left + 2
+                )
+                  issues.push('payout covers caption')
+              }
               const medal = poster.parentElement.querySelector('.wg-won img')
               if (medal && outer.left + gap < r(medal).right - 2 && top < r(medal).bottom - 2)
                 issues.push('medal covers poster')

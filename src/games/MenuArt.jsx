@@ -24,7 +24,7 @@ function gallery() {
       controller ??= new AbortController()
       if (!downloads.has(src)) {
         pending.add(src)
-        const task = fetch(src, { signal: controller.signal, priority: 'low' })
+        const task = fetch(src, { signal: controller.signal, priority: 'auto' })
           .then((response) => {
             if (!response.ok) throw Error('Cover unavailable')
             return response.blob()
@@ -69,7 +69,7 @@ export function MenuGallery({ starting, lobby, panel, children }) {
   useEffect(() => {
     if (!lobby) return
     const dialog = panel.current.closest('.dialog')
-    const detach = attach(images, '/art/ribbon.webp', false, (url) => {
+    const detach = attach(images, '/arcade/fair/ribbon.webp', false, (url) => {
       dialog.style.setProperty('--wg-ribbon', 'url("' + url + '")')
     })
     return () => {

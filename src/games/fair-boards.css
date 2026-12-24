@@ -1,0 +1,412 @@
+/* The painted controls sit underneath their labels. Their press animation
+   never moves a hit area, a focus outline, or a cell in a timed board. */
+@media (forced-colors: none) {
+  .wg-round .wg-stage :is(.wg-key, .memory-note button, .lights-actions button, .match-request) {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: #fffaf0;
+    text-shadow: 0 1px 2px #092044;
+    --enamel: var(--fair-blue);
+  }
+
+  .wg-round .wg-stage :is(.wg-key, .memory-note button, .lights-actions button, .match-request)::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    background: var(--enamel) center / 100% 100% no-repeat;
+    pointer-events: none;
+  }
+
+  .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key {
+    --enamel: var(--fair-orb-blue);
+  }
+
+  .day .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key {
+    --enamel: var(--fair-orb-teal);
+  }
+
+  .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key[data-slot='action'] {
+    --enamel: var(--fair-orb-gold);
+    color: #502507;
+  }
+
+  .wg-round .wg-cross .wg-key:not([data-slot='action']) svg {
+    filter: drop-shadow(0 1px 1px #112444);
+  }
+
+  .wg-round .wg-stage .wg-cross .wg-key:focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: -2px;
+  }
+
+  .wg-round .wg-stage .wg-key:active::before,
+  .wg-round
+    .wg-stage
+    :is(.memory-note, .lights-actions)
+    button:not([aria-disabled='true']):active::before {
+    filter: brightness(1.23);
+  }
+
+  .wg-round .wg-stage .match-request,
+  .wg-round .wg-stage .lights-actions button[data-recovery] {
+    --enamel: var(--fair-teal);
+  }
+
+  .wg-round .wg-stage .match-request::before {
+    inset: -3px -1px;
+  }
+
+  .wg-round .wg-stage .memory-note button,
+  .wg-round .wg-stage .lights-actions button:first-child[aria-disabled='false'],
+  .wg-round .wg-stage .match-request[data-all] {
+    --enamel: var(--fair-gold);
+    color: #532905;
+    text-shadow: 0 1px 0 #fff3bd;
+  }
+
+  .wg-round .wg-stage .lights-actions button[aria-disabled='true']::before {
+    filter: saturate(0.25) brightness(0.82);
+  }
+
+  .wg-round .wg-stage .lights-actions button[aria-busy='true'] {
+    outline: 2px dashed currentColor;
+    outline-offset: -5px;
+  }
+
+  @media (min-width: 492px), (max-width: 399px) {
+    .wg-round .wg-stage .memory-note button {
+      padding-inline: 1.18em;
+    }
+  }
+
+  .game .wg-round .wg-stage .match-stats .match-request[data-all] > b {
+    color: inherit;
+  }
+
+  /* Keep the same four faces and tones. The inset bevel belongs only to
+     resting tiles. Hints, focus, pending groups and misses have their own rims. */
+  .wg-round
+    .wg-grid.wg-match
+    button:where(:not(.match-group, .match-miss, [data-hint], [data-pending], [data-cursor], :focus)) {
+    box-shadow:
+      inset 0 2px 0 #fff4,
+      inset 0 -3px 0 #09204945,
+      0 1px 2px #08163359;
+  }
+
+  .wg-round .wg-grid.wg-match .match-group {
+    background: color-mix(in srgb, var(--tone) 68%, var(--tile));
+  }
+
+  .day .wg-round .wg-grid.wg-lights button[aria-pressed='false'] {
+    background: #365777;
+  }
+
+  .wg-round
+    .wg-grid.wg-lights
+    button:where(
+      [aria-pressed='true']:not(
+        [data-neighbor],
+        [data-target],
+        [data-hint],
+        [data-pending],
+        [data-cursor],
+        :focus
+      )
+    ) {
+    box-shadow:
+      inset 0 3px 2px #fffceb,
+      inset 0 -5px 8px #f29a3d70,
+      0 2px 3px #2313325c;
+  }
+
+  .wg-round .wg-lights button[data-hint] span {
+    background: var(--fair-teal) center / 100% 100% no-repeat;
+    padding: 0.22em 0.64em;
+    text-shadow: 0 1px 1px #063039;
+  }
+
+  /* The backs already carry the gilded card artwork. */
+  .wg-round .wg-memory .wg-face {
+    position: relative;
+  }
+
+  .wg-round .wg-memory .wg-face:where(:not([data-cursor], :focus)) {
+    box-shadow:
+      inset 0 3px 0 #fffc,
+      inset 0 -4px 5px #254d8029,
+      0 2px 3px #0e234451;
+  }
+
+  .wg-round .wg-stage :is(.wg-snow, .catch-field) {
+    box-shadow:
+      inset 0 0 0 2px #effaffbb,
+      0 0 0 1px #bb833c,
+      0 3px 5px #0e203741;
+  }
+
+  .wg-round
+    .wg-grid.wg-snow
+    button:where(:not(.wg-target, [data-hint], [data-hit], [data-missed], [data-pending])) {
+    background-color: #204f8270;
+  }
+
+  .wg-round .wg-grid.wg-snow button:where(:not(:focus, [data-cursor])) {
+    box-shadow:
+      inset 0 2px 0 #fff6,
+      inset 0 -4px 0 #123a7129,
+      0 2px 3px #214a7138;
+  }
+
+  .wg-round.wg-games[data-game='snow'] .wg-snow .wg-target::after {
+    background: var(--fair-orb-blue) center / contain no-repeat;
+    padding: 0;
+    width: 1.8em;
+    height: 1.8em;
+    display: grid;
+    place-items: center;
+    text-shadow: 0 1px 2px #081c42;
+  }
+
+  .wg-round .wg-grid.wg-snow [data-hit] b {
+    background: var(--fair-gold) center / 100% 100% no-repeat;
+    padding: 0.16em 0.48em;
+  }
+
+  .wg-round .catch-pop {
+    background: var(--fair-blue) center / 100% 100% no-repeat;
+    color: #fff;
+    text-shadow: 0 1px 2px #092044;
+    padding: 0.26em 0.55em;
+  }
+
+  .wg-round .catch-pop[data-event='shield'] {
+    background-image: var(--fair-teal);
+  }
+
+  .wg-round .catch-pop[data-event='snow'] {
+    background-image: var(--fair-red);
+  }
+
+  .wg-round .catch-pop[data-event='bonus'] {
+    background-image: var(--fair-gold);
+    color: #512900;
+    text-shadow: 0 1px 0 #fff3bd;
+  }
+
+  .wg-round .catch-snow b {
+    outline: 1px solid #fff9d8;
+    box-shadow: 0 1px 3px #1017338a;
+  }
+
+  /* The narrow layouts have unboxed counters and no spare vertical space. */
+  @media (min-width: 732px) and (min-height: 640px) {
+    .wg-round:not(.has-pad) .wg-stage > :is(.wg-stats, .match-stats, .wg-score, .catch-stats) {
+      position: relative;
+      isolation: isolate;
+      background: transparent;
+      border-color: transparent;
+      color: #fffaf0;
+      text-shadow: 0 1px 2px #061943;
+    }
+
+    .wg-round:not(.has-pad) .wg-stage > :is(.wg-stats, .match-stats, .wg-score, .catch-stats)::before {
+      content: '';
+      position: absolute;
+      inset: -3px 0;
+      z-index: -1;
+      background: var(--fair-label-navy) center / 100% 100% no-repeat;
+      pointer-events: none;
+    }
+
+    .wg-round:not(.has-pad) .wg-stage > .wg-score {
+      padding-inline: 12%;
+    }
+
+    .day
+      .wg-round:not(.has-pad)
+      .wg-stage
+      > :is(.wg-stats, .match-stats, .wg-score, .catch-stats)::before {
+      background-image: var(--fair-label-holly);
+    }
+
+    .game
+      .wg-round:not(.has-pad)
+      .wg-stage
+      :is(.wg-stats, .match-stats, .catch-stats)
+      :is(b, .memory-tight, .memory-streak, [data-streak], .wg-gold, [data-earned]) {
+      color: #ffe294;
+    }
+  }
+
+  @media (hover: hover) {
+    .wg-round
+      .wg-stage
+      :is(.wg-key, .memory-note button, .lights-actions button):where(
+        :not([aria-disabled='true'], :active)
+      ):hover::before {
+      filter: brightness(1.12);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-motion='off']) .wg-round .wg-stage .wg-key::before {
+    transition: scale 120ms ease-out;
+  }
+
+  :root:not([data-motion='off']) .wg-round .wg-stage .wg-key:active::before {
+    scale: 0.92;
+    transition-duration: 45ms;
+  }
+
+  /* A single glint at a confirmed pair or a successful shot. It clears the
+     symbol before the next play and never obscures the numeric shortcut. */
+  :root:not([data-motion='off']) .wg-round :is(.wg-paired, .wg-snow [data-hit='self'])::before {
+    content: '';
+    position: absolute;
+    top: 3%;
+    left: 3%;
+    width: 32%;
+    aspect-ratio: 1;
+    z-index: 1;
+    background: var(--fair-star) center / contain no-repeat;
+    pointer-events: none;
+    opacity: 0;
+    animation: fair-board-glint 420ms ease-out;
+  }
+
+  @keyframes fair-board-glint {
+    0% {
+      opacity: 0;
+      transform: scale(0.45) rotate(-12deg);
+    }
+    38% {
+      opacity: 1;
+      transform: scale(1.06) rotate(5deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-17%) scale(0.75);
+    }
+  }
+}
+
+/* Glazed pieces stay behind the moving emotes, so selecting a group or
+   tapping a hint does not repaint its neighbours' hit areas. */
+@media (forced-colors: none) {
+  .wg-games .wg-grid.wg-match button[data-face='0'] {
+    --glass: url('/arcade/fair/glass-berry.webp');
+  }
+  .wg-games .wg-grid.wg-match button[data-face='1'] {
+    --glass: url('/arcade/fair/glass-blue.webp');
+  }
+  .wg-games .wg-grid.wg-match button[data-face='2'] {
+    --glass: url('/arcade/fair/glass-green.webp');
+  }
+  .wg-games .wg-grid.wg-match button[data-face='3'] {
+    --glass: url('/arcade/fair/glass-amber.webp');
+  }
+  .wg-games .wg-grid.wg-match button[data-face] {
+    background-image: var(--glass);
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-origin: border-box;
+    background-clip: border-box;
+    border-radius: 21%;
+  }
+  .wg-games .wg-grid.wg-match :is(button[data-unavailable], button.match-miss) {
+    background-size: 89% 89%;
+  }
+  .wg-games .wg-grid.wg-match button.match-group {
+    border-color: white;
+    box-shadow:
+      inset 0 0 0 2px #fffed5,
+      0 0 0 2px #144166;
+  }
+  .wg-games .wg-grid.wg-match button.match-group img {
+    scale: 1.04;
+  }
+  .wg-games .wg-grid.wg-match button[data-pending] img {
+    scale: 0.84;
+  }
+  .wg-games .wg-grid.wg-lights button[aria-pressed] {
+    background-image: url('/arcade/fair/glass-off.webp');
+    background-size: 100% 100%;
+    background-clip: border-box;
+    background-origin: border-box;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .wg-games .wg-grid.wg-lights button[aria-pressed='true'] {
+    background-image: url('/arcade/fair/glass-on.webp');
+  }
+  .wg-games .wg-grid.wg-lights button[aria-pressed][data-hint] span {
+    color: #fffce6;
+  }
+  .wg-games
+    .wg-grid.wg-snow
+    button:not(.wg-target, [data-hover], [data-hit], [data-hint], [data-pending], [data-missed]) {
+    position: relative;
+    isolation: isolate;
+  }
+  .wg-games
+    .wg-grid.wg-snow
+    button:not(
+      .wg-target,
+      [data-hover],
+      [data-hit],
+      [data-hint],
+      [data-pending],
+      [data-missed]
+    )::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    background: url('/arcade/fair/glass-night.webp') center / 100% 100% no-repeat;
+    z-index: -1;
+    opacity: 0.48;
+    pointer-events: none;
+  }
+  .wg-games .wg-grid.wg-snow button.wg-target:not([data-hit], [data-pending], [data-missed]) {
+    color: white;
+  }
+  .wg-games .wg-grid.wg-snow button[data-hit] {
+    background-image: url('/arcade/fair/glass-aqua.webp');
+    background-size: 100% 100%;
+    background-origin: border-box;
+  }
+  .wg-games .wg-grid.wg-snow button[data-hit='rival'] {
+    background-image: url('/arcade/fair/glass-plum.webp');
+  }
+  .wg-games .wg-grid.wg-snow button.wg-target::after {
+    color: #fff5da;
+  }
+  .wg-games .wg-grid.wg-memory .wg-face:not(.wg-paired) {
+    background-image: url('/arcade/fair/glass-aqua.webp');
+    background-size: 100% 100%;
+    background-origin: border-box;
+    border-radius: 22%;
+  }
+  .wg-games .wg-grid.wg-memory .wg-paired {
+    background-image: url('/arcade/fair/glass-green.webp');
+    background-size: 100% 100%;
+    background-origin: border-box;
+    border-radius: 22%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-games .wg-grid.wg-match button[data-face] {
+    transition:
+      background-size 110ms ease-out,
+      box-shadow 95ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-games .wg-grid.wg-lights button:active img {
+    scale: 0.88;
+  }
+}

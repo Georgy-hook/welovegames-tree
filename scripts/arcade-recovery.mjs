@@ -54,7 +54,7 @@ async function tab(primary = false) {
     // a small, strictly local cache for its lifetime, even across disconnects.
     page.on('request', (request) => {
       const file = new URL(request.url()).pathname
-      if (/^\/(?:art|arcade)\/(?:game\d|arc-lamp|snake-head|ribbon)\.webp$/.test(file))
+      if (/^\/(?:art|arcade)\/(?:game\d|arc-lamp|snake-head|fair\/ribbon)\.webp$/.test(file))
         downloads.set(file, (downloads.get(file) || 0) + 1)
     })
     await page.route('**/art/game2.webp', (route) => route.abort(), { times: 1 })
@@ -210,7 +210,7 @@ try {
   assert.equal(downloads.get('/art/arc-lamp.webp'), 2)
   assert.equal(downloads.get('/arcade/snake-head.webp'), 1)
   await expect(get('#modalHeading')).toHaveCSS('background-image', /blob:/)
-  assert.equal(downloads.get('/art/ribbon.webp'), 1)
+  assert.equal(downloads.get('/arcade/fair/ribbon.webp'), 1)
   // Reopening the dialog must fetch a new set after clearing the previous one.
   await p.keyboard.press('Escape')
   await expect(get('.wg-lobby')).toHaveCount(0)

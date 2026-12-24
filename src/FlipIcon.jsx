@@ -77,13 +77,16 @@ export function CloseIcon() {
 }
 
 export const StillIcons = createContext(false)
+// Only the covered HUD opts in. Controls inside the dialog load normally.
+export const PausedIcons = createContext(false)
 
 // A live update to a tree, score or chat doesn't change an icon.
 export const FlipIcon = memo(function FlipIcon({ name, src, ...props }) {
   const reduced = useContext(StillIcons)
+  const paused = useContext(PausedIcons)
   const split = iconPose(name) === 4
   const [painted, setPainted] = useState()
-  const pending = painted !== name
+  const pending = painted?.name !== name
   // Keep the full sheet when motion is turned off mid-session. The two
   // split icons only need their open cell, even when animated.
   const [canUsePose, setCanUsePose] = useState(import.meta.env.PROD && (reduced || split))
@@ -101,15 +104,21 @@ export const FlipIcon = memo(function FlipIcon({ name, src, ...props }) {
   const original = name === failed
   const still = canUsePose && (reduced || split || keepPose === name)
   const upgrading = canUsePose && !still
+  const requested = original ? src : (still ? '/hud/still/' : '/hud/motion/') + name + '.webp'
+  // Low priority alone still competes for connections. Release unfinished
+  // requests on both halves of a split icon, keeping the button, its size,
+  // and either the loaded artwork or the existing accessible fallback.
+  const source = paused ? (pending ? undefined : painted.src) : requested
   function reveal() {
-    if (pending) setPainted(name)
+    if (!source || paused) return
+    if (pending || painted.src !== source) setPainted({ name, src: source })
     // A user can enable motion offline. Keep the existing pose until the
     // sheet actually loads, then reuse it for both motion preferences.
     if (!original && upgrading) setCanUsePose(false)
   }
   const image = {
     alt: '',
-    src: original ? src : (still ? '/hud/still/' : '/hud/motion/') + name + '.webp',
+    src: source,
     draggable: false,
     // Both layers of a split image use the same file. Wait for the bottom
     // rows as well: some browsers paint strips of a WebP before load.
@@ -121,6 +130,7 @@ export const FlipIcon = memo(function FlipIcon({ name, src, ...props }) {
     ref: pending ? showCached(reveal) : undefined,
     onLoad: reveal,
     onError() {
+      if (paused) return
       if (original) setPainted(undefined)
       else if (upgrading) setKeepPose(name)
       else if (still && keepPose !== name) setCanUsePose(false)

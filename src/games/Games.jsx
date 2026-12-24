@@ -17,6 +17,10 @@ import './games.css'
 import './layout.css'
 import './motion.css'
 import './arcade.css'
+import './fair.css'
+import './fair-tickets.css'
+import './fair-results.css'
+import './fair-ranks.css'
 
 // Load the six boards together only when the arcade opens. The menu,
 // trophy case and guide can already be used while this small module arrives.

@@ -607,6 +607,10 @@ button.replace-star:hover {
     border-image-slice: 58 51 49 51;
   }
 }
+/* The arcade has its own frame, including while its code loads. */
+.game .modal-games .dialog {
+  border-image-source: none;
+}
 .shade {
   padding-block: max(25px, env(safe-area-inset-top)) max(19px, env(safe-area-inset-bottom));
 }

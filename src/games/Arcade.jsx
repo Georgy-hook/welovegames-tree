@@ -113,10 +113,13 @@ export function Wallet({ entries, t }) {
           </span>
         </>
       ) : (
-        <span className="wg-wallet-total">
+        <span
+          className="wg-wallet-total"
+          title={t('Общий лимит для всех игр', 'Shared across all games')}
+        >
           {t(
-            `До ${coinLimit} монет за ${minutes} минут на все игры`,
-            `Up to ${coinLimit} coins every ${minutes} minutes across all games`,
+            `До ${coinLimit} монет за ${minutes} минут`,
+            `Up to ${coinLimit} coins every ${minutes} minutes`,
           )}
         </span>
       )}
@@ -447,7 +450,7 @@ export function Guide({ kind, openGuide, leave, play, medal, records = {}, t, ne
           {index + 1} / {kinds.length}
         </span>
       </div>
-      <div className="wg-guide" ref={guide}>
+      <div className="wg-guide" ref={guide} data-kind={kind}>
         <div className="wg-guide-head">
           <button
             className="btn soft"

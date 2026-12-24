@@ -9,6 +9,7 @@ import { Search, Duel } from './Duel'
 import Snake from './Snake'
 import Lights from './Lights'
 import Catch from './Catch'
+import './fair-boards.css'
 
 export default function Round(board) {
   const { g } = board

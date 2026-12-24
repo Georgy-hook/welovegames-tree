@@ -46,3 +46,22 @@ for (const [name, side] of Object.entries(exportsByName)) {
     .webp({ quality: 94, alphaQuality: 100, effort: 6 })
     .toFile('public/arcade/' + name + '.webp')
 }
+
+// These previews are only seen while the high density edition is in flight.
+for (const [name, width] of [
+  ['theatre', 96],
+  ['theatre-day', 96],
+  ['phone', 66],
+  ['phone-day', 66],
+  ['blue', 54],
+  ['gold', 54],
+  ['orb-blue', 24],
+  ['ticket-snow', 39],
+  ['label-navy', 58],
+  ['label-frost', 58],
+]) {
+  await sharp('public/arcade/fair/' + name + '.webp')
+    .resize({ width, kernel: 'nearest' })
+    .webp({ quality: 58, alphaQuality: 80, effort: 6 })
+    .toFile('src/games/previews/fair-' + name + '.webp')
+}

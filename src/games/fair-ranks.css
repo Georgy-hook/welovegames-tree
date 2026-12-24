@@ -1,0 +1,366 @@
+/* Leave the village visible between rows. A scrolling list still needs an
+   opaque heading so that player names cannot bleed through the labels. */
+.wg-games :is(.wg-ranks, .wg-records) {
+  --fair-heading: #081734;
+  --fair-silver: #d3eaff;
+  --fair-bronze: #ffb389;
+  --fair-rule: color-mix(in srgb, var(--gold) 32%, transparent);
+  --score-shadow: #020e2e;
+}
+.day .wg-games :is(.wg-ranks, .wg-records) {
+  --fair-heading: #e0effc;
+  --fair-silver: #455f83;
+  --fair-bronze: #9c431a;
+  --score-shadow: #f5fbff;
+}
+.wg-games .wg-rank-list {
+  border-color: transparent;
+  background: none;
+  border-radius: 6px;
+}
+/* The last visible scores can sit directly over the roofs in the illustration. */
+.wg-games .wg-rank-list tbody td,
+.wg-games .wg-records tbody :is(.wg-record-link, [data-won]),
+.wg-games .wg-records .wg-prize span {
+  text-shadow:
+    0 1px 2px var(--score-shadow),
+    0 0 4px var(--score-shadow);
+}
+.wg-games :is(.wg-records, .wg-rank-list) thead th {
+  color: var(--muted);
+  box-shadow: inset 0 -1px var(--fair-rule);
+}
+.wg-games .wg-rank-list thead th {
+  background: var(--fair-heading);
+}
+.wg-games .wg-records thead th:first-child {
+  text-indent: 8px;
+}
+@media (min-width: 600px) and (min-height: 680px) {
+  .wg-games .wg-records thead th {
+    padding-top: 25px;
+  }
+  .wg-games .wg-records thead th:first-child {
+    text-indent: 52px;
+  }
+  .wg-games .wg-ranks .wg-rank-filters {
+    margin-inline: 10px;
+  }
+}
+.wg-games :is(.wg-records, .wg-rank-list) tbody tr:nth-child(even):not([data-mine], :focus-within) {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.wg-games .wg-records tbody tr,
+.wg-games .wg-rank-list tbody tr + tr > * {
+  border-color: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.wg-games .wg-records tbody tr:last-child {
+  border-bottom-color: var(--fair-rule);
+}
+.wg-records td,
+.wg-records thead th:not(:first-child) {
+  text-align: center;
+}
+.wg-games .wg-records thead th:last-child,
+.wg-ranks .wg-rank-caption b {
+  color: var(--gold);
+}
+.wg-records td:not([data-won]) {
+  opacity: 0.63;
+}
+.wg-games .wg-records .wg-record-link {
+  padding-left: 4px;
+}
+.wg-games .wg-records .wg-record-link svg {
+  margin-left: auto;
+  margin-right: 6px;
+}
+.wg-games .wg-records .wg-record-link:focus-visible {
+  outline-offset: -2px;
+}
+.wg-games .wg-records tr:focus-within,
+.wg-games .wg-rank-list [data-mine] {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+}
+.wg-ranks .wg-rank-list [data-mine] td:last-child {
+  color: var(--accent);
+}
+.wg-rank-list [data-place='1'] {
+  --metal: var(--gold);
+  --prize-art: url('/art/medal1.webp');
+}
+.wg-rank-list [data-place='2'] {
+  --metal: var(--fair-silver);
+  --prize-art: url('/art/medal2.webp');
+}
+.wg-rank-list [data-place='3'] {
+  --metal: var(--fair-bronze);
+  --prize-art: url('/art/medal3.webp');
+}
+.wg-games .wg-rank-list tr:is([data-place='1'], [data-place='2'], [data-place='3']) td:first-child {
+  color: var(--metal);
+}
+.wg-rank-list :is([data-place='1'], [data-place='2'], [data-place='3']) .look-portrait::after {
+  content: '';
+  position: absolute;
+  width: 52%;
+  height: 75%;
+  bottom: -11%;
+  left: -21%;
+  background: var(--prize-art) center / contain no-repeat;
+  transform-origin: 50% 5%;
+}
+
+/* One plate per control group, with the arrows inside the gold end caps. */
+.wg-ranks .wg-rank-game,
+.wg-ranks .wg-rank-tools nav,
+.wg-games .wg-ranks .wg-rank-mine,
+.wg-games .wg-records .wg-milestones .wg-prize b {
+  background: var(--fair-blue) center / 100% 100% no-repeat;
+  color: #fffaf0;
+  text-shadow:
+    0 1px 2px #052545,
+    0 0 3px #052545;
+  border-color: transparent;
+  box-shadow: none;
+}
+.wg-rank-game button,
+.wg-rank-tools nav button {
+  text-shadow: inherit;
+}
+.wg-ranks .wg-rank-game button:first-child svg {
+  margin-left: min(4vw, 22px);
+}
+.wg-ranks .wg-rank-game button:last-child svg {
+  margin-right: min(4vw, 22px);
+}
+.wg-ranks .wg-rank-game label {
+  font-size: clamp(13px, 3.8vw, 16px);
+  text-align: center;
+}
+@media (min-height: 500px) and (max-width: 530px) {
+  .wg-games .wg-ranks .wg-rank-mine:has(small) {
+    padding-block: 9px;
+    row-gap: 0;
+  }
+}
+.wg-rank-game label strong {
+  font-size: inherit;
+}
+.wg-rank-game label img {
+  width: 32px;
+  height: 32px;
+}
+.wg-ranks .wg-rank-caption {
+  padding-inline: 8px;
+}
+.wg-ranks .wg-rank-caption span:only-child {
+  margin-inline: auto;
+}
+.wg-games .wg-ranks .wg-rank-mine,
+.wg-games .wg-records .wg-milestones .wg-prize:enabled b {
+  background-image: var(--fair-teal);
+  text-shadow:
+    0 1px 2px #003039,
+    0 0 3px #003039;
+}
+.wg-games .wg-ranks .wg-rank-mine {
+  justify-content: center;
+  text-align: center;
+  padding-inline: clamp(8px, 3.8vw, 23px);
+}
+.wg-games .wg-ranks .wg-rank-mine small {
+  color: #d5f3ff;
+  font-size: 0.94em;
+}
+.wg-games .wg-ranks .wg-rank-mine b,
+.wg-games .wg-records .wg-milestones .wg-prize:enabled b {
+  color: #ffe189;
+}
+
+/* Keep only the action on the enamel. Long reward names can wrap freely. */
+.wg-games .wg-records .wg-milestones .wg-prize {
+  background: none;
+  border-color: transparent;
+  padding: 0;
+  text-align: center;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 3px;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.wg-games .wg-records .wg-prize svg {
+  display: none;
+}
+.wg-games .wg-records .wg-prize img {
+  width: 46px;
+  height: 32px;
+  opacity: 1;
+}
+.wg-games .wg-records .wg-prize span {
+  position: relative;
+  align-content: space-between;
+  justify-items: center;
+  width: 100%;
+  gap: 4px;
+}
+.wg-games .wg-records .wg-milestones .wg-prize b {
+  display: grid;
+  place-items: center;
+  width: min(100%, 148px);
+  min-height: 31px;
+  line-height: 1.1;
+}
+.wg-records .wg-prize:enabled span::before {
+  content: '';
+  position: absolute;
+  width: 22px;
+  aspect-ratio: 1;
+  background: var(--fair-star) center / contain no-repeat;
+  right: calc(50% + 10px);
+  bottom: calc(100% + 14px);
+  pointer-events: none;
+}
+.wg-games .wg-milestones:not(:has(:disabled)) p {
+  color: var(--gold);
+}
+
+/* Reuse the selected game's lobby artwork in the vacant podium. */
+.wg-ranks[data-kind='memory'] {
+  --prize-ticket: url('/arcade/fair/ticket-memory.webp');
+}
+.wg-ranks[data-kind='snow'] {
+  --prize-ticket: url('/arcade/fair/ticket-snow.webp');
+}
+.wg-ranks[data-kind='snake'] {
+  --prize-ticket: url('/arcade/fair/ticket-snake.webp');
+}
+.wg-ranks[data-kind='match'] {
+  --prize-ticket: url('/arcade/fair/ticket-match.webp');
+}
+.wg-ranks[data-kind='lights'] {
+  --prize-ticket: url('/arcade/fair/ticket-lights.webp');
+}
+.wg-ranks[data-kind='catch'] {
+  --prize-ticket: url('/arcade/fair/ticket-catch.webp');
+}
+.wg-ranks .wg-rank-empty:has(> img) strong {
+  color: var(--gold);
+  text-wrap: balance;
+}
+.wg-ranks .wg-rank-empty > span {
+  text-wrap: balance;
+}
+@media (min-height: 550px) {
+  .wg-ranks .wg-rank-empty > img {
+    width: clamp(98px, 20vh, 174px);
+    height: clamp(98px, 20vh, 174px);
+    max-height: none;
+    padding: clamp(19px, 4vh, 35px);
+    background: var(--prize-ticket) center / contain no-repeat;
+    margin-bottom: 6px;
+  }
+}
+@media (min-width: 531px) {
+  .wg-ranks .wg-rank-filters .wg-modes {
+    width: 44%;
+  }
+}
+@media (max-width: 360px), (min-width: 531px) and (max-width: 646px) {
+  .wg-rank-filters .wg-modes .wg-medal img {
+    display: none;
+  }
+}
+@media (min-width: 420px) and (max-height: 460px) {
+  .wg-ranks .wg-rank-filters .wg-modes {
+    width: 43%;
+  }
+  .wg-ranks .wg-rank-game label {
+    font-size: 12px;
+  }
+  .wg-ranks .wg-rank-game label img {
+    width: 23px;
+    height: 23px;
+  }
+}
+@media (max-width: 360px) {
+  .wg-ranks .wg-rank-game label {
+    gap: 3px;
+  }
+  .wg-ranks .wg-rank-game label img {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (max-width: 340px), (min-width: 415px) and (max-width: 480px) and (max-height: 450px) {
+  .wg-ranks .wg-rank-game label img {
+    display: none;
+  }
+  .wg-games .wg-records .wg-record-link {
+    padding-left: 0;
+  }
+  .wg-records thead th:nth-child(2) {
+    padding-inline: 3px;
+  }
+}
+@media (max-height: 540px) {
+  .wg-games .wg-records .wg-prize img,
+  .wg-games .wg-records .wg-prize:enabled span::before {
+    display: none;
+  }
+  .wg-games .wg-records .wg-milestones .wg-prize {
+    min-height: 0;
+  }
+  .wg-games .wg-records .wg-prize span {
+    gap: 1px;
+  }
+  .wg-games .wg-records .wg-milestones .wg-prize b {
+    min-height: 25px;
+    width: min(100%, 118px);
+  }
+}
+@media (hover: hover) {
+  .wg-games .wg-records tbody tr:has(.wg-record-link:hover) {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .wg-games .wg-ranks .wg-rank-game label:hover,
+  .wg-games .wg-ranks .wg-rank-tools .wg-rank-mine:hover {
+    color: #fff1b1;
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-rank-list [data-place='1']:first-child .look-portrait::after {
+    animation: fair-medal-swing 660ms 110ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-records .wg-prize:enabled span::before,
+  :root:not([data-motion='off']) .wg-rank-empty > img {
+    animation: fair-reveal-prize 510ms 80ms ease-out backwards;
+  }
+  :root:not([data-motion='off']) .wg-record-link:is(:hover, :focus-visible) img {
+    animation: fair-reveal-prize 320ms ease-out;
+  }
+  @keyframes fair-medal-swing {
+    0% {
+      transform: rotate(0deg);
+    }
+    25% {
+      transform: rotate(19deg);
+    }
+    58% {
+      transform: rotate(-10deg);
+    }
+    83% {
+      transform: rotate(4deg);
+    }
+  }
+  @keyframes fair-reveal-prize {
+    from {
+      transform: scale(0.86) rotate(-8deg);
+    }
+    64% {
+      transform: scale(1.05) rotate(3deg);
+    }
+  }
+}

@@ -1,0 +1,182 @@
+/* The ribbon can extend into the existing row gaps. The score, wallet and
+   action targets keep their positions when the artwork finishes loading. */
+.wg-games .wg-final {
+  --fair-heading-bleed: 4px;
+  --fair-record-bleed: 2px;
+}
+@media (min-height: 571px) {
+  .wg-games .wg-final {
+    --fair-heading-bleed: 9px;
+    --fair-record-bleed: 5px;
+  }
+}
+.wg-final > strong {
+  text-wrap: balance;
+}
+.wg-games .wg-final:has(.wg-summary) > strong {
+  position: relative;
+  padding-block: var(--fair-heading-bleed);
+  margin-block: calc(-1 * var(--fair-heading-bleed));
+  width: min(100%, 24em);
+  padding-inline: min(10%, 2.4em);
+  background: var(--fair-blue, none) center / 100% 100% no-repeat;
+  color: #fffaf0;
+  text-shadow:
+    0 1px 2px #081e38,
+    0 0 3px #081e38;
+}
+.wg-games .wg-final[data-result='draw'] > strong {
+  background-image: var(--fair-ribbon-blue);
+}
+.wg-games .wg-final[data-result='win'] > strong {
+  width: min(100%, 16em);
+  background-image: var(--fair-ribbon, var(--fair-red, none));
+  text-shadow:
+    0 1px 1px #68151a,
+    0 0 3px #68151a;
+}
+.wg-games .wg-final[data-result='win']:has(.wg-best[data-improved]) > strong {
+  background-image: var(--fair-ribbon-green);
+  text-shadow: 0 1px 2px #042c1a;
+}
+.wg-final[data-result='win'] > strong::before,
+.wg-final[data-result='win'] > strong::after {
+  content: '';
+  position: absolute;
+  bottom: 105%;
+  width: 1.8em;
+  aspect-ratio: 1;
+  background: var(--fair-star, none) center / contain no-repeat;
+  pointer-events: none;
+}
+.wg-final[data-result='win'] > strong::before {
+  right: calc(50% + 2.4em);
+  scale: -1 1;
+}
+.wg-final[data-result='win'] > strong::after {
+  left: calc(50% + 2.4em);
+  bottom: 127%;
+  background-image: var(--fair-flake);
+}
+.wg-final .wg-summary span:first-child,
+.wg-final .wg-best {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.wg-games .wg-final .wg-best[data-improved] {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 22em);
+  color: #452309;
+  text-shadow:
+    0 1px 1px #ffefb6,
+    0 0 3px #ffefb6;
+}
+.wg-final .wg-best[data-improved]::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--fair-record-bleed)) 0;
+  z-index: -1;
+  width: min(100%, 22em);
+  margin-inline: auto;
+  background: var(--fair-gold, none) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.wg-games .wg-final .wg-prize {
+  width: min(100%, 340px);
+  background: var(--fair-teal, none) center / 100% 100% no-repeat;
+  border-color: transparent;
+  padding-inline: min(9%, 34px);
+  line-height: 1.15;
+  color: #fff;
+  text-shadow:
+    0 1px 2px #002938,
+    0 0 3px #002938;
+}
+.wg-games .wg-final .wg-prize:enabled:is(:hover, :focus-visible) {
+  border-color: transparent;
+  filter: brightness(1.13);
+}
+.wg-games .wg-final .wg-prize:enabled :is(b, svg) {
+  color: #ffdf79;
+  font-size: inherit;
+}
+@media (max-height: 399px) {
+  /* Here the cup is beside the ribbon. Keep the two sparks on the cloth
+     instead of projecting them into the game controls above. */
+  .wg-games .wg-final:has(.wg-summary) > strong {
+    width: min(100% - 34px, 22em);
+  }
+  .wg-games .wg-final[data-result='draw'] > strong {
+    background-image: var(--fair-ribbon-blue);
+  }
+  .wg-games .wg-final[data-result='win'] > strong {
+    width: min(100% - 34px, 15em);
+  }
+  .wg-final[data-result='win'] > strong::before,
+  .wg-final[data-result='win'] > strong::after {
+    width: 1em;
+    bottom: calc(50% - 0.5em);
+  }
+  .wg-final[data-result='win'] > strong::before {
+    right: 77%;
+  }
+  .wg-final[data-result='win'] > strong::after {
+    left: 77%;
+  }
+  .wg-games .wg-final .wg-prize {
+    padding-inline: clamp(13px, 3.8vw, 28px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-final[data-result='win'] > strong {
+    animation: fair-unroll 420ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-final[data-result='win'] > strong::before,
+  :root:not([data-motion='off']) .wg-final[data-result='win'] > strong::after {
+    animation: fair-spark 640ms 160ms ease-out backwards;
+  }
+  :root:not([data-motion='off']) .wg-final[data-result='win'] > strong::after {
+    animation-delay: 270ms;
+  }
+  :root:not([data-motion='off']) .wg-final .wg-best[data-improved]::before {
+    animation: fair-polish 520ms 360ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-final .wg-prize img[data-ready] {
+    animation: fair-spark 530ms 410ms ease-out;
+  }
+  @keyframes fair-unroll {
+    from {
+      transform: scaleX(0.76);
+    }
+    62% {
+      transform: scaleX(1.025);
+    }
+  }
+  @keyframes fair-spark {
+    from {
+      opacity: 0.4;
+      transform: rotate(-20deg) scale(0.56);
+    }
+    45% {
+      transform: rotate(7deg) scale(1.2);
+    }
+  }
+  @keyframes fair-polish {
+    40% {
+      filter: brightness(1.26);
+    }
+  }
+}
+@media (forced-colors: active) {
+  .wg-games .wg-final:has(.wg-summary) > strong,
+  .wg-games .wg-final .wg-prize,
+  .wg-games .wg-final .wg-best[data-improved]::before,
+  .wg-games .wg-final > strong::before,
+  .wg-games .wg-final > strong::after {
+    background-image: none;
+  }
+  .wg-games .wg-final .wg-prize:enabled {
+    border: 1px solid ButtonText;
+  }
+}

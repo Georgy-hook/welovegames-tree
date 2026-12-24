@@ -6,7 +6,7 @@ import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
 import { Profile, Chat, Guide, createDraft } from './Player'
 import { Coins } from './Wardrobe'
-import { CloseIcon, FlipIcon, StillIcons, touchIcon } from './FlipIcon'
+import { CloseIcon, FlipIcon, StillIcons, PausedIcons, touchIcon } from './FlipIcon'
 import Parade from './parade/Parade'
 import Showcase from './parade/Showcase'
 import { applyMotion } from './motion'
@@ -524,156 +524,163 @@ export default function App() {
         notify={notify}
         t={t}
       />
-      <header className="top">
-        <div className="identity row">
-          <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
-            <FlipIcon name="menu" src={hud('menu')} />
-          </button>
-          <a className="brand" href="https://www.twitch.tv/welovegames" target="_blank" rel="noreferrer">
-            <img alt="WELOVEGAMES" src="/welovegames.png" />
-          </a>
-          <MusicButton player={music} t={t} notify={notify} />
-        </div>
-        <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
-          <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
-            <FlipIcon name="my-tree" src={hud('my-tree')} />
-            {t('Моя ёлка', 'My tree')}
-          </button>
-          <button aria-pressed={shared} onClick={() => showTree(true)}>
-            <FlipIcon name="forest" src={hud('forest')} />
-            {t('Общая', 'Shared')}
-          </button>
-        </nav>
-        <div className="userbar row">
-          <button
-            className="glass purse"
-            data-long={balance >= 100000 || undefined}
-            aria-label={
-              t('Монеты', 'Coins') + ' ' + balance + '. ' + t('Заработать монеты', 'Earn coins')
-            }
-            onClick={() => open('games')}
-            title={t('Заработать монеты', 'Earn coins')}
-          >
-            <Coins value={balance} />
-            <Plus size={19} />
-          </button>
-          <ShopButton ctx={ctx} preload={Shop.preload} />
-          <button
-            className="glass avatar"
-            aria-label={
-              me.registered ? t('Профиль', 'Profile') : t('Войти · Профиль', 'Sign in · Profile')
-            }
-            onClick={() => open('profile')}
-            title={me.name}
-          >
-            <Portrait player={me} interactive />
-            {!me.registered && <span className="signin">{t('Войти', 'Sign in')}</span>}
-          </button>
-        </div>
-      </header>
-      <nav aria-label={t('Действия', 'Actions')} className="rail">
-        {[
-          [t('Мини-игры', 'Mini-games'), 'games', 'games'],
-          [t('Лидеры', 'Rankings'), 'cup', 'social'],
-          [t('Рюкзак', 'Bag'), 'bag', 'bag'],
-        ].map(([label, pic, k]) => (
-          <button
-            key={k}
-            className={'shortcut ' + k}
-            onPointerEnter={preload[k]}
-            onFocus={preload[k]}
-            onClick={() => open(k, k === 'social' && pending ? 'offers' : undefined)}
-          >
-            <FlipIcon name={pic} src={hud(pic)} />
-            <span>{label}</span>
-            {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
-          </button>
-        ))}
-      </nav>
-      <Hourly
-        due={me.giftAt - (data.clockOffset || 0)}
-        gift={gift}
-        waiting={waiting}
-        notify={notify}
-        t={t}
-      />
-      <LocalTime lang={lang} />
-      {pinned ? (
-        <aside
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && !e.repeat) {
-              e.preventDefault()
-              toggleDock(false)
-            }
-          }}
-          className="dialog chat-dock"
-          aria-label={t('Чат', 'Chat')}
-        >
-          <header className="spread">
-            <h2>{t('Чат', 'Chat')}</h2>
-            <button
-              className="close"
-              ref={chatToggle}
-              onClick={() => toggleDock(false)}
-              aria-label={t('Закрыть чат', 'Close chat')}
-            >
-              <CloseIcon />
+      <PausedIcons value={kind === 'games'}>
+        <header className="top">
+          <div className="identity row">
+            <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
+              <FlipIcon name="menu" src={hud('menu')} />
             </button>
-          </header>
-          <Chat ctx={ctx} />
-        </aside>
-      ) : (
-        <button
-          className="chat-button glass"
-          ref={chatToggle}
-          aria-label={t('Чат', 'Chat') + ' ' + world.online}
-          aria-description={
-            unread
-              ? t('Есть непрочитанные сообщения', 'Unread messages')
-              : t('Игроки онлайн', 'Players online')
-          }
-          onClick={() => open('chat')}
-        >
-          <FlipIcon name="chat" src={hud('chat')} />
-          <span>{t('Чат', 'Chat')}</span>
-          <i />
-          {world.online}
-          {unread && <b className="badge" />}
-        </button>
-      )}
-      {!valid && (
-        <div className="actions">
-          {guest ? (
-            <>
-              <button className="gamebtn emerald" onClick={() => showTree(false)}>
-                <FlipIcon name="home" src={hud('home')} />
-                {t('К себе', 'Home')}
-              </button>
-              <button className="gamebtn azure" onClick={() => open('social', guest.id)}>
-                <FlipIcon name="profile" src={hud('profile')} />
-                {t('К игроку', 'Player')}
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="gamebtn emerald" onClick={feed} disabled={waiting}>
-                <FlipIcon name="food" src={hud('food')} />
-                {me.food ? t('Подкормить', 'Feed') : t('За подкормкой', 'Buy food')}
-                <strong>{me.food}</strong>
-              </button>
+            <a
+              className="brand"
+              href="https://www.twitch.tv/welovegames"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img alt="WELOVEGAMES" src="/welovegames.png" />
+            </a>
+            <MusicButton player={music} t={t} notify={notify} />
+          </div>
+          <nav aria-label={t('Выбор ёлки', 'Choose a tree')} className="tree-tabs glass">
+            <button aria-pressed={!shared && !guest} onClick={() => showTree(false)}>
+              <FlipIcon name="my-tree" src={hud('my-tree')} />
+              {t('Моя ёлка', 'My tree')}
+            </button>
+            <button aria-pressed={shared} onClick={() => showTree(true)}>
+              <FlipIcon name="forest" src={hud('forest')} />
+              {t('Общая', 'Shared')}
+            </button>
+          </nav>
+          <div className="userbar row">
+            <button
+              className="glass purse"
+              data-long={balance >= 100000 || undefined}
+              aria-label={
+                t('Монеты', 'Coins') + ' ' + balance + '. ' + t('Заработать монеты', 'Earn coins')
+              }
+              onClick={() => open('games')}
+              title={t('Заработать монеты', 'Earn coins')}
+            >
+              <Coins value={balance} />
+              <Plus size={19} />
+            </button>
+            <ShopButton ctx={ctx} preload={Shop.preload} />
+            <button
+              className="glass avatar"
+              aria-label={
+                me.registered ? t('Профиль', 'Profile') : t('Войти · Профиль', 'Sign in · Profile')
+              }
+              onClick={() => open('profile')}
+              title={me.name}
+            >
+              <Portrait player={me} interactive />
+              {!me.registered && <span className="signin">{t('Войти', 'Sign in')}</span>}
+            </button>
+          </div>
+        </header>
+        <nav aria-label={t('Действия', 'Actions')} className="rail">
+          {[
+            [t('Мини-игры', 'Mini-games'), 'games', 'games'],
+            [t('Лидеры', 'Rankings'), 'cup', 'social'],
+            [t('Рюкзак', 'Bag'), 'bag', 'bag'],
+          ].map(([label, pic, k]) => (
+            <button
+              key={k}
+              className={'shortcut ' + k}
+              onPointerEnter={preload[k]}
+              onFocus={preload[k]}
+              onClick={() => open(k, k === 'social' && pending ? 'offers' : undefined)}
+            >
+              <FlipIcon name={pic} src={hud(pic)} />
+              <span>{label}</span>
+              {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
+            </button>
+          ))}
+        </nav>
+        <Hourly
+          due={me.giftAt - (data.clockOffset || 0)}
+          gift={gift}
+          waiting={waiting}
+          notify={notify}
+          t={t}
+        />
+        <LocalTime lang={lang} />
+        {pinned ? (
+          <aside
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing && !e.repeat) {
+                e.preventDefault()
+                toggleDock(false)
+              }
+            }}
+            className="dialog chat-dock"
+            aria-label={t('Чат', 'Chat')}
+          >
+            <header className="spread">
+              <h2>{t('Чат', 'Chat')}</h2>
               <button
-                className="gamebtn azure"
-                onPointerEnter={Inventory.preload}
-                onFocus={Inventory.preload}
-                onClick={() => open('bag')}
+                className="close"
+                ref={chatToggle}
+                onClick={() => toggleDock(false)}
+                aria-label={t('Закрыть чат', 'Close chat')}
               >
-                <FlipIcon name="heart-toy" src={hud('heart-toy')} />
-                {t('Нарядить', 'Decorate')}
+                <CloseIcon />
               </button>
-            </>
-          )}
-        </div>
-      )}
+            </header>
+            <Chat ctx={ctx} />
+          </aside>
+        ) : (
+          <button
+            className="chat-button glass"
+            ref={chatToggle}
+            aria-label={t('Чат', 'Chat') + ' ' + world.online}
+            aria-description={
+              unread
+                ? t('Есть непрочитанные сообщения', 'Unread messages')
+                : t('Игроки онлайн', 'Players online')
+            }
+            onClick={() => open('chat')}
+          >
+            <FlipIcon name="chat" src={hud('chat')} />
+            <span>{t('Чат', 'Chat')}</span>
+            <i />
+            {world.online}
+            {unread && <b className="badge" />}
+          </button>
+        )}
+        {!valid && (
+          <div className="actions">
+            {guest ? (
+              <>
+                <button className="gamebtn emerald" onClick={() => showTree(false)}>
+                  <FlipIcon name="home" src={hud('home')} />
+                  {t('К себе', 'Home')}
+                </button>
+                <button className="gamebtn azure" onClick={() => open('social', guest.id)}>
+                  <FlipIcon name="profile" src={hud('profile')} />
+                  {t('К игроку', 'Player')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="gamebtn emerald" onClick={feed} disabled={waiting}>
+                  <FlipIcon name="food" src={hud('food')} />
+                  {me.food ? t('Подкормить', 'Feed') : t('За подкормкой', 'Buy food')}
+                  <strong>{me.food}</strong>
+                </button>
+                <button
+                  className="gamebtn azure"
+                  onPointerEnter={Inventory.preload}
+                  onFocus={Inventory.preload}
+                  onClick={() => open('bag')}
+                >
+                  <FlipIcon name="heart-toy" src={hud('heart-toy')} />
+                  {t('Нарядить', 'Decorate')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </PausedIcons>
       {reconnect &&
         kind !== 'games' &&
         (status === 'loading' || status === 'offline' ? (
