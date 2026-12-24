@@ -1,4 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { kinds } from '../../shared/arcade.mjs'
+import { deferred } from '../deferred'
 import { prefs } from '../prefs'
 import { nextReward, payoutDeadlines } from './arcadeProgress'
 import { prepareRound } from './faces'
@@ -32,6 +34,7 @@ function loadBoards() {
 
 // A reopened dialog may still receive packets from an older round.
 let requestSequence = 0
+const Ranks = deferred(() => import('./Ranks'))
 const emptyCatalog = []
 const soundPref = 'arcade-sounds'
 
@@ -75,9 +78,10 @@ export default function Games({
   const active = useRef(null)
   const lastKind = useRef(null)
   const fromRecords = useRef(false)
+  const restoreRank = useRef(null)
   const latency = useRef(null)
   const inputRef = useRef(null)
-  const playing = !!g && !g.guide && !g.records && !g.result && !g.starting && !g.searching
+  const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
 
   function stop(connection) {
@@ -89,6 +93,25 @@ export default function Games({
     run.controller.abort()
     run.images.release()
     if (run.sent != null && connection?.connected) connection.emit('game:leave', run.request)
+  }
+
+  // Use one watchdog per game. Recover an unanswered action, a missing
+  // countdown transition or a final packet even if the socket stays open.
+  // Never replay the original action or restart a round to get its result.
+  function watch(run, wait) {
+    clearTimeout(run.watchdog)
+    run.watchdog = setTimeout(() => {
+      if (active.current !== run || !socket?.connected) return
+      if (!run.checking) {
+        run.checking = performance.now()
+        watch(run, 6400)
+        socket.emit('game:sync', run.request)
+        return
+      }
+      stop(socket)
+      update({ kind: run.kind, medal: run.medal, result: 'stalled' })
+      setQuery((n) => n + 1)
+    }, wait)
   }
 
   const ready = online && entries != null
@@ -147,7 +170,7 @@ export default function Games({
       const prev = run.previous
       // The initial board (or matchmaking status) is sent immediately. Measure
       // again every round in case the player switched from Wi-Fi to mobile.
-      if (!prev) latency.current = Math.min(500, (received - run.sent) / 2)
+      if (!prev) latency.current = Math.min(500, (received - (run.checking || run.sent)) / 2)
       // Preserve the clock across moves. A delayed packet should not rewind
       // falling objects or the countdown. A snow throw has its own deadline.
       const estimate = received + (state.remaining || 0) - latency.current
@@ -161,10 +184,15 @@ export default function Games({
         end,
       }
       audio.update(prev, snapshot)
+      run.checking = false
       if (state.result) {
         active.current = null
         run.images.release()
-      } else run.previous = snapshot
+      } else {
+        run.previous = snapshot
+        const short = snapshot.blocked || snapshot.kind === 'snake' || snapshot.kind === 'catch'
+        watch(run, short ? 3800 : Math.max(2200, snapshot.end - received + 2200))
+      }
       update(snapshot)
     }
     function offline() {
@@ -195,6 +223,11 @@ export default function Games({
   }, [socket, audio])
 
   function leave() {
+    if (g?.ranks) {
+      restoreRank.current = g.ranks.origin
+      update(g.ranks.from)
+      return
+    }
     stop(socket)
     update(null)
   }
@@ -219,31 +252,48 @@ export default function Games({
     update({ records: true })
   }
 
+  function openRanks(kind) {
+    if (active.current) return
+    if (!g) lastKind.current = kind
+    update({
+      ranks: {
+        kind: kind ?? lastKind.current ?? kinds[0],
+        medal: g?.medal ?? medal,
+        from: g,
+        origin: g?.records ? '[data-record="' + kind + '"] button' : '.wg-rank-entry',
+      },
+    })
+  }
+
   function openGuide(kind) {
     stop(socket)
     update({ kind, guide: true })
   }
 
-  async function play(kind) {
+  async function play(kind, mode = medal) {
     if (!ready || !socket.connected || active.current) return
+    if (g?.ranks) {
+      changeMode(mode)
+      fromRecords.current = false
+    }
     const controller = new AbortController()
     const pixels = Math.min(window.innerWidth, window.innerHeight) * window.devicePixelRatio
     const run = {
       kind,
-      medal,
+      medal: mode,
       request: ++requestSequence,
       controller,
       images: roundImages(kind, pixels, localBlobs),
     }
     active.current = run
     if (sound) audio.prepare()
-    update({ kind, medal, starting: true })
+    update({ kind, medal: mode, starting: true })
     // A module import cannot be aborted, even after its art has loaded.
     // Time out the whole preparation and ignore a late module on another board.
     const timeout = setTimeout(() => {
       if (active.current !== run) return
       stop(socket)
-      update({ kind, medal, result: 'art' })
+      update({ kind, medal: mode, result: 'art' })
     }, 25000)
     run.watchdog = timeout
     try {
@@ -256,21 +306,17 @@ export default function Games({
       if (active.current !== run) return
       if (!socket.connected) {
         stop(socket)
-        update({ kind, medal, result: 'offline', beforeStart: true })
+        update({ kind, medal: mode, result: 'offline', beforeStart: true })
         return
       }
-      run.watchdog = setTimeout(() => {
-        if (active.current !== run) return
-        stop(socket)
-        update({ kind, medal, result: 'stalled' })
-      }, 12000)
+      watch(run, 5600)
       run.sent = performance.now()
-      update({ kind, medal, starting: true, sent: true })
-      socket.emit('game:start', kind, run.request, medal)
+      update({ kind, medal: mode, starting: true, sent: true })
+      socket.emit('game:start', kind, run.request, mode)
     } catch {
       if (active.current !== run) return
       stop(socket)
-      update({ kind, medal, result: 'art' })
+      update({ kind, medal: mode, result: 'art' })
     } finally {
       clearTimeout(timeout)
       controller.abort()
@@ -290,6 +336,7 @@ export default function Games({
       audio.prepare()
     }
     const token = continuous ? sequence : g.turn
+    if (!continuous && !run.checking) watch(run, 3200)
     socket.emit('game:move', g.id, i, token)
   }
 
@@ -309,6 +356,17 @@ export default function Games({
     const box = el.closest('.dialog')
     if (!box) return
     box.scrollTop = 0
+    if (restoreRank.current) {
+      const previous = el.querySelector(restoreRank.current)
+      previous?.focus({ preventScroll: true })
+      previous?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      restoreRank.current = null
+      return
+    }
+    if (g?.ranks) {
+      el.querySelector('.wg-back-button')?.focus({ preventScroll: true })
+      return
+    }
     if (!g) {
       const last = lastKind.current
       if (fromRecords.current) {
@@ -319,10 +377,21 @@ export default function Games({
         el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
     } else {
       if (g.kind) lastKind.current = g.kind
-      if (ready && g.result)
-        el.querySelector('.wg-result-buttons button')?.focus({ preventScroll: true })
+      if (g.result) el.querySelector('.wg-result-buttons button')?.focus({ preventScroll: true })
     }
-  }, [g?.kind, g?.result, g?.guide, g?.records, ready])
+  }, [g?.kind, g?.result, g?.guide, g?.records, g?.ranks])
+
+  // An arriving balance must not move keyboard focus away from a filter,
+  // a ranking, the help button, or an already focused result action.
+  useLayoutEffect(() => {
+    if (!ready) return
+    const el = panel.current
+    const box = el.closest('.dialog')
+    if (!g && document.activeElement === box && box.matches(':focus-visible'))
+      el.querySelector('.wg-choice:enabled')?.focus({ preventScroll: true })
+    if (g?.result && (document.activeElement === document.body || document.activeElement === box))
+      el.querySelector('.wg-result-buttons button')?.focus({ preventScroll: true })
+  }, [ready, g?.result])
 
   // A swipe can suppress the next native click, so pad buttons respond
   // to touch on pointer-up/down. If that changed the layout, the browser
@@ -355,6 +424,7 @@ export default function Games({
     if (
       g?.guide ||
       g?.records ||
+      g?.ranks ||
       panel.current?.closest('[inert]') ||
       !['KeyG', 'KeyM', 'KeyH'].includes(e.code) ||
       e.target?.isContentEditable ||
@@ -452,11 +522,20 @@ export default function Games({
           <Lobby
             {...common}
             openRecords={openRecords}
+            openRanks={openRanks}
             changeMode={changeMode}
             lastKind={lastKind.current}
           />
+        ) : g.ranks ? (
+          <>
+            <div className="wg-bar">
+              <BackButton {...{ t, leave }} back={!!g.ranks.from} />
+              <strong>{t('Лидеры', 'Rankings')}</strong>
+            </div>
+            <Ranks {...{ socket, online, status, lang, t, play, ready, network }} initial={g.ranks} />
+          </>
         ) : g.records ? (
-          <Records {...{ t, records, leave, tryPrize, online }} />
+          <Records {...{ t, records, leave, tryPrize, online, openRanks }} />
         ) : g.guide ? (
           <Guide {...common} leave={leave} kind={g.kind} />
         ) : (
@@ -471,7 +550,7 @@ export default function Games({
             <div className="wg-stage">
               {playing && <Goal kind={g.kind} medal={g.medal} records={records} t={t} />}
               {g.result ? (
-                <Result {...{ g, t, network, play, entries, openGuide, records, tryPrize }} />
+                <Result {...{ g, t, network, play, entries, openGuide, openRanks, records, tryPrize }} />
               ) : g.starting ? (
                 <div className="wg-center wg-preparing">
                   <Preview width="68" height="68" kind={g.kind} cachedOnly />

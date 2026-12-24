@@ -2,10 +2,31 @@ import React, { Children, cloneElement, useEffect, useLayoutEffect, useRef } fro
 import { VirtualPad, directionOf } from './Controls'
 import './match.css'
 
+// Small slips can cross the gutter and just enter a neighbour. Credit the
+// original tile within 8 px for touch or 4 px for mouse, never a full drag.
+function releasedNear(e, press, touch) {
+  const d = Math.hypot(e.clientX - press.x, e.clientY - press.y)
+  if (touch && d > 22) return false
+  const target = e.currentTarget
+  const over = document.elementFromPoint(e.clientX, e.clientY)
+  if (target.contains(over)) return true
+  if (!over || !target.parentElement.contains(over) || d > (touch ? 22 : 10)) return false
+  const { left, right, top, bottom, width, height } = target.getBoundingClientRect()
+  const tolerance = Math.min(touch ? 8 : 4, Math.min(width, height) * 0.22)
+  return (
+    Math.hypot(
+      Math.max(0, left - e.clientX, e.clientX - right),
+      Math.max(0, top - e.clientY, e.clientY - bottom),
+    ) <= tolerance
+  )
+}
+
 // Only the current cell belongs in the Tab sequence. Disabled cells are
 // still focusable so the layout is consistent when navigating with arrows.
-export function Board({ children, columns, t, pad, phase, ...rest }) {
+export function Board({ children, columns, t, pad, phase, onActivate, ...rest }) {
   const grid = useRef(null)
+  const action = useRef(onActivate)
+  const clearPreview = useRef(rest.onPointerCancel)
   const presses = useRef(new Map())
   const clickPress = useRef(null)
   const position = useRef(0)
@@ -25,6 +46,8 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
   }
 
   useLayoutEffect(() => {
+    action.current = onActivate
+    clearPreview.current = rest.onPointerCancel
     rove(grid.current.children[position.current] ? position.current : 0)
   })
 
@@ -41,10 +64,20 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
     focusCell(crossedRow || !grid.current.children[next] ? cursor : next)
   }
 
-  function activate() {
+  function activate(stamp) {
+    if (document.hidden || !grid.current || grid.current.closest('[inert]')) return
     const cursor = position.current
     focusCell(cursor)
-    grid.current.children[cursor].click()
+    // A timed action needs the original key or pad event. Generating a
+    // click would replace its timestamp with the time of dispatch.
+    if (action.current) action.current(cursor, stamp)
+    else grid.current.children[cursor].click()
+  }
+
+  function cancel(e) {
+    clickPress.current = null
+    presses.current.clear()
+    clearPreview.current?.(e)
   }
 
   useEffect(() => {
@@ -59,6 +92,7 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
   useEffect(() => {
     function key(e) {
       if (
+        document.hidden ||
         e.defaultPrevented ||
         e.isComposing ||
         e.altKey ||
@@ -80,14 +114,16 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
       if (e.key !== 'Enter' && e.key !== ' ') return
       if (e.target !== document.body && !grid.current.contains(e.target)) return
       e.preventDefault()
-      if (!e.repeat) {
-        const cell = e.target.closest?.('button')
-        if (cell && grid.current.contains(cell)) cell.click()
-        else activate()
-      }
+      if (!e.repeat) activate(e.timeStamp)
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    window.addEventListener('blur', cancel)
+    document.addEventListener('visibilitychange', cancel)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('blur', cancel)
+      document.removeEventListener('visibilitychange', cancel)
+    }
   }, [columns])
 
   return (
@@ -101,6 +137,15 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
             'Move with the arrow keys or WASD. Press Enter or Space to select.',
           )}
           {...rest}
+          onBlur={(e) => {
+            rest.onBlur?.(e)
+            // Moving focus between cells must not drop a second thumb.
+            if (e.currentTarget.contains(e.relatedTarget)) return
+            // Some browsers blur to the document during pointerdown. Keep
+            // that in-progress press until it releases or the window blurs.
+            if (!e.relatedTarget && (clickPress.current || presses.current.size)) return
+            cancel(e)
+          }}
         >
           {Children.map(children, (child, i) =>
             cloneElement(child, {
@@ -110,12 +155,31 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
                 child.props.onFocus?.(e)
               },
               onPointerDown(e) {
-                if (e.button !== 0) return
-                const press = { i, phase, x: e.clientX, y: e.clientY }
+                if (document.hidden || e.button !== 0) return
+                const press = {
+                  i,
+                  phase: child.props['data-phase'] ?? phase,
+                  x: e.clientX,
+                  y: e.clientY,
+                }
                 if (e.pointerType === 'touch') {
                   presses.current.set(e.pointerId, press)
                   clickPress.current = null
-                } else clickPress.current = press
+                } else {
+                  clickPress.current = press
+                  if (
+                    e.currentTarget.hasPointerCapture?.(e.pointerId) === false &&
+                    e.nativeEvent.isTrusted
+                  ) {
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                    } catch (error) {
+                      // A queued press may already be released. Its click
+                      // still has to pass the same phase and distance checks.
+                      if (error.name !== 'NotFoundError') throw error
+                    }
+                  }
+                }
                 child.props.onPointerDown?.(e)
               },
               onPointerCancel(e) {
@@ -123,28 +187,32 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
                 if (e.pointerType !== 'touch') clickPress.current = null
               },
               onPointerUp(e) {
-                if (e.pointerType !== 'touch') return
+                if (document.hidden || e.pointerType !== 'touch') return
                 // The OS may suppress click for a second thumb. Resolve
                 // each contact independently, including simultaneous taps.
                 const press = presses.current.get(e.pointerId)
                 presses.current.delete(e.pointerId)
-                if (!press || press.i !== i || press.phase !== phase) return
-                if (
-                  Math.hypot(e.clientX - press.x, e.clientY - press.y) > 22 ||
-                  !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))
-                )
+                if (!press || press.i !== i || press.phase !== (child.props['data-phase'] ?? phase))
                   return
+                if (!releasedNear(e, press, true)) return
                 focusCell(i)
                 child.props.onClick?.(e)
               },
               onClick(e) {
+                if (document.hidden) return
                 // Touch was handled on release. A held click across a turn
                 // must not select a newly fallen tile or a new target.
                 const press = clickPress.current
                 if (e.detail) {
                   if (e.nativeEvent.pointerType === 'touch') return
                   clickPress.current = null
-                  if (!press || press.phase !== phase || press.i !== i) return
+                  if (
+                    !press ||
+                    press.phase !== (child.props['data-phase'] ?? phase) ||
+                    press.i !== i ||
+                    !releasedNear(e, press, false)
+                  )
+                    return
                 }
                 focusCell(i)
                 child.props.onClick?.(e)

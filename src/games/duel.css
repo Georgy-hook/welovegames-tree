@@ -4,6 +4,28 @@
     0 1px 3px #072f68,
     0 0 5px #072f68;
 }
+.wg-games .wg-snow [aria-disabled='true'] {
+  cursor: default;
+}
+.wg-games .wg-snow[data-phase='aim'],
+.wg-games .wg-snow[data-phase='aim'] button {
+  cursor: crosshair;
+}
+@media (hover: hover) {
+  .wg-games .wg-snow[data-phase='aim'] button:hover {
+    border-color: #fff;
+    outline: 2px solid #163658;
+    outline-offset: -5px;
+  }
+}
+.wg-games .wg-snow [data-pending] {
+  background-color: #285d97;
+  border-color: #c4eeff;
+}
+.wg-games .wg-snow [data-pending] img {
+  width: 76%;
+  height: 76%;
+}
 .wg-games[data-game='snow'] .wg-snow .wg-target::after {
   right: 4%;
   bottom: 4%;
@@ -68,6 +90,10 @@
     background-color: currentColor;
     transform-origin: left center;
     animation: wg-duel-clock linear forwards;
+  }
+  :root:not([data-motion='off']) .wg-games[data-game='snow'] .wg-feedback i[data-prepare] {
+    opacity: 0.65;
+    animation-direction: reverse;
   }
 }
 @keyframes wg-duel-coins {

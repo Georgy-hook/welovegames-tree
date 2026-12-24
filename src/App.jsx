@@ -12,6 +12,7 @@ import Showcase from './parade/Showcase'
 import { applyMotion } from './motion'
 import { useFestivities, Snowfall, Scenery } from './Festivities'
 import { deferred } from './deferred'
+import { PlayerDirectory } from './games/PlayerDirectory'
 // Keep component styles ahead of responsive overrides even on the first lazy mount.
 import './collection.css'
 import './social/social.css'
@@ -450,18 +451,20 @@ export default function App() {
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
     games: [
       t('Мини-игры', 'Mini-games'),
-      <Games
-        records={me.arcade}
-        clockOffset={data.clockOffset}
-        tryPrize={tryPrize}
-        key={me.id}
-        status={status}
-        socket={socket}
-        lang={lang}
-        catalog={catalog}
-        pad={pad}
-        togglePad={togglePad}
-      />,
+      <PlayerDirectory.Provider value={data.players}>
+        <Games
+          records={me.arcade}
+          clockOffset={data.clockOffset}
+          tryPrize={tryPrize}
+          key={me.id}
+          status={status}
+          socket={socket}
+          lang={lang}
+          catalog={catalog}
+          pad={pad}
+          togglePad={togglePad}
+        />
+      </PlayerDirectory.Provider>,
     ],
     social: [
       socialTitle ||

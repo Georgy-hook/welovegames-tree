@@ -1,5 +1,6 @@
 import React from 'react'
 import { rulesFor } from '../../shared/arcade.mjs'
+import { commitDelay } from '../../shared/snake.mjs'
 import { useTime } from './Arcade'
 import './rule-previews.css'
 import Match from './Match'
@@ -28,6 +29,6 @@ export default function Round(board) {
   )
 }
 function SnakeRound(props) {
-  const ready = useTime(props.g.end - rulesFor('snake', props.g.medal).seconds * 1000)
+  const ready = useTime(props.g.end - commitDelay - rulesFor('snake', props.g.medal).seconds * 1000)
   return <Snake {...props} ready={ready} />
 }

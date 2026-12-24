@@ -1,6 +1,6 @@
 import { rewardChange } from './arcadeProgress'
 import coin from './previews/rule-coin.webp?inline'
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react'
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { directionOf, VirtualPad } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
@@ -8,12 +8,12 @@ import {
   ahead,
   col,
   row,
-  glide,
+  project,
   leafTrim,
   powerSteps,
   danger,
-  stepTiming,
-  turnPlan,
+  steerAt,
+  swipeDirection,
 } from '../../shared/snake.mjs'
 import './snake-extras.css'
 
@@ -33,9 +33,39 @@ function scorePosition(cell, next) {
   return { ...position(cell + dx + dy * 12), '--drift': dy * 14 + 'px' }
 }
 
+// A narrower sprite leaves a gap between cell centres. This half-step
+// follower uses the same artwork and takes the corner along the grid, so it
+// never cuts across the inside of a bend. It has no collision footprint.
+function Link({ g, cell, next, dx, dy, wrap }) {
+  const x = delta(col(cell), col(next))
+  const y = delta(row(cell), row(next))
+  function piece(cx, cy, exit) {
+    return (
+      <span
+        className={'wg-piece wg-link' + (exit ? ' wg-exit' : '')}
+        data-dx={dx}
+        data-dy={dy}
+        data-next-x={x}
+        data-next-y={y}
+        style={{ left: ((cx + 0.5) / 12) * 100 + '%', top: ((cy + 0.5) / 12) * 100 + '%', zIndex: 1 }}
+      >
+        <img className="wg-part-segment" src={g.pictures['snake-segment']} alt="" draggable={false} />
+      </span>
+    )
+  }
+  const exit = Math.abs(col(next) - col(cell)) > 1 || Math.abs(row(next) - row(cell)) > 1
+  return (
+    <>
+      {piece(col(cell), row(cell), false)}
+      {wrap && piece(col(cell) + dx * 12, row(cell) + dy * 12, true)}
+      {exit && piece(col(next) - x, row(next) - y, true)}
+    </>
+  )
+}
+
 // Each joint glides from its predecessor's old position, one server tick at a time.
 // The second copy lets a sprite exit one edge while entering the opposite edge.
-function Joint({ g, i, cell, grew }) {
+function Joint({ g, i, cell, grew, look }) {
   const head = i === 0
   const tail = i === g.body.length - 1
   const from = grew && tail ? cell : (g.body[i + 1] ?? g.previousTail ?? cell)
@@ -44,13 +74,23 @@ function Joint({ g, i, cell, grew }) {
   const direction = head
     ? g.dir
     : bearing(delta(col(cell), col(g.body[i - 1])), delta(row(cell), row(g.body[i - 1])))
-  const previous = head
-    ? bearing(delta(col(g.body[2]), col(g.body[1])), delta(row(g.body[2]), row(g.body[1])))
-    : bearing(dx, dy)
-  const bend = g.tick && (head || (!grew && tail)) ? ((previous - direction + 6) % 4) - 2 : 0
+  const bend = g.tick && !grew && tail ? ((bearing(dx, dy) - direction + 6) % 4) - 2 : 0
+  // Look into the next corner as soon as the button goes down. Keep angles
+  // continuous across north so left -> up never spins through 270 degrees.
+  const aim = direction * 90 + (head && look != null ? (((look - direction + 6) % 4) - 2) * 35 : 0)
+  const angle = useRef(aim)
+  const joint = useRef(null)
+  const exit = useRef(null)
+  useLayoutEffect(() => {
+    if (!head) return
+    angle.current += ((((aim - angle.current) % 360) + 540) % 360) - 180
+    for (const node of [joint.current, exit.current]) {
+      if (node) node.firstElementChild.style.rotate = angle.current + 'deg'
+    }
+  }, [head, aim, cell])
   const wrap = Math.abs((from % 12) - (cell % 12)) > 1 || Math.abs(row(from) - row(cell)) > 1
   const part = head ? 'head' : tail ? 'tail' : 'segment'
-  const shift = g.tick ? { '--dx': -dx * 100 + '%', '--dy': -dy * 100 + '%' } : {}
+  const shift = { 'data-dx': dx, 'data-dy': dy }
   const sprite = (
     <img
       className={'wg-part-' + part}
@@ -58,19 +98,26 @@ function Joint({ g, i, cell, grew }) {
       src={g.pictures['snake-' + part]}
       alt=""
       draggable={false}
-      style={{ '--bend': bend * 90 + 'deg', rotate: (part === 'segment' ? 0 : direction * 90) + 'deg' }}
+      style={{ '--bend': bend * 90 + 'deg', rotate: tail ? direction * 90 + 'deg' : undefined }}
     />
   )
   return (
     <>
-      <span className="wg-joint" style={{ ...position(cell), ...shift, zIndex: 20 - i }}>
+      {!head && <Link g={g} cell={cell} next={g.body[i - 1]} dx={dx} dy={dy} wrap={wrap} />}
+      <span
+        ref={joint}
+        className="wg-piece wg-joint"
+        {...shift}
+        style={{ ...position(cell), zIndex: 20 - i }}
+      >
         {sprite}
       </span>
       {wrap && (
         <span
-          className="wg-joint wg-exit"
+          ref={exit}
+          {...shift}
+          className="wg-piece wg-joint wg-exit"
           style={{
-            ...shift,
             left: ((col(from) + dx + 0.5) / 12) * 100 + '%',
             top: ((row(from) + dy + 0.5) / 12) * 100 + '%',
             zIndex: 20 - i,
@@ -83,67 +130,99 @@ function Joint({ g, i, cell, grew }) {
   )
 }
 
-// A keypress or a matching confirmation should not re-render every segment.
-const Body = React.memo(function Body({ frame }) {
+// Use one monotonic phase for every joint, including the edge copies. A late
+// packet can change the path but never starts a fresh animation from rest.
+// React handles corners and snapshots only, not the per-frame transforms.
+function Body({ frame, start, look }) {
+  const root = useRef(null)
+  const head = useRef(null)
+  useLayoutEffect(() => {
+    const joints = Array.from(root.current.children, (node) => ({
+      node,
+      isHead: node.firstElementChild.classList.contains('wg-part-head'),
+      link: node.dataset.nextX !== undefined,
+      nx: Number(node.dataset.nextX ?? 0),
+      ny: Number(node.dataset.nextY ?? 0),
+      dx: Number(node.dataset.dx),
+      dy: Number(node.dataset.dy),
+    }))
+    let raf
+    // A turn just past the centre reuses the start of the current glide.
+    // Carry the small overshoot into the bend instead of snapping backwards.
+    const old = head.current
+    const bendAt = performance.now()
+    const changed = old?.tick === frame.tick && old.dir !== frame.dir && bendAt - start < 90
+    const progress = Math.min(1, Math.max(0, (bendAt - start) / frame.interval))
+    const dx0 = changed ? old.x - joints[0].dx * progress : 0
+    const dy0 = changed ? old.y - joints[0].dy * progress : 0
+    function paint() {
+      const now = performance.now()
+      const offset = frame.tick ? Math.min(0, Math.max(-1, (now - start) / frame.interval - 1)) : 0
+      const blend = Math.max(0, 1 - (now - bendAt) / 55)
+      for (const { node, dx, dy, isHead, link, nx, ny } of joints) {
+        const shift = link ? offset + 0.5 : offset
+        const x = (shift > 0 ? nx : dx) * shift + (isHead ? dx0 * blend : 0)
+        const y = (shift > 0 ? ny : dy) * shift + (isHead ? dy0 * blend : 0)
+        node.style.transform = 'translate(' + x * 100 + '%, ' + y * 100 + '%)'
+        if (isHead) head.current = { tick: frame.tick, dir: frame.dir, x: x + dx, y: y + dy }
+      }
+      if (offset < 0) raf = requestAnimationFrame(paint)
+    }
+    paint()
+    return () => cancelAnimationFrame(raf)
+  }, [frame, start])
   return (
-    <div data-step={frame.tick % 2} className={frame.grew ? 'wg-chomp' : undefined}>
+    <div ref={root} data-step={frame.tick % 2} className={frame.grew ? 'wg-chomp' : undefined}>
       {frame.body.map((cell, i) => (
-        <Joint key={i} g={frame} i={i} cell={cell} grew={frame.grew} />
+        <Joint key={i} g={frame} i={i} cell={cell} grew={frame.grew} look={look} />
       ))}
     </div>
   )
-})
+}
 
 function useSteering(g, move) {
   const sequence = useRef(0)
-  const [reducedMotion] = useState(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'))
+  // Two pointer samples can arrive in the same event, before React commits.
+  const pending = useRef([])
   const [sent, setSent] = useState([])
-  const [prediction, predict] = useState(null)
-  const { due, cutoff, catchUp } = stepTiming(g)
-  const plan = turnPlan(g, sent, cutoff)
-  const predictStep = useEffectEvent((source) => {
-    const now = performance.now()
-    if (source !== g || document.hidden || now >= g.end || now - due >= g.interval / 2) return
-    if (plan.dir == null || document.documentElement.dataset.motion === 'off') return
-    if (reducedMotion?.matches) return
-    const frame = glide(g, plan.dir)
-    if (frame !== g) predict({ source: g, frame })
-  })
-
-  useEffect(() => {
-    if (due >= g.end || due <= g.received || document.hidden) return
-    const timer = setTimeout(() => predictStep(g), Math.max(0, Math.ceil(due - performance.now())))
+  const [, refresh] = useState(0)
+  // Retain one confirmed packet when the server is ahead of the visible
+  // head. Otherwise the effect can appear before the head reaches its tile.
+  const [packets, setPackets] = useState([g, g])
+  if (packets[1].tick !== g.tick) setPackets([packets[1], g])
+  const path = project(g, sent, performance.now(), packets[0])
+  const { wake } = path
+  useLayoutEffect(() => {
+    if (wake == null) return
+    const timer = setTimeout(
+      () => refresh((i) => i + 1),
+      Math.max(0, Math.ceil(wake - performance.now())),
+    )
     return () => clearTimeout(timer)
-  }, [g, due])
+  }, [wake])
 
   function steer(dir) {
-    const seq = ++sequence.current
-    const intent = { seq, dir, at: performance.now() }
-    setSent((prev) => [...prev.filter((item) => item.seq > g.ack), intent].slice(0, 8))
-    move(dir, seq)
+    const now = performance.now()
+    const active = pending.current.filter((item) => item.seq > g.ack)
+    const tick = steerAt(g, active, now, dir)
+    if (tick == null) return
+    const seq = Math.max(sequence.current, g.ack) + 1
+    sequence.current = seq
+    pending.current = [...active, { seq, tick, dir }]
+    setSent(pending.current)
+    move(dir, { seq, tick })
   }
-  const aheadOfServer = prediction?.source === g
-  const predicted = prediction?.frame
-  // Keep the CSS step and duration intact when the server confirms the glide.
-  // Rewards, food, power timers and score always come from the actual packet.
-  const sameTick = predicted?.tick === g.tick
-  const confirmed =
-    sameTick &&
-    predicted.dir === g.dir &&
-    predicted.body.length === g.body.length &&
-    predicted.body.every((cell, i) => cell === g.body[i])
-  const frame = aheadOfServer || confirmed ? predicted : g
-  const duration = aheadOfServer || sameTick ? g.interval : catchUp
-  return { frame, duration, steer, turns: aheadOfServer ? plan.after : plan.before }
+  return { ...path, steer }
 }
 
-function PowerStatus({ g, t, labels, hazard }) {
+function PowerStatus({ g, center, t, labels, hazard }) {
   const [notice, setNotice] = useState(null)
+  const arrived = center.tick >= g.tick
   useEffect(() => {
-    if (!g.saved && !g.picked) return
+    if (!arrived || (!g.saved && !g.picked)) return
     setNotice({ saved: g.saved, picked: g.picked, trimmed: g.trimmed, until: g.tick + 5 })
-  }, [g])
-  const message = notice && g.tick < notice.until
+  }, [g, arrived])
+  const message = notice && center.tick < notice.until
   const active = (kind, steps) => (
     <span className="wg-effect" title={labels[kind] + t(' · шагов ', ' · steps ') + steps}>
       <img src={g.pictures[kind]} alt={labels[kind]} />
@@ -152,8 +231,8 @@ function PowerStatus({ g, t, labels, hazard }) {
   )
   return (
     <div className="wg-power-status">
-      {g.shield > 0 && active('shield', g.shield)}
-      {g.slow > 0 && active('snow', g.slow)}
+      {center.shield > 0 && active('shield', center.shield)}
+      {center.slow > 0 && active('snow', center.slow)}
       <span role="status">
         {hazard !== undefined ? (
           <strong className="wg-danger">{t('Поверните!', 'Turn!')}</strong>
@@ -165,15 +244,13 @@ function PowerStatus({ g, t, labels, hazard }) {
           ) : (
             labels[notice.picked]
           )
-        ) : g.power ? (
+        ) : center.power ? (
           <>
-            <img src={g.pictures[g.power.kind]} alt="" />
-            {labels[g.power.kind]}
+            <img src={g.pictures[center.power.kind]} alt="" />
+            {labels[center.power.kind]}
           </>
-        ) : g.shield || g.slow ? (
+        ) : center.shield || center.slow ? (
           t('шагов', 'steps')
-        ) : g.latency >= 95 && !g.count ? (
-          t('Жмите на шаг раньше', 'Turn one tile early')
         ) : (
           t('Края соединены', 'Edges wrap around')
         )}
@@ -183,7 +260,8 @@ function PowerStatus({ g, t, labels, hazard }) {
 }
 
 export default function Snake({ g, move, t, faces, ready, pad, left }) {
-  const { frame, duration, steer, turns } = useSteering(g, move)
+  const { frame, center, start, steer, turns } = useSteering(g, move)
+  const { power, shield, slow } = center
   const hazard = danger(frame, turns)
   const swipe = useRef(null)
   const snack = faces[g.count]
@@ -194,7 +272,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const labels = {
     shield: t('Щит', 'Shield'),
     snow: t('Медленнее', 'Slow down'),
-    leaf: t('Хвост −', 'Tail −') + leafTrim(g.body),
+    leaf: t('Хвост −', 'Tail −') + leafTrim(center.body),
   }
   const key = useEffectEvent((e) => {
     const dir = directionOf(e)
@@ -216,15 +294,18 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
     }
   }, [])
   function turn(e) {
+    const samples = e.nativeEvent.getCoalescedEvents?.() || []
+    for (const sample of samples) trace(sample)
+    trace(e)
+  }
+  function trace(e) {
     const start = swipe.current
     if (!start || e.pointerId !== start.id) return
     const dx = e.clientX - start.x
     const dy = e.clientY - start.y
-    const major = Math.max(Math.abs(dx), Math.abs(dy))
-    const minor = Math.min(Math.abs(dx), Math.abs(dy))
-    if (major < 13 || (major < 27 && major < minor * 1.2)) return
     // Keep tracking an L-shaped swipe without submitting the straight portions twice.
-    const dir = bearing(Math.abs(dx) > Math.abs(dy) ? dx : 0, dy)
+    const dir = swipeDirection(dx, dy)
+    if (dir == null) return
     if (dir !== start.last) steer(dir)
     swipe.current = { id: start.id, x: e.clientX, y: e.clientY, last: dir }
   }
@@ -277,11 +358,11 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
         >
           <div
             className="wg-rink"
-            style={{ '--tick': duration + 'ms' }}
-            data-shield={g.shield > 0 || undefined}
-            data-slow={g.slow > 0 || undefined}
+            style={{ '--tick': frame.interval + 'ms' }}
+            data-shield={shield > 0 || undefined}
+            data-slow={slow > 0 || undefined}
           >
-            <Body frame={frame} />
+            <Body frame={frame} start={start} look={turns[0]} />
             {hazard !== undefined && (
               <span className="wg-turn wg-danger" style={position(hazard)} aria-hidden>
                 !
@@ -290,7 +371,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             {turns.map((dir, index) => {
               const from = index ? ahead(frame.body[0], turns[0]) : frame.body[0]
               const cell = ahead(from, dir)
-              const occupied = cell === g.food || cell === g.power?.cell || frame.body.includes(cell)
+              const occupied = cell === g.food || cell === power?.cell || frame.body.includes(cell)
               return (
                 <span
                   key={index}
@@ -303,37 +384,39 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
                 </span>
               )
             })}
-            {g.power && (
+            {power && (
               <span
                 className="wg-power"
-                data-fading={g.power.steps <= 5 ? g.power.steps : undefined}
-                style={position(g.power.cell)}
+                data-fading={power.steps <= 5 ? power.steps : undefined}
+                style={position(power.cell)}
               >
                 <img
-                  src={g.pictures[g.power.kind]}
-                  alt={labels[g.power.kind] + t(' · шагов ', ' · steps ') + g.power.steps}
+                  src={g.pictures[power.kind]}
+                  alt={labels[power.kind] + t(' · шагов ', ' · steps ') + power.steps}
                   draggable={false}
                 />
-                <i style={{ width: (g.power.steps / powerSteps) * 100 + '%' }} />
+                <i style={{ width: (power.steps / powerSteps) * 100 + '%' }} />
               </span>
             )}
-            <span
-              key={'food' + g.count}
-              className={'wg-food' + (bonus ? ' bonus' : '')}
-              style={position(g.food)}
-            >
-              <img
-                alt={snack.name + (room ? ' +' + Math.min(g.value, room) : '')}
-                src={snack.image}
-                draggable="false"
-                onError={(e) => {
-                  if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback)
-                    e.currentTarget.src = snack.fallback
-                }}
-              />
-              {bonus && <Sparkles size={16} aria-hidden />}
-            </span>
-            {frame.grew && (
+            {center.food !== -1 && (
+              <span
+                key={'food' + g.count}
+                className={'wg-food' + (bonus ? ' bonus' : '')}
+                style={position(g.food)}
+              >
+                <img
+                  alt={snack.name + (room ? ' +' + Math.min(g.value, room) : '')}
+                  src={snack.image}
+                  draggable="false"
+                  onError={(e) => {
+                    if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback)
+                      e.currentTarget.src = snack.fallback
+                  }}
+                />
+                {bonus && <Sparkles size={16} aria-hidden />}
+              </span>
+            )}
+            {frame.grew && g.grew && frame.tick === g.tick && (
               <span className="wg-food wg-bite" style={position(g.lastFood)}>
                 <img alt="" src={faces[g.count - 1].image} draggable="false" />
               </span>
@@ -356,15 +439,15 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           )}
         </div>
       </div>
-      <PowerStatus {...{ g, t, labels, hazard }} />
+      <PowerStatus {...{ g, center, t, labels, hazard }} />
       {pad && <VirtualPad t={t} onDirection={steer} />}
       <small>
         <span className="wg-bonus-key">
-          <span data-active={g.shield > 0 || undefined}>
+          <span data-active={shield > 0 || undefined}>
             <img src={g.pictures.shield} alt="" />
             {t('Спасает от укуса', 'Blocks one bite')}
           </span>
-          <span data-active={g.slow > 0 || undefined}>
+          <span data-active={slow > 0 || undefined}>
             <img src={g.pictures.snow} alt="" />
             {t('Замедляет на 16 шагов', 'Slows for 16 steps')}
           </span>

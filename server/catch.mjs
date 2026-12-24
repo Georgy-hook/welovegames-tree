@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { arcade, rulesFor } from '../shared/arcade.mjs'
+import { catchWindow, sledPosition, steerSled } from '../shared/catch.mjs'
 
 const shields = [5, 17, 29, 41]
 const waves = arcade.catch.gifts + shields.length
@@ -55,22 +56,53 @@ export function catchRun(g, { send, finish }) {
     risk: false,
   })
 
+  let slide = steerSled(null, s.lane, Date.now())
+  let contact
+
+  // Sample the old trajectory before replacing it and once at the cutoff.
+  // This also works when the event loop skips over the entire contact window.
+  function sample(row, now) {
+    const rim = start + row.at - catchWindow
+    if (now < rim) return
+    const reach = Number(row.kind === 'gift' && s.shield > 0)
+    if (!contact) {
+      const x = sledPosition(slide, rim)
+      const lane = slide.to < x ? Math.ceil(x - 0.5) : Math.round(x)
+      contact = { lane, origin: lane, active: s.ack > 0 }
+    }
+    // Keep a catch even if the player immediately steers for the next row.
+    // A late correction must actually reach the selected lane. Only a slide
+    // already underway at contact may complete a longer crossing.
+    if (Math.abs(contact.lane - row.lane) <= reach) return
+    if (slide.start > rim && Math.abs(slide.to - contact.origin) > 1) return
+    if (Math.abs(sledPosition(slide, now) - slide.to) > 0.5) return
+    const caught = Math.abs(slide.to - row.lane) <= reach
+    const dodged = row.snow.includes(contact.lane) && !row.snow.includes(slide.to)
+    if (caught || dodged) {
+      contact.lane = slide.to
+      contact.active = s.ack > 0
+    }
+  }
+
   function resolve(row) {
+    sample(row, start + row.at)
+    const { lane, active } = contact
+    contact = null
     const before = s.earned
-    const distance = Math.abs(row.lane - s.lane)
+    const distance = Math.abs(row.lane - lane)
     const protectedRow = s.shield > 0
     if (protectedRow) s.shield--
     if (row.kind === 'gift') s.giftsLeft--
     if (row.kind === 'shield' && !distance) {
       s.shield = 3
       s.event = 'shield'
-    } else if (row.kind === 'gift' && s.ack > 0 && distance <= Number(protectedRow)) {
+    } else if (row.kind === 'gift' && active && distance <= Number(protectedRow)) {
       s.caught++
       s.best = Math.max(s.best, ++s.streak)
       const bonus = s.streak % 4 === 0
       s.earned = Math.min(max, s.earned + (s.caught % 2) + Number(bonus))
       s.event = bonus ? 'bonus' : 'gift'
-    } else if (!protectedRow && row.snow.includes(s.lane)) {
+    } else if (!protectedRow && row.snow.includes(lane)) {
       // Bank one coin per four gifts, even through the hardest part of the run.
       s.earned = Math.max(Math.floor(s.caught / 4), s.earned - 1)
       s.hits++
@@ -81,7 +113,7 @@ export function catchRun(g, { send, finish }) {
       s.event = 'miss'
     }
     s.delta = s.earned - before
-    s.landed = s.lane
+    s.landed = lane
     s.wave++
   }
 
@@ -108,8 +140,11 @@ export function catchRun(g, { send, finish }) {
       if (!s.rows.length) return
     }
     // A valid first command can explicitly select the starting lane.
+    sample(s.rows[0], now)
+    if (lane !== s.lane) slide = steerSled(slide, lane, now)
     s.lane = lane
     s.ack = seq
+    if (contact && lane === contact.lane) contact.active = true
   }
   step()
 }

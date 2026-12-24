@@ -38,19 +38,20 @@ function PadKey({ icon: Icon, label, slot, activate }) {
       aria-label={label}
       title={label}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (document.hidden || e.button !== 0 || e.defaultPrevented) return
         // Keep keyboard focus on the board when switching between input methods.
         e.preventDefault()
-        activate()
+        activate(e.timeStamp)
       }}
       onKeyDown={(e) => {
-        if (e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return
+        if (document.hidden || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return
         e.preventDefault()
-        if (!e.repeat) activate()
+        if (!e.repeat && !e.isComposing && !e.nativeEvent.isComposing) activate(e.timeStamp)
       }}
       onClick={(e) => {
         // Screen readers and programmatic clicks may not send pointer or key events.
-        if (e.detail === 0) activate()
+        if (!document.hidden && !e.defaultPrevented && e.detail === 0 && !e.nativeEvent.pointerType)
+          activate(e.timeStamp)
       }}
     >
       <Icon aria-hidden strokeWidth={2.8} />

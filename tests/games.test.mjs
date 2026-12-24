@@ -1,4 +1,5 @@
 import { snake } from '../server/snake.mjs'
+import { commitDelay } from '../shared/snake.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
@@ -77,7 +78,7 @@ test('Snake rejects reversal, wraps at edges and times out', (t) => {
   const { join, tick, payments } = setup(t)
   const s = join('a', 'snake')
   s.move(3)
-  tick(2000)
+  tick(2000 + commitDelay)
   assert.equal(s.state.body[0], 78)
   for (let i = 0; i < 6; i++) tick(295)
   assert.equal(s.state.body[0], 72)
@@ -89,7 +90,7 @@ test('Snake rejects reversal, wraps at edges and times out', (t) => {
 test('Snake follows queued turns, eats a snack and pays on collision', (t) => {
   const { join, tick, payments } = setup(t)
   const s = join('a', 'snake')
-  tick(2000)
+  tick(2000 + commitDelay)
   for (let i = 0; i < 3; i++) tick(295)
   s.move(0)
   s.move(2) // cannot reverse a queued turn
@@ -135,7 +136,7 @@ test('Snake accelerates at 3 and 7 snacks, with five coins for every third', (t)
       g.move(2)
       s.food = head + 12
     } else if (i > 7) s.food = head + 12
-    tick(i ? s.interval : 2000)
+    tick(i ? s.interval : 2000 + commitDelay)
     assert.equal(s.count, i + 1)
     assert.equal(s.body.length, 6 + i)
   }
@@ -364,7 +365,7 @@ test('Snake can move into the departing tip and wraps vertically in both directi
   g.state.body = [1, 2, 14, 13]
   g.state.dir = 3
   g.move(2)
-  tick(2000)
+  tick(2000 + commitDelay)
   assert.deepEqual(g.state.body, [13, 1, 2, 14])
   g.state.body = [1, 13, 25, 37]
   g.state.dir = 0

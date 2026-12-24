@@ -202,6 +202,138 @@ async function match() {
   await leave()
 }
 
+// Capture the first committed pending state in the page itself. This avoids
+// racing the 200 ms round trip with multiple Playwright assertions.
+async function observePending(selector) {
+  const record = await get(selector).evaluateHandle((board) => {
+    const snapshot = {}
+    const observer = new MutationObserver(() => {
+      if (board.getAttribute('aria-busy') !== 'true') return
+      const buttons = Array.from(board.children)
+      snapshot.pending = buttons.flatMap((b, i) => (b.hasAttribute('data-pending') ? [i] : []))
+      snapshot.lit = buttons.map((b) => b.getAttribute('aria-pressed') === 'true')
+      snapshot.blocked = board.hasAttribute('data-blocked')
+      snapshot.note = document.querySelector('.memory-note, .match-result')?.textContent
+      snapshot.closed = buttons.filter(
+        (b) => b.hasAttribute('data-pending') && b.classList.contains('wg-back'),
+      ).length
+      observer.disconnect()
+    })
+    observer.observe(board, { attributes: true, attributeFilter: ['aria-busy'] })
+    return snapshot
+  })
+  return async () => {
+    const result = await record.jsonValue()
+    await record.dispose()
+    return result
+  }
+}
+
+async function lampContacts() {
+  await play('lights')
+  const buttons = get('.wg-lights button')
+  const cells = await points('.wg-lights button')
+  const center = cells[4]
+  const { x, width } = await buttons.nth(4).boundingBox()
+  const right = x + width
+  const projected = game.lamps.map((v, i) => ([1, 3, 4, 5, 7].includes(i) ? !v : v))
+  // A full drag into the next tile must not turn either lamp on or off.
+  await touch('touchStart', center)
+  await touch('touchMove', { ...cells[5], id: center.id })
+  await release()
+  await sleep(220)
+  assert.deepEqual(sent, [])
+  const read = await observePending('.wg-lights')
+  await touch('touchStart', { ...center, x: right - 3 })
+  await expect(buttons.nth(4)).toHaveAttribute('data-target', 'true')
+  await expect(get('.wg-lights [data-neighbor]')).toHaveCount(4)
+  assert.deepEqual(sent, [])
+  // Drift four CSS pixels beyond the edge and immediately tap again.
+  await touch('touchMove', { ...center, x: right + 4 })
+  await release()
+  await until(() => sent.length === 1)
+  assert.deepEqual(sent, [[4, 0]], 'Edge release should activate the original lamp')
+  await hit(center)
+  await until(() => game.turn === 1)
+  const snapshot = await read()
+  assert.deepEqual(snapshot.pending, [4])
+  assert.deepEqual(snapshot.lit, projected)
+  assert.deepEqual(game.lamps, projected)
+  await expect(get('.wg-lights')).toHaveAttribute('aria-busy', 'false')
+  await sleep(120)
+  assert.deepEqual(sent, [[4, 0]])
+  await leave()
+}
+
+async function groupPreview() {
+  await play('match')
+  const cells = await points('.wg-match button')
+  const group = game.choices[0]
+  const first = group[0]
+  const pointsExpected = group.length * (game.board[first] === game.bonus ? 2 : 1)
+  // The keyboard may already be on a scoring group on entry.
+  const other = cells.findIndex((_, i) => !group.includes(i))
+  if (other >= 0) {
+    await get('.wg-match button').nth(other).focus()
+    await expect(get('.wg-match button').nth(first)).not.toHaveClass(/match-group/)
+  }
+  const read = await observePending('.wg-match')
+  await touch('touchStart', cells[first])
+  await expect(get('.wg-match .match-group')).toHaveCount(group.length)
+  await expect(get('.match-result')).toContainText('+' + pointsExpected + ' →')
+  assert.deepEqual(sent, [])
+  await release()
+  await until(() => game.turn === 1)
+  const snapshot = await read()
+  assert.deepEqual(
+    snapshot.pending,
+    [...group].sort((a, b) => a - b),
+  )
+  assert.ok(snapshot.note.startsWith('+' + pointsExpected + ' →'))
+  assert.equal(game.gain, pointsExpected)
+  await expect(get('.wg-match')).toHaveAttribute('aria-busy', 'false')
+  await expect(get('.wg-match .match-group')).toHaveCount(0)
+  assert.deepEqual(sent, [[first, 0]])
+  await leave()
+}
+
+async function memoryMiss() {
+  await play('memory')
+  const cells = await points('.wg-memory button')
+  for (let i = 0; i < 4; i += 2) {
+    await pair(cells[i], cells[i + 1])
+    await until(() => game.tries === i / 2 + 1)
+    if (game.blocked) break
+    await get('.wg-memory[aria-busy=false]').waitFor()
+  }
+  // Even two lucky pairs guarantee a miss on demand. Spend the earned
+  // hint, then deliberately pick a different card from the visible match.
+  if (!game.blocked) {
+    assert(game.hintReady)
+    await hit(cells[4])
+    await press('h')
+    await expect(get('.memory-preview')).toBeVisible()
+    await hit(cells[game.hint === 5 ? 6 : 5])
+    await until(() => game.blocked)
+  }
+  const turn = game.turn
+  const checkpoint = sent.length
+  const read = await observePending('.wg-memory[data-blocked][aria-busy=false]')
+  await page.waitForFunction(() => document.querySelector('.wg-memory[data-blocked][data-buffering]'))
+  await hit(cells[7])
+  await until(() => game.first === 7)
+  const snapshot = await read()
+  assert.equal(snapshot.blocked, true)
+  assert.deepEqual(snapshot.pending, [7])
+  assert.equal(snapshot.closed, 1)
+  assert.equal(snapshot.note, 'Следующая карта — 8')
+  assert.equal(game.turn, turn)
+  assert.equal(game.tries, turn)
+  assert.deepEqual(sent.slice(checkpoint), [[7, turn]])
+  await expect(get('.wg-memory button').nth(7)).toHaveClass(/wg-face/)
+  await leave()
+}
+
 async function sled() {
   // A fast round must not poison the timing of the next one after a
   // connection change. Both runs use the same open arcade and socket.
@@ -294,12 +426,15 @@ async function snake() {
   assert(pickup.power)
   assert.deepEqual(pickup.queued, [1])
   assert.equal(game.dir, 1)
-  assert.deepEqual(sent, [
-    [0, 1],
-    [1, 2],
-    [0, 3],
-    [1, 4],
-  ])
+  assert.deepEqual(
+    sent.map(([dir, token]) => [dir, token.seq ?? token]),
+    [
+      [0, 1],
+      [1, 2],
+      [0, 3],
+      [1, 4],
+    ],
+  )
   await leave()
 }
 
@@ -339,6 +474,24 @@ async function snow() {
   await until(() => game.turn === 3 && game.theirs === 1)
   assert.ok(duration >= 135 && duration < 600, 'Close race settled after ' + duration + ' ms')
   assert.equal(sent.length, 1)
+  // Aim one quarter and three quarters of the way through the gap.
+  // The target has no larger hit box than any competing cell.
+  for (const fraction of [0.23, 0.77]) {
+    const turn = fraction < 0.5 ? 4 : 5
+    await until(() => game.turn === turn && game.target >= 0)
+    await get('.wg-target').waitFor()
+    const cell = game.target
+    const direction = cell % 3 === 2 ? -1 : 1
+    const side = cell + direction
+    const dx = Math.abs(cells[side].x - cells[cell].x)
+    const { width } = await get('.wg-target').boundingBox()
+    const gap = dx - width
+    assert.ok(gap >= 4)
+    await hit({ ...cells[cell], x: cells[cell].x + direction * (width / 2 + fraction * gap) })
+    await until(() => sent.length === turn - 2)
+    assert.deepEqual(sent.at(-1), [fraction < 0.5 ? cell : side, turn])
+    if (turn === 4) await until(() => game.mine === 2)
+  }
   await leave()
 }
 
@@ -347,13 +500,20 @@ try {
   if (!(await memory())) assert(await memory())
   await lights()
   await match()
+  await lampContacts()
+  await groupPreview()
+  await memoryMiss()
   await sled()
   await snake()
   await snow()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed at +200 ms RTT: two-thumb pairs, queued hint, replay guard, restore during tap, early group, network change, center lane, pad and drag takeover, L-swipe, queued pickup, snow press, deadline and compensated duel',
+    'Passed at +200 ms RTT: two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, snow press, deadline and compensated duel',
   )
+} catch (error) {
+  console.error('Browser errors:', errors)
+  console.error('Visible panel:', await page.locator('.wg-games').allTextContents())
+  throw error
 } finally {
   clearTimeout(deadline)
   rival?.disconnect()

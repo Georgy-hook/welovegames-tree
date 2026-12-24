@@ -1,6 +1,112 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { match, prepare } from '../server/match.mjs'
+import { createMatchInput, matchSelection } from '../shared/match-input.mjs'
+
+function controller(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const sent = [],
+    pending = []
+  const input = createMatchInput((cell) => pending.push(cell), Date.now)
+  const sync = (turn, id = 1) =>
+    input.sync(
+      {
+        id,
+        turn,
+        received: Date.now(),
+        latency: 5,
+        end: 60000,
+        choices: [
+          [0, 1, 2],
+          [6, 7, 8],
+        ],
+      },
+      (cell) => sent.push([turn, cell]),
+    )
+  sync(0)
+  return { ...input, sync, sent, pending, tick: (ms) => t.mock.timers.tick(ms) }
+}
+
+test('Match: a new deal does not highlight a group under a stale cursor', () => {
+  const hover = { cell: 6, turn: 1 }
+  assert.equal(matchSelection(1, null, hover), 6)
+  assert.equal(matchSelection(2, null, hover), null)
+  assert.equal(matchSelection(2, 0, hover), 0)
+})
+
+test('Match: tab switches preserve a sent group but cancel an unsent selection', (t) => {
+  const { press, sync, sent, pending, tick, suspend } = controller(t)
+  press(0)
+  suspend()
+  press(6)
+  assert.equal(pending.at(-1), 0)
+  tick(200)
+  sync(1)
+  press(6)
+  suspend()
+  tick(230)
+  assert.equal(pending.at(-1), null)
+  assert.deepEqual(sent, [[0, 0]])
+})
+
+test('Match: a last-second tap waits for the server cooldown even if the frame margin runs out', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const sent = []
+  const input = createMatchInput(() => {}, Date.now)
+  const g = { id: 1, end: 1237, latency: 10, choices: [[0, 1, 2]] }
+  const send = (i) => sent.push([i, Date.now()])
+  input.sync({ ...g, turn: 0, received: Date.now() }, send)
+  input.press(0)
+  t.mock.timers.tick(20)
+  input.sync({ ...g, turn: 1, received: Date.now() }, send)
+  input.press(1)
+  t.mock.timers.tick(219 - 20)
+  assert.deepEqual(sent, [[0, 1000]])
+  t.mock.timers.tick(1)
+  assert.deepEqual(sent.at(-1), [1, 1220])
+  assert.ok(Date.now() + g.latency < g.end)
+})
+
+test('Match: early selection is visible through a refill, double taps never spend two turns', (t) => {
+  const { press, sync, sent, pending, tick } = controller(t)
+  press(4)
+  press(0)
+  press(1)
+  tick(20)
+  sync(1)
+  tick(90)
+  press(0)
+  assert.deepEqual(pending, [0, null])
+  press(6)
+  press(8)
+  assert.equal(pending.at(-1), 6)
+  tick(131)
+  assert.deepEqual(sent, [[0, 0]])
+  tick(1)
+  assert.deepEqual(sent, [
+    [0, 0],
+    [1, 6],
+  ])
+  sync(2)
+  assert.equal(pending.at(-1), null)
+})
+
+test('Match: hiding or switching rounds discards buffered choices and a stall never resends', (t) => {
+  const { press, sync, sent, pending, tick, reset } = controller(t)
+  sync(1)
+  press(2)
+  reset()
+  tick(300)
+  sync(2)
+  press(6)
+  sync(0, 2)
+  tick(300)
+  assert.deepEqual(sent, [])
+  press(6)
+  tick(1500)
+  assert.equal(pending.at(-1), null)
+  assert.deepEqual(sent, [[0, 6]])
+})
 
 function start(medal, random) {
   const g = { medal }

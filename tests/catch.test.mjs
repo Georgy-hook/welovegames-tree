@@ -1,7 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catchRun } from '../server/catch.mjs'
-import { catchLead, createSledHold } from '../shared/catch.mjs'
+import {
+  catchCue,
+  catchLead,
+  catchWindow,
+  createSledHold,
+  createSledSender,
+  sledPosition,
+  sledRepeatDelay,
+  sledRepeatInterval,
+  steerSled,
+} from '../shared/catch.mjs'
 
 function round(t, medal = false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 })
@@ -21,6 +31,54 @@ function round(t, medal = false) {
   return { g, s, land, start, snapshots, results }
 }
 
+test('the lane cue and shield advance together before the previous wave is acknowledged', () => {
+  const first = { at: 1000, lane: 0, kind: 'gift' }
+  const second = { at: 1700, lane: 2, kind: 'gift', snow: [0] }
+  const g = { rows: [first, second], shield: 1 }
+  assert.deepEqual(catchCue(g, null), { cue: first, shield: 1, ahead: false })
+  assert.deepEqual(catchCue(g, 1000), { cue: second, shield: 0, ahead: true })
+  const ack = { rows: [second], shield: 0 }
+  assert.deepEqual(catchCue(ack, 1000), { cue: second, shield: 0, ahead: false })
+  assert.deepEqual(catchCue(ack, 1700), { cue: undefined, shield: 0, ahead: true })
+  const pickup = { rows: [{ ...first, kind: 'shield' }, second], shield: 0 }
+  assert.equal(catchCue(pickup, 1000).shield, 0)
+})
+
+test('hiding during a drag commits the visible lane once, leaving no delayed movement', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const sent = []
+  const sender = createSledSender((lane) => sent.push(lane), null, Date.now)
+  sender.select(2)
+  t.mock.timers.tick(5)
+  sender.select(1, true)
+  sender.select(0, true)
+  assert.deepEqual(sent, [2])
+  sender.flush()
+  sender.flush()
+  assert.deepEqual(sent, [2, 0])
+  t.mock.timers.tick(3000)
+  assert.deepEqual(sent, [2, 0])
+})
+
+test('a reversal, immediate correction or unmount supersedes any queued drag', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const sent = []
+  const sender = createSledSender((lane) => sent.push(lane), null, Date.now)
+  sender.select(1)
+  sender.select(2, true)
+  sender.select(1, true)
+  t.mock.timers.tick(35)
+  assert.deepEqual(sent, [1])
+  sender.select(2, true)
+  sender.select(3, true)
+  sender.select(4)
+  sender.select(3, true)
+  sender.cancel()
+  sender.flush()
+  t.mock.timers.tick(35)
+  assert.deepEqual(sent, [1, 2, 4])
+})
+
 test('every row is attainable on held arrows with 200 ms RTT and 210 ms reaction time', (t) => {
   const { g, s, land, start, snapshots, results } = round(t)
   assert.equal(g.deadline, start + 45000)
@@ -34,12 +92,21 @@ test('every row is attainable on held arrows with 200 ms RTT and 210 ms reaction
     assert.ok(at - fall >= 0)
     const distance = Math.abs(lane - s.lane)
     assert.ok(distance > 0)
-    const hold = [0, 0, 170, 285][distance]
-    assert.ok(at - prev > 200 + 210 + hold)
-    t.mock.timers.tick(start + prev + 410 + hold - Date.now())
-    land(lane)
+    const direction = Math.sign(lane - s.lane)
+    t.mock.timers.tick(start + prev + 410 - Date.now())
+    for (let step = 0; step < distance; step++) {
+      if (step) t.mock.timers.tick(step === 1 ? sledRepeatDelay : sledRepeatInterval)
+      g.move(s.lane + direction, s.ack + 1)
+    }
+    const remaining = start + at - Date.now()
+    assert.ok(remaining >= 32)
+    // At the rim a shield can already bank this gift from the previous
+    // lane. The sled still finishes its last step before the row closes.
+    const adjacent = kind === 'gift' && s.shield > 0 && remaining < catchWindow + 32
+    land()
     assert.equal(s.wave, i + 1)
-    assert.equal(s.landed, lane)
+    assert.equal(s.lane, lane)
+    assert.equal(s.landed, adjacent ? lane - direction : lane)
     if (kind === 'shield') shields++
     assert.equal(s.giftsLeft, 44 + shields - s.wave)
     assert.equal(s.caught + s.giftsLeft, 44)
@@ -53,6 +120,21 @@ test('every row is attainable on held arrows with 200 ms RTT and 210 ms reaction
   assert.deepEqual(results, [])
   t.mock.timers.tick(400)
   assert.deepEqual(results, [{ result: 'win', coins: 32 }])
+})
+
+test('a shield banks the adjacent contact even when the sled finishes its step before cutoff', (t) => {
+  const { g, s, start, land } = round(t)
+  const row = s.rows[0]
+  row.lane = 3
+  s.shield = 1
+  g.move(2, 1)
+  t.mock.timers.tick(start + row.at - catchWindow - 5 - Date.now())
+  g.move(3, 2)
+  land()
+  assert.equal(s.landed, 2)
+  assert.equal(s.lane, 3)
+  assert.equal(s.caught, 1)
+  assert.equal(s.shield, 0)
 })
 
 test('shield gives three wider catches, then the next snowball breaks the streak', (t) => {
@@ -238,7 +320,7 @@ test('a last-row move sent at visual contact arrives before the cutoff at 200 ms
   const visual = start + at - catchLead({ latency: 100 })
   t.mock.timers.tick(visual + 100 - Date.now())
   g.move(lane, s.ack + 1)
-  t.mock.timers.tick(16)
+  t.mock.timers.tick(16 + catchWindow)
   assert.equal(s.caught, 44)
   assert.equal(s.delta, 0)
   assert.equal(s.earned, 32)
@@ -257,10 +339,11 @@ for (const latency of [10, 150]) {
       const contact = start + first.at - lead
       t.mock.timers.tick(contact + latency - Date.now())
       g.move(first.lane, 1)
-      // Move again 40 ms after visual contact. On fast connections the old
-      // fixed 115 ms lead could move the sled away before the first landing.
+      // Move again 40 ms after visual contact, before the grace period ends.
       t.mock.timers.tick(40)
       g.move(second.lane, 2)
+      assert.equal(s.caught, 0)
+      t.mock.timers.tick(start + first.at - Date.now())
       assert.equal(s.caught, 1)
       assert.equal(s.landed, first.lane)
       assert.equal(s.lane, second.lane)
@@ -269,8 +352,92 @@ for (const latency of [10, 150]) {
 }
 
 test('contact can also use the synchronized clock when the first ping is unavailable', () => {
-  assert.equal(catchLead({ received: 2020, remaining: 6000, end: 8000 }), 36)
-  assert.equal(catchLead({ latency: 0 }), 16)
+  assert.equal(catchLead({ received: 2020, remaining: 6000, end: 8000 }), 36 + catchWindow)
+  assert.equal(catchLead({ latency: 0 }), 16 + catchWindow)
+})
+
+test('a quick reversal starts from the actual sled position without a jump', () => {
+  const right = steerSled(steerSled(null, 2, 0), 3, 10)
+  assert.equal(sledPosition(right, 26), 2.25)
+  const left = steerSled(right, 1, 26)
+  assert.equal(sledPosition(left, 26), 2.25)
+  assert.equal(sledPosition(left, 120), 1)
+})
+
+for (const direction of [-1, 1]) {
+  for (const remaining of [31, 32]) {
+    test(`late correction ${direction} with ${remaining} ms left requires reaching the rim`, (t) => {
+      const { g, s, start, land } = round(t)
+      const row = s.rows[0]
+      row.lane = 2 + direction
+      row.snow = [2]
+      t.mock.timers.tick(start + row.at - remaining - Date.now())
+      g.move(row.lane, 1)
+      g.move(2, 1)
+      land()
+      assert.equal(s.event, remaining === 32 ? 'gift' : 'snow')
+      assert.equal(s.landed, remaining === 32 ? row.lane : 2)
+      assert.equal(s.caught + s.hits, 1)
+    })
+  }
+}
+
+test('a late tap several lanes away cannot rescue a miss or erase a snowball', (t) => {
+  const { g, s, start, land } = round(t)
+  const row = s.rows[0]
+  row.lane = 4
+  row.snow = [2]
+  t.mock.timers.tick(start + row.at - catchWindow + 1 - Date.now())
+  g.move(4, 1)
+  land()
+  assert.equal(s.event, 'snow')
+  assert.equal(s.landed, 2)
+  assert.equal(s.lane, 4)
+})
+
+test('one adjacent dodge clears snow without collecting a distant gift', (t) => {
+  const { g, s, start, land } = round(t)
+  const row = s.rows[0]
+  row.lane = 4
+  row.snow = [2]
+  t.mock.timers.tick(start + row.at - 80 - Date.now())
+  g.move(3, 1)
+  t.mock.timers.tick(40)
+  g.move(4, 2)
+  land()
+  assert.equal(s.event, 'miss')
+  assert.equal(s.landed, 3)
+  assert.equal(s.hits, 0)
+  assert.equal(s.caught, 0)
+})
+
+test('a contact stays banked through a reversal, delayed timer and repeated packets', (t) => {
+  const { g, s, start, snapshots } = round(t)
+  const row = s.rows[0]
+  g.move(row.lane, 1)
+  t.mock.timers.tick(start + row.at - catchWindow - Date.now())
+  g.move(2, 2)
+  g.move(row.lane, 1)
+  t.mock.timers.setTime(start + row.at + 150)
+  g.move(3, 3)
+  g.move(3, 3)
+  t.mock.timers.tick(0)
+  assert.equal(s.landed, row.lane)
+  assert.equal(s.caught, 1)
+  assert.equal(s.earned, 1)
+  assert.equal(s.wave, 1)
+  assert.equal(snapshots.length, 2)
+})
+
+test('a late first tap away from the neutral lane does not claim an idle gift', (t) => {
+  const { g, s, start, land } = round(t)
+  const row = s.rows[0]
+  row.lane = 2
+  t.mock.timers.tick(start + row.at - 50 - Date.now())
+  g.move(3, 1)
+  land()
+  assert.equal(s.caught, 0)
+  assert.equal(s.earned, 0)
 })
 
 test('drag takeover stops repeats and a late arrow release cannot stop a new hold', (t) => {
@@ -291,7 +458,7 @@ test('drag takeover stops repeats and a late arrow release cannot stop a new hol
     return true
   })
   input.stop('ArrowLeft')
-  t.mock.timers.tick(170)
+  t.mock.timers.tick(sledRepeatDelay)
   assert.equal(lane, 4)
   input.stop(12)
 })
@@ -312,11 +479,11 @@ test('a second thumb takes over immediately and releasing the first does not sto
   })
   assert.equal(lane, 2)
   input.stop(12)
-  t.mock.timers.tick(169)
+  t.mock.timers.tick(sledRepeatDelay - 1)
   assert.equal(lane, 2)
   t.mock.timers.tick(1)
   assert.equal(lane, 3)
-  t.mock.timers.tick(115)
+  t.mock.timers.tick(sledRepeatInterval)
   assert.equal(lane, 4)
   input.stop(13)
   t.mock.timers.tick(500)

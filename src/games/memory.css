@@ -51,13 +51,22 @@
 .wg-games .wg-memory [aria-disabled='true'] {
   cursor: default;
 }
+.wg-memory .wg-back[data-pending],
+.wg-memory .wg-back[aria-disabled='false']:active {
+  background: #ffe4a0;
+  border-color: #9b5500;
+}
 .wg-memory .wg-back[data-pending] img {
-  opacity: 0.65;
+  opacity: 0.72;
 }
 .wg-games .wg-memory .memory-preview {
   cursor: pointer;
   background: #fff3be;
   border: 3px dashed #9b5500;
+}
+.wg-games .wg-memory .memory-preview:is(:active, [data-pending]) {
+  border-style: solid;
+  background: #ffe4a0;
 }
 .wg-games .wg-memory[data-blocked] .wg-face:not(.wg-paired) {
   border-color: #ef8175;
@@ -80,7 +89,18 @@
     animation: wg-gain 320ms ease-out;
   }
   :root:not([data-motion='off']) .wg-memory .wg-back[aria-disabled='false']:active img {
-    scale: 0.94;
+    scale: 0.9;
+  }
+  :root:not([data-motion='off']) .wg-memory .wg-back[data-pending] img {
+    animation: memory-turn 180ms ease-out both;
+  }
+  @keyframes memory-turn {
+    from {
+      transform: scale(0.9);
+    }
+    to {
+      transform: rotateY(-65deg) scaleY(0.93);
+    }
   }
 }
 

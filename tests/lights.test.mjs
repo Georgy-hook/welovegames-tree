@@ -1,7 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { lights } from '../server/lights.mjs'
-import { affects, createLightInput, lightShortcut, HINT, RESTORE } from '../shared/lights.mjs'
+import {
+  affects,
+  createLightInput,
+  lightShortcut,
+  projectLamps,
+  HINT,
+  RESTORE,
+} from '../shared/lights.mjs'
 
 function round(t, medal = false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
@@ -236,6 +243,49 @@ function inputRound(t) {
   return { ...input, sync, commands, pending, tick: (ms) => t.mock.timers.tick(ms) }
 }
 
+test('Lights: overlapping local crosses survive each ack and stop on the solved board', (t) => {
+  const { press, sync, commands, pending, tick } = inputRound(t)
+  const board = { size: 3, lamps: [true, true, false, false, false, true, true, true, true] }
+  sync(0, board)
+  press(0)
+  press(1)
+  press(4)
+  assert.deepEqual(pending.at(-1), [0, 1])
+  const solved = projectLamps(board, pending.at(-1))
+  assert.ok(solved.every(Boolean))
+  const ack = { size: 3, lamps: projectLamps(board, [0]) }
+  sync(1, ack)
+  assert.deepEqual(projectLamps(ack, pending.at(-1)), solved)
+  assert.deepEqual(projectLamps(ack, [RESTORE]), ack.lamps)
+  tick(90)
+  assert.deepEqual(commands, [
+    [0, 0],
+    [1, 1],
+  ])
+  assert.equal(board.lamps[3], false)
+})
+
+test('Lights: buffer only the final 150 ms of recharge and cancel on hide', (t) => {
+  const { press, sync, commands, pending, tick, reset } = inputRound(t)
+  sync(0, { received: 1000, remaining: 75000, hintAt: 67000 })
+  tick(7849)
+  press(HINT)
+  assert.equal(pending.length, 0)
+  tick(1)
+  press(HINT)
+  press(HINT)
+  assert.deepEqual(pending.at(-1), [HINT])
+  tick(149)
+  assert.equal(commands.length, 0)
+  tick(1)
+  assert.deepEqual(commands, [[HINT, 0]])
+  sync(1, { received: 9000, remaining: 67000, hintAt: 66900 })
+  press(HINT)
+  reset()
+  tick(150)
+  assert.equal(commands.length, 1)
+})
+
 test('Lights: three rapid distinct taps survive 200–300 ms RTT without duplicating a turn', (t) => {
   const { press, sync, commands, pending, tick } = inputRound(t)
   press(3)
@@ -265,6 +315,70 @@ test('Lights: three rapid distinct taps survive 200–300 ms RTT without duplica
     [1, 2],
   ])
   assert.deepEqual(pending.at(-1), [])
+})
+
+test('Lights: leave one frame and the return trip for a final queued tap at 200 ms RTT', (t) => {
+  const { press, sync, commands, tick } = inputRound(t)
+  const timing = { end: 1380, latency: 100 }
+  sync(0, timing)
+  press(3)
+  press(1)
+  tick(200)
+  sync(1, timing)
+  tick(63)
+  assert.deepEqual(commands, [[3, 0]])
+  tick(1)
+  assert.deepEqual(commands.at(-1), [1, 1])
+  assert.equal(Date.now() + 100, timing.end - 16)
+})
+
+test('Lights: urgency cannot bypass tap spacing or submit after expiry', (t) => {
+  const { press, sync, commands, tick } = inputRound(t)
+  const timing = { end: 1080, latency: 10 }
+  sync(0, timing)
+  press(3)
+  press(1)
+  tick(20)
+  sync(1, timing)
+  tick(80)
+  press(5)
+  assert.deepEqual(commands, [[3, 0]])
+})
+
+test('Lights: returning before an ack keeps its turn but discards the unsent tail', (t) => {
+  const { press, sync, commands, pending, tick, suspend } = inputRound(t)
+  press(3)
+  press(0)
+  tick(50)
+  suspend()
+  assert.deepEqual(pending.at(-1), [3])
+  tick(50)
+  press(1)
+  assert.deepEqual(commands, [[3, 0]])
+  tick(100)
+  sync(1)
+  assert.deepEqual(pending.at(-1), [1])
+  tick(90)
+  assert.deepEqual(commands, [
+    [3, 0],
+    [1, 1],
+  ])
+})
+
+test('Lights: hiding after a fast ack preserves the tap cooldown and cancels a waiting tap', (t) => {
+  const { press, sync, commands, pending, tick, suspend } = inputRound(t)
+  press(3)
+  tick(20)
+  sync(1)
+  press(1)
+  suspend()
+  assert.deepEqual(pending.at(-1), [])
+  tick(20)
+  press(2)
+  tick(69)
+  assert.deepEqual(commands, [[3, 0]])
+  tick(1)
+  assert.deepEqual(commands.at(-1), [2, 1])
 })
 
 test('Lights: suppress a double tap even after fast acknowledgement, allow deliberate undo', (t) => {

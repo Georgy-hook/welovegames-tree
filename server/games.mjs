@@ -14,10 +14,13 @@ export function attachGames(io, { player, reward, settle, restorePayments }) {
   const games = new Map()
   const pages = new Map()
   const payments = new Map()
+  // Keep the last public result for its own connection only. A missing
+  // final packet must be recoverable without running the settlement twice.
+  const finalReplies = new WeakMap()
   let waiting = null
 
   function send(g, extra = {}) {
-    g.socket.emit('game', {
+    const packet = {
       id: g.id,
       kind: g.kind,
       medal: g.medal,
@@ -25,7 +28,9 @@ export function attachGames(io, { player, reward, settle, restorePayments }) {
       ...g.state,
       remaining: Math.max(0, g.deadline - Date.now()),
       ...extra,
-    })
+    }
+    if (packet.result && g.request != null) finalReplies.set(g.socket, packet)
+    g.socket.emit('game', packet)
   }
 
   function remove(g) {
@@ -133,6 +138,14 @@ export function attachGames(io, { player, reward, settle, restorePayments }) {
       leave()
     })
     socket.on('game:leave', leave)
+    socket.on('game:sync', (request) => {
+      if (!Number.isSafeInteger(request) || request !== latestRequest) return
+      if (page && pages.get(page) !== socket) return
+      const g = current()
+      if (g?.request === request) return send(g)
+      const result = finalReplies.get(socket)
+      if (result?.request === request) socket.emit('game', result)
+    })
     socket.on('game:balance', (ack) => {
       const now = Date.now()
       const entries = wallet(historyFor(pid, now), now)
@@ -162,6 +175,7 @@ export function attachGames(io, { player, reward, settle, restorePayments }) {
         return
       }
       const g = { id: randomUUID(), pid, socket, kind, request, medal, state: {}, deadline: 0 }
+      finalReplies.delete(socket)
       games.set(pid, g)
       if (kind !== 'snow') return solo[kind](g, hooks)
       sampleTransport(g, () => games.get(pid) === g)

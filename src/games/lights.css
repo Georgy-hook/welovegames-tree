@@ -130,6 +130,11 @@
   font: inherit;
   font-size: 0.85em;
 }
+.wg-games .lights-actions button[aria-busy='true'] {
+  border: 1px dashed currentColor;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--tile));
+}
 @media (hover: hover) {
   .lights-actions button[aria-disabled='false']:hover {
     filter: brightness(1.08);

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { rulesFor } from '../shared/arcade.mjs'
+import { MISS_MS } from '../shared/memory.mjs'
 
 export function memory(g, { send, finish, random = crypto.randomInt }) {
   const { seconds, moves, goal, max } = rulesFor('memory', g.medal)
@@ -67,7 +68,7 @@ export function memory(g, { send, finish, random = crypto.randomInt }) {
         s.cards[first] = s.cards[i] = 0
         s.blocked = false
         send(g)
-      }, 560)
+      }, MISS_MS)
     }
     send(g)
   }

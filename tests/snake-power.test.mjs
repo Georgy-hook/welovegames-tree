@@ -1,7 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { snake } from '../server/snake.mjs'
-import { ahead, danger, glide, stepTiming, turnPlan } from '../shared/snake.mjs'
+import {
+  ahead,
+  danger,
+  glide,
+  commitDelay,
+  cornerGrace,
+  project,
+  steerAt,
+  swipeDirection,
+} from '../shared/snake.mjs'
 
 function round(t, medal = false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 })
@@ -13,7 +22,7 @@ function round(t, medal = false) {
   })
   const s = g.state
   function step() {
-    t.mock.timers.tick(s.tick ? s.interval : 2000)
+    t.mock.timers.tick(s.tick ? s.interval : 2000 + commitDelay)
   }
   function collect(kind) {
     s.power = { kind, steps: 1, cell: ahead(s.body[0], s.dir) }
@@ -31,9 +40,9 @@ for (const medal of [false, true]) {
 
   test(mode + ' keeps the first queued turn, three speeds and ten-meal payout', (t) => {
     const { g, s, step, results } = round(t, medal)
-    assert.equal(g.deadline - Date.now(), 2000 + duration)
+    assert.equal(g.deadline - Date.now(), 2000 + commitDelay + duration)
     g.move(0, 1)
-    t.mock.timers.tick(1999)
+    t.mock.timers.tick(1999 + commitDelay)
     assert.equal(s.tick, 0)
     t.mock.timers.tick(1)
     assert.equal(s.body[0], 65)
@@ -200,7 +209,7 @@ test('all three powers still leave the ten-meal reward at 36', (t) => {
   assert.deepEqual(results, [{ result: 'win', coins: 36 }])
 })
 
-test('short prediction wraps without mutating state, collecting anything or crossing a body', (t) => {
+test('a visual step wraps and can approach a pickup without changing the server or paying coins', (t) => {
   const { s } = round(t)
   s.body = [0, 1, 2, 3, 4]
   const snapshot = structuredClone(s)
@@ -209,54 +218,109 @@ test('short prediction wraps without mutating state, collecting anything or cros
   assert.deepEqual(s, snapshot)
   s.food = 11
   s.power = { kind: 'leaf', cell: 12, steps: 10 }
-  for (const dir of [1, 2, 3]) assert.equal(glide(s, dir), s)
+  assert.equal(glide(s, 1), s)
+  assert.equal(glide(s, 2).body.length, 4)
+  assert.equal(glide(s, 3).body.length, 6)
+  assert.equal(glide(s, 3).earned, 0)
+  assert.equal(s.count, 0)
+  assert.equal(s.powers, 0)
+  assert.equal(s.body.length, 5)
 })
 
-test('a 260 ms RTT leaves 76 ms to animate a confirmed pickup before the next glide', () => {
-  const g = { tick: 20, interval: 190, end: 70_000, remaining: 60_000, received: 10_130 }
-  const { due, cutoff, catchUp } = stepTiming(g)
-  assert.equal(due, 10_206)
-  assert.equal(cutoff, 10_060)
-  assert.equal(catchUp, 76)
-  assert.equal(stepTiming({ ...g, received: 10_003 }).catchUp, 190)
-  assert.equal(stepTiming({ ...g, received: 10_100 }).due, due)
-  const late = stepTiming({ ...g, received: 10_300 })
-  assert.ok(late.due < 10_300)
-  assert.equal(late.catchUp, 76)
-})
+const snapshot = (g) => ({ ...structuredClone(g.state), medal: g.medal, end: g.deadline })
 
-test('countdown never predicts early, including a repeated initial snapshot', () => {
-  for (const medal of [true, false]) {
-    const seconds = medal ? 65 : 90
-    const g = {
-      tick: 0,
-      interval: medal ? 260 : 295,
-      medal,
-      end: 5000 + seconds * 1000,
-      remaining: 1500 + seconds * 1000,
-      received: 3600,
+for (const medal of [false, true]) {
+  test('the two-second countdown and glides stay in phase across jitter, medal=' + medal, (t) => {
+    const { g, s, step } = round(t, medal)
+    const board = snapshot(g)
+    const start = Date.now() + 2000
+    assert.equal(project(board, [], start - 1).frame.tick, 0)
+    assert.equal(project({ ...board, remaining: 123 }, [], start).frame.tick, 1)
+    step()
+    const confirmed = snapshot(g)
+    for (const lag of [0, 60, 100, 120, 150]) {
+      const now = Date.now() + lag
+      const visual = project(board, [], now)
+      const actual = project(confirmed, [], now)
+      assert.equal(visual.start, actual.start)
+      assert.deepEqual(visual.frame.body, actual.frame.body)
+      assert.equal(visual.frame.tick, actual.frame.tick)
     }
-    const { due, cutoff } = stepTiming(g)
-    assert.equal(due, 5016)
-    assert.equal(cutoff, 4900)
+    assert.equal(project(board, [], start + s.interval * 5).frame.tick, 2)
+  })
+}
+
+test('40 ms past centre and 120 ms in transit still turn on this tile, with no free step', (t) => {
+  const { g, s } = round(t)
+  const board = snapshot(g)
+  const start = Date.now() + 2000
+  t.mock.timers.tick(2000 + cornerGrace)
+  const tick = steerAt(board, [], Date.now(), 0)
+  assert.equal(tick, 1)
+  const sent = [{ dir: 0, seq: 1, tick }]
+  const visual = project(board, sent, Date.now())
+  assert.equal(visual.frame.body[0], 65)
+  assert.equal(visual.start, start)
+  assert.equal(steerAt(board, sent, Date.now(), 3), 2)
+  assert.equal(steerAt(board, sent, Date.now(), 2), undefined)
+  t.mock.timers.tick(120)
+  g.move(0, sent[0])
+  g.move(3, { seq: 2, tick: 2 })
+  g.move(0, { seq: 3, tick: 3 })
+  assert.equal(s.tick, 0)
+  t.mock.timers.tick(commitDelay - cornerGrace - 120)
+  assert.equal(s.tick, 1)
+  assert.deepEqual(s.body, visual.frame.body)
+  assert.deepEqual(s.queued, [3])
+  assert.equal(g.deadline - Date.now(), 90_000)
+  t.mock.timers.tick(s.interval)
+  assert.equal(s.body[0], 64)
+  assert.deepEqual(s.queued, [])
+})
+
+test('one ms outside grace reserves the next two corners consistently across different pings', (t) => {
+  const { g, s, step } = round(t)
+  const board = snapshot(g)
+  const now = Date.now() + 2000 + cornerGrace + 1
+  const sent = []
+  for (const dir of [0, 3]) {
+    const tick = steerAt(board, sent, now, dir)
+    const seq = sent.length + 1
+    assert.equal(tick, seq + 1)
+    sent.push({ dir, tick, seq })
+    g.move(dir, { seq, tick })
   }
+  assert.equal(steerAt(board, sent, now, 2), undefined)
+  const path = project(board, sent, now)
+  assert.equal(path.frame.body[0], 78)
+  assert.deepEqual(path.turns, [0, 3])
+  step()
+  assert.equal(s.body[0], 78)
+  assert.deepEqual(s.queued, [0, 3])
+  const confirmed = project(snapshot(g), sent, Date.now())
+  assert.deepEqual(confirmed.turns, path.turns)
+  step()
+  assert.equal(s.body[0], 66)
+  step()
+  assert.equal(s.body[0], 65)
 })
 
-test('a late turn stays visible for the next step, a borderline turn waits for confirmation', () => {
-  const g = { dir: 1, queued: [], ack: 3 }
-  const intent = { seq: 4, dir: 0, at: 1000 }
-  assert.deepEqual(turnPlan(g, [intent], 1060), { dir: 0, before: [0], after: [] })
-  assert.deepEqual(turnPlan(g, [intent], 940), { dir: 1, before: [1, 0], after: [0] })
-  assert.equal(turnPlan(g, [intent], 1005).dir, null)
-  assert.equal(turnPlan(g, [intent], 995).dir, null)
-  assert.deepEqual(turnPlan({ ...g, ack: 4 }, [intent], 1005), { dir: 1, before: [], after: [] })
-})
-
-test('a late turn warns about the corner the snake will actually reach', () => {
-  const g = { dir: 1, queued: [], ack: 0, body: [77, 76, 64, 52, 53, 54, 66, 67, 68, 69], shield: 0 }
-  const { before, after } = turnPlan(g, [{ seq: 1, dir: 0, at: 1040 }], 1000)
-  assert.equal(danger(g, before), 66)
-  assert.equal(danger(glide(g, 1), after), 66)
+test('stale, malformed, duplicate and far-future controls cannot rewind or advance the clock', (t) => {
+  const { g, s, step } = round(t)
+  const end = g.deadline
+  step()
+  step()
+  for (const tick of [0, 6, 1.5, '3', Infinity, null]) g.move(0, { seq: s.ack + 1, tick })
+  g.move(0, { seq: null, tick: 3 })
+  g.move(0, { seq: -1, tick: 3 })
+  g.move(0, { seq: 20, tick: 3 })
+  g.move(3, { seq: 20, tick: 4 })
+  assert.deepEqual(s.queued, [0])
+  assert.equal(s.tick, 2)
+  assert.equal(g.deadline, end)
+  step()
+  assert.equal(s.dir, 0)
+  assert.deepEqual(s.queued, [])
 })
 
 test('prediction keeps an imminent bite visible when the last shield charge expires', () => {
@@ -267,19 +331,6 @@ test('prediction keeps an imminent bite visible when the last shield charge expi
   assert.equal(next.shield, 0)
   assert.equal(danger(next, []), 27)
   assert.equal(danger(glide({ ...g, shield: 2 }, 1), []), undefined)
-})
-
-test('reactive queue frees a slot after the predicted turn, without replaying duplicate inputs', () => {
-  const g = { dir: 1, queued: [0], ack: 1 }
-  const sent = [
-    { seq: 1, dir: 0, at: 100 },
-    { seq: 2, dir: 2, at: 200 },
-    { seq: 3, dir: 3, at: 300 },
-    { seq: 4, dir: 2, at: 400 },
-  ]
-  assert.deepEqual(turnPlan(g, sent, 350), { dir: 0, before: [0, 3], after: [3, 2] })
-  assert.deepEqual(turnPlan(g, sent, 450), { dir: 0, before: [0, 3], after: [3] })
-  assert.deepEqual(g.queued, [0])
 })
 
 test('a late steering input on a straight fatal step still saves the snake without extending the round', (t) => {
@@ -323,3 +374,244 @@ test('danger follows queued turns, skips protected bites, pickups and the depart
   assert.equal(danger({ ...bend, food: 26 }, []), undefined)
   assert.equal(danger({ ...bend, body: bend.body.slice(0, 8) }, []), undefined)
 })
+
+test('full countdown queue admits no third command until the first server slot opens', (t) => {
+  const { g } = round(t)
+  const board = snapshot(g)
+  const start = Date.now() + 2000
+  const sent = [
+    { dir: 0, tick: 1, seq: 1 },
+    { dir: 3, tick: 2, seq: 2 },
+  ]
+  for (const now of [start - 1, start, start + commitDelay - 1]) {
+    assert.equal(steerAt(board, sent, now, 2), undefined)
+  }
+  assert.equal(steerAt(board, sent, start + commitDelay, 2), 3)
+})
+
+test('fastest glides keep their phase across a speed change and a second unconfirmed cell', (t) => {
+  const { g, s, step } = round(t, true)
+  s.count = 6
+  s.food = 78
+  const board = snapshot(g)
+  step()
+  assert.equal(s.interval, 190)
+  const at = Date.now() + 100
+  const forecast = project(board, [], at)
+  const after = project(snapshot(g), [], at)
+  assert.equal(forecast.start, after.start)
+  assert.equal(forecast.frame.tick, 2)
+  assert.equal(forecast.frame.interval, 190)
+  assert.deepEqual(forecast.frame.body, after.frame.body)
+  assert.equal(forecast.frame.earned, 0)
+  assert.equal(after.frame.earned, 3)
+  assert.equal(steerAt(board, [], at, 0), 3)
+})
+
+for (const kind of ['shield', 'leaf', 'snow']) {
+  test('predicted body and speed match the confirmed ' + kind + ' pickup', (t) => {
+    const { g, s, step } = round(t)
+    s.power = { kind, steps: 1, cell: 78 }
+    const board = snapshot(g)
+    const visual = project(board, [], Date.now() + 2000)
+    step()
+    const actual = project(snapshot(g), [], Date.now())
+    assert.equal(visual.start, actual.start)
+    assert.equal(visual.frame.interval, actual.frame.interval)
+    assert.deepEqual(visual.frame.body, actual.frame.body)
+    assert.equal(visual.frame.previousTail, actual.frame.previousTail)
+    assert.equal(visual.frame.powers, 0)
+    assert.equal(s.powers, 1)
+  })
+}
+
+test('a predicted fatal straight step stops at the centre, still accepting a rescue', (t) => {
+  const { g, s, step, results } = round(t)
+  s.body = [25, 24, 12, 13, 14, 26, 38, 39]
+  const board = snapshot(g)
+  step()
+  const now = Date.now() + 50
+  const stopped = project(board, [], now)
+  assert.equal(stopped.frame.tick, 0)
+  assert.equal(stopped.wake, null)
+  const tick = steerAt(board, [], now, 2)
+  assert.equal(tick, 1)
+  t.mock.timers.tick(99)
+  g.move(2, { tick, seq: 1 })
+  assert.equal(s.body[0], 37)
+  assert.equal(s.tick, 1)
+  assert.deepEqual(results, [])
+})
+
+test('the last meal waits for confirmation without inventing an eleventh target', (t) => {
+  const { s, g, step, results } = round(t)
+  s.count = 9
+  s.food = 78
+  s.earned = 33
+  const board = snapshot(g)
+  const now = Date.now() + 2500
+  const approach = project(board, [], Date.now() + 2000)
+  assert.equal(approach.center.food, 78)
+  assert.equal(approach.wake, Date.now() + 2000 + approach.frame.interval)
+  assert.equal(project(board, [], approach.wake).center.food, -1)
+  const path = project(board, [], now)
+  assert.equal(path.frame.tick, 1)
+  assert.equal(path.frame.earned, 33)
+  assert.equal(path.wake, null)
+  assert.equal(steerAt(board, [], now, 0), undefined)
+  assert.deepEqual(results, [])
+  step()
+  assert.deepEqual(results, [{ result: 'win', coins: 36 }])
+})
+
+for (const rtt of [0, 40, 120, 200, 300]) {
+  for (const offset of [-40, 0, 40, 41]) {
+    test(`edge U-bend at ${offset} ms, RTT ${rtt} ms, including uplink jitter`, (t) => {
+      const { g, s, results } = round(t, true)
+      s.body = [0, 11, 10, 9, 8]
+      const latency = rtt / 2
+      const board = { ...snapshot(g), latency }
+      const start = Date.now() + 2000
+      const sent = []
+      const target = offset > 40 || (rtt === 300 && offset > 0) ? 2 : 1
+      // Real game timer and packets advance independently. A second key
+      // can be pressed while the first is still travelling to the server.
+      const events = []
+      for (const [dir, seq, time] of [
+        [0, 1, offset],
+        [3, 2, offset + 40],
+      ]) {
+        events.push([
+          time,
+          () => {
+            const tick = steerAt(board, sent, Date.now(), dir)
+            assert.equal(tick, target + seq - 1)
+            sent.push({ dir, tick, seq })
+          },
+        ])
+        events.push([time + latency + 14, () => g.move(dir, sent[seq - 1])])
+      }
+      // Visit exact tick deadlines as mock timers otherwise coalesce them.
+      for (let i = 0; i <= target; i++) {
+        events.push([
+          commitDelay + i * s.interval,
+          () => {
+            const prior = project(board, sent, Date.now())
+            if (i < 2) assert.deepEqual(s.body, prior.frame.body)
+          },
+        ])
+      }
+      for (const [at, run] of events.sort(([a], [b]) => a - b)) {
+        t.mock.timers.tick(start + at - Date.now())
+        run()
+      }
+      assert.equal(s.tick, target + 1)
+      assert.equal(s.body[0], target === 1 ? 143 : 132)
+      assert.equal(s.dir, 3)
+      assert.deepEqual(s.queued, [])
+      assert.deepEqual(results, [])
+    })
+  }
+}
+
+for (const kind of ['snow', 'shield', 'leaf']) {
+  test(`${kind} changes at the centre, with both early and delayed snapshots`, (t) => {
+    const { g, s, step } = round(t, true)
+    s.count = 7
+    s.power = { kind, steps: 1, cell: 78 }
+    const before = snapshot(g)
+    const start = Date.now() + 2000
+    step()
+    const confirmed = snapshot(g)
+    const pickup = start + s.interval
+    for (const snapshot of [before, confirmed]) {
+      const other = project(snapshot, [], pickup - 1, before).center
+      assert.deepEqual(other.power, before.power)
+      assert.equal(other.shield, 0)
+      assert.equal(other.slow, 0)
+      const center = project(snapshot, [], pickup, before).center
+      assert.equal(center.power, null)
+      assert.equal(center.slow, kind === 'snow' ? 16 : 0)
+      assert.equal(center.shield, kind === 'shield' ? 32 : 0)
+      assert.equal(center.body.length, kind === 'leaf' ? 4 : 5)
+      assert.equal(center.earned, 0)
+    }
+  })
+}
+
+test('a spent shield vanishes at the last safe centre before a bite without waiting for ACK', (t) => {
+  const { g, s } = round(t, true)
+  s.body = [25, 24, 12, 13, 14, 15, 27, 39, 40]
+  s.shield = 1
+  s.count = 7
+  const board = snapshot(g)
+  const at = Date.now() + 2000 + 190
+  assert.equal(project(board, [], at - 1).center.shield, 1)
+  const stopped = project(board, [], at)
+  assert.equal(stopped.center.shield, 0)
+  assert.equal(danger(stopped.frame, []), 27)
+  assert.equal(stopped.wake, null)
+  assert.equal(steerAt(board, [], at + 40, 2), 2)
+})
+
+test('a fading power expires during a pair of glides without a packet', (t) => {
+  const { g, s } = round(t, true)
+  s.power = { kind: 'snow', steps: 2, cell: 80 }
+  const board = snapshot(g)
+  const start = Date.now() + 2000
+  assert.equal(project(board, [], start + 260).center.power.steps, 1)
+  assert.equal(project(board, [], start + 520).center.power, null)
+  assert.equal(s.power.steps, 2)
+})
+
+test('a seven-pixel gesture works in all directions without accepting tiny or ambiguous samples', () => {
+  for (const [x, y, dir] of [
+    [0, -7, 0],
+    [7, 1, 1],
+    [-1, 7, 2],
+    [-7, 2, 3],
+    [18, 17, 1],
+  ]) {
+    assert.equal(swipeDirection(x, y), dir)
+  }
+  for (const [x, y] of [
+    [0, 0],
+    [6.9, 0],
+    [0, -6.9],
+    [7, -7],
+    [-8, 7],
+  ]) {
+    assert.equal(swipeDirection(x, y), undefined)
+  }
+})
+
+for (const transit of [5, 85, 100, 120]) {
+  test('two quick corners straddling a server tick, one-way delay ' + transit, (t) => {
+    const { g, s } = round(t)
+    const board = snapshot(g)
+    const start = Date.now() + 2000
+    const sent = []
+    for (const [dir, seq, time] of [
+      [0, 1, 60],
+      [3, 2, 95],
+    ]) {
+      const tick = steerAt(board, sent, start + time, dir)
+      assert.equal(tick, seq + 1)
+      sent.push({ dir, seq, tick })
+      const arrival = start + time + transit
+      const firstStep = start + commitDelay
+      if (Date.now() < firstStep && arrival >= firstStep) t.mock.timers.tick(firstStep - Date.now())
+      t.mock.timers.tick(arrival - Date.now())
+      g.move(dir, { seq, tick })
+    }
+    if (!s.tick) t.mock.timers.tick(start + commitDelay - Date.now())
+    assert.equal(s.body[0], 78)
+    assert.deepEqual(s.queued, [0, 3])
+    const forecast = project(board, sent, start + 295)
+    t.mock.timers.tick(start + commitDelay + 295 - Date.now())
+    assert.deepEqual(s.body, forecast.frame.body)
+    assert.deepEqual(s.queued, forecast.turns)
+    t.mock.timers.tick(295)
+    assert.equal(s.body[0], 65)
+  })
+}

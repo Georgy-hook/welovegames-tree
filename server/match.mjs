@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { rulesFor } from '../shared/arcade.mjs'
 import { groups } from './match-fill.mjs'
+import { MATCH_DELAY } from '../shared/match-input.mjs'
 
 const width = 6
 const size = width * width
@@ -119,7 +120,7 @@ export function match(g, { send, finish, random = randomInt }) {
   g.timer = setTimeout(() => end('timeout'), seconds * 1000)
   g.move = (cell, turn) => {
     const now = Date.now()
-    if (done || now >= g.deadline || turn !== s.turn || now - last < 220) return
+    if (done || now >= g.deadline || turn !== s.turn || now - last < MATCH_DELAY) return
     const cells = s.choices.find((group) => group.includes(cell))
     if (!cells) return
     last = now

@@ -1,7 +1,42 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { duel, sampleTransport } from '../server/duel.mjs'
-import { throwWindow } from '../shared/duel.mjs'
+import { canThrow, duelPhase, throwWindow } from '../shared/duel.mjs'
+
+test('A queued press can spend the paint margin only on its own visible target', () => {
+  for (const latency of [0, 20, 100]) {
+    const g = { id: 'a', target: 4, turn: 9, latency, duration: 1290, end: 11290 - latency }
+    const clock = throwWindow(null, g, 10030)
+    const { start, end } = clock
+    assert.equal(canThrow(null, start, start), false)
+    assert.equal(canThrow(clock, start - 1, start + 5), false)
+    assert.equal(canThrow(clock, start, start), true)
+    assert.equal(canThrow(clock, end - 1, end + 15), true)
+    assert.equal(canThrow(clock, end, end + 1), false)
+    assert.equal(canThrow(clock, end - 1, end + 16), false)
+    assert.equal(canThrow(clock, 1700000000000, end + 1), false)
+    assert.equal(canThrow(clock, 0, end - 1), true)
+  }
+})
+
+test('Immediate feedback never awards points or carries a throw to the next target', () => {
+  const g = { id: 'a', turn: 1, target: 4, hit: null, missedCell: -1 }
+  const shot = { id: 'a', turn: 1, cell: 4 }
+  assert.equal(duelPhase({ ...g, turn: 0, target: -1 }, null, false), 'ready')
+  assert.equal(duelPhase(g, null, true), 'aim')
+  assert.equal(duelPhase(g, null, false), 'timeout')
+  assert.equal(duelPhase(g, shot, true), 'pending')
+  assert.equal(duelPhase({ ...g, rivalMissed: true }, shot, false), 'pending')
+  assert.equal(duelPhase({ ...g, missed: true, tooSoon: true }, shot, false), 'early')
+  const closed = { ...g, target: -1 }
+  assert.equal(duelPhase(closed, shot, false), 'late')
+  assert.equal(duelPhase({ ...closed, hit: true }, shot, false), 'hit')
+  assert.equal(duelPhase({ ...closed, hit: false }, shot, false), 'late')
+  assert.equal(duelPhase({ ...closed, hit: false }, null, false), 'rival')
+  assert.equal(duelPhase({ ...closed, missedCell: 0 }, { ...shot, cell: 0 }, false), 'miss')
+  assert.equal(duelPhase({ ...g, turn: 2 }, shot, true), 'aim')
+  assert.equal(duelPhase({ ...g, id: 'b' }, shot, true), 'aim')
+})
 
 test('Throw window accounts for both trips, the paint margin and a late first render', () => {
   const received = 10_000
@@ -50,6 +85,27 @@ function setup(t, solo = false, medal = false, rttA, rttB) {
   tick(1900)
   return { a, b, tick, results, sent }
 }
+
+test('Either seat can throw on the last visible frame with a 200 ms round trip', (t) => {
+  const { a, b, tick } = setup(t, false, false, 200, 200)
+  for (const seat of [a, b]) {
+    const latency = 100
+    const view = { ...seat.state, id: seat.pid, latency, end: seat.deadline }
+    tick(latency)
+    const clock = throwWindow(null, view, Date.now())
+    const press = clock.end - 1
+    tick(press - Date.now())
+    tick(16)
+    assert.ok(canThrow(clock, press, Date.now()))
+    tick(latency)
+    assert.equal(Date.now(), seat.deadline - 1)
+    seat.move(view.target, view.turn)
+    assert.equal(seat.state.hit, true)
+    tick(seat.state.duration)
+  }
+  assert.equal(a.state.mine, 1)
+  assert.equal(b.state.mine, 1)
+})
 
 test('Snow hints are private, accurate every third hit and never alter the payout', (t) => {
   const { a, b, tick, results, sent } = setup(t)

@@ -7,17 +7,42 @@ const wrap = (n) => (n + size) % size
 export const col = (cell) => cell % size
 export const row = (cell) => Math.floor(cell / size)
 
+// Ignore sub-finger tremor and give a short diagonal time to resolve. A
+// pointerup can be the first event that crosses the threshold.
+export function swipeDirection(dx, dy) {
+  const x = Math.abs(dx)
+  const y = Math.abs(dy)
+  const major = Math.max(x, y)
+  if (major < 7 || (major < 18 && major < Math.min(x, y) * 1.25)) return
+  return x > y ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
+}
+
 export function ahead(cell, dir) {
   const x = wrap(col(cell) + [0, 1, 0, -1][dir])
   const y = wrap(row(cell) + [-1, 0, 1, 0][dir])
   return y * size + x
 }
 
-// Server queue and local preview both check against the last intended direction.
-export function queueTurn(queue, current, dir) {
+// A cell starts moving on the player's screen before its direction is sealed.
+// This covers 40 ms past the centre + 100 ms transit + 25 ms of jitter. The
+// server clock and the number of moves in a round are identical for everyone.
+export const commitDelay = 165
+export const cornerGrace = 40
+export function intervalFor(medal, count, slow) {
+  const level = count >= 7 ? 2 : count >= 3 ? 1 : 0
+  return (medal ? [260, 225, 190] : [295, 255, 215])[level] + (slow ? 90 : 0)
+}
+
+// One optional straight slot aligns an early turn with the requested centre.
+// It does not count as a command. No U-turns, duplicate directions or macros.
+export function queueTurn(queue, current, dir, offset = 0) {
   const prev = queue.at(-1) ?? current
-  if (Number.isInteger(dir) && dir >= 0 && dir < 4 && queue.length < 2 && dir % 2 !== prev % 2)
-    queue.push(dir)
+  if (!Number.isInteger(dir) || dir < 0 || dir > 3 || dir % 2 === prev % 2) return false
+  if (queue.length >= (queue[0] === current ? 3 : 2)) return false
+  if (offset > Math.max(1, queue.length)) return false
+  if (!queue.length && offset === 1) queue.push(current)
+  queue.push(dir)
+  return true
 }
 
 // Preview the path up to two cells ahead. A departing tail tip is safe.
@@ -34,60 +59,102 @@ export function danger(frame, turns) {
   }
 }
 
-// Map the server's timer onto the local monotonic clock. Keep a single frame
-// of slack so fast connections usually render only the authoritative packet.
-export function stepTiming(g) {
-  const sentAt = g.end - g.remaining
-  const lag = Math.max(0, g.received - sentAt)
-  const boundary = g.tick ? sentAt + g.interval : g.end - rulesFor('snake', g.medal).seconds * 1000
-  const due = boundary + 16
-  return {
-    due,
-    cutoff: boundary - lag,
-    // A pickup waits for confirmation. Fit its glide into the remaining
-    // time before the next prediction instead of jumping halfway through.
-    catchUp: Math.max(g.interval * 0.4, Math.min(g.interval, due - g.received)),
-  }
-}
-
-// Only consume commands expected to reach the server by the upcoming step.
-// Near the cutoff we cannot reliably tell which way the head will move.
-export function turnPlan(g, sent, cutoff) {
-  const queue = [...g.queued]
-  const later = []
-  let uncertain = false
-  for (const { seq, dir, at } of sent) {
-    if (seq <= g.ack) continue
-    if (!queue.length && dir % 2 !== g.dir % 2 && Math.abs(at - cutoff) <= 16) uncertain = true
-    if (at <= cutoff) queueTurn(queue, g.dir, dir)
-    else later.push(dir)
-  }
-  const dir = queue[0] ?? g.dir
-  const after = queue.slice(1)
-  for (const turn of later) queueTurn(after, dir, turn)
-  return {
-    dir: uncertain ? null : dir,
-    // A turn sent after the cutoff starts one tile beyond the pending
-    // straight step. The arrow and collision warning must use that same path.
-    before: queue.length || after.length ? [dir, ...after].slice(0, 2) : [],
-    after,
-  }
-}
-
-// Never predict rewards, pickups, or a collision. If a packet is late the client
-// can continue for one empty cell, then wait for the real board.
+// Only predict the geometry needed to keep moving through a pickup. Coins,
+// notifications, newly spawned objects and the result await a server packet.
 export function glide(g, dir) {
   const next = ahead(g.body[0], dir)
-  if (next === g.food || next === g.power?.cell || g.body.includes(next)) return g
+  const hit = g.body.slice(0, -1).indexOf(next)
+  if (hit >= 0 && !g.shield) return g
+  const grew = next === g.food
+  const picked = next === g.power?.cell ? g.power.kind : null
+  const body = [next, ...g.body]
+  let previousTail = body.at(-1)
+  if (!grew) body.pop()
+  if (hit >= 0) {
+    previousTail = g.body[hit]
+    body.length = hit + 1
+  }
+  if (picked === 'leaf') {
+    const trim = leafTrim(body)
+    if (trim) previousTail = body[body.length - trim]
+    body.length -= trim
+  }
+  const slow = picked === 'snow' ? 16 : Math.max(0, g.slow - 1)
+  const count = grew ? g.count + 1 : g.count
+  const power = g.power
+  const expired = power?.steps === 1 || (power?.kind === 'leaf' && !leafTrim(body))
   return {
     ...g,
     tick: g.tick + 1,
     dir,
-    // An empty step still spends one shield charge. This frame can be
-    // retained after confirmation, so danger() must see the new balance.
-    shield: Math.max(0, g.shield - 1),
-    grew: false,
-    previousTail: g.body.at(-1),
-    body: [next, ...g.body.slice(0, -1)],
+    body,
+    previousTail,
+    grew,
+    count,
+    slow,
+    shield: hit >= 0 ? 0 : picked === 'shield' ? 32 : Math.max(0, g.shield - 1),
+    power: !power || picked || expired ? null : { ...power, steps: power.steps - 1 },
+    food: grew ? -1 : g.food,
+    interval: intervalFor(g.medal, count, slow),
   }
+}
+
+// nextRemaining is measured against the immutable deadline, so a delayed or
+// repeated snapshot of the same step never resets the animation phase.
+export function project(g, sent, now, previous = g) {
+  let frame = g
+  // The frame describes the destination. Effects on the board belong to
+  // the last centre actually reached, even if a packet arrived mid-glide.
+  let center = previous.tick === g.tick - 1 ? previous : g
+  let due = g.end - g.nextRemaining - commitDelay
+  const turns = [...g.queued]
+  for (const { seq, tick, dir } of sent) {
+    if (seq <= g.ack || tick < g.tick || tick > g.tick + 4) continue
+    const index = Math.max(0, tick - g.tick - 1, turns.length)
+    while (turns.length < index) turns.push(turns.at(-1) ?? g.dir)
+    if (dir % 2 !== (turns.at(-1) ?? g.dir) % 2) turns.push(dir)
+  }
+  const goal = rulesFor('snake', g.medal).goal
+  let straight = false
+  let blocked = false
+  // At the fastest speed a server packet can arrive during the following
+  // glide. Stop after two unconfirmed steps if the connection actually stalls.
+  while (now >= due && due < g.end - commitDelay && frame.tick < g.tick + 2) {
+    const dir = turns[0] ?? frame.dir
+    const next = glide(frame, dir)
+    if (next === frame) {
+      blocked = true
+      break
+    }
+    straight = dir === frame.dir
+    turns.shift()
+    center = frame
+    frame = next
+    due += frame.interval
+    if (frame.count === goal) break
+  }
+  const start = due - frame.interval
+  if (now >= due) center = frame
+  // Leave 15 ms for transport jitter. On a slow link, preview a turn at
+  // the next centre instead of promising a corner already sealed in transit.
+  const grace = Math.min(cornerGrace, commitDelay - (g.latency ?? 0) - 15)
+  const late = straight && now - start <= grace
+  const full =
+    turns.length >= 2 ||
+    (turns.length === 1 && !straight && frame.tick > g.tick && now - start < commitDelay)
+  const finished = frame.count === goal || now >= g.end - commitDelay
+  const wait = finished || blocked || frame.tick === g.tick + 2 || due >= g.end - commitDelay
+  // Even the last predicted step can reach a pickup before the result.
+  const wake = wait && center.tick === frame.tick ? null : due
+  return { frame, center, start, turns, late, full, finished, wake }
+}
+
+export function steerAt(g, sent, now, dir) {
+  const { frame, turns, late, full, finished } = project(g, sent, now)
+  if (full || finished || !Number.isInteger(dir) || dir < 0 || dir > 3) return
+  const previous = turns.at(-1) ?? frame.dir
+  if (dir % 2 === previous % 2) return
+  // Once a corner is committed, the second key in a quick pair is always
+  // for the next cell. Never replace a deliberate turn with another one.
+  return frame.tick + (late && !turns.length ? 0 : 1 + turns.length)
 }

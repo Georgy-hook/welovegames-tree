@@ -1,7 +1,7 @@
 import { rewardChange } from './arcadeProgress'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { rulesFor } from '../../shared/arcade.mjs'
-import { throwWindow } from '../../shared/duel.mjs'
+import { canThrow, duelPhase, throwWindow } from '../../shared/duel.mjs'
 import { Board } from './Board'
 import './duel.css'
 
@@ -56,8 +56,8 @@ export function Search({ g, t, left: limit }) {
   )
 }
 
-function feedback(g, t, goal, rounds) {
-  if (!g.turn)
+function feedback(g, t, goal, rounds, phase) {
+  if (phase === 'ready')
     return g.medal
       ? t(`Медаль за ${goal} из ${rounds}`, `Medal for ${goal} of ${rounds}`)
       : t('Приготовьтесь…', 'Get ready…')
@@ -68,10 +68,12 @@ function feedback(g, t, goal, rounds) {
     return g.streak > 1
       ? t(`Серия из ${g.streak}!`, `${g.streak} in a row!`)
       : t('В точку!', 'You hit it!')
-  if (g.hit === false) return t('Очко соперника', 'Rival scores')
-  if (g.tooSoon) return t('Рано!', 'Too soon!')
-  if (g.missed) return t('Мимо!', 'Miss!')
-  if (g.target < 0) return t('Без очков', 'No points')
+  if (phase === 'pending') return t('Бросок…', 'Throwing…')
+  if (phase === 'early') return t('Рано!', 'Too soon!')
+  if (phase === 'miss') return t('Мимо!', 'Miss!')
+  if (phase === 'late') return t('Не успели!', 'Too late!')
+  if (phase === 'rival') return t('Очко соперника', 'Rival scores')
+  if (phase === 'timeout') return t('Время вышло', 'Time’s up')
   if (g.rivalMissed) return t(`Ваш шанс! №${g.target + 1}`, `Your shot! #${g.target + 1}`)
   return t('Мишень ', 'Target ') + (g.target + 1)
 }
@@ -93,7 +95,8 @@ function useThrowClock(g) {
     const timer = setTimeout(() => setExpired(clock.turn), Math.ceil(left))
     return () => clearTimeout(timer)
   }, [clock])
-  return clock?.turn === g.turn && expired !== g.turn ? clock : null
+  const current = clock && clock.turn === g.turn && clock.id === g.id ? clock : null
+  return { clock: current, open: !!current && expired !== g.turn }
 }
 
 export function Duel({ g, move, t, pad, left }) {
@@ -101,21 +104,23 @@ export function Duel({ g, move, t, pad, left }) {
   const { rounds, goal } = rulesFor('snow', g.medal)
   const sent = useRef(null)
   const status = useRef(null)
-  const clock = useThrowClock(g)
-  const [submitted, setSubmitted] = useState(null)
-  const awaiting = g.target >= 0 && !g.missed
-  const open = awaiting && submitted !== g.turn && !!clock
-  function shoot(cell) {
+  const { clock, open: inTime } = useThrowClock(g)
+  const [shot, setShot] = useState(null)
+  const phase = duelPhase(g, shot, inTime)
+  const open = phase === 'aim'
+  function shoot(cell, stamp) {
     // All controls share one attempt, even before the server replies.
-    if (!open || sent.current === g.turn || performance.now() >= clock.end) return
-    sent.current = g.turn
-    setSubmitted(g.turn)
+    if (document.hidden || g.target < 0 || g.missed || !canThrow(clock, stamp, performance.now())) return
+    if (sent.current?.turn === g.turn && sent.current.id === g.id) return
+    sent.current = { id: g.id, turn: g.turn, cell }
+    setShot(sent.current)
     move(cell)
   }
   useLayoutEffect(() => {
     function key(e) {
       if (
-        !open ||
+        document.hidden ||
+        !clock ||
         e.repeat ||
         e.defaultPrevented ||
         e.isComposing ||
@@ -130,11 +135,40 @@ export function Duel({ g, move, t, pad, left }) {
       )
         return
       e.preventDefault()
-      shoot(Number(e.key) - 1)
+      shoot(Number(e.key) - 1, e.timeStamp)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  function aim(e) {
+    if (
+      document.hidden ||
+      !clock ||
+      !e.isPrimary ||
+      e.button !== 0 ||
+      e.defaultPrevented ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    )
+      return
+    const grid = e.currentTarget
+    let button = e.target.closest('button')
+    if (!button) {
+      // Split the dead space symmetrically. Only a pointer in a gutter
+      // needs measurements, so direct hits have no synchronous layout read.
+      const first = grid.firstElementChild.getBoundingClientRect()
+      const last = grid.lastElementChild.getBoundingClientRect()
+      const x = Math.round((2 * (e.clientX - first.x - first.width / 2)) / (last.x - first.x))
+      const y = Math.round((2 * (e.clientY - first.y - first.height / 2)) / (last.y - first.y))
+      if (x < 0 || x > 2 || y < 0 || y > 2) return
+      button = grid.children[3 * y + x]
+    }
+    if (!button || button.parentElement !== grid) return
+    shoot(Number(button.dataset.key) - 1, e.timeStamp)
+    button.focus({ preventScroll: true })
+  }
   const rival = g.rival || t('Бот', 'Bot')
   const opponent = g.replaced
     ? t('Соперник вышел, его заменил бот', 'Your rival left. A bot took over.')
@@ -156,11 +190,16 @@ export function Duel({ g, move, t, pad, left }) {
         t={t}
         pad={pad}
         className="wg-grid wg-snow"
+        onActivate={shoot}
+        onPointerDown={aim}
+        data-phase={phase}
         style={{ backgroundImage: 'url(' + g.pictures.ice + ')' }}
         aria-label={t('Снежки, поле 3 на 3', 'Snowballs, 3 by 3 board')}
       >
         {Array.from({ length: 9 }, (_, i) => {
           const aim = open && g.target === i
+          const pending = phase === 'pending' && shot.cell === i
+          const showTarget = g.target === i && (open || phase === 'miss' || phase === 'pending')
           const hit = g.hitCell === i
           const miss = g.missedCell === i
           const hint = g.hintRow === Math.floor(i / 3)
@@ -169,6 +208,7 @@ export function Duel({ g, move, t, pad, left }) {
               type="button"
               key={i}
               data-key={i + 1}
+              data-pending={pending || undefined}
               data-hint={hint || undefined}
               data-missed={miss || undefined}
               data-hit={hit ? (g.hit ? 'self' : 'rival') : undefined}
@@ -176,25 +216,10 @@ export function Duel({ g, move, t, pad, left }) {
               aria-keyshortcuts={String(i + 1)}
               aria-label={(aim ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (i + 1)}
               className={aim ? 'wg-target' : ''}
-              onPointerDown={(e) => {
-                if (
-                  !open ||
-                  !e.isPrimary ||
-                  e.button !== 0 ||
-                  e.defaultPrevented ||
-                  e.altKey ||
-                  e.ctrlKey ||
-                  e.metaKey ||
-                  e.shiftKey
-                )
-                  return
-                shoot(i)
-                e.currentTarget.focus({ preventScroll: true })
-              }}
               onClick={(e) => {
-                // Board also forwards touch releases with detail zero. Keep only
-                // keyboard, virtual pad and assistive clicks without a pointer.
-                if (e.type === 'click' && !e.detail && !e.nativeEvent.pointerType) shoot(i)
+                // Keys and pad use onActivate. Only standalone assistive
+                // clicks may throw here, never a pointer release.
+                if (e.type === 'click' && !e.detail && !e.nativeEvent.pointerType) shoot(i, e.timeStamp)
               }}
             >
               {hit ? (
@@ -207,7 +232,9 @@ export function Duel({ g, move, t, pad, left }) {
                   />
                   {reward > 0 && <b aria-hidden="true">+{reward}</b>}
                 </>
-              ) : aim ? (
+              ) : pending ? (
+                <img draggable="false" src={g.pictures.snowball} alt="" />
+              ) : showTarget ? (
                 <img draggable="false" src={g.pictures.target} alt={t('Мишень', 'Target')} />
               ) : miss ? (
                 <span aria-hidden="true">×</span>
@@ -221,23 +248,22 @@ export function Duel({ g, move, t, pad, left }) {
       <p
         ref={status}
         className="wg-feedback"
-        data-miss={g.missed || undefined}
+        data-miss={phase === 'miss' || phase === 'early' || undefined}
         aria-live="polite"
         aria-atomic="true"
       >
         {g.turn > 0 && `${g.turn}/${rounds} · `}
-        {awaiting && submitted === g.turn
-          ? t('Бросок…', 'Throwing…')
-          : awaiting && !clock
-            ? t('Ждём итог…', 'Waiting…')
-            : feedback(g, t, goal, rounds)}
-        {open && g.duration > 0 && (
+        {feedback(g, t, goal, rounds, phase)}
+        {(open || g.target < 0) && g.duration > 0 && (
           <i
             aria-hidden="true"
-            key={g.turn}
+            key={open ? 'aim' : 'prepare'}
+            data-prepare={!open || undefined}
             style={{
-              animationDuration: clock.duration + 'ms',
-              animationDelay: Math.min(0, clock.end - clock.start - clock.duration) + 'ms',
+              animationDuration: (open ? clock.duration : g.duration) + 'ms',
+              animationDelay:
+                Math.min(0, open ? clock.end - clock.start - clock.duration : g.remaining - g.duration) +
+                'ms',
             }}
           />
         )}

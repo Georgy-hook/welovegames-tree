@@ -215,7 +215,11 @@ function client(game) {
   const { g, frames } = game
   const sent = []
   const pending = []
-  const input = createMemoryInput((cells) => pending.push(cells), Date.now)
+  let buffering
+  const input = createMemoryInput((cells, ready) => {
+    pending.push(cells)
+    buffering = ready
+  }, Date.now)
   function show(frame = frames.at(-1), extra) {
     input.sync({ ...frame, id: 'memory', end: g.deadline, ...extra }, (i) => {
       sent.push([i, frame.turn])
@@ -223,7 +227,67 @@ function client(game) {
     })
   }
   show()
-  return { ...input, sent, pending, show }
+  return { ...input, sent, pending, show, canBuffer: () => buffering }
+}
+
+test('Memory: a late tap during a visible miss queues only the next first card at 200 ms RTT', (t) => {
+  const { tick, s, ...game } = round(t, { medal: true })
+  const { press, sent, pending, show, canBuffer } = client(game)
+  for (const i of [0, 1, 2, 10]) press(i)
+  tick(90)
+  tick(200)
+  const miss = game.frames.at(-1)
+  show()
+  assert.deepEqual(pending.at(-1), [])
+  tick(359)
+  press(3)
+  assert.equal(canBuffer(), false)
+  assert.deepEqual(pending.at(-1), [])
+  tick(1)
+  assert.equal(canBuffer(), true)
+  // The actual server has unlocked already. The player still sees the miss.
+  assert.equal(s.blocked, false)
+  for (const i of [0, 1, HINT, 4, 4, 12]) press(i)
+  show(miss)
+  assert.equal(canBuffer(), false)
+  assert.deepEqual(pending.at(-1), [4])
+  assert.equal(sent.length, 2)
+  tick(200)
+  show()
+  press(4)
+  assert.deepEqual(sent.slice(2), [[4, 1]])
+  assert.equal(s.first, 4)
+  assert.equal(s.tries, 1)
+  tick(200)
+  show()
+  assert.deepEqual(pending.at(-1), [])
+  press(12)
+  assert.equal(s.pairs, 1)
+  assert.equal(s.tries, 2)
+})
+
+for (const reason of ['hidden', 'stalled', 'replay', 'expired', 'result', 'different turn']) {
+  test('Memory: cancels the next first card after a miss when ' + reason, (t) => {
+    const game = round(t)
+    const { press, sent, pending, show, reset } = client(game)
+    game.pick(0, 1)
+    show()
+    game.tick(400)
+    press(2)
+    assert.deepEqual(pending.at(-1), [2])
+    if (reason === 'hidden') reset()
+    game.tick(reason === 'stalled' ? 400 : 160)
+    const extra = {
+      replay: { id: 'replacement' },
+      expired: { end: Date.now() },
+      result: { result: 'timeout' },
+      'different turn': { turn: 2 },
+    }
+    show(game.frames.at(-1), extra[reason])
+    assert.deepEqual(pending.at(-1), [])
+    assert.deepEqual(sent, [])
+    assert.equal(game.s.tries, 1)
+  })
 }
 
 test('Memory: two fast pairs get distinct tokens at 200 ms RTT, even across a delayed first reveal', (t) => {
@@ -258,6 +322,28 @@ test('Memory: two fast pairs get distinct tokens at 200 ms RTT, even across a de
   ])
   assert.equal(s.pairs, 2)
   assert.deepEqual(pending.at(-1), [])
+})
+
+test('Memory: a quick return preserves the sent pair, but only fresh taps follow it', (t) => {
+  const game = round(t)
+  const { press, sent, show, pending, suspend } = client(game)
+  for (const i of [0, 8, 1, 9]) press(i)
+  game.tick(100)
+  suspend()
+  assert.deepEqual(pending.at(-1), [0, 8])
+  press(2)
+  assert.equal(sent.length, 2)
+  game.tick(100)
+  show(game.frames[1])
+  assert.deepEqual(pending.at(-1), [8, 2])
+  game.tick(90)
+  show()
+  assert.deepEqual(sent, [
+    [0, 0],
+    [8, 0],
+    [2, 1],
+  ])
+  assert.equal(game.s.first, 2)
 })
 
 test('Memory: at most one pair waits for a successful reveal, never across a miss', (t) => {

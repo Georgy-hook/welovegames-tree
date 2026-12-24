@@ -1,20 +1,29 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Board } from './Board'
-import { affects, createLightInput, lightShortcut, HINT, RESTORE } from '../../shared/lights.mjs'
+import {
+  affects,
+  createLightInput,
+  lightShortcut,
+  projectLamps,
+  rechargeAt,
+  HINT,
+  HINT_BUFFER,
+  RESTORE,
+} from '../../shared/lights.mjs'
 import './lights.css'
 
-function useRecharge(end, hintAt) {
+function useRecharge(at) {
   const [, tick] = useState(0)
-  const wait = hintAt === null ? 0 : Math.max(0, end - hintAt - performance.now())
+  const wait = Math.max(0, at - performance.now() - HINT_BUFFER)
   const seconds = Math.ceil(wait / 1000)
   useEffect(() => {
     if (!seconds) return
     const id = setTimeout(
       () => tick((n) => n + 1),
-      end - hintAt - performance.now() - (seconds - 1) * 1000 + 1,
+      at - HINT_BUFFER - performance.now() - (seconds - 1) * 1000 + 1,
     )
     return () => clearTimeout(id)
-  }, [end, hintAt, seconds])
+  }, [at, seconds])
   return seconds
 }
 
@@ -30,7 +39,10 @@ export default function Lights({ g, move, t, pad }) {
   }, [input, g, move])
   useLayoutEffect(() => {
     function hide() {
-      if (document.hidden) input.reset()
+      if (document.hidden) {
+        setHover(null)
+        input.suspend()
+      }
     }
     document.addEventListener('visibilitychange', hide)
     return () => {
@@ -38,16 +50,20 @@ export default function Lights({ g, move, t, pad }) {
       input.reset(true)
     }
   }, [input])
-  const preview = g.blocked ? null : (hover ?? focus)
+  const lamps = g.blocked ? g.lamps : projectLamps(g, pending)
+  const checking = !g.blocked && lamps.every(Boolean)
+  const waiting = g.blocked || pending.at(-1) >= HINT || checking
+  const preview = waiting ? null : (hover ?? focus)
   // Neighbors stay put across taps, so a reply between pointerdown and click
   // is safe. A hint, restore or new board invalidates a held pointer instead.
   const phase = (g.turn - g.taps) * 2 + Number(g.blocked)
-  // Unlike the round clock, don't subtract estimated latency from a cooldown:
-  // an early hint may be rejected without a new server snapshot.
-  const seconds = useRecharge(g.received + g.remaining, g.hintAt)
-  const hinted = g.hint !== null
-  const ready = !g.blocked && (g.medal ? g.hintsLeft > 0 : !seconds)
-  const canRestore = g.canRestore || pending.some((cell) => cell < HINT)
+  // The button accepts input slightly early. Dispatch still waits for recharge.
+  const seconds = useRecharge(rechargeAt(g))
+  // Keep the ref attached on the acknowledgement render so focus can move
+  // before the layout effect clears the in-flight hint from the queue.
+  const hinted = g.hint !== null && (!pending.length || pending[0] === HINT)
+  const ready = !waiting && (g.medal ? g.hintsLeft > 0 : !seconds)
+  const canRestore = !waiting && (g.canRestore || pending.some((cell) => cell < HINT))
   const restore = t('Вернуть лучшую позицию уровня', 'Restore the best position on this level')
   // Teach recovery once, only after the server confirms the mistake.
   // Don't interrupt a series of taps or compete with a requested hint.
@@ -100,7 +116,7 @@ export default function Lights({ g, move, t, pad }) {
 
   function showHint() {
     if (hinted) suggested.current?.focus({ preventScroll: true })
-    else if (ready) input.press(HINT)
+    else if (!document.hidden && !waiting && (!g.medal || g.hintsLeft)) input.press(HINT)
   }
 
   const shortcut = useEffectEvent((e) => {
@@ -142,9 +158,11 @@ export default function Lights({ g, move, t, pad }) {
         style={{ '--columns': g.size }}
         aria-label={t('Зажгите все лампы', 'Light up all lamps') + ' ' + g.size + '×' + g.size}
         aria-busy={!!pending.length}
+        onPointerCancel={() => setHover(null)}
+        onPointerUp={(e) => e.pointerType === 'touch' && setHover(null)}
       >
-        {g.lamps.map((lit, i) => {
-          const suggestedHere = g.hint === i
+        {lamps.map((lit, i) => {
+          const suggestedHere = hinted && g.hint === i
           const row = Math.floor(i / g.size) + 1
           const col = (i % g.size) + 1
           return (
@@ -153,7 +171,7 @@ export default function Lights({ g, move, t, pad }) {
               key={i}
               ref={suggestedHere ? suggested : undefined}
               aria-pressed={lit}
-              aria-disabled={g.blocked}
+              aria-disabled={waiting}
               aria-label={
                 (suggestedHere ? t('Сюда! ', 'Here! ') : '') + t('Лампа ', 'Lamp ') + row + ', ' + col
               }
@@ -167,6 +185,7 @@ export default function Lights({ g, move, t, pad }) {
                 (preview !== null && i !== preview && affects(g.size, preview, i)) || undefined
               }
               data-target={preview === i || undefined}
+              onPointerDown={(e) => e.pointerType === 'touch' && setHover(i)}
               onPointerEnter={(e) => e.pointerType !== 'touch' && setHover(i)}
               onPointerLeave={() => setHover(null)}
               onFocus={() => {
@@ -174,7 +193,7 @@ export default function Lights({ g, move, t, pad }) {
                 setFocus(i)
               }}
               onBlur={() => setFocus(null)}
-              onClick={() => input.press(i)}
+              onClick={() => !document.hidden && input.press(i)}
             >
               <img src={g.pictures['arc-lamp']} alt="" draggable="false" />
               {suggestedHere && <span aria-hidden="true">{t('Сюда!', 'Here!')}</span>}
@@ -183,7 +202,9 @@ export default function Lights({ g, move, t, pad }) {
         })}
       </Board>
       <div className="lights-actions" ref={actions}>
-        {g.blocked ? (
+        {checking ? (
+          <strong role="status">{t('Проверяем…', 'Checking…')}</strong>
+        ) : g.blocked ? (
           <strong role="status">{t('Все горят!', 'All lit!')}</strong>
         ) : (
           <>
@@ -194,6 +215,7 @@ export default function Lights({ g, move, t, pad }) {
                 hinted ? t('Подсвеченная лампа', 'Highlighted lamp') : ready ? hint : undefined
               }
               aria-keyshortcuts="H"
+              aria-busy={pending.includes(HINT)}
               aria-disabled={!hinted && !ready}
               data-charged={g.charged || undefined}
               onClick={showHint}
@@ -207,8 +229,9 @@ export default function Lights({ g, move, t, pad }) {
               aria-description={restoreHelp}
               data-recovery={explainRestore || undefined}
               aria-keyshortcuts="R"
+              aria-busy={pending.includes(RESTORE)}
               aria-disabled={!canRestore}
-              onClick={() => input.press(RESTORE)}
+              onClick={() => !document.hidden && canRestore && input.press(RESTORE)}
             >
               {t('Вернуть', 'Restore')} <kbd aria-hidden="true">R</kbd>
             </button>

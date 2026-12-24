@@ -1,6 +1,16 @@
 import { randomInt } from 'node:crypto'
 import { rulesFor } from '../shared/arcade.mjs'
-import { ahead, col, leafTrim, powerSteps, row, size, queueTurn } from '../shared/snake.mjs'
+import {
+  ahead,
+  col,
+  leafTrim,
+  powerSteps,
+  row,
+  size,
+  queueTurn,
+  intervalFor,
+  commitDelay,
+} from '../shared/snake.mjs'
 
 const cycle = ['shield', 'snow', 'leaf']
 const axis = (a, b) => Math.min(Math.abs(a - b), size - Math.abs(a - b))
@@ -18,15 +28,16 @@ function spot(body, other, min, max) {
 
 export function snake(g, { send, finish }) {
   const { seconds, goal } = rulesFor('snake', g.medal)
-  const intervals = g.medal ? [260, 225, 190] : [295, 255, 215]
-  const countdown = 2000
+
+  const countdown = 2000 + commitDelay
   const s = (g.state = {
     body: [77, 76, 75, 74, 73],
     food: 57,
     dir: 1,
     count: 0,
     level: 1,
-    interval: intervals[0],
+    interval: intervalFor(g.medal, 0, 0),
+    nextRemaining: seconds * 1000,
     value: 3,
     earned: 0,
     tick: 0,
@@ -39,19 +50,26 @@ export function snake(g, { send, finish }) {
   })
   let rotation = 0
   let spawnAt = 0
-  const queue = []
+  const queue = s.queued
   // A last-moment turn can reach us just after the tick on mobile.
   // Wait only on an otherwise fatal straight step. A commanded turn
   // into the snake is final, and the round clock never pauses.
   let rescueUntil = 0
   g.deadline = Date.now() + seconds * 1000 + countdown
-  g.move = (dir, seq) => {
+  g.move = (dir, token) => {
+    // Older clients send just the sequence. A target can reserve a future
+    // corner but cannot fire a tick, rewind a move or change the clock.
+    const targeted = token != null && typeof token === 'object'
+    const seq = targeted ? token.seq : token
+    const tick = targeted ? token.tick : s.tick + 1
+    if (targeted && (!Number.isSafeInteger(tick) || seq == null)) return
     // Acknowledge even a rejected reversal or a full queue so the preview clears.
     if (seq != null) {
       if (!Number.isSafeInteger(seq) || seq <= s.ack) return
       s.ack = seq
     }
-    queueTurn(queue, s.dir, dir)
+    if (tick < s.tick || tick > s.tick + 3) return
+    if (!queueTurn(queue, s.dir, dir, rescueUntil ? 0 : tick - s.tick - 1)) return
     if (!rescueUntil || !queue.length) return
     clearTimeout(g.timer)
     if (Date.now() >= rescueUntil) return crash()
@@ -108,7 +126,7 @@ export function snake(g, { send, finish }) {
     if (Date.now() >= g.deadline) return finish(g, 'timeout', s.earned)
     const straight = !queue.length
     s.dir = queue.shift() ?? s.dir
-    s.queued = [...queue]
+
     const next = ahead(s.body[0], s.dir)
     // Moving onto the outgoing tip is safe: it leaves on the same tick.
     const hit = s.body.slice(0, -1).indexOf(next)
@@ -141,9 +159,10 @@ export function snake(g, { send, finish }) {
       s.food = spot(s.body, s.power?.cell, 3, 9)
     }
     powers(next)
-    s.interval = intervals[s.level - 1] + (s.slow ? 90 : 0)
-    send(g)
+    s.interval = intervalFor(g.medal, s.count, s.slow)
+    s.nextRemaining = g.deadline - Date.now() - s.interval
     g.timer = setTimeout(step, Math.min(s.interval, Math.max(0, g.deadline - Date.now())))
+    send(g)
   }
   send(g)
   g.timer = setTimeout(step, countdown)

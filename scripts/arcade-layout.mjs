@@ -10,51 +10,101 @@ import { detours, toggle } from './arcade-strategy.mjs'
 
 // Exercise both combinations without doubling the default local smoke run.
 const alternate = process.argv.includes('--alternate')
-const sizes = [
-  [320, 480],
-  [320, 568],
-  [320, 650],
-  [344, 882],
-  [360, 640],
-  [375, 667],
-  [380, 694],
-  [381, 844],
-  [390, 844],
-  [393, 852],
-  [400, 590],
-  [400, 591],
-  [411, 732],
-  [420, 856],
-  [432, 919],
-  [460, 655],
-  [480, 320],
-  [480, 400],
-  [514, 330],
-  [540, 720],
-  [554, 568],
-  [555, 540],
-  [568, 320],
-  [600, 500],
-  [613, 710],
-  [639, 375],
-  [667, 375],
-  [700, 570],
-  [731, 600],
-  [732, 690],
-  [752, 701],
-  [768, 1024],
-  [800, 600],
-  [828, 530],
-  [844, 390],
-  [896, 414],
-  [915, 412],
-  [960, 540],
-  [1024, 600],
-  [1180, 820],
-  [1366, 768],
-  [1600, 900],
-  [1920, 1080],
-]
+const edges = process.argv.includes('--edges')
+const sizes = edges
+  ? [
+      [280, 653],
+      [291, 490],
+      [320, 460],
+      [320, 436],
+      [320, 416],
+      [360, 500],
+      [393, 480],
+      [399, 450],
+      [402, 420],
+      [430, 434],
+      [448, 300],
+      [462, 302],
+      [480, 300],
+      [502, 286],
+      [568, 272],
+      [612, 288],
+      [640, 280],
+      [667, 292],
+      [700, 316],
+      [740, 280],
+      [844, 296],
+      [880, 278],
+      [896, 310],
+      [960, 300],
+      [1100, 295],
+      [2560, 1440],
+      [3440, 1440],
+      [600, 606],
+      [480, 640],
+      [530, 360],
+      [414, 732],
+      [915, 360],
+      [844, 350],
+      [415, 343],
+      [425, 316],
+      [422, 434],
+      [430, 334],
+      [446, 278],
+      [442, 332],
+      [435, 358],
+      [435, 301],
+      [380, 416],
+      [430, 368],
+      [511, 470],
+      [560, 306],
+      [790, 360],
+    ]
+  : [
+      [320, 480],
+      [320, 568],
+      [320, 650],
+      [344, 882],
+      [360, 640],
+      [375, 667],
+      [380, 694],
+      [381, 844],
+      [390, 844],
+      [393, 852],
+      [400, 590],
+      [400, 591],
+      [411, 732],
+      [420, 856],
+      [432, 919],
+      [460, 655],
+      [480, 320],
+      [480, 400],
+      [514, 330],
+      [540, 720],
+      [554, 568],
+      [555, 540],
+      [568, 320],
+      [600, 500],
+      [613, 710],
+      [639, 375],
+      [667, 375],
+      [700, 570],
+      [731, 600],
+      [732, 690],
+      [752, 701],
+      [768, 1024],
+      [800, 600],
+      [828, 530],
+      [844, 390],
+      [896, 414],
+      [915, 412],
+      [960, 540],
+      [1024, 600],
+      [1180, 820],
+      [1366, 768],
+      [1600, 900],
+      [1920, 1080],
+    ]
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 app.server.listen(0, '127.0.0.1')
@@ -170,6 +220,23 @@ try {
         for (const [width, height] of sizes) {
           trials++
           await p.setViewportSize({ width, height })
+          if (edges)
+            await p.evaluate(
+              ({ width, height }) => {
+                const insets =
+                  width === 414 || width === 915 || (width === 844 && height === 350) || width === 530
+                const edge = insets && width > height ? '48px' : '0px'
+                const root = document.documentElement
+                for (const [k, v] of Object.entries({
+                  left: edge,
+                  right: edge,
+                  top: insets && width < height ? '47px' : '0px',
+                  bottom: insets ? (width > height ? '21px' : '34px') : '0px',
+                }))
+                  root.style.setProperty('--safe-' + k, v)
+              },
+              { width, height },
+            )
           await p.evaluate(
             () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
           )
@@ -255,7 +322,10 @@ try {
             cross('.wg-guide-go small,.wg-guide-play')
             cross('.wg-records table,.wg-records .wg-milestones')
             cross('.wg-records .wg-prize')
-            cross('.wg-trophies,.wg-lobby-footer .wg-wallet,.wg-lobby-footer .wg-network')
+            cross(
+              '.wg-trophies,.wg-lobby-footer .wg-rank-entry,.wg-lobby-footer .wg-wallet,.wg-lobby-footer .wg-network',
+            )
+            cross('.wg-result-buttons button,.wg-final .wg-prize')
             for (const el of arr('.wg-guide-copy')) {
               if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
                 issues.push(
@@ -271,7 +341,9 @@ try {
           if (issues.length) {
             count++
             total++
-            console.log('! ' + lang + ' ' + kind + ' ' + width + 'x' + height + ' ' + issues.join(';'))
+            console.log(
+              '! ' + lang + '-' + pad + ' ' + kind + ' ' + width + 'x' + height + ' ' + issues.join(';'),
+            )
           }
         }
         if (count) console.log(lang, pad, kind, 'issues', count, '/', sizes.length)

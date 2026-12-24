@@ -1,8 +1,8 @@
 /* A short footer fits beside a live payout countdown. */
 .wg-lobby-footer,
-.wg-games .wg-trophies,
+.wg-games :is(.wg-trophies, .wg-rank-entry),
 .wg-tally,
-.wg-records th span,
+.wg-records .wg-record-link,
 .wg-games .wg-prize {
   display: flex;
   align-items: center;
@@ -12,7 +12,7 @@
   justify-content: space-between;
   min-height: 44px;
 }
-.wg-games .wg-trophies,
+.wg-games :is(.wg-trophies, .wg-rank-entry),
 .wg-games .wg-prize {
   border: 1px solid var(--line);
   background: var(--tile);
@@ -30,7 +30,7 @@
 .day :is(.wg-trophies b, .wg-tally, .wg-records td:last-child[data-won], .wg-prize:enabled b) {
   color: #863800;
 }
-.wg-games .wg-trophies,
+.wg-games :is(.wg-trophies, .wg-rank-entry),
 .wg-tally {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -141,7 +141,7 @@
 }
 @media (hover: hover) {
   .wg-prize:enabled:hover,
-  .wg-trophies:hover {
+  :is(.wg-trophies, .wg-rank-entry):hover {
     border-color: var(--accent);
   }
 }
@@ -159,12 +159,12 @@
   }
 }
 @media (max-width: 600px) {
-  .wg-games .wg-trophies {
+  .wg-games :is(.wg-trophies, .wg-rank-entry) {
     padding-inline: 7px;
     gap: 4px;
     font-size: 13px;
   }
-  .wg-games .wg-trophies img {
+  .wg-games :is(.wg-trophies, .wg-rank-entry) img {
     width: 26px;
     height: 26px;
   }
@@ -224,7 +224,7 @@
     width: 25px;
     height: 27px;
   }
-  .wg-records th span {
+  .wg-records .wg-record-link {
     gap: 4px;
   }
   .wg-records tbody th {
@@ -246,7 +246,7 @@
     width: 28px;
     height: 28px;
   }
-  .wg-games .wg-trophies span {
+  .wg-games :is(.wg-trophies, .wg-rank-entry) span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -267,11 +267,11 @@
   }
 }
 @media (max-height: 490px) {
-  .wg-games .wg-trophies {
+  .wg-games :is(.wg-trophies, .wg-rank-entry) {
     font-size: 12px;
     gap: 4px;
   }
-  .wg-games .wg-trophies img {
+  .wg-games :is(.wg-trophies, .wg-rank-entry) img {
     width: 24px;
     height: 24px;
   }
@@ -304,12 +304,12 @@
     gap: 0;
   }
 }
-@media (min-width: 460px) and (max-height: 450px) {
+@media (min-width: 415px) and (max-height: 450px) {
   .game .modal-games:has(.wg-records) .dialog {
     width: min(100%, 820px);
   }
   .wg-records {
-    grid-template-columns: minmax(0, 1fr) clamp(171px, 31%, 256px);
+    grid-template-columns: minmax(0, 1fr) clamp(150px, 31%, 256px);
     gap: 10px;
     align-items: center;
   }
@@ -347,5 +347,161 @@
   }
   .wg-games .wg-final:has(.wg-prize) .wg-best {
     font-size: 12px;
+  }
+}
+.wg-lobby-footer .wg-trophies {
+  margin-left: auto;
+}
+.wg-lobby-footer :is(.wg-trophies, .wg-rank-entry) img,
+.wg-rank-entry img {
+  object-fit: contain;
+}
+.wg-records .wg-record-link {
+  min-height: 40px;
+  padding: 0;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  line-height: 1.13;
+  border-radius: 6px;
+}
+.wg-record-link svg {
+  color: var(--accent);
+  flex: none;
+}
+.wg-record-link:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+@media (max-width: 680px) {
+  .wg-lobby-footer :is(.wg-trophies, .wg-rank-entry) {
+    gap: 4px;
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 530px) {
+  .wg-games .wg-trophies span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wg-records .wg-record-link {
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+@media (max-width: 420px) {
+  .wg-record-link svg {
+    display: none;
+  }
+  .wg-games .wg-lobby-footer :is(.wg-trophies, .wg-rank-entry) {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
+@media (max-width: 380px), (max-height: 490px) {
+  .wg-records .wg-record-link {
+    font-size: 12px;
+    min-height: 32px;
+  }
+}
+@media (max-height: 540px) {
+  .wg-records tbody th {
+    padding-block: 0;
+  }
+  .wg-records .wg-record-link {
+    min-height: 30px;
+  }
+}
+@media (max-height: 450px) {
+  .wg-records .wg-record-link {
+    min-height: 27px;
+  }
+}
+@media (max-height: 335px) {
+  .game .modal-games:has(.wg-session .wg-records) .dialog {
+    --y: 5px;
+    padding-bottom: 8px;
+  }
+  .wg-records .wg-record-link {
+    min-height: 24px;
+  }
+  .wg-records thead th {
+    padding-block: 3px;
+  }
+  .wg-records {
+    max-height: calc(var(--room) - 78px);
+  }
+}
+@media (max-width: 446px) and (max-height: 450px) and (min-width: 415px) {
+  .wg-games .wg-milestones .wg-prize {
+    flex-direction: row;
+  }
+  .wg-games .wg-milestones .wg-prize svg,
+  .wg-record-link svg {
+    display: none;
+  }
+  .wg-records .wg-record-link {
+    font-size: 11.5px;
+  }
+  .wg-records table {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 350px) {
+  .wg-records .wg-record-link {
+    font-size: 11.5px;
+  }
+  .wg-games .wg-lobby-footer .wg-wallet {
+    font-size: 11.5px;
+    line-height: 1.16;
+    column-gap: 3px;
+  }
+}
+@media (max-width: 310px) {
+  .wg-lobby-footer .wg-wallet img {
+    display: none;
+  }
+  .wg-lobby-footer .wg-wallet {
+    grid-template-columns: 0 1fr;
+  }
+  .wg-lobby-footer .wg-wallet span {
+    gap: 2px;
+  }
+  .wg-games .wg-trophies img {
+    width: 18px;
+    height: 23px;
+  }
+}
+@media (max-width: 520px), (max-height: 430px) {
+  .wg-games .wg-result-buttons .wg-rank-entry {
+    justify-content: center;
+    min-width: 44px;
+    padding-inline: 5px;
+  }
+  .wg-games .wg-result-buttons .wg-rank-entry span {
+    display: none;
+  }
+  .wg-games .wg-result-buttons .wg-rank-entry img {
+    width: 27px;
+    height: 27px;
+  }
+}
+@media (max-width: 360px), (max-height: 430px) {
+  .wg-final .wg-result-buttons {
+    gap: 5px;
+  }
+  .wg-games .wg-final .wg-result-buttons .btn {
+    padding: 5px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 315px) {
+  .wg-final .wg-result-buttons button svg {
+    display: none;
   }
 }

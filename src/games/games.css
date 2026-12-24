@@ -192,7 +192,7 @@
   pointer-events: none;
   max-width: none;
 }
-.wg-joint,
+.wg-piece,
 .wg-food {
   position: absolute;
   width: calc(100% / 12);
@@ -202,14 +202,14 @@
   place-items: center;
   translate: -50% -50%;
 }
-.wg-joint img {
-  scale: 1.28;
+.wg-piece img {
+  scale: 0.72;
 }
 .wg-joint .wg-part-head {
-  scale: 2.08;
+  scale: 1.25;
 }
 .wg-joint .wg-part-tail {
-  scale: 1.63;
+  scale: 1;
 }
 .wg-food img {
   filter: drop-shadow(0 0 2px white) drop-shadow(0 2px 2px #123c67aa);
@@ -271,8 +271,10 @@
 @media (prefers-reduced-motion: no-preference) {
   /* Alternate animation names so a step restarts without replacing the sprites. */
   .wg-rink [data-step='1'] {
-    --glide: wg-glide-odd;
     --swivel: wg-swivel-odd;
+  }
+  .wg-joint .wg-part-head {
+    transition: rotate 60ms ease-out;
   }
   .wg-joint [data-turn] {
     animation: var(--swivel, wg-swivel) calc(var(--tick) * 0.66) ease-out both;
@@ -286,9 +288,6 @@
     from {
       transform: rotate(var(--bend));
     }
-  }
-  .wg-joint {
-    animation: var(--glide, wg-glide) var(--tick) linear both;
   }
   .wg-food img {
     animation: wg-snack 1.1s ease-in-out infinite alternate;
@@ -306,16 +305,6 @@
     to {
       opacity: 0;
       scale: 0.3;
-    }
-  }
-  @keyframes wg-glide {
-    from {
-      transform: translate(var(--dx, 0), var(--dy, 0));
-    }
-  }
-  @keyframes wg-glide-odd {
-    from {
-      transform: translate(var(--dx, 0), var(--dy, 0));
     }
   }
   @keyframes wg-snack {

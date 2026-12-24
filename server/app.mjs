@@ -6,6 +6,7 @@ import { gzip } from 'node:zlib'
 import { Server } from 'socket.io'
 import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
+import { attachArcadeRanks } from './arcade-ranks.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
 import {
@@ -616,6 +617,7 @@ export function createGameServer({
       }
     })
   })
+  const announceRecord = attachArcadeRanks(io, { store, allow, signal: lifetime.signal })
   attachGames(io, {
     player: store.player,
     restorePayments: store.restorePayments,
@@ -624,6 +626,7 @@ export function createGameServer({
       // The write is committed. A failed profile read must not turn it into
       // an unpaid round or let this payment bypass the rolling limit.
       try {
+        if (events.result?.better) announceRecord(mark)
         publish(events)
       } catch (error) {
         console.error('Game profile refresh failed', error.message)

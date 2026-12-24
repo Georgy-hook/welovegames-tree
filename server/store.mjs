@@ -1,4 +1,5 @@
 import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
+import { createArcadeRanks } from './arcade-ranks.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
@@ -285,6 +286,7 @@ export function createStore(
   const giftDeadlines = new Map()
   // Reuse the startup scan. No extra reads on socket connections or turns.
   const openingPayments = new Map()
+  const arcadeRanks = createArcadeRanks()
   let nextDeadline = Infinity
   function trackPlayer(p) {
     if (p.giftsReset) {
@@ -294,6 +296,7 @@ export function createStore(
   }
   for (const row of sql('SELECT data FROM players').iterate()) {
     const p = read(row)
+    arcadeRanks.seed(p.id, p.arcade)
     if (p.arcadePayments?.length) {
       const cutoff = now() - coinWindow
       const entries = p.arcadePayments.filter(({ time }) => time > cutoff)
@@ -523,8 +526,8 @@ export function createStore(
   }
   // Best scores belong to the same private account as the wallet. A capped
   // win can still earn a medal. Publish neither change until both commit.
-  const settleGame = (id, coins, mark, payments) =>
-    transact((save) => {
+  function settleGame(id, coins, mark, payments) {
+    const events = transact((save) => {
       check(Number.isSafeInteger(coins) && (coins > 0 || (coins === 0 && mark)))
       const p = load(id)
       check(p, 'TARGET')
@@ -551,6 +554,9 @@ export function createStore(
       if (coins || personal?.better) save(p)
       return personal
     })
+    if (events.result?.better) arcadeRanks.update(id, events.changed.get(id).arcade)
+    return events
+  }
   const reward = (id, coins) => settleGame(id, coins, null)
   function cleanup() {
     const time = now()
@@ -915,6 +921,7 @@ export function createStore(
     act,
     reward,
     settleGame,
+    arcadePage: arcadeRanks.page,
     restorePayments(remember) {
       for (const [id, entries] of openingPayments) remember(id, entries)
       openingPayments.clear()

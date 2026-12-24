@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Play, Volume2, VolumeX, WifiOff } from 'lucide-react'
 import { arcade, kinds, coinLimit, coinWindow, rulesFor, medalCount } from '../../shared/arcade.mjs'
+import { commitDelay } from '../../shared/snake.mjs'
 import { nextReward, recordLabel } from './arcadeProgress'
 import { title, mission, howTo } from './arcadeCopy'
 import { exportsByName } from './spriteSizes'
@@ -59,7 +60,10 @@ function formatTime(seconds) {
 }
 
 export function Clock({ g }) {
-  const seconds = Math.min(rulesFor(g.kind, g.medal).seconds, useTime(g.end))
+  const seconds = Math.min(
+    rulesFor(g.kind, g.medal).seconds,
+    useTime(g.end - (g.kind === 'snake' ? commitDelay : 0)),
+  )
   return (
     <span className="wg-clock" role="timer" data-urgent={seconds <= 10 || undefined}>
       {formatTime(seconds)}
@@ -187,6 +191,50 @@ export function Connection({ status, socket, t }) {
   )
 }
 
+export function Modes({ t, medal, changeMode }) {
+  const modeName = t('На медаль', 'Medal run')
+  return (
+    <div className="wg-modes" role="group" aria-label={t('Сложность', 'Difficulty')}>
+      <button
+        type="button"
+        className="wg-normal"
+        aria-pressed={!medal}
+        onClick={() => changeMode(false)}
+      >
+        {t('Обычная', 'Normal')}
+      </button>
+      <button
+        type="button"
+        className="wg-medal"
+        aria-pressed={medal}
+        aria-label={modeName}
+        title={t('Сыграть на медаль', 'Play for a medal')}
+        onClick={() => changeMode(true)}
+      >
+        <MenuArt data-preview="medal" onLoad={displayed} src="/hud/medal1.webp" alt="" />
+        {modeName}
+      </button>
+    </div>
+  )
+}
+
+export function RankButton({ t, onClick }) {
+  const label = t('Лидеры', 'Rankings')
+  return (
+    <button type="button" className="wg-rank-entry" onClick={onClick} title={label} aria-label={label}>
+      <MenuArt
+        alt=""
+        width="31"
+        height="31"
+        data-preview="badge"
+        onLoad={displayed}
+        src="/hud/cup.webp"
+      />
+      <span>{label}</span>
+    </button>
+  )
+}
+
 export function Lobby({
   records = {},
   pad,
@@ -197,6 +245,7 @@ export function Lobby({
   changeMode,
   openGuide,
   openRecords,
+  openRanks,
   network,
   left,
   entries,
@@ -207,33 +256,12 @@ export function Lobby({
 }) {
   const medals = medalCount(records)
   const focus = useRef(lastKind || kinds[0])
-  const modeName = t('На медаль', 'Medal run')
   const help = t('Правила игр', 'Game rules')
   return (
     <>
       <SoundButton {...{ sound, toggleSound, t }} />
       <div className="wg-options">
-        <div className="wg-modes" role="group" aria-label={t('Сложность', 'Difficulty')}>
-          <button
-            type="button"
-            className="wg-normal"
-            aria-pressed={!medal}
-            onClick={() => changeMode(false)}
-          >
-            {t('Обычная', 'Normal')}
-          </button>
-          <button
-            type="button"
-            className="wg-medal"
-            aria-pressed={medal}
-            aria-label={modeName}
-            title={t('Сыграть на медаль', 'Play for a medal')}
-            onClick={() => changeMode(true)}
-          >
-            <MenuArt onLoad={displayed} src="/hud/medal1.webp" alt="" />
-            {modeName}
-          </button>
-        </div>
+        <Modes {...{ t, medal, changeMode }} />
         <button
           type="button"
           className="wg-help"
@@ -309,12 +337,20 @@ export function Lobby({
           onClick={openRecords}
           aria-description={t('Медали и награды за победы', 'Medals and rewards for wins')}
         >
-          <MenuArt alt="" width="31" height="31" onLoad={displayed} src="/hud/cup.webp" />
+          <MenuArt
+            alt=""
+            width="23"
+            height="31"
+            data-preview="medal"
+            onLoad={displayed}
+            src="/hud/medal1.webp"
+          />
           <span>{t('Рекорды', 'Records')}</span>{' '}
           <b>
             {medals}/{kinds.length}
           </b>
         </button>
+        <RankButton t={t} onClick={() => openRanks(focus.current)} />
       </div>
     </>
   )
@@ -357,20 +393,23 @@ export function Goal({ kind, medal, records, t }) {
   )
 }
 
-export function BackButton({ t, playing, leave }) {
+export function BackButton({ t, playing, leave, back }) {
+  const label = back ? t('Назад', 'Back') : t('Игры', 'Games')
   return (
     <button
       type="button"
       className="btn soft wg-back-button"
-      aria-label={t('Игры', 'Games')}
+      aria-label={label}
       title={
         playing
           ? t('Выйти из партии без награды', 'Leave without a reward')
-          : t('К играм', 'Back to games')
+          : back
+            ? label
+            : t('К играм', 'Back to games')
       }
       onClick={leave}
     >
-      <ArrowLeft size={20} /> <span>{t('Игры', 'Games')}</span>
+      <ArrowLeft size={20} /> <span>{label}</span>
     </button>
   )
 }

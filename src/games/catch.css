@@ -28,9 +28,38 @@
   background: #ffda7e24;
   box-shadow: inset 0 -4px #ffcf52;
 }
+.catch-field .catch-lane[data-target] {
+  --target-color: #ffe699;
+  box-shadow: inset 0 5px var(--target-color);
+  background: #ffda7e17;
+}
+.catch-field .catch-lane[data-target='shield'] {
+  --target-color: #8dfaff;
+}
+.catch-field .catch-lane[data-target][aria-pressed='true'] {
+  background: #ffda7e35;
+  box-shadow:
+    inset 0 5px var(--target-color),
+    inset 0 -4px #ffcf52;
+}
+.catch-field .catch-lane[data-danger] {
+  background: #80002327;
+  box-shadow: inset 0 4px #fc7492;
+}
+.catch-field .catch-lane[data-danger][aria-pressed='true'] {
+  background: #d4063945;
+  box-shadow:
+    inset 0 4px #ff8da7,
+    inset 0 -5px #ff8da7;
+}
 .catch-field .catch-lane[data-protected] {
   background: #48cfff36;
   box-shadow: inset 0 -4px #8dfaff;
+}
+.catch-field .catch-lane[data-protected][data-target] {
+  box-shadow:
+    inset 0 5px var(--target-color),
+    inset 0 -4px #8dfaff;
 }
 .wg-games .catch-field .catch-lane:focus-visible {
   outline: 3px solid white;
@@ -83,7 +112,6 @@
   height: min(16cqh, 13cqw);
   display: grid;
   place-items: end center;
-  transition: transform 110ms ease-out;
 }
 .catch-sled img {
   width: 100%;
@@ -223,15 +251,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-html[data-motion='off'] .catch-pop {
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .catch-pop {
-    display: none;
-  }
-}
-
 .catch-streak {
   position: relative;
 }

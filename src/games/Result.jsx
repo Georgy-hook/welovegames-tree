@@ -5,7 +5,7 @@ import { recordLabel } from './arcadeProgress'
 import coin from './previews/rule-coin.webp?inline'
 import { MenuArt } from './MenuArt'
 import { Prize } from './Records'
-import { poster, Wallet } from './Arcade'
+import { poster, Wallet, RankButton } from './Arcade'
 
 function summary(g, t) {
   switch (g.kind) {
@@ -48,7 +48,17 @@ function summary(g, t) {
   }
 }
 
-export default function Result({ g, t, network, play, entries, openGuide, records, tryPrize }) {
+export default function Result({
+  g,
+  t,
+  network,
+  play,
+  entries,
+  openGuide,
+  openRanks,
+  records,
+  tryPrize,
+}) {
   const title = {
     art: t('Не удалось загрузить поле.', 'Couldn’t load the board.'),
     busy: t('Игра уже открыта в другой вкладке.', 'You’re already playing in another tab.'),
@@ -163,6 +173,7 @@ export default function Result({ g, t, network, play, entries, openGuide, record
             {t('Правила', 'Rules')}
           </button>
         )}
+        {played && <RankButton t={t} onClick={() => openRanks(g.kind)} />}
       </div>
     </div>
   )

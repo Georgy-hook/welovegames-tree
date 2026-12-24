@@ -3,7 +3,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { directionOf } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
-import { catchLead, createSledHold } from '../../shared/catch.mjs'
+import {
+  catchCue,
+  catchLead,
+  catchWindow,
+  createSledHold,
+  createSledSender,
+  steerSled,
+} from '../../shared/catch.mjs'
 import './catch.css'
 
 const lanes = [0, 1, 2, 3, 4]
@@ -46,7 +53,7 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures }) {
     if (!flight.current || Math.abs(flight.current.start - start) > 90) {
       flight.current?.animation.cancel()
       const travel = fall - inputLead
-      const duration = travel + 100
+      const duration = travel + catchWindow
       flight.current = {
         start,
         animation: node.current.animate(
@@ -91,36 +98,42 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures }) {
 // The sled responds locally. Coalesce only fast drag samples, preserving
 // the last lane, and always send absolute positions instead of deltas.
 function useSled(g, move, pad, start, inputLead) {
-  const [lane, setLane] = useState(g.lane)
+  const [{ lane, moved }, setLane] = useState({ lane: g.lane, moved: 0 })
+  const sled = useRef(null)
+  const slide = useRef(steerSled(null, g.lane, 0))
   const target = useRef(g.lane)
   const seq = useRef(g.ack)
-  // The starting lane is visible before the player has selected any lane.
-  const packet = useRef({ sent: g.ack ? g.lane : null, due: 0 })
+  const animation = useRef(null)
+  const contact = useRef(0)
   const [held] = useState(createSledHold)
   const drag = useRef(null)
   const send = useRef(move)
+  // The starting lane is visible before the player has selected any lane.
+  const [sender] = useState(() =>
+    createSledSender((x) => send.current(x, ++seq.current), g.ack ? g.lane : null),
+  )
   useLayoutEffect(() => {
     send.current = move
-    packet.current.contact = g.rows.length ? start + g.rows[0].at - inputLead : 0
+    contact.current = g.rows.length ? start + g.rows[0].at - inputLead : 0
   }, [move, start, g.rows, inputLead])
+  useLayoutEffect(() => sender.cancel, [sender])
 
-  function go(x) {
-    const p = packet.current
-    if ((x === target.current && p.sent !== null) || !lanes.includes(x)) return
-    target.current = x
-    setLane(x)
-    clearTimeout(p.timer)
-    if (x === p.sent) return
-    function flush() {
-      p.sent = x
-      p.due = performance.now() + 55
-      send.current(x, ++seq.current)
-    }
-    // Never hold the trailing drag sample past the visible catch.
+  function go(x, dragging = false) {
+    if (!lanes.includes(x)) return
     const now = performance.now()
-    const wait = (p.contact >= now ? Math.min(p.due, p.contact) : p.due) - now
-    if (wait > 0) p.timer = setTimeout(flush, wait)
-    else flush()
+    if (x !== target.current) {
+      target.current = x
+      setLane({ lane: x, moved: now })
+      const motion = (slide.current = steerSled(slide.current, x, now))
+      animation.current?.cancel()
+      animation.current = sled.current.animate(
+        [{ transform: translate(motion.from) }, { transform: translate(x) }],
+        motion.duration,
+      )
+    } else if (dragging) return
+    // Discrete presses, releases and last-moment corrections go straight
+    // through. Only coalesce continuous drag samples far from contact.
+    sender.select(x, dragging && now < contact.current - 70)
   }
 
   function hold(delta, id) {
@@ -137,6 +150,7 @@ function useSled(g, move, pad, start, inputLead) {
     const cancel = () => {
       held.stop()
       drag.current = null
+      sender.flush()
     }
     function key(e) {
       const dir = directionOf(e)
@@ -148,35 +162,45 @@ function useSled(g, move, pad, start, inputLead) {
     window.addEventListener('keydown', key)
     window.addEventListener('keyup', release)
     window.addEventListener('blur', cancel)
+    document.addEventListener('visibilitychange', cancel)
     window.addEventListener('resize', cancel)
     return () => {
       cancel()
       window.removeEventListener('keydown', key)
       window.removeEventListener('keyup', release)
       window.removeEventListener('blur', cancel)
+      document.removeEventListener('visibilitychange', cancel)
       window.removeEventListener('resize', cancel)
     }
-  }, [pad, held])
-  useEffect(() => () => clearTimeout(packet.current.timer), [])
+  }, [pad, held, sender])
 
-  function steer(e) {
+  function steer(e, dragging = false) {
     const d = drag.current
     if (d?.id !== e.pointerId) return
-    go(Math.max(0, Math.min(4, Math.floor((e.clientX - d.x) / d.width))))
+    const position = (e.clientX - d.x) / d.width
+    // Ignore fingertip jitter around the boundary during a drag. A fresh
+    // tap always chooses the exact lane, including the starting lane.
+    if (e.type !== 'pointerdown' && Math.abs(position - target.current - 0.5) < 0.56) {
+      go(target.current, dragging)
+      return
+    }
+    go(Math.max(0, Math.min(4, Math.floor(position))), dragging)
   }
   function release(e) {
-    if (drag.current?.id === e.pointerId) drag.current = null
+    if (drag.current?.id !== e.pointerId) return
+    drag.current = null
+    sender.flush()
   }
   const board = {
     onPointerDown(e) {
-      if (e.button !== 0 || (!e.isPrimary && e.pointerType !== 'touch') || drag.current) return
+      if (e.button !== 0 || (!e.isPrimary && e.pointerType !== 'touch')) return
       held.stop()
       e.currentTarget.setPointerCapture(e.pointerId)
       const rect = e.currentTarget.getBoundingClientRect()
       drag.current = { id: e.pointerId, x: rect.left, width: rect.width / 5 }
       steer(e)
     },
-    onPointerMove: steer,
+    onPointerMove: (e) => steer(e, true),
     onPointerUp(e) {
       steer(e)
       release(e)
@@ -200,27 +224,55 @@ function useSled(g, move, pad, start, inputLead) {
       },
     }
   }
-  return { lane, board, button, go }
+  const impact = g.event && g.event !== 'miss' && lane === g.landed && moved <= g.received
+  return { lane, board, button, go, sled, impact }
 }
+
+const translate = (lane) => 'translateX(' + lane * 100 + '%)'
 
 export default function Catch({ g, move, t, pad, left: limit }) {
   const { seconds, goal, max, gifts } = rulesFor('catch', g.medal)
   const start = g.end - seconds * 1000
   const [inputLead] = useState(() => catchLead(g))
-  const { lane, board, button, go } = useSled(g, move, pad, start, inputLead)
+  const { lane, board, button, go, sled, impact } = useSled(g, move, pad, start, inputLead)
   const labels = {
     gift: t('Подарок', 'Gift'),
     shield: t('Щит', 'Shield'),
   }
   const next = g.rows[0]
+  // Point at the next wave as soon as the current one disappears, even
+  // while its result is travelling back. Only the server awards shields.
+  const [passed, setPassed] = useState(null)
+  const at = next?.at
+  useEffect(() => {
+    if (!at) return
+    const delay = start + at - inputLead + catchWindow - performance.now()
+    const timer = setTimeout(() => setPassed(at), Math.max(0, delay))
+    return () => clearTimeout(timer)
+  }, [start, at, inputLead])
+  const { cue, shield, ahead } = catchCue(g, passed)
+  // With CSS animation disabled, leave a brief static result instead of
+  // obscuring the incoming wave or hiding the result entirely.
+  const popup = useRef(null)
+  useEffect(() => {
+    const node = popup.current
+    if (!node) return
+    const timer = setTimeout(() => {
+      node.hidden = true
+    }, 470)
+    return () => clearTimeout(timer)
+  }, [g.wave])
   const bonus =
-    next?.kind === 'gift' && g.streak % 4 === 3 && g.earned + (1 - (g.caught % 2)) < Math.min(max, limit)
+    !ahead &&
+    cue?.kind === 'gift' &&
+    g.streak % 4 === 3 &&
+    g.earned + (1 - (g.caught % 2)) < Math.min(max, limit)
   const target =
-    next &&
-    (bonus ? t('Подарок с бонусом', 'Bonus gift') : labels[next.kind]) +
+    cue &&
+    (bonus ? t('Подарок с бонусом', 'Bonus gift') : labels[cue.kind]) +
       ' · ' +
       t('полоса ', 'lane ') +
-      (next.lane + 1)
+      (cue.lane + 1)
   const missed = gifts - g.caught - g.giftsLeft
   const needed = goal - g.caught
   const delta = rewardChange(g.earned, g.delta, limit)
@@ -260,19 +312,25 @@ export default function Catch({ g, move, t, pad, left: limit }) {
           role="group"
           aria-label={t('Выберите полосу', 'Choose a lane')}
         >
-          {lanes.map((x) => (
-            <button
-              type="button"
-              className="catch-lane"
-              key={x}
-              aria-pressed={x === lane}
-              aria-label={t('Полоса ', 'Lane ') + (x + 1)}
-              data-protected={(g.shield > 0 && Math.abs(x - lane) <= 1) || undefined}
-              onClick={(e) => {
-                if (!e.detail) go(x)
-              }}
-            />
-          ))}
+          {lanes.map((x) => {
+            const danger = !shield && cue?.snow.includes(x)
+            const name = danger ? t('Снежок', 'Snowball') : cue?.lane === x && labels[cue.kind]
+            return (
+              <button
+                type="button"
+                className="catch-lane"
+                key={x}
+                aria-pressed={x === lane}
+                aria-label={t('Полоса ', 'Lane ') + (x + 1) + (name ? ' · ' + name : '')}
+                data-target={cue?.lane === x ? cue.kind : undefined}
+                data-danger={danger || undefined}
+                data-protected={(shield > 0 && Math.abs(x - lane) <= 1) || undefined}
+                onClick={(e) => {
+                  if (!e.detail) go(x)
+                }}
+              />
+            )
+          })}
           {g.rows.map((row, i) => (
             <Drop
               key={row.at}
@@ -285,16 +343,13 @@ export default function Catch({ g, move, t, pad, left: limit }) {
               bonus={i === 0 && bonus}
             />
           ))}
-          <div className="catch-sled" style={{ transform: 'translateX(' + lane * 100 + '%)' }}>
-            <img
-              src={g.pictures['arc-sled']}
-              alt=""
-              data-impact={g.event && g.event !== 'miss' ? g.wave % 2 : undefined}
-            />
-            {g.shield > 0 && <img className="catch-guard" src={g.pictures['shield']} alt="" />}
+          <div ref={sled} className="catch-sled" style={{ transform: translate(lane) }}>
+            <img src={g.pictures['arc-sled']} alt="" data-impact={impact ? g.wave % 2 : undefined} />
+            {shield > 0 && <img className="catch-guard" src={g.pictures['shield']} alt="" />}
           </div>
           {g.event && (
             <b
+              ref={popup}
               key={g.wave}
               className="catch-pop"
               data-event={g.event}
@@ -308,12 +363,12 @@ export default function Catch({ g, move, t, pad, left: limit }) {
       </div>
       <p className="catch-notice" role="status">
         {target && <span className="catch-a11y">{target}. </span>}
-        {g.shield > 0 ? (
+        {shield > 0 ? (
           <>
             <img src={g.pictures['shield']} alt={labels.shield} /> {t('Ловим рядом', 'Wider catch')} ·{' '}
-            {g.shield}
+            {shield}
           </>
-        ) : next?.kind === 'shield' ? (
+        ) : cue?.kind === 'shield' ? (
           t('Щит на 3 волны', 'Shield for 3 waves')
         ) : !g.giftsLeft ? (
           !missed ? (

@@ -1,10 +1,12 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useState } from 'react'
 import Board from './Board'
+import { createMatchInput, matchSelection } from '../../shared/match-input.mjs'
 import { matchFaces } from './faces'
 import './match-extras.css'
 
 export default function Match({ g, move, t, catalog = [], pad }) {
-  const queued = useRef(null)
+  const [pending, setPending] = useState(null)
+  const [input] = useState(() => createMatchInput(setPending))
   const [failed, setFailed] = useState([])
   const [hover, setHover] = useState(null)
   const [focus, setFocus] = useState(null)
@@ -16,14 +18,15 @@ export default function Match({ g, move, t, catalog = [], pad }) {
     return cells
   }, [g.choices])
   const active = hover ?? focus
-  const highlighted = groups[active?.cell]
-  const invalid = miss?.turn === g.turn
+  const highlighted = groups[matchSelection(g.turn, pending, active)]
+  const invalid = pending === null && miss?.turn === g.turn
+  const unavailable = pending === null && active?.turn === g.turn && !highlighted
   const hint = invalid && g.choices.find(([i]) => g.board[i] === g.bonus)
   const points = (group) => group.length * (g.allBonus || g.board[group[0]] === g.bonus ? 2 : 1)
   const unlocks = (group) =>
     group?.length >= g.bonusSize && g.turn + 1 < g.moves && g.score + points(group) < g.goal
   // Keep the gain visible after a refill, even if a new group lands under the cursor.
-  const preview = !invalid && active?.turn === g.turn && highlighted ? points(highlighted) : 0
+  const preview = !invalid && highlighted ? points(highlighted) : 0
   const total = g.score + preview
   const any = t('Все ×2', 'All ×2')
   const remaining = g.goal - g.score
@@ -33,38 +36,22 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       ? t(`Нужно ${remaining}`, `Need ${remaining}`)
       : g.allBonus && any
 
-  // A tap on the new board while tiles are falling selects the next
-  // group. Only one choice belongs to this turn, even on a double tap.
   useLayoutEffect(() => {
-    function discard() {
-      clearTimeout(queued.current?.timer)
-      queued.current = null
-    }
+    input.sync(g, move)
+  }, [input, g, move])
+  useLayoutEffect(() => {
     function hide() {
-      if (document.hidden) discard()
+      if (document.hidden) {
+        input.suspend()
+        setHover(null)
+      }
     }
     document.addEventListener('visibilitychange', hide)
     return () => {
-      discard()
+      input.reset(true)
       document.removeEventListener('visibilitychange', hide)
     }
-  }, [g.id, g.turn])
-  function choose(i) {
-    if (document.hidden || queued.current) return
-    const input = (queued.current = {})
-    function send() {
-      if (queued.current !== input || document.hidden) return
-      move(i)
-      // Allow retry after transport trouble without replaying stale input.
-      input.timer = setTimeout(() => {
-        queued.current = null
-      }, 1200)
-    }
-    const now = performance.now()
-    const wait = g.turn ? Math.min(g.received + 222, g.end - g.latency - 20) - now : 0
-    if (wait > 0) input.timer = setTimeout(send, Math.ceil(wait))
-    else send()
-  }
+  }, [input])
 
   function cycleGroup(e) {
     if (e.key !== 'PageDown' && e.key !== 'PageUp') return
@@ -148,6 +135,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         pad={pad}
         t={t}
         className="wg-grid wg-match"
+        aria-busy={pending !== null}
         data-odd={g.turn % 2 === 1 || undefined}
         aria-label={t('Смайлики, поле 6 на 6', 'Emotes, 6 by 6 board')}
         aria-keyshortcuts="PageUp PageDown"
@@ -158,6 +146,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         onKeyDown={cycleGroup}
         onPointerLeave={() => setHover(null)}
         onPointerCancel={() => setHover(null)}
+        onPointerUp={(e) => e.pointerType === 'touch' && setHover(null)}
         onBlur={() => setFocus(null)}
       >
         {g.board.map((v, i) => {
@@ -171,11 +160,13 @@ export default function Match({ g, move, t, catalog = [], pad }) {
                 (Math.floor(i / 6) + 1) +
                 ', ' +
                 ((i % 6) + 1) +
-                (group ? ', +' + points(group) : '') +
+                (group ? ', +' + points(group) : t(', нужно три рядом', ', find 3 together')) +
                 (unlocks(group) ? t(', следующий ход для всех ×2', ', all emotes ×2 next move') : '')
               }
               aria-disabled={!group}
               data-face={v}
+              data-pending={(pending !== null && group && group === highlighted) || undefined}
+              data-unavailable={(unavailable && active.cell === i) || undefined}
               data-hint={(group && group === hint) || undefined}
               className={
                 group && group === highlighted
@@ -194,10 +185,16 @@ export default function Match({ g, move, t, catalog = [], pad }) {
                 if (group) setMiss(null)
                 setHover({ cell: i, turn: g.turn })
               }}
+              onPointerDown={(event) => {
+                if (event.pointerType !== 'touch') return
+                setMiss(null)
+                setHover({ cell: i, turn: g.turn })
+              }}
               onClick={() => {
+                if (pending !== null || document.hidden) return
                 if (!group) return setMiss({ turn: g.turn, cell: i })
                 setHover(null)
-                choose(i)
+                input.press(i)
               }}
             >
               {sprites[i]}
@@ -207,10 +204,10 @@ export default function Match({ g, move, t, catalog = [], pad }) {
       </Board>
       <div className="match-note">
         <div className="match-result" role="status">
-          {invalid ? (
+          {invalid || unavailable ? (
             t('Нужно три рядом', 'Find 3 together')
           ) : preview ? (
-            <span aria-hidden="true">
+            <span aria-hidden={pending === null}>
               +{preview} → {unlocks(highlighted) ? any : `${total}/${g.goal}`}
             </span>
           ) : g.turn > 0 ? (

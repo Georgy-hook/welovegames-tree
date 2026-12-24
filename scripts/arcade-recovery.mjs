@@ -40,6 +40,7 @@ let holdBalance = false,
   releaseResult,
   game,
   close,
+  syncs = 0,
   starts = 0
 async function tab(primary = false) {
   const page = await context.newPage()
@@ -64,6 +65,7 @@ async function tab(primary = false) {
       client.onMessage((msg) => {
         if (holdBalance && typeof msg === 'string')
           balanceId ??= /^42(\d+)\["game:balance"\]/.exec(msg)?.[1]
+        if (typeof msg === 'string' && msg.startsWith('42["game:sync",')) syncs++
         if (typeof msg === 'string' && msg.startsWith('42["game:start",')) starts++
         server.send(msg)
       })
@@ -295,14 +297,36 @@ try {
   await expect(get('.wg-lobby-footer .wg-network[role=status]')).toBeVisible()
   await expect(get('.wg-lobby-footer button.wg-network')).toBeVisible({ timeout: 12000 })
   assert.equal(typeof releaseBalance, 'function')
+  await tap('.wg-lobby-footer .wg-rank-entry')
+  await get('.wg-ranks button.wg-network').waitFor()
   holdBalance = false
-  await tap('.wg-lobby-footer button.wg-network')
-  await expect(get('.wg-choice:enabled')).toHaveCount(6)
+  await tap('.wg-ranks button.wg-network')
+  await get('.wg-rank-play').waitFor()
   releaseBalance()
+  await back()
+  await expect(get('.wg-choice:enabled')).toHaveCount(6)
   await expect(get('.wg-wallet')).toContainText(coinLimit - 60 + '/' + coinLimit)
+
+  // Swallow only the final game packet. The server already recorded this
+  // victory. A single sync must recover it without re-entering settlement.
+  await tap('[data-kind=lights]')
+  await get('.wg-lights').waitFor()
+  holdResult = true
+  await solve(p)
+  assert.equal(app.store.me(id).coins, baseline + 90)
+  const before = starts,
+    count = syncs
+  holdResult = false
+  await get('.wg-final[data-result=win]').waitFor({ timeout: 7500 })
+  assert.equal(syncs, count + 1)
+  assert.equal(starts, before)
+  await back()
+  releaseResult()
+  await expect(get('.wg-wallet')).toContainText(coinLimit - 90 + '/' + coinLimit)
+  assert.equal(app.store.me(id).coins, baseline + 90)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed: Back and close, cover retry, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, disconnect and replay',
+    'Passed: Back and close, cover retry, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, ranking retry, recovered win without double payment, disconnect and replay',
   )
 } finally {
   clearTimeout(timeout)

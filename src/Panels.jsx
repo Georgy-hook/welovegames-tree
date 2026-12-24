@@ -402,8 +402,8 @@ export function About({ ctx: { t, open } }) {
       <h3>{t('Что видно другим', 'What others see')}</h3>
       <p>
         {t(
-          'Другие игроки видят ваш ник, аватар, ёлку, место в рейтинге и сообщения. На общей ёлке видно, кто повесил игрушку. Всё это может попасть в эфир. В игровом чате храним последние 50 сообщений. Чат Twitch работает по правилам Twitch.',
-          'Others can see your name, avatar, tree, rank, messages and the ornaments you hang on the shared tree. These may appear on stream. We keep the last 50 game chat messages. Twitch chat follows Twitch’s rules.',
+          'Другие игроки видят ваш ник, аватар, ёлку, сообщения, место в рейтинге и лучшие результаты в мини-играх. На общей ёлке видно, кто повесил игрушку. Всё это может попасть в эфир. В игровом чате храним последние 50 сообщений. Чат Twitch работает по правилам Twitch.',
+          'Others can see your name, avatar, tree, rank, mini-game records, messages and the ornaments you hang on the shared tree. These may appear on stream. We keep the last 50 game chat messages. Twitch chat follows Twitch’s rules.',
         )}
       </p>
       <h3>{t('Вход и сохранение', 'Signing in and saving')}</h3>

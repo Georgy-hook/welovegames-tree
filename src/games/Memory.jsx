@@ -4,6 +4,7 @@ import { Board } from './Board'
 import './memory.css'
 
 function message(g, t, spareMoves, left, pending) {
+  if (g.blocked && pending.length) return t('Следующая карта — ', 'Next card is ') + (pending[0] + 1)
   if (g.blocked) return t('Не совпали', 'No match')
   if (pending.includes(HINT)) return t('Ищем пару…', 'Finding the match…')
   if (pending.length && (g.hintReady || g.hint != null)) return t('Открываем карты…', 'Turning cards…')
@@ -21,24 +22,28 @@ function message(g, t, spareMoves, left, pending) {
 
 export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
   const suggested = useRef(null)
-  const [pending, setPending] = useState([])
-  const [input] = useState(() => createMemoryInput(setPending))
+  const [{ pending, buffering, buffered }, setInput] = useState({ pending: [], buffered: false })
+  const [input] = useState(() =>
+    createMemoryInput((pending, buffering, buffered) => setInput({ pending, buffering, buffered })),
+  )
   const canHint =
+    !g.blocked &&
     g.hintReady &&
     !pending.includes(HINT) &&
     (g.first == null ? pending.length === 1 : pending.every((i) => i === g.first))
   const hint = g.hint != null
   const spareMoves = (g.moves ?? Infinity) - g.tries - (8 - g.pairs)
-  // A match leaves all other cards in place. A miss or hint changes what
-  // a held tap would mean, so only those transitions invalidate it.
-  const phase = (g.turn - g.pairs) * 4 + 2 * Number(g.blocked) + Number(g.hintUsed)
+  // Only a press on a closed card in the grace window can span unlock.
+  // Once one finger has queued a card, invalidate other held contacts.
+  const phase = (g.turn - g.pairs) * 8 + 2 * Number(buffered) + Number(g.hintUsed)
+  const full = pending.length + Number(g.first != null) >= 4
 
   useLayoutEffect(() => {
     input.sync(g, move)
   }, [input, g, move])
   useLayoutEffect(() => {
     function hide() {
-      if (document.hidden) input.reset()
+      if (document.hidden) input.suspend()
     }
     inputRef.current = input.press
     document.addEventListener('visibilitychange', hide)
@@ -76,12 +81,13 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
       </p>
       <Board
         columns={4}
-        phase={phase}
+        phase={g.blocked ? phase + 4 : phase}
         t={t}
         pad={pad}
         className="wg-grid wg-memory"
         aria-busy={pending.length > 0}
         data-blocked={g.blocked || undefined}
+        data-buffering={buffering || undefined}
         aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
       >
         {g.cards.map((v, i) => {
@@ -90,6 +96,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
           const face = value ? faces[value - 1] : null
           const paired = v && g.cards.indexOf(v) !== g.cards.lastIndexOf(v)
           const card = t('Карточка ', 'Card ') + (i + 1)
+          const waiting = pending.includes(i)
           let className = v ? 'wg-face' : 'wg-back'
           let description = v ? card : undefined
           if (preview) {
@@ -99,14 +106,18 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
             className = 'wg-face wg-paired'
             description = t('Пара найдена', 'Matched')
           }
+          if (waiting)
+            description = g.blocked ? t('Следующая карта', 'Next card') : t('Открывается', 'Turning')
+          const disabled = !!v || (g.blocked && !buffering) || waiting || pending.includes(HINT) || full
           return (
             <button
               key={i}
               ref={preview ? suggested : undefined}
               type="button"
               className={className}
-              aria-disabled={!!v || g.blocked || pending.includes(i) || pending.includes(HINT)}
-              data-pending={pending.includes(i) || undefined}
+              aria-disabled={disabled}
+              data-phase={buffering && !v ? phase : undefined}
+              data-pending={waiting || undefined}
               aria-label={face ? face.name : card}
               aria-description={description}
               onClick={() => input.press(i)}

@@ -452,3 +452,36 @@ test('delayed wallet updates cannot bring expired earnings back into the countdo
   // Compatibility with old sockets without a server timestamp.
   assert.deepEqual(payoutDeadlines([[500, 10]], 7200, null), [[7700, 10]])
 })
+
+test('only the same socket may recover its current board or last result without another payment', (t) => {
+  const { join, tick, settlements } = setup(t)
+  const owner = join()
+  const other = join(owner.me().id)
+  const baseline = owner.me().coins
+  const win = memoryRounds(t, tick)
+  const result = win(owner)
+  const n = owner.frames.length
+  for (const request of [0, null, '1', 2, 1.1]) {
+    owner.emit('game:sync', request)
+  }
+  other.emit('game:sync', 1)
+  assert.equal(other.frames.length, 0)
+  assert.equal(owner.frames.length, n)
+  owner.emit('game:sync', 1)
+  assert.equal(owner.frames.length, n + 1)
+  assert.deepEqual(owner.state, result)
+  assert.equal(settlements.length, 1)
+  assert.equal(owner.me().coins, baseline + 30)
+  tick(1000)
+  owner.emit('game:start', 'memory', 2)
+  const playing = owner.state
+  tick(450)
+  owner.emit('game:sync', 2)
+  assert.equal(owner.state.id, playing.id)
+  assert.equal(owner.state.remaining, playing.remaining - 450)
+  const before = owner.frames.length
+  owner.emit('game:sync', 1)
+  owner.emit('game:leave', 2)
+  owner.emit('game:sync', 2)
+  assert.equal(owner.frames.length, before)
+})

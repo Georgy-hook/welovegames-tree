@@ -1,0 +1,436 @@
+/* Compact, live high scores use the same portraits and names as the tree directory. */
+.game .modal-games:has(.wg-ranks) .dialog {
+  width: min(100%, 692px);
+  height: min(100%, 774px);
+  padding-bottom: var(--y);
+}
+.wg-games:has(.wg-ranks) {
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.wg-ranks {
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-rank-filters,
+.wg-rank-game,
+.wg-rank-caption,
+.wg-rank-tools,
+.wg-rank-list th div,
+.wg-rank-tools nav,
+.wg-rank-game label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wg-rank-filters,
+.wg-rank-caption,
+.wg-rank-tools {
+  justify-content: space-between;
+}
+.wg-rank-filters .wg-modes button {
+  justify-content: center;
+  flex: 1;
+}
+.wg-rank-filters .wg-modes img {
+  object-fit: contain;
+}
+.wg-rank-game {
+  flex: 1;
+  gap: 0;
+  border-radius: 14px;
+  background: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.wg-rank-game label {
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  position: relative;
+  border-radius: 6px;
+  min-height: 44px;
+  line-height: 1.15;
+}
+.wg-rank-game label:focus-within,
+.wg-rank-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.wg-rank-game label img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.wg-rank-game select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+  font-size: 16px;
+  color-scheme: normal;
+}
+.wg-rank-game button,
+.wg-rank-tools nav button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+.wg-rank-caption {
+  text-align: left;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.2;
+  min-height: 19px;
+  padding-inline: 5px;
+}
+.wg-rank-caption span + span {
+  flex: none;
+}
+.wg-rank-caption b {
+  color: var(--ink);
+}
+.wg-rank-list {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tile) 48%, transparent);
+  border: 1px solid var(--line);
+  overflow: auto;
+  position: relative;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.wg-rank-list table {
+  width: 100%;
+  text-align: left;
+  border-spacing: 0;
+  line-height: 1.23;
+}
+.wg-rank-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--tile);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 900;
+  height: 33px;
+}
+.wg-rank-list tbody tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+.wg-rank-list :is(th, td) {
+  padding: 5px 8px;
+  font-weight: 900;
+}
+.wg-rank-list tr > :first-child {
+  width: 9%;
+  text-align: center;
+}
+.wg-rank-list tr > :last-child {
+  text-align: right;
+  padding-right: 17px;
+  white-space: nowrap;
+}
+.wg-rank-list tbody th {
+  font-weight: 800;
+}
+.wg-rank-list th .look-portrait {
+  flex: none;
+  width: 33px;
+  height: 33px;
+}
+.wg-rank-list th div {
+  gap: 12px;
+  min-height: 37px;
+}
+.wg-rank-list th small {
+  margin-left: 6px;
+  color: var(--accent);
+  font-weight: 900;
+}
+.wg-rank-list [data-mine] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.wg-rank-list [data-mine] td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.wg-rank-list tbody td:first-child {
+  font-weight: 1000;
+  color: var(--muted);
+}
+.wg-rank-list tr:is([data-place='1'], [data-place='2'], [data-place='3']) td:first-child {
+  color: var(--gold);
+  font-size: 1.13em;
+}
+.wg-rank-tools nav {
+  flex: none;
+  gap: 0;
+  background: var(--tile);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.wg-rank-tools nav button {
+  font-variant-numeric: tabular-nums;
+}
+.wg-ranks .wg-rank-mine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  text-align: left;
+  gap: 1px 9px;
+  line-height: 1.17;
+  min-height: 44px;
+  padding: 5px 12px;
+  border-radius: 12px;
+  background: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.wg-rank-mine b {
+  color: var(--accent);
+}
+.wg-rank-mine small,
+.wg-unranked {
+  color: var(--muted);
+}
+.wg-rank-tools .btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+.wg-rank-tools > :only-child {
+  margin-inline: auto;
+}
+.wg-rank-empty {
+  display: grid;
+  min-height: 100%;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 14px;
+}
+.wg-rank-empty img {
+  width: clamp(60px, 13vh, 120px);
+  height: auto;
+  max-height: 100px;
+  object-fit: contain;
+}
+.wg-rank-empty > span {
+  color: var(--muted);
+}
+.wg-rank-empty strong {
+  font-size: 19px;
+}
+@media (hover: hover) {
+  .wg-ranks :is(.wg-rank-game button, label, nav button, .wg-rank-mine):is(:enabled, label):hover {
+    color: var(--accent);
+    background-color: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+}
+@media (max-width: 620px) {
+  .wg-rank-filters .wg-modes button {
+    font-size: 14px;
+    padding-inline: 8px;
+  }
+  .wg-rank-list th div {
+    gap: 8px;
+  }
+}
+@media (max-width: 530px) {
+  .wg-rank-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .wg-rank-list {
+    font-size: 14px;
+  }
+  .wg-rank-list tr > :last-child {
+    padding-right: 10px;
+  }
+  .wg-rank-list th .look-portrait {
+    width: 29px;
+    height: 29px;
+  }
+  .wg-rank-list :is(th, td) {
+    padding: 4px 5px;
+  }
+  .wg-rank-list th div {
+    min-height: 34px;
+  }
+  .wg-rank-list thead th {
+    height: 28px;
+    font-size: 12px;
+  }
+  .wg-rank-tools {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .wg-rank-tools .wg-rank-mine {
+    padding-inline: 7px;
+  }
+  .wg-rank-tools:has(nav) .wg-rank-play {
+    padding: 0 6px;
+  }
+  .wg-rank-tools:has(nav) .wg-rank-play span {
+    display: none;
+  }
+  .wg-rank-caption {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 360px) {
+  .wg-rank-list {
+    font-size: 13px;
+  }
+  .wg-rank-list :is(th, td) {
+    padding: 3px;
+  }
+  .wg-rank-list th .look-portrait {
+    width: 25px;
+    height: 25px;
+  }
+  .wg-rank-tools nav button {
+    min-width: 40px;
+    font-size: 12px;
+  }
+  .wg-rank-tools .wg-rank-mine {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 316px) {
+  .wg-rank-tools nav button {
+    min-width: 35px;
+  }
+  .wg-rank-tools:has(nav) .wg-rank-mine small,
+  .wg-rank-list th .look-portrait {
+    display: none;
+  }
+}
+
+/* Spend scarce landscape height on scores rather than controls. */
+@media (max-height: 460px) {
+  .game .modal-games:has(.wg-ranks) {
+    --above: 7px;
+    --below: 7px;
+    --side-gap: 9px;
+  }
+  .game .modal-games:has(.wg-ranks) .dialog {
+    --x: 9px;
+    --y: 5px;
+    width: min(100%, 818px);
+  }
+  .wg-games:has(.wg-ranks),
+  .wg-ranks {
+    gap: 4px;
+  }
+  .wg-rank-caption {
+    font-size: 12px;
+  }
+  .wg-rank-empty {
+    padding: 6px;
+    gap: 3px;
+    line-height: 1.2;
+    font-size: 13px;
+  }
+  .wg-rank-empty strong {
+    font-size: 15px;
+  }
+  .wg-rank-empty img {
+    display: none;
+  }
+  .wg-rank-list {
+    font-size: 13px;
+  }
+  .wg-rank-list :is(th, td) {
+    padding: 3px 4px;
+  }
+  .wg-rank-list thead th {
+    height: 23px;
+    font-size: 12px;
+  }
+  .wg-rank-list th div {
+    min-height: 28px;
+    gap: 7px;
+  }
+  .wg-rank-list th .look-portrait {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (min-width: 420px) and (max-height: 460px) {
+  .wg-rank-filters {
+    display: flex;
+    gap: 4px;
+  }
+  .wg-rank-filters .wg-modes button {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .wg-rank-filters .wg-modes img {
+    display: none;
+  }
+  .wg-rank-game label {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .wg-rank-game label img {
+    width: 26px;
+    height: 26px;
+  }
+  .wg-rank-game button {
+    min-width: 40px;
+  }
+}
+@media (min-width: 420px) and (max-width: 505px) and (max-height: 460px) {
+  .wg-rank-game label img,
+  .wg-rank-game label svg {
+    display: none;
+  }
+  .wg-rank-game label {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-rank-list tbody tr {
+    animation: wg-place 160ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-rank-list [data-mine] {
+    animation-duration: 280ms;
+  }
+}
+@keyframes wg-place {
+  from {
+    opacity: 0.45;
+    transform: translateY(3px);
+  }
+}
+.wg-ranks nav button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.wg-ranks .wg-rank-tools[data-sync] .wg-network {
+  min-width: 0;
+  white-space: normal;
+  padding-inline: 5px;
+  justify-content: center;
+}
+.wg-ranks .wg-rank-list[aria-busy='true'] tbody {
+  opacity: 0.72;
+}
+@media (max-width: 365px) {
+  .wg-rank-tools:not(:has(.wg-rank-play)):has(nav) .wg-network {
+    padding: 2px;
+    min-width: 0;
+    white-space: normal;
+    font-size: 12px;
+  }
+}

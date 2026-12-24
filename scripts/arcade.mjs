@@ -8,7 +8,7 @@ import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { kinds, coinLimit } from '../shared/arcade.mjs'
 import { HINT } from '../shared/lights.mjs'
-import { ahead } from '../shared/snake.mjs'
+import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
 import { choose, detours, toggle } from './arcade-strategy.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
@@ -50,9 +50,12 @@ const take = async (name, delay = 0) => {
   await page.screenshot({ path: 'work/arcade/' + (desktop ? 'desktop-' : 'phone-') + name + '.png' })
 }
 
+let snakeReceived
 function inspect(payload) {
-  if (typeof payload === 'string' && payload.startsWith('42["game",'))
+  if (typeof payload === 'string' && payload.startsWith('42["game",')) {
     g = JSON.parse(payload.slice(2))[1]
+    if (g.kind === 'snake') snakeReceived = performance.now()
+  }
 }
 async function until(test, ms = 6500) {
   const end = Date.now() + ms
@@ -315,24 +318,29 @@ async function play(kind) {
         }
       }
     } else if (kind === 'snake') {
-      if (g.tick && !g.queued.length) {
-        // For a slow connection, aim where the head will be when the
-        // key reaches the game. A turn can be queued one tile in advance.
-        const early = slow && g.interval <= 280
-        // At 200 ms RTT plus input and painting time, a command for a
-        // short tick needs to target the following tile. Avoid ambiguous
-        // arrivals on the exact boundary and include an unconfirmed turn.
-        const heading = pendingTurn?.tick === g.tick ? pendingTurn.dir : g.dir
-        const cell = ahead(g.body[0], heading)
-        const future = early ? { ...g, dir: heading, body: [cell, ...g.body.slice(0, -1)] } : g
-        if (!early || (cell !== g.food && cell !== g.power?.cell)) {
-          const direction = turn(future)
-          if (direction !== future.dir) {
-            if (early) await sleep(Math.round(g.interval * 1.5 - 230))
-            // Avoid steering with an old plan after a long paint or a late frame.
-            if (packet !== g) continue
-            await press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][direction])
-            pendingTurn = early ? { tick: packet.tick + 1, dir: direction } : undefined
+      if (packet.tick) {
+        // Aim during the next glide, safely beyond the late-turn window.
+        // On the fastest medal setting that glide is already underway when
+        // the packet arrives. Use the actual packet time, even after a capture.
+        const latency = slow ? 100 : 0
+        const end = snakeReceived + packet.remaining - latency
+        const boundary = end - packet.nextRemaining - commitDelay
+        const delay = boundary + cornerGrace + 45 - performance.now()
+        if (delay > 0) await sleep(Math.ceil(delay))
+        if (g !== packet) continue
+
+        // Recreate only what the player can see, including the last key
+        // still in flight. A confirmed turn is already in packet.queued.
+        const board = { ...packet, end, latency }
+        const sent = pendingTurn?.tick > packet.tick ? [pendingTurn] : []
+        const now = performance.now()
+        const { frame, turns } = project(board, sent, now)
+        if (!turns.length) {
+          const dir = turn(frame)
+          const tick = steerAt(board, sent, now, dir)
+          if (tick != null) {
+            await press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][dir])
+            pendingTurn = { seq: Math.max(packet.ack, pendingTurn?.seq ?? 0) + 1, dir, tick }
           }
         }
         if (!took && g.power && g.count >= 2) {
@@ -404,6 +412,14 @@ async function play(kind) {
   )
   if (kind === 'lights' || kind === 'catch') await take('result-' + kind, 450)
   if (kind === 'lights') {
+    // Returning from standings restores the result, its focus and the exact payment.
+    await tap('.wg-final .wg-rank-entry')
+    const score = get('.wg-ranks[data-kind="lights"][data-mode="medal"] [data-mine]')
+    await score.waitFor({ timeout: slow ? 30000 : 8000 })
+    assert.equal(await score.getAttribute('data-place'), '1')
+    await press('Escape')
+    await expect(get('.wg-final .wg-rank-entry')).toBeFocused()
+    assert.equal(app.store.me(id).coins, baseline + earned)
     // Replaying cannot keep a stale board or pay again on cancellation.
     await interact(get('.wg-result-buttons button').first())
     await next(outcome)

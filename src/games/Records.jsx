@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import { LockKeyhole, ChevronRight, WifiOff } from 'lucide-react'
 import { kinds, medalCount } from '../../shared/arcade.mjs'
 import { cosmetics } from '../../shared/cosmetics.mjs'
@@ -38,11 +38,11 @@ export function Prize({ g, records, t, tryPrize }) {
   )
 }
 
-export default function Records({ t, records = {}, leave, tryPrize, online }) {
+export default function Records({ t, records = {}, leave, tryPrize, online, openRanks }) {
   const count = medalCount(records)
   const last = count === kinds.length - 1 && kinds.find((kind) => !records[kind]?.medal)
   const ref = useRef(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current.closest('.dialog')
     dialog.querySelector('.wg-back-button')?.focus({ preventScroll: true })
   }, [])
@@ -73,10 +73,16 @@ export default function Records({ t, records = {}, leave, tryPrize, online }) {
             {kinds.map((kind) => (
               <tr key={kind} data-record={kind}>
                 <th scope="row">
-                  <span>
+                  <button
+                    type="button"
+                    className="wg-record-link"
+                    aria-label={t('Лидеры', 'Rankings') + ' · ' + title(kind, t)}
+                    onClick={() => openRanks(kind)}
+                  >
                     <Preview kind={kind} />
                     {title(kind, t)}
-                  </span>
+                    <ChevronRight size={14} aria-hidden />
+                  </button>
                 </th>
                 {['normal', 'medal'].map((mode) => {
                   const value = records[kind]?.[mode]
