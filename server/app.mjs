@@ -403,11 +403,11 @@ export function createGameServer({
     }
   }
   const precompressed =
-    /^\/(index\.html|assets\/[\w.-]+\.(?:js|css)|(?:parade|tree)\/[\w.-]+\.glb|music\/gramophone(?:\.meshopt)?\.glb)?$/
+    /^\/((?:index|broadcast)\.html|assets\/[\w.-]+\.(?:js|css)|(?:parade|tree)\/[\w.-]+\.glb|music\/gramophone(?:\.meshopt)?\.glb)?$/
   app.get(precompressed, (req, res, next) => {
     res.vary('Accept-Encoding')
     const name = req.params[0] || 'index.html'
-    const html = name === 'index.html'
+    const html = name === 'index.html' || name === 'broadcast.html'
     const model = name.endsWith('.glb')
     const type = html
       ? 'text/html; charset=utf-8'

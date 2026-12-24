@@ -5,6 +5,7 @@ import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { previousAssets } from './scripts/previous-assets.mjs'
 import { precompress } from './scripts/precompress.mjs'
+import { broadcastPage } from './scripts/broadcast.mjs'
 import { buildWebpTags } from './server/webp-tags.mjs'
 
 export default defineConfig(({ mode }) => {
@@ -14,6 +15,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      broadcastPage(),
       {
         name: 'paint-loading-panel-first',
         apply: 'build',
@@ -116,7 +118,7 @@ export default defineConfig(({ mode }) => {
           }
           files.push(join('music', 'gramophone.glb'))
           files.push(join('music', 'gramophone.meshopt.glb'))
-          files.push('index.html')
+          files.push('index.html', 'broadcast.html')
           await Promise.all([precompress(dir, files, cacheDir), buildWebpTags(dir)])
         },
       },

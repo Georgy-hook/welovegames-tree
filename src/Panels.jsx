@@ -375,7 +375,7 @@ export function Menu({ ctx }) {
     </div>
   )
 }
-export function About({ ctx: { t, open } }) {
+export function About({ ctx: { t, open, lang } }) {
   return (
     <div className="stack reading">
       <button className="textbtn" onClick={() => open('menu')}>
@@ -392,6 +392,27 @@ export function About({ ctx: { t, open } }) {
           'Built for the WELOVEGAMES contest with AI-assisted code, illustrations and writing. Coins and items have no cash value.',
         )}
       </p>
+      <a
+        className="broadcast-card"
+        href={`/broadcast.html?lang=${lang}#layers`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-description={t('Откроется в новой вкладке', 'Opens in a new tab')}
+      >
+        <img
+          src="/arcade/weloveyolki-small.webp"
+          width="300"
+          height="158"
+          loading="lazy"
+          decoding="async"
+          alt=""
+        />
+        <span>
+          <strong>{t('Заставка для эфира', 'Stream intro')}</strong>
+          <small>{t('Настроить слои', 'Customize layers')}</small>
+        </span>
+        <ExternalLink size={16} aria-hidden="true" />
+      </a>
       <h3>{t('Правила', 'Rules')}</h3>
       <p>
         {t(

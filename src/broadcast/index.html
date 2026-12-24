@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <meta name="robots" content="noindex" />
+    <title>WELOVEYOLKI · WELOVEGAMES</title>
+    <link rel="stylesheet" href="./broadcast.css" />
+  </head>
+  <body>
+    <main>
+      <button
+        type="button"
+        aria-label="WELOVEYOLKI для WELOVEGAMES. Анимация заставки"
+        data-label="WELOVEYOLKI for WELOVEGAMES. Banner animation"
+        aria-pressed="false"
+        aria-keyshortcuts="Space Enter R L"
+        aria-controls="layers"
+      >
+        <img src="./images/village.webp" alt="" />
+        <img src="./images/twilight.webp" alt="" />
+        <img
+          src="./images/tree.webp"
+          data-alt="WELOVEGAMES community tree decorated with chat emotes"
+          alt="Общая ёлка чата WELOVEGAMES, на ветках висят праздничные смайлики"
+        />
+        <span class="arrival">
+          <img src="./images/contact.png" style="--x: 546; --y: 1125; --w: 562" alt="" />
+          <img src="./images/runner-shadow.png" style="--x: 572; --y: 1146; --w: 433" alt="" />
+          <span class="seat">
+            <img src="./images/sleigh.webp" style="--x: 552; --y: 838; --w: 590" alt="" />
+            <img class="deer" src="./images/reindeer.webp" style="--x: 834; --y: 806; --w: 181" alt="" />
+            <img
+              class="duck"
+              src="./images/duck.webp"
+              style="--x: 671; --y: 802; --w: 198"
+              data-alt="A duck and a reindeer in a red sleigh"
+              alt="Утка и олень в красных санях"
+            />
+            <img src="./images/front.webp" style="--x: 552; --y: 997; --w: 590" alt="" />
+          </span>
+          <span class="soft">
+            <img
+              class="spindrift"
+              src="./images/powder.webp"
+              style="--x: 304; --y: 1013; --w: 728"
+              alt=""
+            />
+          </span>
+        </span>
+        <img class="snow" src="./images/snow-near.png" style="--w: 1850" alt="" />
+        <img class="far" src="./images/snow-far.png" style="--x: 1834; --y: 295; --w: 566" alt="" />
+        <img class="edge" src="./images/twitch.png" style="--w: 110" alt="" />
+        <img
+          class="title"
+          src="./images/title.png"
+          style="--x: 223; --y: 314; --w: 1120"
+          alt="WELOVEYOLKI"
+        />
+        <img
+          class="channel"
+          src="./images/channel.png"
+          style="--x: 224; --y: 488; --w: 668"
+          alt="WELOVEGAMES"
+        />
+        <img class="mark" src="./images/logo.png" style="--x: 1890; --y: 77; --w: 150" alt="" />
+      </button>
+    </main>
+    <aside hidden id="layers" aria-label="Слои заставки" data-label="Banner layers">
+      <header>
+        <h1 data-en="Layers">Слои</h1>
+        <span id="quantity" aria-live="polite"></span
+        ><button
+          id="close"
+          type="button"
+          aria-label="Закрыть панель слоёв"
+          aria-keyshortcuts="Escape"
+          title="Закрыть · Esc"
+          data-label="Close layer panel"
+        >
+          ×
+        </button>
+      </header>
+      <section>
+        <div id="presets" role="group" aria-label="Быстрый выбор" data-label="Layer presets">
+          <button type="button" data-preset="all" data-en="Full scene">Вся сцена</button>
+          <button type="button" data-preset="clean" data-en="No titles">Без надписей</button>
+          <button type="button" data-preset="tree" data-en="Tree only">Только ёлка</button>
+          <button type="button" data-preset="sled" data-en="Sleigh only">Только сани</button>
+        </div>
+        <label class="motion"
+          ><span data-en="Animation">Анимация</span>
+          <select id="mode">
+            <option value="full" data-en="Sleigh entrance and snow">Въезд саней и снег</option>
+            <option value="ambient" data-en="Skip the entrance">Без въезда</option>
+            <option value="still" data-en="Still image">Стоп-кадр</option>
+          </select>
+        </label>
+      </section>
+      <div
+        id="bank"
+        role="group"
+        aria-label="От верхнего слоя к нижнему"
+        data-label="From top to bottom"
+      ></div>
+      <footer>
+        <button id="save" type="button">Скачать HTML для OBS</button>
+        <div id="share" hidden>
+          <button type="button" id="copy" data-en="Copy browser source URL">
+            Скопировать ссылку для OBS
+          </button>
+          <small id="status" role="status"></small>
+          <input
+            type="text"
+            id="address"
+            readonly
+            hidden
+            data-label="Browser source URL"
+            aria-label="Ссылка на заставку для OBS"
+          />
+        </div>
+        <small
+          data-en="Choose this local file in an OBS Browser source at 1920 × 1080. Hide the village and twilight for a transparent background."
+          >В источнике «Браузер» выберите локальный файл и задайте 1920&nbsp;×&nbsp;1080. Для прозрачного
+          фона скройте поляну и сумерки.</small
+        >
+        <small data-en="L or a long press opens layers. Space pauses the animation. R replays it."
+          >L или долгое нажатие открывает слои. Пробел ставит на паузу, R повторяет въезд.</small
+        >
+      </footer>
+    </aside>
+    <script src="./broadcast.js"></script>
+  </body>
+</html>

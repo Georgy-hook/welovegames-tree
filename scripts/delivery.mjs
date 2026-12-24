@@ -2,13 +2,47 @@
 import { once } from 'node:events'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
 import { createGameServer } from '../server/app.mjs'
+import { buildBroadcast } from './broadcast.mjs'
 
 const app = createGameServer({ dbPath: ':memory:', twitch: () => false })
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
 try {
   const origin = 'http://127.0.0.1:' + app.server.address().port
+  // Preview crawlers do not run the app. Follow the actual image metadata
+  // through the production handler without opening the public website.
+  const page = await (await fetch(origin + '/')).text()
+  const meta = new Map(
+    [...page.matchAll(/<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]+)"/g)].map(
+      ([, key, value]) => [key, value],
+    ),
+  )
+  const card = new URL(meta.get('og:image'))
+  assert.equal(card.origin, new URL(meta.get('og:url')).origin)
+  assert.equal(card.protocol, 'https:')
+  assert.equal(meta.get('twitter:image'), card.href)
+  assert.equal(meta.get('twitter:card'), 'summary_large_image')
+  for (const key of ['title', 'image:alt']) {
+    assert.match(meta.get('og:' + key), /WELOVEYOLKI.*WELOVEGAMES/)
+    assert.equal(meta.get('twitter:' + key), meta.get('og:' + key))
+  }
+  const image = await fetch(origin + card.pathname + card.search)
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('content-type'), 'image/jpeg')
+  assert.equal(meta.get('og:image:type'), image.headers.get('content-type'))
+  const data = Buffer.from(await image.arrayBuffer())
+  assert.ok(data.equals(await readFile('public' + card.pathname)))
+  // A truncated JPEG may still have readable headers.
+  const preview = sharp(data, { failOn: 'warning' })
+  const info = await preview.metadata()
+  assert.equal(info.format, 'jpeg')
+  assert.deepEqual([info.width, info.height], [1200, 630])
+  await preview.raw().toBuffer()
+  assert.equal(String(info.width), meta.get('og:image:width'))
+  assert.equal(String(info.height), meta.get('og:image:height'))
+  console.log('Verified WELOVEYOLKI link preview', info.width, info.height, data.length)
   const files = (await readdir('dist/assets')).filter((name) => /\.(js|css)$/.test(name))
   assert.ok(files.some((name) => name.endsWith('.js')) && files.some((name) => name.endsWith('.css')))
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
@@ -47,10 +81,19 @@ try {
     ),
     'tree/presents.glb',
   ]
-  const paths = ['', 'index.html', ...files.map((name) => 'assets/' + name), ...modelPaths]
+  const previewURL = await fetch(origin + '/broadcast.html?lang=en')
+  assert.equal(previewURL.status, 200)
+  assert.equal(await previewURL.text(), await buildBroadcast())
+  const paths = [
+    '',
+    'index.html',
+    'broadcast.html',
+    ...files.map((name) => 'assets/' + name),
+    ...modelPaths,
+  ]
   for (const name of paths) {
     const model = name.endsWith('.glb')
-    const html = !name || name === 'index.html'
+    const html = !name || name.endsWith('.html')
     const raw = await readFile('dist/' + (name || 'index.html'))
     const get = (accept, headers = {}) =>
       fetch(origin + '/' + name, { headers: { 'accept-encoding': accept, ...headers } })

@@ -281,11 +281,47 @@
 .game .modal-about .reading {
   gap: 10px;
 }
-.game .modal-about .reading p + h3 {
+.game .modal-about .reading :is(p, .broadcast-card) + h3 {
   margin-top: 7px;
 }
 .game .modal-about .reading h3 {
   color: var(--accent);
+}
+.modal-about .broadcast-card {
+  display: grid;
+  grid-template-columns: min(32%, 120px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(6px, 2vw, 12px);
+  min-height: 48px;
+  padding: 7px 10px 7px 7px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--tile);
+  color: var(--ink);
+  font-size: clamp(14px, 3.8vw, 16px);
+  line-height: 1.2;
+}
+.modal-about .broadcast-card img {
+  width: 100%;
+  height: auto;
+  border-radius: 9px;
+}
+.modal-about .broadcast-card small {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.modal-about .broadcast-card :is(small, svg) {
+  color: var(--accent);
+}
+.modal-about .broadcast-card:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  filter: none;
+}
+@media (max-width: 339px) {
+  .modal-about .broadcast-card {
+    grid-template-columns: 29% minmax(0, 1fr) auto;
+    padding: 6px;
+  }
 }
 @media (min-height: 760px) and (max-height: 844px) {
   .game .modal-menu .dialog {

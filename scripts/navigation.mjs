@@ -48,6 +48,39 @@ async function ready(page) {
   await expect(page.locator('.avatar')).toBeVisible()
   await expect(page.locator('.offline')).toHaveCount(0)
 }
+const broadcastPreview = '/arcade/weloveyolki-small.webp'
+async function checkBroadcast(page, lang) {
+  const card = page.locator('.modal-about .broadcast-card')
+  await expect(card).toHaveAccessibleName(
+    lang === 'ru' ? 'Заставка для эфира Настроить слои' : 'Stream intro Customize layers',
+  )
+  await expect(card).toHaveAttribute('href', `/broadcast.html?lang=${lang}#layers`)
+  await expect(card).toHaveAttribute('target', '_blank')
+  await expect(card).toHaveAttribute('rel', /\bnoopener\b/)
+  const preview = card.locator('img')
+  await expect(preview).toHaveAttribute('src', broadcastPreview)
+  await card.scrollIntoViewIfNeeded()
+  await expect.poll(() => preview.evaluate((img) => img.naturalWidth)).toBe(300)
+  await card.focus()
+  await expect(card).toBeFocused()
+  await expect(card).toBeInViewport({ ratio: 0.99 })
+  expect(
+    await card.evaluate((link) => {
+      const dialog = link.closest('.dialog')
+      const rect = link.getBoundingClientRect()
+      return (
+        dialog.scrollWidth <= dialog.clientWidth + 1 &&
+        rect.height >= 44 &&
+        rect.height <= 100 &&
+        link.scrollWidth <= link.clientWidth + 1 &&
+        [...link.children].every((child) => {
+          const box = child.getBoundingClientRect()
+          return box.width > 0 && box.left >= rect.left && box.right <= rect.right
+        })
+      )
+    }),
+  ).toBe(true)
+}
 try {
   // Hold back the game bundle. The entry screen must be readable before
   // React starts, and a completed login must outlive the 12s header timeout.
@@ -343,11 +376,23 @@ try {
   })
   const find = (s) => page.locator(s)
   const tap = (s) => find(s).first().tap()
+  const introRequests = []
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if ([broadcastPreview, '/arcade/weloveyolki.jpg', '/broadcast.html'].includes(path))
+      introRequests.push(path)
+  })
   await page.goto(origin + '/?tree=bad-name&tag=winter')
   await ready(page)
   await expect(find('.toast')).toContainText('повреждена')
   await expect(page).toHaveURL(origin + '/?tag=winter')
   await tap('.square')
+  expect(introRequests).toEqual([])
+  await page.getByRole('button', { name: 'Правила и приватность', exact: true }).tap()
+  await page.setViewportSize({ width: 280, height: 480 })
+  await checkBroadcast(page, 'ru')
+  await page.setViewportSize({ width: 320, height: 480 })
+  await tap('.modal-about .textbtn')
   await tap('button[lang=en]')
   await tap('.menu-preferences .switch:first-child button:last-child')
   await expect(find('main')).toHaveClass(/day/)
@@ -360,6 +405,9 @@ try {
   )
   await page.getByRole('button', { name: 'Rules and privacy', exact: true }).tap()
   await expect(find('.modal-about')).toBeVisible()
+  await checkBroadcast(page, 'en')
+  expect(introRequests).toContain(broadcastPreview)
+  expect(introRequests.every((path) => path === broadcastPreview)).toBe(true)
   await page.goBack({ waitUntil: 'commit' })
   await expect(find('.shade')).toHaveCount(0)
   await expect(page).toHaveURL(origin + '/?tag=winter')
