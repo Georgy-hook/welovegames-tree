@@ -453,6 +453,7 @@ export default function App() {
       t('Мини-игры', 'Mini-games'),
       <PlayerDirectory.Provider value={data.players}>
         <Games
+          soundtrackHost={music.arcade}
           records={me.arcade}
           clockOffset={data.clockOffset}
           tryPrize={tryPrize}

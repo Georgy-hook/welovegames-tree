@@ -21,7 +21,7 @@
     "smoke": "npm run build && node scripts/smoke.mjs && node scripts/collection.mjs",
     "smoke:capture": "npm run build && node scripts/smoke.mjs --capture && node scripts/collection.mjs --capture",
     "format": "prettier --write src server scripts tests index.html vite.config.js",
-    "test:arcade": "npm run build && node scripts/responsive.mjs && node scripts/arcade-recovery.mjs && node scripts/arcade-input.mjs && node scripts/arcade-ranks.mjs && node scripts/arcade.mjs",
+    "test:arcade": "npm run build && node scripts/responsive.mjs && node scripts/arcade-recovery.mjs && node scripts/arcade-input.mjs && node scripts/arcade-ranks.mjs && node scripts/arcade-music.mjs && node scripts/arcade.mjs",
     "test:arcade:layout": "npm run build && node scripts/arcade-layout.mjs",
     "test:arcade:slow": "npm run build && node scripts/arcade.mjs --slow",
     "bench:balance": "node scripts/arcade-balance.mjs",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { shuffleQueue } from './shuffle.js'
 import { tracks } from './tracks.js'
 
@@ -8,10 +8,13 @@ const silent = { on: false, loading: false, error: false, track: null }
 // A new source or a pause invalidates any older outstanding play() promise.
 export function useMusic(t) {
   const [state, setState] = useState(silent)
+  const [gameTitle, setGameTitle] = useState(null)
   const controls = useRef(null)
+  const arcade = useCallback((name) => controls.current?.arcade(name), [])
   const audioRef = useRef(null)
   const current = state.error ? null : state.track
-  const title = current && (t ? t(current.ru, current.en) : current.ru + ' / ' + current.en)
+  const title =
+    gameTitle || (current && (t ? t(current.ru, current.en) : current.ru + ' / ' + current.en))
   useEffect(() => {
     if (!title || !navigator.mediaSession || typeof MediaMetadata === 'undefined') return
     const metadata = new MediaMetadata({ title, artist: 'WELOVEYOLKI', album: 'WELOVEGAMES' })
@@ -27,6 +30,7 @@ export function useMusic(t) {
     let audio,
       track = null,
       requested = false,
+      suspended = false,
       attempt = 0,
       timer
     let mediaSession
@@ -42,7 +46,7 @@ export function useMusic(t) {
       setState({ ...silent, track, error })
     }
     function skipFailed() {
-      if (!requested) return
+      if (!requested || suspended) return
       failed.add(track)
       if (failed.size === tracks.length) {
         stop(true)
@@ -51,19 +55,19 @@ export function useMusic(t) {
       play(true)
     }
     function waiting() {
-      if (!requested || document.hidden) return
+      if (!requested || suspended || document.hidden) return
       clearTimeout(timer)
       timer = setTimeout(skipFailed, 15000)
     }
     function playing() {
       if (audio.paused) return
-      if (document.hidden) return audio.pause()
+      if (document.hidden || suspended) return audio.pause()
       clearTimeout(timer)
       requested = true
       setState({ on: true, loading: false, error: false, track })
     }
     function next() {
-      if (requested) play(true)
+      if (requested && !suspended) play(true)
     }
     function connect() {
       audio = new Audio()
@@ -71,9 +75,13 @@ export function useMusic(t) {
       audio.onerror = () => {
         if (audio.error) skipFailed()
       }
+      audio.onplay = () => {
+        if (suspended || document.hidden) audio.pause()
+      }
       audio.onpause = () => {
         // At natural completion the browser queues pause before ended.
-        if (requested && !document.hidden && audio.paused && !audio.error && !audio.ended) stop()
+        if (requested && !suspended && !document.hidden && audio.paused && !audio.error && !audio.ended)
+          stop()
       }
       audio.onended = () => {
         if (audio.ended) next()
@@ -100,7 +108,7 @@ export function useMusic(t) {
       if (advance || !track) track = take(failed)
       if (!track) return stop(true)
       setState({ on: true, loading: true, error: false, track })
-      if (document.hidden) return
+      if (document.hidden || suspended) return
       try {
         if (!audio) connect()
         const src = '/music/' + track.id + '.mp3'
@@ -116,7 +124,7 @@ export function useMusic(t) {
     }
 
     function visibility() {
-      if (!requested) return
+      if (!requested || suspended) return
       if (document.hidden) {
         invalidate()
         audio?.pause()
@@ -140,6 +148,17 @@ export function useMusic(t) {
       play()
     }
     controls.current = {
+      // Retain the listener's intent, element and playhead. Releasing an
+      // arcade track must never turn on a gramophone that was already off.
+      arcade(name) {
+        setGameTitle(name)
+        if (!!name === suspended) return
+        suspended = !!name
+        if (suspended) {
+          invalidate()
+          audio?.pause()
+        } else if (requested && !document.hidden) play()
+      },
       toggle,
       select,
       next() {
@@ -158,7 +177,7 @@ export function useMusic(t) {
       window.removeEventListener('pagehide', leave)
       mediaSession?.setActionHandler('nexttrack', null)
       if (!audio) return
-      audio.onerror = audio.onpause = audio.onplaying = audio.onended = null
+      audio.onerror = audio.onpause = audio.onplay = audio.onplaying = audio.onended = null
       audio.onwaiting = audio.ontimeupdate = null
       audio.pause()
       audio.removeAttribute('src')
@@ -168,6 +187,9 @@ export function useMusic(t) {
 
   return {
     ...state,
+    on: state.on && !gameTitle,
+    loading: state.loading && !gameTitle,
+    arcade,
     audioRef,
     toggle: () => controls.current?.toggle(),
     next: () => controls.current?.next(),

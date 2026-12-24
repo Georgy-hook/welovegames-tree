@@ -38,6 +38,10 @@ for (const name of [
   await exportImage(name, 42, 'src/games/previews/rule-' + name, 84)
 }
 await copyFile('public/hud/coin.webp', 'src/games/previews/rule-coin.webp')
+await sharp('public/music/art/note.webp')
+  .resize({ width: 52, kernel: 'nearest', withoutEnlargement: true })
+  .webp({ quality: 88, alphaQuality: 100, effort: 6 })
+  .toFile('src/games/previews/music-note.webp')
 
 await mkdir('public/arcade', { recursive: true })
 for (const [name, side] of Object.entries(exportsByName)) {

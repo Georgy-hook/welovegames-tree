@@ -8,6 +8,7 @@ import { prepareRound } from './faces'
 import { roundImages } from './roundImages'
 import { title, firstMove } from './arcadeCopy'
 import { createArcadeSounds } from './arcadeSounds'
+import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
 import { BackButton, Clock, Connection, Goal, Guide, Lobby, SoundButton, Preview } from './Arcade'
 import { PadSwitch } from './PadSwitch'
 import { MenuGallery } from './MenuArt'
@@ -45,6 +46,7 @@ const soundPref = 'arcade-sounds'
 
 export default function Games({
   socket,
+  soundtrackHost,
   records,
   clockOffset = 0,
   tryPrize,
@@ -62,6 +64,7 @@ export default function Games({
   const [g, update] = useState(null)
   const [medal, changeMode] = useState(false)
   const [audio] = useState(createArcadeSounds)
+  const music = useArcadeMusic(soundtrackHost)
   const [localBlobs] = useState(() => new Map())
   useEffect(() => () => localBlobs.clear(), [localBlobs])
   const [sound, setSound] = useState(() => prefs.getItem(soundPref) === 'on')
@@ -93,6 +96,7 @@ export default function Games({
     const run = active.current
     active.current = null
     audio.stop()
+    music.leave()
     if (!run) return
     clearTimeout(run.watchdog)
     clearTimeout(run.cue)
@@ -224,6 +228,7 @@ export default function Games({
       } else audio.update(prev, snapshot)
       run.checking = false
       if (state.result) {
+        if (state.result === 'busy' || state.result === 'failed') music.leave()
         active.current = null
         run.images.release()
       } else {
@@ -259,7 +264,7 @@ export default function Games({
       socket.off('game', receive).off('disconnect', offline)
       stop(socket)
     }
-  }, [socket, audio])
+  }, [socket, audio, music])
 
   function leave() {
     if (g?.ranks) {
@@ -293,6 +298,7 @@ export default function Games({
 
   function openRanks(kind) {
     if (active.current) return
+    music.leave()
     if (!g) lastKind.current = kind
     update({
       ranks: {
@@ -326,6 +332,7 @@ export default function Games({
     }
     active.current = run
     if (sound) audio.prepare()
+    music.enter(kind, title(kind, t))
     update({ kind, medal: mode, starting: true })
     // A module import cannot be aborted, even after its art has loaded.
     // Time out the whole preparation and ignore a late module on another board.
@@ -465,7 +472,7 @@ export default function Games({
       g?.records ||
       g?.ranks ||
       panel.current?.closest('[inert]') ||
-      !['KeyG', 'KeyM', 'KeyH'].includes(e.code) ||
+      !['KeyG', 'KeyM', 'KeyH', 'KeyN'].includes(e.code) ||
       e.target?.isContentEditable ||
       e.target?.closest?.('input,textarea,select,[role="textbox"]') ||
       e.repeat ||
@@ -486,6 +493,7 @@ export default function Games({
     }
     e.preventDefault()
     if (e.code === 'KeyG') togglePad()
+    else if (e.code === 'KeyN') music.toggle()
     else toggleSound()
   })
   useEffect(() => {
@@ -557,6 +565,7 @@ export default function Games({
             e.preventDefault()
         }}
       >
+        {!g && <ArcadeMusicButton music={music} t={t} />}
         {!g ? (
           <Lobby
             {...common}
@@ -583,6 +592,7 @@ export default function Games({
               <BackButton {...{ t, playing, leave }} />
               <strong>{title(g.kind, t)}</strong>
               {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} />}
+              <ArcadeMusicButton music={music} t={t} />
               <SoundButton {...{ t, sound, toggleSound }} />
               <PadSwitch {...{ pad, togglePad, t }} compact />
             </div>
