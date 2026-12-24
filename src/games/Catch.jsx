@@ -18,6 +18,13 @@ import './catch.css'
 const lanes = [0, 1, 2, 3, 4]
 const left = (lane) => 10 + lane * 20 + '%'
 
+function coinHint(caught, t) {
+  if (!caught) return t('Монета за первый подарок', 'A coin for your first gift')
+  return caught % 2
+    ? t('Ещё 2 подарка до монеты', '2 more gifts for a coin')
+    : t('Ещё 1 подарок до монеты', '1 more gift for a coin')
+}
+
 function Countdown({ start, t }) {
   const [seconds, setSeconds] = useState(3)
   useEffect(() => {
@@ -428,8 +435,8 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         {target && <span className="catch-a11y">{target}. </span>}
         {shield > 0 ? (
           <>
-            <img src={g.pictures['shield']} alt={labels.shield} /> {t('Ловим рядом', 'Wider catch')} ·{' '}
-            {shield}
+            <img src={g.pictures['shield']} alt={labels.shield} /> {t('Ловим рядом', 'Wider catch')}
+            &nbsp;·&nbsp;{shield}
           </>
         ) : cue?.kind === 'shield' ? (
           t('Щит на 3 волны', 'Shield for 3 waves')
@@ -447,7 +454,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
           t('Поймайте бонус +1', 'Catch the +1 bonus')
         ) : g.streak >= 4 && g.streak % 4 < 2 && needed > 4 ? (
           <span className="catch-chain" data-streak={Math.floor(g.streak / 4)}>
-            {t('Серия', 'Streak')} ×{g.streak - (g.streak % 4)} · {streakName(g.streak)}
+            {t('Серия', 'Streak')}&nbsp;×{g.streak - (g.streak % 4)}&nbsp;· {streakName(g.streak)}
           </span>
         ) : needed <= 0 || needed > g.giftsLeft ? (
           t('До финиша · ', 'Gifts left · ') + g.giftsLeft
@@ -456,7 +463,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         ) : !g.wave && g.latency >= 80 ? (
           t('Касание → меняйте полосу', 'Switch lanes on contact')
         ) : g.wave < 4 ? (
-          t('Монета за 1-й, 3-й, 5-й…', 'A coin for #1, #3, #5…')
+          coinHint(g.caught, t)
         ) : (
           t('4 подряд → +1', '4 in a row → +1')
         )}
@@ -485,7 +492,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
       )}
       <small>
         {t(
-          'Нажимайте на полосу или ведите пальцем. На клавиатуре используйте ←\u00a0→ или A/D.',
+          'Коснитесь полосы или ведите пальцем. Клавиши ←\u00a0→ или A/D.',
           'Tap a lane, drag or use ← → or A/D.',
         )}
       </small>

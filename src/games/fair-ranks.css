@@ -20,6 +20,8 @@
 }
 /* The last visible scores can sit directly over the roofs in the illustration. */
 .wg-games .wg-rank-list tbody td,
+.wg-games .wg-rank-list tbody th,
+.wg-games .wg-records thead th,
 .wg-games .wg-records tbody :is(.wg-record-link, [data-won]),
 .wg-games .wg-records .wg-prize span {
   text-shadow:
@@ -36,12 +38,14 @@
 .wg-games .wg-records thead th:first-child {
   text-indent: 8px;
 }
+@media (min-width: 480px) and (min-height: 451px) {
+  .wg-games .wg-records thead th:first-child {
+    text-indent: 52px;
+  }
+}
 @media (min-width: 600px) and (min-height: 680px) {
   .wg-games .wg-records thead th {
     padding-top: 25px;
-  }
-  .wg-games .wg-records thead th:first-child {
-    text-indent: 52px;
   }
   .wg-games .wg-ranks .wg-rank-filters {
     margin-inline: 10px;
@@ -128,28 +132,52 @@
 .wg-rank-tools nav button {
   text-shadow: inherit;
 }
-.wg-ranks .wg-rank-game button:first-child svg {
-  margin-left: min(4vw, 22px);
+.wg-ranks .wg-rank-game button {
+  width: 20%;
+  justify-items: end;
 }
-.wg-ranks .wg-rank-game button:last-child svg {
-  margin-right: min(4vw, 22px);
+.wg-ranks .wg-rank-game button:last-child {
+  justify-items: start;
 }
 .wg-ranks .wg-rank-game label {
-  font-size: clamp(13px, 3.8vw, 16px);
+  font-size: clamp(12px, 5cqw, 16px);
+  gap: clamp(3px, 1.4cqw, 6px);
   text-align: center;
-}
-@media (min-height: 500px) and (max-width: 530px) {
-  .wg-games .wg-ranks .wg-rank-mine:has(small) {
-    padding-block: 9px;
-    row-gap: 0;
-  }
 }
 .wg-rank-game label strong {
   font-size: inherit;
 }
-.wg-rank-game label img {
-  width: 32px;
-  height: 32px;
+.wg-ranks .wg-rank-game label img {
+  width: 24px;
+  height: 24px;
+}
+@container rank-game (max-width: 287px) {
+  .wg-ranks .wg-rank-game label img {
+    display: none;
+  }
+}
+@container rank-game (max-width: 220px) {
+  .wg-ranks .wg-rank-game label svg {
+    display: none;
+  }
+}
+.wg-ranks .wg-rank-filters .wg-modes {
+  container: rank-modes / inline-size;
+}
+.wg-ranks .wg-rank-filters .wg-modes button {
+  font-size: clamp(11.5px, 5.3cqw, 15px);
+  line-height: 1.12;
+  padding-inline: 3px;
+  gap: 4px;
+}
+.wg-ranks .wg-rank-filters .wg-medal img {
+  width: 16px;
+  height: 22px;
+}
+@container rank-modes (max-width: 295px) {
+  .wg-ranks .wg-rank-filters .wg-medal img {
+    display: none;
+  }
 }
 .wg-ranks .wg-rank-caption {
   padding-inline: 8px;
@@ -167,7 +195,26 @@
 .wg-games .wg-ranks .wg-rank-mine {
   justify-content: center;
   text-align: center;
-  padding-inline: clamp(8px, 3.8vw, 23px);
+}
+.wg-ranks .wg-rank-tools .wg-rank-play {
+  flex: none;
+  padding-inline: 22px;
+}
+.wg-ranks .wg-rank-tools nav button:first-child svg {
+  margin-left: 9px;
+}
+.wg-ranks .wg-rank-tools nav button:last-child svg {
+  margin-right: 9px;
+}
+@media (max-width: 530px) {
+  .game .modal-games .wg-ranks .wg-rank-tools:has(nav) .btn.wg-rank-play {
+    --plate: var(--fair-orb-gold);
+    --fast-plate: none;
+    padding-inline: 0;
+  }
+  .wg-ranks .wg-rank-tools:not(:has(nav)) .wg-rank-play {
+    padding-inline: 17px;
+  }
 }
 .wg-games .wg-ranks .wg-rank-mine small {
   color: #d5f3ff;
@@ -209,8 +256,9 @@
   display: grid;
   place-items: center;
   width: min(100%, 148px);
-  min-height: 31px;
+  min-height: 34px;
   line-height: 1.1;
+  white-space: nowrap;
 }
 .wg-records .wg-prize:enabled span::before {
   content: '';
@@ -248,39 +296,15 @@
 }
 @media (min-width: 531px) {
   .wg-ranks .wg-rank-filters .wg-modes {
-    width: 44%;
+    width: 46%;
   }
 }
-@media (max-width: 360px), (min-width: 531px) and (max-width: 646px) {
-  .wg-rank-filters .wg-modes .wg-medal img {
-    display: none;
-  }
-}
-@media (min-width: 420px) and (max-height: 460px) {
+@media (min-width: 390px) and (max-height: 460px) {
   .wg-ranks .wg-rank-filters .wg-modes {
-    width: 43%;
-  }
-  .wg-ranks .wg-rank-game label {
-    font-size: 12px;
-  }
-  .wg-ranks .wg-rank-game label img {
-    width: 23px;
-    height: 23px;
-  }
-}
-@media (max-width: 360px) {
-  .wg-ranks .wg-rank-game label {
-    gap: 3px;
-  }
-  .wg-ranks .wg-rank-game label img {
-    width: 24px;
-    height: 24px;
+    width: max(180px, 43%);
   }
 }
 @media (max-width: 340px), (min-width: 415px) and (max-width: 480px) and (max-height: 450px) {
-  .wg-ranks .wg-rank-game label img {
-    display: none;
-  }
   .wg-games .wg-records .wg-record-link {
     padding-left: 0;
   }
@@ -300,8 +324,8 @@
     gap: 1px;
   }
   .wg-games .wg-records .wg-milestones .wg-prize b {
-    min-height: 25px;
-    width: min(100%, 118px);
+    min-height: 29px;
+    width: min(100%, 130px);
   }
 }
 @media (hover: hover) {
@@ -309,7 +333,8 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .wg-games .wg-ranks .wg-rank-game label:hover,
-  .wg-games .wg-ranks .wg-rank-tools .wg-rank-mine:hover {
+  .wg-games .wg-ranks .wg-rank-tools .wg-rank-mine:hover,
+  .wg-games .wg-ranks :is(.wg-rank-game, .wg-rank-tools nav) button:enabled:hover {
     color: #fff1b1;
     background-color: transparent;
   }

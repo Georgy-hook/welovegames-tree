@@ -14,6 +14,12 @@ const edges = process.argv.includes('--edges')
 const sizes = edges
   ? [
       [280, 653],
+      [415, 278],
+      [420, 396],
+      [531, 654],
+      [860, 700],
+      [896, 720],
+      [980, 740],
       [291, 490],
       [320, 460],
       [320, 436],
@@ -100,6 +106,7 @@ const sizes = edges
       [915, 412],
       [960, 540],
       [1024, 600],
+      [1280, 720],
       [1180, 820],
       [1366, 768],
       [1600, 900],
@@ -125,8 +132,8 @@ try {
         deviceScaleFactor: 1,
         reducedMotion: 'reduce',
         locale: lang,
-        hasTouch: true,
-        isMobile: true,
+        hasTouch: pad === 'on',
+        isMobile: pad === 'on',
       })
       p.setDefaultTimeout(7500)
       const { id, token } = app.store.login().result
@@ -277,6 +284,47 @@ try {
               )
                 issues.push('outside ' + name)
             }
+            // The painted rim is inside the element, so scrollWidth alone will
+            // miss letters over the brass ends, as well as centered overflow.
+            const range = document.createRange()
+            function checkInk(el, frame, inset) {
+              const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+              for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+                if (!node.data.trim()) continue
+                const label = node.parentElement
+                if (getComputedStyle(label).clipPath !== 'none') continue
+                range.selectNodeContents(node)
+                for (const line of range.getClientRects()) {
+                  if (!line.width || !line.height) continue
+                  const gap = Math.min(line.left - frame.left, frame.right - line.right)
+                  if (gap + 1 < frame.width * inset) {
+                    issues.push('rim ' + node.data.trim().slice(0, 22) + ' (' + Math.floor(gap) + 'px)')
+                    return
+                  }
+                }
+              }
+            }
+            for (const el of arr('.wg-caption > *')) checkInk(el, r(el.closest('.wg-choice')), 0.1)
+            for (const el of arr(
+              '.wg-modes button,.wg-help,.wg-trophies,.wg-lobby-footer .wg-rank-entry,.wg-choice .wg-gold,.wg-guide-play,.wg-result-buttons button,.wg-clock,.lights-actions button,.match-request,.wg-bar .wg-back-button',
+            ))
+              checkInk(el, r(el), 0.11)
+            for (const el of arr(
+              '.wg-bar:not(:has(.wg-guide-index)) > strong,.wg-lobby-footer .wg-wallet,.wg-bar .wg-tally',
+            ))
+              checkInk(el, r(el), 0.065)
+            for (const el of arr('.wg-lobby-heading')) checkInk(el, r(el.closest('h2')), 0.18)
+            const frame = r(d)
+            for (const el of arr(
+              '.wg-stage .wg-grid,.wg-playfield .wg-snake,.wg-playfield .wg-catch,.wg-stage .wg-pad,.wg-stage > small,.wg-stage .match-note,.wg-lobby-footer',
+            )) {
+              const box = r(el)
+              if (
+                frame.bottom - box.bottom + 1 < frame.height * 0.035 ||
+                Math.min(box.left - frame.left, frame.right - box.right) + 1 < frame.width * 0.03
+              )
+                issues.push('frame ' + el.className)
+            }
             function cross(sel) {
               const els = arr(sel)
               for (let i = 0; i < els.length; i++)
@@ -339,6 +387,8 @@ try {
                 issues.push('medal covers poster')
             }
             cross('.wg-guide-go small,.wg-guide-play')
+            cross('.wg-guide-head button,.wg-guide-head > span')
+            cross('.wg-bar .wg-back-button,.wg-bar .wg-guide-index,.wg-bar strong,.close')
             cross('.wg-records table,.wg-records .wg-milestones')
             cross('.wg-records .wg-prize')
             cross(

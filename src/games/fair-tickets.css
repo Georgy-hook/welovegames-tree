@@ -65,8 +65,8 @@
 /* The prize sits over the centre seam, leaving the snowy arch unbroken.
    Keep the title above the trees and size the poster from the space left. */
 .wg-lobby .wg-choice .wg-poster {
-  --headroom: 16cqh;
-  width: min(60cqw, 150px);
+  --headroom: 19cqh;
+  width: min(57cqw, 150px);
   height: calc(100% - var(--headroom));
   margin: var(--headroom) 0 0;
   min-width: 0;
@@ -76,29 +76,31 @@
 }
 .wg-lobby .wg-choice .wg-caption {
   gap: clamp(1px, 1.1cqh, 3px);
-  padding-block: 1cqh max(25px, 17cqh);
+  padding-block: 1.5cqh max(25px, 22cqh);
+  padding-inline: 10cqw;
+  text-wrap: balance;
   line-height: 1.1;
 }
 .wg-lobby .wg-choice .wg-caption strong {
-  font-size: clamp(13px, 10.2cqw, 22px);
+  font-size: clamp(12px, 9.5cqw, 22px);
   white-space: nowrap;
   letter-spacing: -0.02em;
 }
 .wg-lobby .wg-choice .wg-caption span {
   color: var(--ticket-ink);
-  font-size: clamp(10.5px, 6.85cqw, 14px);
+  font-size: clamp(10.5px, 6.7cqw, 14px);
   font-weight: 800;
   letter-spacing: -0.015em;
 }
 .wg-games .wg-lobby .wg-choice .wg-gold {
   top: auto;
-  bottom: -2px;
+  bottom: 0;
   right: 50%;
   translate: 50% 0;
   width: max-content;
   max-width: none;
-  height: clamp(23px, 14cqh, 31px);
-  padding: 1px clamp(11px, 7cqw, 18px) 0;
+  height: clamp(24px, 16cqh, 32px);
+  padding: 0 clamp(13px, 8cqw, 18px);
   background:
     var(--award, var(--fair-blue)) center / 100% 100% no-repeat,
     var(--fair-small-plate) center/94% 88% no-repeat;
@@ -119,13 +121,13 @@
   aspect-ratio: 1;
 }
 .wg-lobby .wg-choice .wg-won {
-  left: 7cqw;
-  top: 10cqh;
+  left: 10cqw;
+  top: 15cqh;
   filter: drop-shadow(0 2px 2px #190824ab);
 }
 .wg-lobby .wg-choice .wg-won img {
   display: block;
-  width: clamp(14px, min(12cqw, 22cqh), 27px);
+  width: clamp(13px, min(11cqw, 19cqh), 26px);
   height: auto;
   aspect-ratio: 24 / 35;
   transform-origin: 50% 0;
@@ -142,39 +144,39 @@
     clip-path: inset(50%);
   }
   .wg-lobby .wg-choice .wg-caption {
-    padding-bottom: max(22px, 18cqh);
+    padding-bottom: max(23px, 24cqh);
   }
   .wg-lobby .wg-choice .wg-caption strong {
-    font-size: clamp(12px, min(10cqw, 17cqh), 18px);
+    font-size: clamp(11.5px, min(9.5cqw, 17cqh), 18px);
   }
   .wg-games .wg-lobby .wg-choice .wg-gold {
-    height: clamp(19px, 17cqh, 26px);
+    height: clamp(21px, 19cqh, 27px);
     font-size: clamp(10.5px, 7.5cqw, 12px);
   }
 }
 @container ticket (height < 90px) {
   .wg-lobby .wg-choice .wg-caption {
-    padding-bottom: 20px;
+    padding-bottom: 22px;
   }
   .wg-lobby .wg-choice .wg-poster {
-    --headroom: 14cqh;
+    --headroom: 16cqh;
   }
   .wg-lobby .wg-choice .wg-gold img {
     width: 12px;
   }
 }
-@container ticket (width < 125px) and (height >= 115px) {
+@container ticket (width < 125px) {
   .wg-lobby .wg-choice .wg-caption {
-    padding-bottom: 22cqh;
+    padding-bottom: max(23px, 26cqh);
   }
   .wg-lobby .wg-choice .wg-caption strong {
-    font-size: 12px;
-    letter-spacing: -0.035em;
+    font-size: clamp(11px, 9.7cqw, 12px);
+    letter-spacing: -0.025em;
   }
 }
-@container ticket (height >= 124px) and (height < 152px) {
+@container ticket (width >= 142px) and (height >= 124px) and (height < 152px) {
   .wg-lobby .wg-choice .wg-caption strong {
-    font-size: clamp(14px, 10cqw, 17px);
+    font-size: clamp(13px, 9.5cqw, 17px);
   }
   .wg-lobby .wg-choice .wg-caption span {
     font-size: clamp(10.5px, 6.85cqw, 12px);
@@ -184,7 +186,7 @@
    plaque, the icon-only version the matching round enamel button. */
 .wg-menu .wg-options .wg-help {
   border: 0;
-  padding-inline: 17px;
+  padding-inline: 1.5em;
   background:
     var(--fair-teal) center / 100% 100% no-repeat,
     var(--fair-small-plate) center/94% 88% no-repeat;
@@ -222,7 +224,7 @@
 }
 /* Centre the title and page on a single ribbon clear of the arch trim. */
 .wg-games .wg-bar:has(.wg-guide-index) {
-  --ribbon-edge: clamp(23px, 10vw - 3px, 43px);
+  --ribbon-edge: clamp(29px, 11vw, 58px);
   display: grid;
   grid-template-columns: auto 1fr auto auto 1fr;
   column-gap: 0;
@@ -239,7 +241,7 @@
   grid-row: 1;
   height: 44px;
   position: relative;
-  top: 3px;
+  top: 6px;
   background: var(--fair-ribbon) center / 100% 100% no-repeat;
 }
 .wg-games .wg-bar:has(.wg-guide-index) :is(strong, .wg-guide-index) {
@@ -262,6 +264,32 @@
   font-size: clamp(11px, 3.2vw, 14px);
   font-weight: 900;
   white-space: nowrap;
+}
+.wg-guide-go .btn.wg-guide-play {
+  min-width: max(8em, 108px);
+  padding-inline: 1.45em;
+  line-height: 1.1;
+}
+@media (max-width: 459px), (max-height: 470px) {
+  .wg-guide-go .btn.wg-guide-play {
+    min-width: min(100%, 116px);
+    padding-inline: 1.2em;
+    font-size: 14px;
+    gap: 5px;
+  }
+}
+@media (max-width: 359px), (max-height: 470px) {
+  .wg-guide-go .btn.wg-guide-play svg {
+    display: none;
+  }
+}
+@media (min-width: 410px) and (max-height: 395px), (min-width: 460px) and (max-height: 470px) {
+  .wg-games .wg-guide .wg-guide-head .btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-self: center;
+  }
 }
 .wg-guide .wg-guide-copy ul {
   background: none;

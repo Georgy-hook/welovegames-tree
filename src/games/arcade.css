@@ -1,7 +1,13 @@
 /* The six choices share the usable height with the controls and the payout
    countdown. Make the pictures flexible first, keeping large touch targets. */
+.game .modal-games:has(.wg-menu) {
+  --side-gap: 6px;
+  --above: 9px;
+  --below: 6px;
+}
 .game .modal-games:has(.wg-menu) .dialog {
-  --inset: clamp(10px, 2.4vw, 24px);
+  --inset: clamp(10px, 3.85vw, 32px);
+  --foot: clamp(12px, 4.5dvh, 32px);
   --ribbon: 76px;
   --space: 14px;
   --rows: 2;
@@ -11,12 +17,12 @@
   );
   --card-height: clamp(
     68px,
-    (var(--usable) - var(--ribbon) - 96px - var(--inset) - (var(--rows) + 1) * var(--space)) /
-      var(--rows),
+    (var(--usable) - var(--ribbon) - 96px - var(--foot) - (var(--rows) + 1) * var(--space)) / var(--rows),
     222px
   );
   width: min(100%, 866px);
-  padding: 0 var(--inset) var(--inset);
+  padding: 0 var(--inset) var(--foot);
+  container: menu / inline-size;
   position: relative;
 }
 .game .modal-games:has(.wg-menu) .dialog > header {
@@ -307,10 +313,11 @@
 .day .wg-session[data-medal] .wg-bar strong {
   color: #894407;
 }
-@media (min-width: 820px) {
+@container menu (min-width: 774px) {
   .wg-options .wg-pad-switch.compact {
     width: auto;
-    padding-inline: 12px;
+    font-size: 14px;
+    gap: 7px;
   }
   .wg-options .wg-pad-switch.compact span,
   .wg-options .wg-pad-switch.compact i {
@@ -321,7 +328,6 @@
   .game .modal-games:has(.wg-menu) .dialog {
     --ribbon: 60px;
     --space: 10px;
-    --inset: 12px;
   }
   .wg-choice {
     padding: 29px 6px 8px;
@@ -353,7 +359,6 @@
     --cols: 2;
     --rows: 3;
     --space: 9px;
-    --inset: 10px;
   }
   .wg-choice {
     padding-top: 26px;
@@ -408,7 +413,6 @@
   .game .modal-games:has(.wg-menu) .dialog {
     --ribbon: 50px;
     --space: 7px;
-    --inset: 9px;
   }
   .game .modal-games:has(.wg-menu) .dialog > header h2 {
     width: min(100% - 90px, 236px);
@@ -447,16 +451,12 @@
     --cols: 3;
     --ribbon: 54px;
     --space: 7px;
-    --card-height: clamp(62px, (var(--usable) - 132px)/2, 170px);
+    --card-height: clamp(58px, (var(--usable) - 118px - var(--foot))/2, 170px);
+    --inset: clamp(10px, 4vw - 3px, 32px);
   }
   .game .modal-games:has(.wg-menu) .dialog > header {
     justify-content: start;
-    padding-left: 44px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: clamp(70px, 100% - 319px, 210px);
-    font-size: clamp(13px, calc(15vw - 56px), 16px);
-    padding-inline: 0;
+    padding-left: 94px;
   }
   .wg-menu .wg-options {
     gap: 5px;
@@ -487,68 +487,8 @@
     padding: 0;
     width: 44px;
   }
-  .wg-choice .wg-poster {
-    width: min(50%, 88px);
-  }
-  .wg-choice .wg-caption span {
-    font-size: 12px;
-  }
 }
 
-/* On a short card the poster, medal and payout each get their own
-   portion of the top row. Preserve space for the longer English amount. */
-@media (max-height: 520px) and (max-width: 554px), (max-height: 450px) and (max-width: 730px) {
-  .wg-lobby .wg-choice {
-    padding: 4px 2px 6px;
-    gap: 3px;
-  }
-  .wg-lobby .wg-choice .wg-gold {
-    display: flex;
-    flex-direction: column;
-    right: 3px;
-    top: 4px;
-    font-size: 10px;
-    gap: 2px;
-    max-width: 44px;
-    white-space: normal;
-    background: none;
-    padding: 0;
-  }
-  .wg-lobby .wg-choice .wg-gold img {
-    width: 17px;
-    height: 17px;
-  }
-  .wg-lobby .wg-choice .wg-won {
-    left: 6px;
-  }
-  .wg-lobby .wg-choice .wg-poster {
-    width: calc(100% - 86px);
-    min-width: 34px;
-    margin-right: 18px;
-  }
-  .wg-lobby .wg-choice .wg-caption {
-    gap: 2px;
-  }
-  .wg-lobby .wg-choice .wg-caption strong {
-    font-size: 14px;
-  }
-  .wg-lobby .wg-choice .wg-caption span {
-    font-size: clamp(10.8px, 3.38vw, 12px);
-  }
-}
-@media (max-height: 450px) and (max-width: 414px) {
-  .game .modal-games:has(.wg-menu) .dialog {
-    --card-height: max(56px, (var(--usable) - 180px)/3);
-  }
-  .wg-lobby .wg-choice {
-    gap: 0;
-    padding: 2px;
-  }
-  .wg-lobby .wg-choice .wg-gold img {
-    width: 14px;
-    height: 14px;
-  }
-}
 .wg-guide,
 .wg-guide-head > span > span,
 .wg-guide ul {
@@ -798,6 +738,11 @@
 
 /* Keep the play action and navigation on screen at any zoom. Only the
    written rules scroll on the smallest devices or with enlarged type. */
+.game .modal-games:has(:is(.wg-guide, .wg-final, .wg-records)) {
+  --side-gap: 6px;
+  --above: 9px;
+  --below: 6px;
+}
 .game .modal-games:has(.wg-guide) .dialog {
   --room: calc(
     var(--available-height) - max(var(--above), var(--safe-top)) - max(var(--below), var(--safe-bottom))
@@ -816,6 +761,9 @@
 }
 .wg-guide-copy small {
   padding-top: 8px;
+}
+.wg-guide-keys-short {
+  display: none;
 }
 .wg-guide-head > span {
   min-width: 0;
@@ -971,36 +919,6 @@
     padding-inline: 5px;
   }
 }
-@media (min-width: 415px) and (max-height: 450px) {
-  .wg-choice .wg-gold {
-    font-size: 11px;
-    padding: 1px 3px;
-  }
-}
-@media (min-width: 554px) and (max-height: 450px) {
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: clamp(81px, 100% - 344px, 210px);
-  }
-  .wg-options .wg-modes button {
-    font-size: 12px;
-    padding-inline: 6px;
-  }
-  .wg-options .wg-modes .wg-medal img {
-    width: 16px;
-    display: block;
-  }
-}
-@media (min-width: 415px) and (max-height: 505px) {
-  .wg-menu .wg-caption strong {
-    white-space: normal;
-  }
-}
-@media (max-width: 459px) and (min-height: 451px) and (max-height: 565px) {
-  .wg-choice .wg-caption span {
-    font-size: clamp(10.8px, 3.38vw, 12px);
-  }
-}
-
 .wg-payout {
   display: grid;
   justify-items: center;
@@ -1116,74 +1034,23 @@
 }
 
 @media (max-width: 310px) {
-  .wg-lobby .wg-choice {
-    padding-inline: 1px;
-  }
-  .wg-lobby .wg-choice .wg-caption strong {
-    font-size: 13px;
-  }
-  .wg-lobby .wg-choice .wg-caption span {
-    font-size: 10.7px;
-  }
   .game .modal-games:has(.wg-session) .dialog {
-    --x: 6px;
-  }
-  .wg-games .wg-bar:has(.wg-clock) {
-    grid-template-columns: 39px minmax(0, 1fr) 39px 39px;
-    column-gap: 1px;
-  }
-  .wg-games .wg-bar:has(.wg-clock) button {
-    width: 39px;
-    min-width: 0;
-    padding: 1px;
-  }
-  .wg-games .wg-bar:has(.wg-clock) strong {
-    font-size: 12px;
+    --x: 9px;
   }
 }
 
 @media (min-width: 415px) and (max-width: 455px) and (max-height: 450px) {
-  .wg-options .wg-modes button {
-    padding-inline: 2px;
-    font-size: 11.5px;
-  }
-  .wg-menu .wg-options {
-    gap: 3px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header {
-    padding-left: 42px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: 68px;
-    font-size: 12px;
-  }
-}
-
-@media (min-width: 415px) and (max-width: 425px) and (max-height: 450px) {
-  .wg-menu .wg-options .wg-help,
-  .wg-menu .wg-options .wg-pad-switch.compact {
-    width: 39px;
-    min-width: 39px;
-  }
-  .wg-menu .wg-options {
-    right: calc(var(--inset) + 46px);
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header {
-    padding-left: 42px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: 65px;
-    font-size: 11.5px;
+  .game .modal-games:has(.wg-menu) .dialog {
+    --inset: 12px;
   }
 }
 @media (min-width: 400px) and (max-height: 289px) {
   .game .modal-games:has(.wg-round) {
-    --above: 5px;
-    --below: 5px;
+    --above: 3px;
+    --below: 3px;
   }
   .game .modal-games:has(.wg-round) .dialog {
     --y: 5px;
-    padding-bottom: 5px;
   }
 }
 /* Keep arrow targets fixed while long titles and records use a second line. */
@@ -1217,9 +1084,9 @@
 /* Reserve the toolbar, both borders and padding inside the safe area. */
 @media (max-height: 490px), (max-width: 340px) {
   .game .modal-games:has(.wg-guide) .dialog {
-    --x: 8px;
-    --guide-y: calc(var(--room) - 70px);
-    padding-bottom: 7px;
+    --x: clamp(9px, 3.5vw, 24px);
+    --guide-y: calc(var(--room) - 76px);
+    padding-bottom: 13px;
   }
   .wg-games:has(> .wg-guide) {
     gap: 4px;
@@ -1239,6 +1106,12 @@
   .wg-guide li img {
     width: 22px;
     height: 22px;
+  }
+  .wg-guide-keys {
+    display: none;
+  }
+  .wg-guide-keys-short {
+    display: block;
   }
   .wg-guide-copy small {
     display: block;
@@ -1260,7 +1133,7 @@
 /* Share the narrow side column between navigation and launch controls. */
 @media (min-width: 410px) and (max-height: 395px) {
   .wg-games .wg-guide {
-    grid-template-columns: clamp(110px, 23vw, 180px) minmax(0, 1fr);
+    grid-template-columns: clamp(114px, 23vw, 180px) minmax(0, 1fr);
     grid-template-areas: 'guide content' 'start content';
     grid-template-rows: auto auto;
     align-content: center;
@@ -1427,12 +1300,16 @@
   }
 }
 @media (max-height: 317px) and (min-width: 400px) {
+  .game .modal-games:has(.wg-final) {
+    --above: 4px;
+    --below: 4px;
+  }
   .wg-final .wg-summary span:first-child {
     font-size: 12px;
   }
   .game .modal-games .dialog:has(.wg-final) {
-    padding-bottom: 5px;
-    --x: 7px;
+    padding-bottom: 10px;
+    --x: min(3.2vw, 22px);
     --y: 5px;
   }
   .wg-games .wg-final:has(.wg-summary) {

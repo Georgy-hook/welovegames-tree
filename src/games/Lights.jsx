@@ -101,6 +101,7 @@ export default function Lights({ g, move, t, pad }) {
         : g.charged
           ? t('Подсказка!', 'Hint!')
           : t('Подсказка', 'Hint')
+  const shortHint = hinted || g.medal ? hintText : seconds ? seconds + t(' с', 's') : t('Совет', 'Hint')
 
   useEffect(() => {
     const stage = actions.current?.closest('.wg-stage')
@@ -196,7 +197,16 @@ export default function Lights({ g, move, t, pad }) {
               onClick={() => !document.hidden && input.press(i)}
             >
               <img src={g.pictures['arc-lamp']} alt="" draggable="false" />
-              {suggestedHere && <span aria-hidden="true">{t('Сюда!', 'Here!')}</span>}
+              {suggestedHere && (
+                <>
+                  <span className="lights-here" aria-hidden="true">
+                    {t('Сюда!', 'Here!')}
+                  </span>
+                  <span className="lights-tiny" aria-hidden="true">
+                    {t('Тут', 'Tap')}
+                  </span>
+                </>
+              )}
             </button>
           )
         })}
@@ -211,16 +221,15 @@ export default function Lights({ g, move, t, pad }) {
             <button
               type="button"
               title={hint}
-              aria-description={
-                hinted ? t('Подсвеченная лампа', 'Highlighted lamp') : ready ? hint : undefined
-              }
+              aria-description={hinted ? t('Подсвеченная лампа', 'Highlighted lamp') : hint}
               aria-keyshortcuts="H"
               aria-busy={pending.includes(HINT)}
               aria-disabled={!hinted && !ready}
               data-charged={g.charged || undefined}
               onClick={showHint}
             >
-              {hintText}
+              <span className="lights-long">{hintText}</span>
+              <span className="lights-short">{shortHint}</span>
               <kbd aria-hidden="true">H</kbd>
             </button>
             <button

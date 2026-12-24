@@ -66,8 +66,8 @@ export function howTo(kind, medal, t) {
         [
           'target',
           t(
-            'Попадите раньше соперника. Жмите на цель или её номер (1–9). Всего 12 целей, по броску на каждую.',
-            'Hit the target first. Tap it or press its number (1–9). You get one throw per target, 12 in total.',
+            'Попадите раньше соперника. Жмите на цель или её номер (1\u2060–\u20609). Всего 12 целей, по броску на каждую.',
+            'Hit the target first. Tap it or press its number (1\u2060–\u20609). You get one throw per target, 12 in total.',
           ),
         ],
         [
@@ -149,34 +149,34 @@ export function howTo(kind, medal, t) {
         [
           'arc-lamp',
           t(
-            `Зажгите три гирлянды для ёлки WELOVEGAMES за ${seconds} с. Лампы переключаются крестом.`,
-            `Light all 3 strings for the WELOVEGAMES tree in ${seconds}s. Tap a lamp to switch it and its four neighbors.`,
+            `Зажгите 3 гирлянды WELOVEGAMES за ${seconds}\u00a0с. Лампы переключаются крестом.`,
+            `Light 3 strings for WELOVEGAMES in ${seconds}s. A tap flips a lamp and its 4 neighbors.`,
           ),
         ],
         [
           'find',
           medal
             ? t(
-                'По подсказке на поле. Первые 3 точных хода подряд дадут ещё одну.',
-                'One hint per board. Your first three good moves in a row earn a spare hint.',
+                'Одна подсказка на поле. Ещё одна за первую серию из 3 точных ходов.',
+                'One hint per board. Your first streak of 3 earns one more.',
               )
             : t(
                 'Подсказка вернётся через 8 с или за 3 точных хода подряд.',
-                'Hints recharge in 8 seconds, or instantly after three good moves in a row.',
+                'Hints return after 8s or 3 good moves in a row.',
               ),
         ],
         [
           'bolt',
           t(
-            'H даст совет. R вернёт лучшую позицию. «До цели» — минимум ходов до решения.',
-            'H suggests a move. R restores your best position on this board. “To go” is the fewest moves left.',
+            'H — совет. R — к лучшей позиции. «До цели» — минимум ходов.',
+            'H for a hint, R for your best position. “To go” shows the fewest moves left.',
           ),
         ],
         [
           'coin',
           t(
-            'Все поля принесут 30 монет. Не успели? Учтём лучший результат.',
-            'All three boards pay 30 coins. If time runs out, your best progress counts.',
+            '30 монет за 3 поля. Время вышло? Учтём лучший результат.',
+            'Clear all 3 for 30 coins. Out of time? Your best progress counts.',
           ),
         ],
       ]
@@ -192,7 +192,7 @@ export function howTo(kind, medal, t) {
         [
           'coin',
           t(
-            'Монета за 1-й, 3-й, 5-й… Ещё одна за каждые 4 подряд. До 32 монет.',
+            'Монета за 1‑й, 3‑й, 5‑й… Ещё одна за каждые 4 подряд. До 32 монет.',
             '1 coin for gifts 1, 3, 5… Get 1 more for every 4 in a row. Max 32.',
           ),
         ],

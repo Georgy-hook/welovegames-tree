@@ -68,6 +68,9 @@
   place-items: center;
 }
 
+.match-note {
+  container-type: inline-size;
+}
 .match-note .match-result {
   white-space: nowrap;
   font-weight: 900;
@@ -77,8 +80,8 @@
   color: var(--accent);
 }
 
-@media (min-width: 400px) and (max-width: 491px) and (max-height: 590px) {
+@container (max-width: 208px) {
   .wg-round .match-note .match-result {
-    font-size: 11.5px;
+    font-size: clamp(11px, 7.6cqi, 15px);
   }
 }

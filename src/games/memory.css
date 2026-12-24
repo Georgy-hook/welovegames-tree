@@ -16,6 +16,8 @@
 }
 
 .wg-round .memory-note {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   grid-area: response;
   display: grid;
   place-items: center;
@@ -28,6 +30,7 @@
 }
 .memory-note button {
   min-height: 44px;
+  width: min(100%, 228px);
   padding: 4px 10px;
   border-radius: 14px;
   border: 0;
@@ -47,6 +50,15 @@
   padding: 0 4px;
   border-radius: 5px;
   margin-left: 4px;
+}
+@container (max-width: 218px) {
+  .memory-note button kbd {
+    display: none;
+  }
+  .wg-round .wg-stage .memory-note button {
+    padding-inline: 10%;
+    font-size: clamp(11px, 7.6cqi, 15px);
+  }
 }
 .wg-games .wg-memory [aria-disabled='true'] {
   cursor: default;
@@ -84,9 +96,16 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .memory-streak b,
-  :root:not([data-motion='off']) .memory-note button {
+  :root:not([data-motion='off']) .memory-streak b {
     animation: wg-gain 320ms ease-out;
+  }
+  :root:not([data-motion='off']) .memory-note button {
+    animation: memory-ready 220ms ease-out;
+  }
+  @keyframes memory-ready {
+    from {
+      scale: 0.9;
+    }
   }
   :root:not([data-motion='off']) .wg-memory .wg-back[aria-disabled='false']:active img {
     scale: 0.9;

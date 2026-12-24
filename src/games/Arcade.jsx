@@ -505,10 +505,15 @@ export function Guide({ kind, openGuide, leave, play, medal, records = {}, t, ne
           </ul>
           {kind !== 'snake' && kind !== 'catch' && (
             <small>
-              {t(
-                'Стрелками или WASD выберите клетку. Нажмите Enter или пробел.',
-                'Move with arrows or WASD. Press Enter or Space to select.',
-              )}
+              <span className="wg-guide-keys">
+                {t(
+                  'Выберите клетку стрелками или WASD. Нажмите Enter или пробел.',
+                  'Move with arrows or WASD. Press Enter or Space to select.',
+                )}
+              </span>
+              <span className="wg-guide-keys-short">
+                {t('Стрелки / WASD · Enter / пробел', 'Arrows / WASD · Enter / Space')}
+              </span>
             </small>
           )}
         </div>

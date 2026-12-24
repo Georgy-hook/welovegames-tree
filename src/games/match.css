@@ -1,4 +1,5 @@
 .match-stats {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -86,8 +87,34 @@
   .match-note {
     font-size: 13px;
   }
-  .match-request {
-    padding: 2px 5px;
+}
+/* Crossing ten points must not push the move counter onto a third row. */
+@media (min-width: 732px), (min-width: 400px) and (max-height: 590px) {
+  .match-stats > :not(.match-request) {
+    font-size: min(1em, 8.6cqi);
+    white-space: nowrap;
+  }
+}
+/* The painted ends of the bonus plate share a row with the counters in
+   portrait. Reserve space for both scrolls, including two-digit scores. */
+@media (max-width: 731px) and (min-height: 591px), (max-width: 399px) {
+  .wg-round .wg-stage .match-request {
+    padding: 4px 1.45em;
+    justify-content: center;
+  }
+  .wg-round .wg-stage .match-stats > :last-child {
+    white-space: nowrap;
+  }
+  @container (max-width: 290px) {
+    .match-stats > :is(.match-progress, :last-child) b {
+      display: block;
+    }
+  }
+}
+/* Squarer phones use the theatre backdrop with hanging lights on both sides. */
+@media (max-width: 731px) and (min-height: 591px) and (aspect-ratio > 4/5) {
+  .wg-round .match-stats {
+    width: clamp(256px, 56cqw, 350px);
   }
 }
 .wg-grid.wg-match img {

@@ -1,5 +1,6 @@
 .wg-power-status {
   grid-area: response;
+  container-type: inline-size;
   min-height: 28px;
   font-size: 14px;
   font-weight: 800;
@@ -156,7 +157,34 @@
 }
 
 .wg-power-status .wg-danger {
+  font-size: inherit;
   color: #ffac9f;
+}
+/* A shield and slow-down can be active together. Keep the warning in the
+   same row so that the controls never jump as an effect starts or ends. */
+@container (max-width: 210px) {
+  .wg-power-status > span {
+    font-size: clamp(11px, 7cqi, 13px);
+    gap: 2px;
+  }
+  .wg-power-status img {
+    width: 15px;
+    height: 15px;
+  }
+  .wg-power-status .wg-effect {
+    padding-inline: 2px;
+  }
+}
+@container (max-width: 168px) {
+  .wg-power-status .wg-effect {
+    padding-inline: 0;
+    border-color: transparent;
+    background: none;
+  }
+  .wg-power-status img {
+    width: 13px;
+    height: 13px;
+  }
 }
 .day .wg-power-status .wg-danger {
   color: #962713;

@@ -10,7 +10,9 @@
     --fair-record-bleed: 5px;
   }
 }
-.wg-final > strong {
+.wg-final > strong,
+.wg-final > small:not(.wg-wallet),
+.wg-final .wg-payout small {
   text-wrap: balance;
 }
 .wg-games .wg-final:has(.wg-summary) > strong {
@@ -18,18 +20,24 @@
   padding-block: var(--fair-heading-bleed);
   margin-block: calc(-1 * var(--fair-heading-bleed));
   width: min(100%, 24em);
-  padding-inline: min(10%, 2.4em);
+  padding-inline: min(14%, 3.36em);
   background: var(--fair-blue, none) center / 100% 100% no-repeat;
   color: #fffaf0;
   text-shadow:
     0 1px 2px #081e38,
     0 0 3px #081e38;
 }
+/* The central fold ends at 60% of the ribbon's height. Centre the
+   lettering on its fabric, clear of the seam and the two lower tails. */
+.wg-games .wg-final:is([data-result='win'], [data-result='draw']) > strong {
+  width: min(100%, 16em);
+  line-height: 1.1;
+  padding: 0.2em min(16%, 2.56em) 0.95em;
+}
 .wg-games .wg-final[data-result='draw'] > strong {
   background-image: var(--fair-ribbon-blue);
 }
 .wg-games .wg-final[data-result='win'] > strong {
-  width: min(100%, 16em);
   background-image: var(--fair-ribbon, var(--fair-red, none));
   text-shadow:
     0 1px 1px #68151a,
@@ -63,10 +71,21 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.wg-games .wg-final .wg-best {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1px 1em;
+}
+.wg-final .wg-best bdi {
+  white-space: nowrap;
+}
 .wg-games .wg-final .wg-best[data-improved] {
   position: relative;
   isolation: isolate;
   width: min(100%, 22em);
+  padding-block: 2px;
+  padding-inline: min(14%, 3em);
   color: #452309;
   text-shadow:
     0 1px 1px #ffefb6,
@@ -83,15 +102,65 @@
   pointer-events: none;
 }
 .wg-games .wg-final .wg-prize {
-  width: min(100%, 340px);
+  width: min(100%, 378px);
   background: var(--fair-teal, none) center / 100% 100% no-repeat;
   border-color: transparent;
-  padding-inline: min(9%, 34px);
+  padding: 11px min(13%, 48px);
   line-height: 1.15;
   color: #fff;
   text-shadow:
     0 1px 2px #002938,
     0 0 3px #002938;
+}
+.wg-games .wg-final .wg-prize span {
+  min-width: 0;
+  text-wrap: balance;
+}
+.wg-games .wg-final .wg-wallet {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.wg-games .wg-final .wg-wallet b,
+.wg-games .wg-final .wg-payout .wg-gold {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wg-games .wg-final .wg-result-buttons .btn,
+.wg-games .wg-final .wg-result-buttons .wg-rank-entry {
+  padding-inline: 1.45em;
+  min-height: 44px;
+}
+@media (max-width: 520px), (max-height: 430px) {
+  .game .modal-games .wg-final .wg-result-buttons .wg-rank-entry {
+    --plate: var(--fair-orb-blue);
+    --fast-plate: var(--fair-small-orb);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    padding: 0;
+  }
+}
+@media (max-width: 395px), (max-height: 430px) {
+  .wg-games .wg-final .wg-result-buttons .btn {
+    padding-inline: 1em;
+  }
+  .wg-final .wg-result-buttons .btn svg {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .wg-games .wg-final .wg-prize {
+    gap: 5px;
+    font-size: 13px;
+  }
+  .wg-games .wg-final .wg-prize img {
+    width: 30px;
+    height: 32px;
+  }
+  .wg-games .wg-final .wg-prize svg {
+    display: none;
+  }
 }
 .wg-games .wg-final .wg-prize:enabled:is(:hover, :focus-visible) {
   border-color: transparent;
@@ -107,25 +176,35 @@
   .wg-games .wg-final:has(.wg-summary) > strong {
     width: min(100% - 34px, 22em);
   }
-  .wg-games .wg-final[data-result='draw'] > strong {
-    background-image: var(--fair-ribbon-blue);
-  }
-  .wg-games .wg-final[data-result='win'] > strong {
+  .wg-games .wg-final:is([data-result='win'], [data-result='draw']) > strong {
     width: min(100% - 34px, 15em);
+    font-size: 16px;
   }
   .wg-final[data-result='win'] > strong::before,
   .wg-final[data-result='win'] > strong::after {
     width: 1em;
-    bottom: calc(50% - 0.5em);
+    bottom: calc(63% - 0.5em);
   }
   .wg-final[data-result='win'] > strong::before {
-    right: 77%;
+    right: 78%;
   }
   .wg-final[data-result='win'] > strong::after {
-    left: 77%;
+    left: 78%;
   }
-  .wg-games .wg-final .wg-prize {
-    padding-inline: clamp(13px, 3.8vw, 28px);
+  .wg-games .wg-final:has(.wg-prize) .wg-prize {
+    padding: 11px clamp(19px, 5vw, 39px);
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.1;
+  }
+  .wg-games .wg-final .wg-prize span {
+    justify-content: center;
+  }
+  .wg-games .wg-final .wg-prize svg {
+    display: none;
+  }
+  .wg-games .wg-final .wg-result-buttons {
+    gap: 5px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

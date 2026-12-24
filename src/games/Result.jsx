@@ -17,7 +17,9 @@ function summary(g, t) {
       ]
     case 'snow':
       return [
-        t('Вы', 'You') + ' ' + g.mine + ' ∶ ' + g.theirs + ' ' + (g.rival || t('Бот', 'Bot')),
+        <>
+          {t('Вы', 'You')} {g.mine}&nbsp;∶&nbsp;{g.theirs} <bdi>{g.rival || t('Бот', 'Bot')}</bdi>
+        </>,
         t('Серия', 'Streak') + ' ' + g.bestStreak,
         g.fastest && t('Лучший бросок ', 'Fastest hit ') + g.fastest + t(' мс', ' ms'),
       ]
@@ -117,21 +119,26 @@ export default function Result({
           <div className="wg-summary">
             {summary(g, t)
               .filter(Boolean)
-              .map((s) => (
-                <span key={s}>{s}</span>
+              .map((s, i) => (
+                <span key={i}>{s}</span>
               ))}
           </div>
           {best && (
             <small className="wg-best" data-improved={best.better || undefined}>
-              {best.better ? t('Личный рекорд', 'Personal best') : t('Рекорд', 'Best')} ·{' '}
-              {recordLabel(g.kind, best.best, t)}
-              {best.value !== best.best &&
-                ' · ' + t('Сейчас ', 'This run ') + recordLabel(g.kind, best.value, t)}
+              <span>
+                {best.better ? t('Личный рекорд', 'Personal best') : t('Рекорд', 'Best')} ·{' '}
+                <bdi>{recordLabel(g.kind, best.best, t)}</bdi>
+              </span>
+              {best.value !== best.best && (
+                <span>
+                  {t('Сейчас', 'This run')} · <bdi>{recordLabel(g.kind, best.value, t)}</bdi>
+                </span>
+              )}
             </small>
           )}
           {g.result === 'win' && g.medal && !g.badge && g.kind === 'snow' && (
             <small>
-              {t('Для медали и рекорда нужно 8 попаданий.', 'You need 8 hits for a medal and a record.')}
+              {t('Медаль и рекорд — от 8 попаданий.', 'You need 8 hits for a medal and a record.')}
             </small>
           )}
           {g.result === 'timeout' && g.kind === 'catch' && (
@@ -152,7 +159,7 @@ export default function Result({
           {g.capped && (
             <small>
               {t(
-                `За ${coinWindow / 60000} минут вы уже получили ${coinLimit} монет.`,
+                `За ${coinWindow / 60000} минут получено ${coinLimit} монет.`,
                 `You reached ${coinLimit} coins in ${coinWindow / 60000} minutes.`,
               )}
             </small>
@@ -164,13 +171,14 @@ export default function Result({
       <div className="wg-result-buttons">
         {network || (
           <button type="button" className="btn" onClick={() => play(g.kind)}>
-            <RotateCcw size={17} /> {played ? t('Ещё раз', 'Play again') : t('Повторить', 'Retry')}
+            <RotateCcw aria-hidden="true" size={17} />
+            <span>{played ? t('Ещё раз', 'Play again') : t('Повторить', 'Retry')}</span>
           </button>
         )}
         {played && (
           <button type="button" className="btn soft" onClick={() => openGuide(g.kind)}>
-            <BookOpen size={17} />
-            {t('Правила', 'Rules')}
+            <BookOpen aria-hidden="true" size={17} />
+            <span>{t('Правила', 'Rules')}</span>
           </button>
         )}
         {played && <RankButton t={t} onClick={() => openRanks(g.kind)} />}

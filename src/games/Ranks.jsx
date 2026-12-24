@@ -312,13 +312,20 @@ export default function Ranks({ initial, t, socket, online, status, play, ready,
           <button
             type="button"
             className="wg-rank-mine"
+            aria-label={
+              t('Моё место', 'My rank') + ' ' + mine.rank + ' · ' + recordLabel(kind, mine.value, t)
+            }
             aria-disabled={pending}
             onClick={() => seek('me')}
           >
-            <span>
-              {t('Моё место', 'My rank')} <b>{mine.rank}</b>
+            <span className="wg-rank-summary">
+              <span>
+                <span className="wg-rank-prefix">{t('Моё место', 'My rank')} </span>
+                <span className="wg-rank-symbol">#</span>
+                <b>{mine.rank}</b>
+              </span>
+              <small>{recordLabel(kind, mine.value, t)}</small>
             </span>
-            <small>{recordLabel(kind, mine.value, t)}</small>
           </button>
         ) : entries ? (
           <span className="wg-unranked">{t('Нет рекорда', 'No record yet')}</span>

@@ -61,11 +61,12 @@
   color: #492d09;
   text-shadow: none;
 }
-.wg-games .wg-snow [data-hit] b {
+.wg-games[data-game='snow'] .wg-grid.wg-snow [data-hit] b {
   position: absolute;
   right: 3%;
   top: 4%;
-  padding: 1px 0.34em;
+  padding: 0.39em 0.68em;
+  line-height: 1.1;
   border-radius: 1em;
   color: #492d09;
   background: #ffe179;
@@ -73,9 +74,41 @@
   font-size: clamp(12px, 5cqmin, 23px);
   pointer-events: none;
 }
+.wg-games[data-game='snow'] .wg-score {
+  width: 100%;
+  grid-template-columns: auto auto minmax(0, max-content);
+  justify-content: center;
+  gap: clamp(5px, 1.3cqw, 10px);
+  padding-inline: 6px;
+  container-type: inline-size;
+}
+.wg-games[data-game='snow'] .wg-score b {
+  white-space: nowrap;
+  font-size: clamp(15px, 11cqw, 21px);
+}
+/* The generated nickname and its number can share two lines on the
+   desktop ribbon. Keep long, unbroken user names inside the score. */
+@media (min-width: 732px) and (min-height: 640px) {
+  .wg-round[data-game='snow']:not(.has-pad) .wg-score span:last-child {
+    white-space: normal;
+    line-height: 1.15;
+    font-size: clamp(13px, 8cqw, 16px);
+    text-align: center;
+  }
+}
+.duel-keys {
+  white-space: nowrap;
+}
 .wg-games[data-game='snow'] .wg-feedback {
   position: relative;
-  font-size: min(1em, 6cqw);
+  container-type: inline-size;
+  white-space: normal;
+  line-height: 1.15;
+  padding: 0 6px 3px;
+}
+.wg-games[data-game='snow'] .wg-feedback span {
+  font-size: clamp(11px, 8cqw, 1em);
+  text-wrap: balance;
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion='off']) .wg-snow [data-hit] b {

@@ -66,6 +66,7 @@
 }
 .game .modal-games:has(.wg-menu) .dialog > header h2 {
   position: relative;
+  container: heading / inline-size;
   text-shadow:
     0 2px 2px #4e0a21,
     0 1px 5px #4c0a23;
@@ -90,14 +91,21 @@
   top: 17%;
   filter: drop-shadow(0 1px 2px #4e0a21);
 }
+.game .modal-games:has(.wg-menu) .wg-lobby-heading {
+  position: absolute;
+  top: 35%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: min(1em, 10.1cqw);
+}
 @media (min-height: 581px) and (min-width: 361px) {
   .game .modal-games:has(.wg-menu) .wg-lobby-heading {
     display: grid;
     justify-items: center;
-    font-size: 0.91em;
+    font-size: min(0.91em, 9.4cqw);
     line-height: 1;
     gap: 1px;
-    transform: translateY(-31%);
+    top: 36%;
   }
   .game .modal-games:has(.wg-menu) .wg-lobby-heading::after {
     content: '';
@@ -258,13 +266,14 @@
     padding-left: 48px;
   }
   .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: min(100% - 92px, 260px);
+    width: min(100% - 104px, 260px);
     height: min(90%, 54px);
     font-size: clamp(15px, 4.6vw, 22px);
     padding-inline: 0;
   }
   .wg-games .wg-back-button {
     --plate: var(--fair-orb-blue);
+    --fast-plate: var(--fair-small-orb);
   }
   .wg-games .wg-bar .wg-back-button.btn {
     border-radius: 50%;
@@ -272,10 +281,10 @@
 }
 @media (min-width: 415px) and (max-height: 450px) {
   .game .modal-games:has(.wg-menu) .dialog > header {
-    padding-left: 90px;
+    padding-left: 94px;
   }
   .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: clamp(64px, 100% - 353px, 210px);
+    width: clamp(94px, 100% - 366px, 210px);
     font-size: clamp(12px, calc(10vw - 42px), 16px);
     padding-inline: 0;
   }
@@ -284,17 +293,6 @@
   .game .modal-games:has(.wg-menu) .dialog > header h2:before,
   .game .modal-games:has(.wg-menu) .dialog > header h2:after {
     display: none;
-  }
-}
-@media (min-width: 415px) and (max-width: 547px) and (max-height: 450px) {
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    position: absolute;
-    margin: -1px;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    white-space: nowrap;
-    clip-path: inset(50%);
   }
 }
 @media (max-width: 731px) and (max-aspect-ratio: 4/5) {
@@ -308,19 +306,22 @@
     --fair-small-scene: url('./previews/fair-phone-day.webp?inline');
   }
 }
-@media (min-width: 820px) and (min-height: 451px) {
-  .wg-menu .wg-pad-switch.compact {
-    --plate: var(--fair-blue);
-    --fast-plate: var(--fair-small-plate);
-  }
-  .wg-menu .wg-pad-switch.compact[aria-pressed='true'] {
-    --plate: var(--fair-teal);
-  }
-  .game .modal-games .wg-menu .wg-pad-switch.compact {
-    border-radius: 8px;
+@media (min-height: 451px) {
+  @container menu (min-width: 774px) {
+    .wg-menu .wg-pad-switch.compact {
+      --plate: var(--fair-blue);
+      --fast-plate: var(--fair-small-plate);
+    }
+    .wg-menu .wg-pad-switch.compact[aria-pressed='true'] {
+      --plate: var(--fair-teal);
+    }
+    .game .modal-games .wg-menu .wg-options .wg-pad-switch.compact {
+      border-radius: 8px;
+      padding-inline: 44px;
+    }
   }
 }
-@media (min-width: 860px) and (min-height: 700px) {
+@container toolbar (min-width: 846px) {
   .wg-round .wg-bar .wg-pad-switch.compact {
     --plate: var(--fair-blue);
     --fast-plate: var(--fair-small-plate);
@@ -330,13 +331,15 @@
   }
   .game .modal-games .wg-round .wg-bar .wg-pad-switch.compact {
     border-radius: 8px;
+    padding-inline: 44px;
   }
 }
 /* Keep the toolbar legible against lights along the edge of the fair. */
 .game .modal-games .wg-games .wg-bar:not(:has(.wg-guide-index)) > strong {
   position: relative;
   isolation: isolate;
-  padding-inline: 9px;
+  padding-inline: 1.05em;
+  text-align: center;
   text-shadow:
     0 1px 3px var(--panel),
     0 0 4px var(--panel);
@@ -346,7 +349,7 @@
     content: '';
     position: absolute;
     z-index: -1;
-    inset: -0.5em 0;
+    inset: -0.52em 0;
     background:
       var(--fair-label) center / 100% 100% no-repeat,
       var(--fair-small-label) center / 97% 93% no-repeat;
@@ -355,14 +358,18 @@
 }
 @media (max-width: 540px) {
   .game .modal-games .wg-games .wg-bar:not(:has(.wg-guide-index)) > strong {
-    margin-inline-start: -4px;
-    padding-inline: 4px;
+    margin-inline: 0;
+    padding-inline: 0.85em;
+    text-wrap: balance;
   }
 }
-@media (max-width: 477px) {
+@container session (width < 415px) {
   .game .modal-games .wg-games .wg-bar:has(.wg-clock) > strong::before {
-    inset-block: -0.23em -3px;
+    inset-block: -0.34em;
   }
+}
+.game .modal-games .wg-session {
+  container: session / inline-size;
 }
 .game .modal-games .wg-bar:has(.wg-music) {
   container: toolbar / inline-size;
@@ -371,11 +378,22 @@
   color: white;
   font-variant-numeric: tabular-nums;
   background: var(--plate) center/100% 100% no-repeat;
-  min-height: 32px;
-  min-width: 62px;
+  min-height: 38px;
+  min-width: 68px;
   justify-content: center;
   border-radius: 0;
   padding-inline: 10px;
+}
+.game .modal-games .wg-games .wg-bar .wg-tally {
+  background: var(--fair-label) center / 100% 100% no-repeat;
+  min-height: 40px;
+  padding-inline: 0.9em;
+  font-weight: 900;
+  gap: 0.32em;
+}
+.game .modal-games .wg-games .wg-bar .wg-tally img {
+  width: 18px;
+  height: 27px;
 }
 .game .modal-games .wg-games .wg-lobby-footer .wg-wallet {
   background:
@@ -392,10 +410,10 @@
   color: #ffdf72;
 }
 .game .modal-games .wg-games .wg-lobby-footer :is(.wg-trophies, .wg-rank-entry) {
-  padding-inline: 18px;
+  padding-inline: 1.65em;
 }
 .game .modal-games .wg-games .wg-options .wg-modes button {
-  padding-inline: 16px;
+  padding-inline: 1.43em;
 }
 .game .modal-games .wg-games .wg-options .wg-modes {
   justify-content: flex-start;
@@ -415,7 +433,7 @@
 }
 @media (max-width: 760px), (max-height: 460px) {
   .game .modal-games .wg-games .wg-lobby-footer .wg-wallet {
-    padding-inline: 14px;
+    padding-inline: 24px;
     align-items: center;
     justify-content: center;
     line-height: 1.04;
@@ -431,20 +449,20 @@
     gap: 4px;
   }
   .game .modal-games .wg-games .wg-lobby-footer :is(.wg-trophies, .wg-rank-entry) {
-    padding-inline: 12px;
+    padding-inline: 1.45em;
   }
   .game .modal-games .wg-games .wg-options .wg-modes button {
-    padding-inline: 12px;
+    padding-inline: 1.18em;
   }
 }
 @media (max-width: 670px), (max-height: 460px) {
   .game .modal-games .wg-games .wg-lobby-footer .wg-wallet {
     font-size: clamp(11px, 3vw, 12px);
-    padding-inline: 13px;
+    padding-inline: 19px;
   }
   .game .modal-games .wg-games .wg-lobby-footer .wg-trophies {
-    padding-inline: 9px;
-    gap: 2px;
+    padding-inline: 1.35em;
+    gap: 3px;
   }
   .game .modal-games .wg-games .wg-lobby-footer :is(.wg-rank-entry, .wg-trophies) img {
     width: 23px;
@@ -453,14 +471,16 @@
 @media (max-width: 420px) {
   .game .modal-games .wg-games .wg-lobby-footer .wg-rank-entry {
     --plate: var(--fair-orb-blue);
+    --fast-plate: var(--fair-small-orb);
     border-radius: 50%;
+    justify-content: center;
     padding: 0;
     width: 44px;
   }
 }
 @media (max-width: 334px) {
   .game .modal-games .wg-games .wg-options .wg-modes button {
-    padding-inline: 6px;
+    padding-inline: 9px;
     font-size: 11.5px;
   }
   .game .modal-games .wg-games .wg-options .wg-modes button img {
@@ -474,8 +494,8 @@
     display: none;
   }
   .game .modal-games .wg-games .wg-lobby-footer .wg-trophies {
-    padding-inline: 6px;
-    gap: 1px;
+    padding-inline: 10px;
+    gap: 2px;
   }
   .game .modal-games .wg-games .wg-lobby-footer .wg-trophies img {
     width: 17px;
@@ -483,29 +503,39 @@
 }
 @media (min-width: 415px) and (max-height: 450px) {
   .game .modal-games .wg-games .wg-options .wg-modes button {
-    padding-inline: 8px;
-    font-size: 11.5px;
+    padding-inline: 12px;
+    font-size: 12px;
   }
   .game .modal-games .wg-games .wg-options .wg-modes button img {
     display: none;
   }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: clamp(104px, 100% - 360px, 210px);
+  @container menu (width < 415px) {
+    .game .modal-games .wg-games .wg-options .wg-modes button {
+      padding-inline: 9px;
+      font-size: 11.5px;
+    }
+    .game .modal-games .wg-menu .wg-options {
+      right: calc(var(--inset) + 45px);
+      gap: 2px;
+    }
+    .game .modal-games .wg-menu .wg-options :is(.wg-help, .wg-pad-switch.compact) {
+      width: 39px;
+      min-width: 39px;
+      height: 39px;
+      min-height: 39px;
+    }
   }
 }
-@media (min-width: 415px) and (max-width: 445px) and (max-height: 450px) {
-  .game .modal-games .wg-games .wg-options .wg-modes button {
-    padding-inline: 5px;
-  }
-}
-@media (min-width: 548px) and (max-height: 450px) {
+@media (min-width: 590px) and (max-height: 450px) {
   .game .modal-games:has(.wg-menu) .dialog > header h2 {
     height: 40px;
   }
 }
-@media (max-width: 547px) and (min-width: 415px) and (max-height: 450px) {
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    display: none;
+@media (min-width: 415px) and (max-height: 450px) {
+  @container menu (width < 525px) {
+    .game .modal-games:has(.wg-menu) .dialog > header h2 {
+      display: none;
+    }
   }
 }
 @media (min-width: 478px) and (max-width: 640px) {
@@ -514,10 +544,9 @@
   }
   .game .modal-games .wg-games .wg-bar:has(.wg-clock) strong {
     font-size: 15px;
-    padding-inline: 5px;
   }
 }
-@media (max-width: 477px) {
+@container session (width < 415px) {
   .wg-games .wg-bar:has(.wg-music) {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) repeat(3, 44px);
@@ -527,12 +556,12 @@
     align-items: center;
   }
   .wg-games .wg-bar:has(.wg-clock) {
-    grid-template-rows: 1fr 1fr;
-    row-gap: 0;
+    grid-template-rows: auto auto;
+    gap: 7px 2px;
   }
   .wg-games .wg-bar:has(.wg-music) strong {
     margin: 0;
-    font-size: clamp(11.5px, 3.8vw, 15px);
+    font-size: clamp(11.5px, (100cqw - 184px) / 9.16, 15px);
     text-align: center;
   }
   .wg-games .wg-bar:has(.wg-clock) .wg-clock,
@@ -554,43 +583,36 @@
   .game .modal-games .wg-games .wg-bar :is(.wg-clock, .wg-clock[data-urgent]) {
     font-size: 13px;
     padding: 3px 6px;
-    min-height: 22px;
-    min-width: 48px;
+    min-height: 26px;
+    min-width: 56px;
     margin: 0;
   }
 }
-@container toolbar (width < 261px) {
-  .wg-games .wg-bar:has(.wg-clock) strong {
-    display: none;
-  }
-  .wg-games .wg-bar:has(.wg-clock) .wg-clock {
-    grid-row: 1/3;
-    align-self: center;
-  }
-}
-@media (max-width: 325px) {
+@container session (width < 331px) {
   .wg-games .wg-bar:has(.wg-music) {
-    grid-template-columns: 40px minmax(0, 1fr) repeat(3, 40px);
+    grid-template-columns: 39px minmax(0, 1fr) repeat(3, 39px);
     padding-right: 44px;
-    gap: 1px;
+    column-gap: 1px;
   }
   .wg-games
     .wg-bar:has(.wg-music)
     :is(.wg-music, .wg-sound, .wg-pad-switch.compact, .wg-back-button.btn) {
-    width: 40px;
-    min-width: 40px;
+    width: 39px;
+    min-width: 39px;
     height: 40px;
     min-height: 40px;
   }
-  .wg-games .wg-bar:has(.wg-music) strong {
-    font-size: 11px;
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
+    padding-inline: 0.72em;
+    font-size: clamp(11.5px, 5cqw, 13px);
+    letter-spacing: -0.02em;
   }
 }
-@media (max-width: 308px) {
+@container session (width < 294px) {
   .wg-games .wg-bar:has(.wg-music) {
     grid-template-columns: 36px minmax(0, 1fr) repeat(3, 36px);
     padding-right: 44px;
-    gap: 1px;
+    column-gap: 1px;
   }
   .wg-games
     .wg-bar:has(.wg-music)
@@ -600,8 +622,82 @@
     height: 40px;
     min-height: 40px;
   }
-  .wg-games .wg-bar:has(.wg-music) strong {
+}
+/* A timer, four switches and the close button leave no title space on
+   the narrowest screens. Give the name its own row for all round states. */
+@container session (width < 274px) {
+  .wg-games .wg-bar:has(.wg-music) {
+    grid-template-rows: 40px 24px;
+    row-gap: 2px;
+  }
+  .wg-games .wg-bar:has(.wg-music) button,
+  .wg-games .wg-bar:has(.wg-music) .wg-clock {
+    grid-row: 1;
+    align-self: center;
+  }
+  .wg-games .wg-bar:has(.wg-music) .wg-music {
+    grid-column: 3;
+  }
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) .wg-clock {
+    min-width: 50px;
+    padding-inline: 5px;
+  }
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
+    grid-area: 2 / 1 / 3 / -1;
+    place-self: center;
+    font-size: 13px;
+    margin-right: -44px;
+    padding-inline: 1.15em;
+  }
+}
+/* A short header has less room than a portrait layout of the same width.
+   Keep every switch operable before giving space to its extra label. */
+@container menu (width < 250px) {
+  .game .modal-games:has(.wg-menu) .dialog > header {
+    padding-left: 44px;
+  }
+  .game .modal-games:has(.wg-menu) .dialog > header h2 {
+    width: calc(100% - 108px);
+    height: 40px;
+  }
+}
+@container menu (width < 338px) {
+  .game .modal-games .wg-games .wg-lobby-footer .wg-wallet {
+    padding-inline: 14px;
+  }
+}
+@container menu (width < 335px) {
+  .game .modal-games .wg-menu .wg-options .wg-modes button img {
     display: none;
+  }
+  .game .modal-games .wg-menu .wg-options .wg-modes button {
+    padding-inline: 0.94em;
+    font-size: clamp(11.5px, calc(4.5cqw - 1px), 13.5px);
+  }
+  .game .modal-games .wg-menu .wg-lobby-footer .wg-trophies {
+    padding-inline: 11px;
+  }
+  .game .modal-games .wg-menu .wg-options {
+    gap: 4px;
+  }
+}
+@container menu (width < 283px) {
+  .game .modal-games .wg-menu .wg-options :is(.wg-pad-switch.compact, .wg-help) {
+    width: 38px;
+    height: 40px;
+    min-width: 38px;
+    min-height: 40px;
+  }
+  .game .modal-games .wg-menu .wg-options {
+    gap: 2px;
+  }
+  .game .modal-games .wg-menu .wg-options .wg-modes button {
+    padding-inline: 10px;
+  }
+}
+@container heading (width < 152px) {
+  .game .modal-games:has(.wg-menu) .wg-lobby-heading {
+    font-size: clamp(11px, 10.3cqw, 15px);
   }
 }
 /* The wallet reports a shared allowance. When the countdown is absent,
@@ -634,16 +730,6 @@
     display: none;
   }
 }
-@media (min-width: 761px) and (min-height: 461px) {
-  .game .modal-games .wg-games .wg-options .wg-pad-switch.compact:has(span) {
-    padding-inline: 24px;
-  }
-}
-@media (min-width: 860px) and (min-height: 700px) {
-  .game .modal-games .wg-games .wg-bar .wg-pad-switch.compact {
-    padding-inline: 24px;
-  }
-}
 .game .modal-games .wg-round .wg-stage :is(.wg-goal, .wg-track, .wg-power-status, .catch-notice) {
   text-shadow:
     0 1px 2px var(--panel),
@@ -663,7 +749,8 @@
     background:
       var(--fair-label) center / 100% 100% no-repeat,
       var(--fair-small-label) center / 97% 95% no-repeat;
-    padding: 6px clamp(15px, 5vw, 25px);
+    padding: 9px min(8vw, 34px);
+    text-wrap: pretty;
     color: var(--ink);
     text-shadow: none;
     font-size: clamp(11px, 3.35vw, 13.3px);
@@ -676,8 +763,8 @@
 }
 @media (min-width: 732px) and (min-height: 640px) {
   .game .modal-games .wg-round .wg-stage .wg-track {
-    min-height: 43px;
-    padding: 3px 14px;
+    min-height: 45px;
+    padding: 0.65em 1.15em;
     background: var(--fair-label-navy) center / 100% 100% no-repeat;
     color: #fff9de;
     text-shadow: 0 1px 2px #071a42;
@@ -724,7 +811,7 @@
 }
 @media (min-width: 415px) and (max-height: 450px) and (max-width: 547px) {
   .game .modal-games .wg-games .wg-lobby-footer .wg-trophies {
-    padding-inline: 7px;
+    padding-inline: 11px;
   }
 }
 @media (min-width: 700px) and (min-height: 451px) {

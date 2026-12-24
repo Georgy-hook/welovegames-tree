@@ -72,7 +72,7 @@ function feedback(g, t, goal, rounds, phase) {
   if (phase === 'early') return t('Рано!', 'Too soon!')
   if (phase === 'miss') return t('Мимо!', 'Miss!')
   if (phase === 'late') return t('Не успели!', 'Too late!')
-  if (phase === 'rival') return t('Очко соперника', 'Rival scores')
+  if (phase === 'rival') return t('+1 сопернику', 'Rival scores')
   if (phase === 'timeout') return t('Время вышло', 'Time’s up')
   if (g.rivalMissed) return t(`Ваш шанс! №${g.target + 1}`, `Your shot! #${g.target + 1}`)
   return t('Мишень ', 'Target ') + (g.target + 1)
@@ -252,8 +252,10 @@ export function Duel({ g, move, t, pad, left }) {
         aria-live="polite"
         aria-atomic="true"
       >
-        {g.turn > 0 && `${g.turn}/${rounds} · `}
-        {feedback(g, t, goal, rounds, phase)}
+        <span>
+          {g.turn > 0 && `${g.turn}/${rounds} · `}
+          {feedback(g, t, goal, rounds, phase)}
+        </span>
         {(open || g.target < 0) && g.duration > 0 && (
           <i
             aria-hidden="true"
@@ -269,10 +271,11 @@ export function Duel({ g, move, t, pad, left }) {
         )}
       </p>
       <small>
-        {t('Нажмите на мишень или клавишу 1–9.', 'Tap the target or press 1–9.')}
+        {t('Нажмите на мишень или цифру ', 'Tap the target or press ')}
+        <span className="duel-keys">1–9.</span>
         <br />
         {t(
-          'Попадите трижды подряд, и мы подсветим ряд следующей мишени.',
+          'Три попадания подряд подсветят ряд следующей мишени.',
           'Hit three in a row to reveal the next target’s row.',
         )}
       </small>
