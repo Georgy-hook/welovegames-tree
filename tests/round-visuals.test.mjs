@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { roundImages } from '../src/games/roundImages.js'
+import { menuGallery, roundImages } from '../src/games/roundImages.js'
 import { displaySource, exportsByName } from '../src/games/spriteSizes.js'
 import sharp from 'sharp'
 import { stat } from 'node:fs/promises'
@@ -330,4 +330,83 @@ test('replays reuse decoded local files but keep fresh, disposable image URLs', 
   assert.equal(views.size, 3)
   assert.equal(get.mock.callCount(), 4)
   assert.equal(revoke.mock.callCount(), 6)
+})
+
+test('rules share only confirmed images at the exact resolution with the board and back', async (t) => {
+  const gallery = menuGallery()
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (src) => {
+    calls.push(src)
+    return new Response(new Blob([src]))
+  })
+  sprites(t)
+  const small = '/arcade/shield.webp'
+  const full = '/art/shield.webp'
+  const rule = await gallery.load(small)
+  assert.equal(gallery.localBlobs.size, 0)
+  gallery.displayed(small, rule, true)
+  gallery.interrupt()
+  for (const pixels of [780, 2000]) {
+    const board = roundImages('snake', pixels, gallery.localBlobs)
+    await board.ready([full], new AbortController().signal)
+    assert(board.url(full).startsWith('blob:'))
+    board.release()
+  }
+  assert.equal(await gallery.load(small), rule)
+  assert.equal(await (await gallery.load(full)).text(), full)
+  assert.deepEqual(calls, [small, full])
+  gallery.close()
+  assert.equal(await gallery.load(full, true), null)
+  assert.equal(await gallery.load(small, true), null)
+})
+
+test('an aborted menu request cannot displace the preserved desktop cover or a reopened view', async (t) => {
+  const gallery = menuGallery()
+  const hold = Promise.withResolvers()
+  const signals = []
+  t.mock.method(globalThis, 'fetch', async (src, { signal }) => {
+    signals.push(signal)
+    await hold.promise
+    return new Response(new Blob([src]))
+  })
+  const cover = '/art/game1.webp'
+  const other = '/art/game2.webp'
+  const chosen = gallery.load(cover)
+  const hidden = gallery.load(other)
+  gallery.interrupt(cover)
+  assert.equal(signals[0].aborted, false)
+  assert.equal(signals[1].aborted, true)
+  assert.equal(gallery.load(cover, true), chosen)
+  assert.equal(await gallery.load(other, true), null)
+  gallery.interrupt()
+  assert.equal(signals[0].aborted, true)
+  const leaving = gallery.load(cover)
+  gallery.close()
+  const reopened = gallery.load(cover)
+  hold.resolve()
+  assert.deepEqual(await Promise.all([chosen, hidden, leaving]), [null, null, null])
+  assert.equal(await gallery.load(cover), await reopened)
+  assert.equal(signals.length, 4)
+  gallery.close()
+})
+
+test('broken menu images are retried and a stale error cannot evict a newer copy', async (t) => {
+  const gallery = menuGallery()
+  const src = '/art/arc-lamp.webp'
+  const get = t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['lamp'])))
+  const bad = await gallery.load(src)
+  gallery.displayed(src, bad, false)
+  const good = await gallery.load(src)
+  gallery.displayed(src, good, true)
+  gallery.displayed(src, bad, false)
+  assert.equal(await gallery.load(src), good)
+  assert.equal(get.mock.callCount(), 2)
+  sprites(t, async () => {
+    throw Error('Decode failed')
+  })
+  const board = roundImages('lights', 780, gallery.localBlobs)
+  await assert.rejects(board.ready([src], new AbortController().signal), /Decode failed/)
+  board.release()
+  assert.equal(await gallery.load(src, true), null)
+  gallery.close()
 })

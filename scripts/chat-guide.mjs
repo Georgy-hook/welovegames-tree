@@ -27,6 +27,8 @@ try {
   browser = await launchGraphics()
   const errors = []
   for (const [width, height, lang, theme] of [
+    [280, 410, 'ru', 'night'],
+    [280, 410, 'en', 'day'],
     [320, 480, 'ru', 'night'],
     [480, 320, 'ru', 'night'],
     [568, 320, 'en', 'day'],
@@ -70,6 +72,7 @@ try {
         'overflow at ' + width + 'x' + height,
       ).toBe(true)
     await fit()
+    await expect(get('.guide-actions .btn')).toBeInViewport({ ratio: 1 })
     await p.keyboard.press('ArrowRight')
     await expect(get('.guide')).toHaveAttribute(
       'src',
@@ -77,6 +80,7 @@ try {
     )
     await p.keyboard.press('ArrowRight')
     if (lang === 'ru') await expect(get('.guide.still')).toBeVisible()
+    await fit()
     await p.emulateMedia({ reducedMotion: 'reduce' })
     await p.keyboard.press('ArrowLeft')
     await expect(get('.guide.still')).toBeVisible()
@@ -87,6 +91,14 @@ try {
     await click('.guide-actions .btn')
     await fit()
     await click('.guide-actions .btn')
+    if (width === 280) {
+      // Both short portrait sizes must accommodate every tutorial page,
+      // including a failed GIF and the static, reduced-motion alternative.
+      await expect(get('.guide-pages')).toHaveCount(0)
+      await p.close()
+      console.log('Guide passed', width, height, lang, theme)
+      continue
+    }
     // Measure the rendered tree, including translation inherited from the view.
     const tree = get('.view > .plant')
     const checkTree = async (before, action) => {

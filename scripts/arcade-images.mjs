@@ -38,6 +38,10 @@ for (const name of [
   await exportImage(name, 42, 'src/games/previews/rule-' + name, 84)
 }
 await copyFile('public/hud/coin.webp', 'src/games/previews/rule-coin.webp')
+await sharp('public/arcade/present-duck.webp')
+  .resize({ width: 42, kernel: 'nearest' })
+  .webp({ quality: 84, alphaQuality: 100, effort: 6 })
+  .toFile('src/games/previews/rule-duck.webp')
 await sharp('public/music/art/note.webp')
   .resize({ width: 52, kernel: 'nearest', withoutEnlargement: true })
   .webp({ quality: 88, alphaQuality: 100, effort: 6 })
@@ -57,6 +61,7 @@ for (const [name, width] of [
   ['theatre-day', 96],
   ['phone', 66],
   ['phone-day', 66],
+  ['ribbon', 148],
   ['blue', 54],
   ['gold', 54],
   ['orb-blue', 24],

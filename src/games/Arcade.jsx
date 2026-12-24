@@ -14,6 +14,7 @@ import coin from './previews/rule-coin.webp?inline'
 function rulePicture(name) {
   if (name === 'coin') return coin
   if (name === 'snow') return '/hud/snow.webp'
+  if (name === 'present-duck') return '/arcade/present-duck.webp'
   const short = 38 * window.devicePixelRatio <= exportsByName[name]
   return (short ? '/arcade/' : '/art/') + name + '.webp'
 }
@@ -359,8 +360,17 @@ export function Lobby({
   )
 }
 
-// Wide windows have room for a reminder without shrinking the board.
+// Match layout.css so hidden reminders never fetch artwork on small screens.
+export const goalSpace = window.matchMedia('(min-width: 732px) and (min-height: 640px)')
 export function Goal({ kind, medal, records, t }) {
+  const [visible, setVisible] = useState(goalSpace.matches)
+  useEffect(() => {
+    const sync = () => setVisible(goalSpace.matches)
+    goalSpace.addEventListener('change', sync)
+    sync()
+    return () => goalSpace.removeEventListener('change', sync)
+  }, [])
+  if (!visible) return null
   const best = records?.[kind]?.[medal ? 'medal' : 'normal']
   const { goal, moves, gifts } = rulesFor(kind, medal)
   const target = {
@@ -437,8 +447,12 @@ export function Guide({ kind, openGuide, leave, play, medal, records = {}, t, ne
   }, [kind])
   useEffect(() => {
     const sheet = guide.current
-    if (document.activeElement === document.body)
-      sheet.querySelector('.wg-guide-play')?.focus({ preventScroll: true })
+    if (document.activeElement === document.body) {
+      const target =
+        sheet.querySelector('.wg-guide-play') ??
+        sheet.closest('.dialog').querySelector('.wg-back-button')
+      target?.focus({ preventScroll: true })
+    }
     sheet.closest('.dialog').scrollTop = 0
   }, [kind])
   return (

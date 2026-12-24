@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
+import { growthRowsVersion, rosterVersion, worldRowsVersion } from '../shared/live-tree.mjs'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 let browser
@@ -31,6 +32,45 @@ try {
   const check = expect.configure({ timeout: 20000 })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
+  // Observe the browser's actual Socket.IO CONNECT and the server's initial state.
+  // A rendered tree alone can come from the HTTP snapshot or the legacy protocol.
+  const connections = []
+  let transport
+  app.server.once('upgrade', (_request, socket) => {
+    transport = socket
+  })
+  page.on('websocket', (ws) => {
+    if (new URL(ws.url()).pathname !== '/socket.io/') return
+    const connection = { ready: false }
+    connections.push(connection)
+    ws.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' || !payload.startsWith('40')) return
+      connection.auth = payload === '40' ? {} : JSON.parse(payload.slice(2))
+    })
+    ws.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string' || !payload.startsWith('42["state",')) return
+      if (JSON.parse(payload.slice(2))[1]?.serverTime) connection.ready = true
+    })
+  })
+  async function checkHandshake(index) {
+    await check.poll(() => connections[index]?.ready).toBe(true)
+    const auth = connections[index].auth
+    expect(auth?.liveTree).toBe(true)
+    expect(auth.worldStats).toBe(true)
+    expect(auth.playerId === id, 'session player').toBe(true)
+    expect(auth.roster).toBe(rosterVersion)
+    expect(auth.growthRows).toBe(growthRowsVersion)
+    expect(auth.worldRows).toBe(worldRowsVersion)
+    // Keep identifiers out of assertion failure output.
+    const valid =
+      typeof auth.arcadeTab === 'string' &&
+      /^(?:[a-f0-9]{32}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(auth.arcadeTab)
+    expect(valid, 'valid arcade tab').toBe(true)
+    if (index > 0) {
+      expect(auth.arcadeTab === connections[0].auth.arcadeTab, 'same arcade tab').toBe(true)
+      expect(Object.hasOwn(auth, 'worldCursor'), 'no stale HTTP cursor').toBe(false)
+    }
+  }
   const blocked = new Set(['pine', 'glass', 'print'])
   const failed = { pine: 0, glass: 0, print: 0 }
   const loaded = { pine: 0, glass: 0, print: 0 }
@@ -58,6 +98,7 @@ try {
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
   }
   await page.goto(url + '/?stream=1', { waitUntil: 'domcontentloaded' })
+  await checkHandshake(0)
   const view = page.locator('.view[data-view="world"]')
   const canvas = view.locator('.winter-fir canvas')
   const toy = view.locator('.hanging')
@@ -76,6 +117,13 @@ try {
   await check(toy).toHaveAttribute('data-projected', '')
   expect(loaded.glass).toBe(1)
   expect(loaded.print).toBe(1)
+  // Drop only the underlying TCP connection. The real client must automatically
+  // reconnect in this document, without a new HTTP session or a manual reload.
+  expect(connections.length).toBe(1)
+  transport.destroy()
+  await checkHandshake(1)
+  await check(page.locator('.offline')).toBeHidden()
+  await check(toy).toHaveAttribute('data-projected', '')
   await canvas.evaluate((node) =>
     node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(),
   )
@@ -88,7 +136,10 @@ try {
   })
   expect(await fallback.evaluate((node) => node.isConnected && node.hidden)).toBe(true)
   expect(errors).toEqual([])
-  console.log('Tree recovery passed: pine, glass, print and GPU failure', { failed, loaded })
+  console.log('Tree recovery passed: pine, glass, print, GPU and WebSocket reconnect', {
+    failed,
+    loaded,
+  })
 } finally {
   await browser?.close()
   await app.close()

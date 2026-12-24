@@ -5,11 +5,22 @@ import { deferred } from '../deferred'
 import { prefs } from '../prefs'
 import { nextReward, payoutDeadlines } from './arcadeProgress'
 import { prepareRound } from './faces'
-import { roundImages } from './roundImages'
+import { menuGallery, roundImages } from './roundImages'
 import { title, firstMove } from './arcadeCopy'
 import { createArcadeSounds } from './arcadeSounds'
 import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
-import { BackButton, Clock, Connection, Goal, Guide, Lobby, SoundButton, Preview } from './Arcade'
+import {
+  BackButton,
+  Clock,
+  Connection,
+  Goal,
+  goalSpace,
+  Guide,
+  Lobby,
+  SoundButton,
+  Preview,
+  poster,
+} from './Arcade'
 import { PadSwitch } from './PadSwitch'
 import { MenuGallery } from './MenuArt'
 import Result from './Result'
@@ -26,16 +37,18 @@ import './fair-ranks.css'
 // Load the six boards together only when the arcade opens. The menu,
 // trophy case and guide can already be used while this small module arrives.
 let Round, loading
+async function importBoards() {
+  // The production loader may reject while fetching the styles, before
+  // import() itself runs. Clear the full operation so Play can retry it.
+  try {
+    Round = (await import('./Round')).default
+  } catch (error) {
+    loading = undefined
+    throw error
+  }
+}
 function loadBoards() {
-  return (loading ??= import('./Round').then(
-    (mod) => {
-      Round = mod.default
-    },
-    (error) => {
-      loading = undefined
-      throw error
-    },
-  ))
+  return (loading ??= importBoards())
 }
 
 // A reopened dialog may still receive packets from an older round.
@@ -47,6 +60,7 @@ const soundPref = 'arcade-sounds'
 export default function Games({
   socket,
   soundtrackHost,
+  gameChat,
   records,
   clockOffset = 0,
   tryPrize,
@@ -65,8 +79,7 @@ export default function Games({
   const [medal, changeMode] = useState(false)
   const [audio] = useState(createArcadeSounds)
   const music = useArcadeMusic(soundtrackHost)
-  const [localBlobs] = useState(() => new Map())
-  useEffect(() => () => localBlobs.clear(), [localBlobs])
+  const [gallery] = useState(menuGallery)
   const [sound, setSound] = useState(() => prefs.getItem(soundPref) === 'on')
   const [entries, setEntries] = useState(null)
   const [retryWallet, setRetryWallet] = useState(false)
@@ -197,6 +210,7 @@ export default function Games({
         ...state,
         faces: run.assets.faces,
         pictures: run.assets.pictures,
+        giftArt: run.assets.giftArt,
         received,
         latency: latency.current,
         end,
@@ -214,7 +228,7 @@ export default function Games({
           audio.update(prev, snapshot)
           active.current = null
           run.images.release()
-          update({ ...snapshot, received: performance.now() })
+          update({ ...state, received: performance.now() })
         }
         run.outro = setTimeout(run.finishView, delay + 80)
         update({ ...snapshot, result: undefined, finishing: true })
@@ -236,7 +250,9 @@ export default function Games({
         const short = snapshot.blocked || snapshot.kind === 'snake' || snapshot.kind === 'catch'
         watch(run, short ? 3800 : Math.max(2200, snapshot.end - received + 2200))
       }
-      update(snapshot)
+      // Results can survive a trip to Rankings. Keep the replay guard timestamp
+      // but release the board sprites and the chat sample with the round.
+      update(state.result ? { ...state, received } : snapshot)
     }
     function offline() {
       // Even if we were looking at the rules or results, another tab can
@@ -321,6 +337,8 @@ export default function Games({
       changeMode(mode)
       fromRecords.current = false
     }
+    // Keep an in-flight cover only if the active board will show it.
+    gallery.interrupt(!pad && goalSpace.matches ? poster(kind) : null)
     const controller = new AbortController()
     const pixels = Math.min(window.innerWidth, window.innerHeight) * window.devicePixelRatio
     const run = {
@@ -328,7 +346,7 @@ export default function Games({
       medal: mode,
       request: ++requestSequence,
       controller,
-      images: roundImages(kind, pixels, localBlobs),
+      images: roundImages(kind, pixels, gallery.localBlobs),
     }
     active.current = run
     if (sound) audio.prepare()
@@ -347,6 +365,7 @@ export default function Games({
         prepareRound(kind, catalog, controller.signal, run.images),
         loadBoards(),
       ])
+      if (kind === 'catch') assets.giftArt = { catalog, images: run.images, messages: gameChat?.current }
       run.assets = assets
       controller.signal.throwIfAborted()
       if (active.current !== run) return
@@ -418,8 +437,11 @@ export default function Games({
       if (fromRecords.current) {
         el.querySelector('.wg-trophies')?.focus({ preventScroll: true })
         fromRecords.current = false
-      } else if (last) el.querySelector('[data-kind="' + last + '"]')?.focus({ preventScroll: true })
-      else if (box === document.activeElement && box.matches(':focus-visible'))
+      } else if (last) {
+        const target =
+          el.querySelector('[data-kind="' + last + '"]:enabled') ?? el.querySelector('.wg-help')
+        target?.focus({ preventScroll: true })
+      } else if (box === document.activeElement && box.matches(':focus-visible'))
         el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
     } else {
       if (g.kind) lastKind.current = g.kind
@@ -540,7 +562,7 @@ export default function Games({
   }
   const board = { g, move, t, pad, left: g?.finishing ? left + g.coins : left, inputRef }
   return (
-    <MenuGallery starting={g?.starting} lobby={!g} panel={panel}>
+    <MenuGallery images={gallery} lobby={!g} panel={panel}>
       <section
         ref={panel}
         className={
@@ -597,7 +619,7 @@ export default function Games({
               <PadSwitch {...{ pad, togglePad, t }} compact />
             </div>
             <div className="wg-stage">
-              {playing && <Goal kind={g.kind} medal={g.medal} records={records} t={t} />}
+              {playing && !pad && <Goal kind={g.kind} medal={g.medal} records={records} t={t} />}
               {g.result ? (
                 <Result {...{ g, t, network, play, entries, openGuide, openRanks, records, tryPrize }} />
               ) : g.starting ? (

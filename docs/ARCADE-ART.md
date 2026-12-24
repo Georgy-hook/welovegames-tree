@@ -1,6 +1,6 @@
 # Иллюстрации для мини-игр WELOVEYOLKI
 
-Пять отдельных иллюстраций созданы во встроенном режиме Image Gen. У лампы, саней и двух обложек прозрачный фон. Долина заполняет поле. На экране браузер меняет положение готовых спрайтов, яркость ламп и подсветку клеток. Надписи, номера и управление остаются элементами интерфейса на выбранном языке.
+Новые иллюстрации для мини-игр созданы во встроенном режиме Image Gen. У лампы, саней и шести обложек прозрачный фон. Долина заполняет поле. На экране браузер меняет положение готовых спрайтов, яркость ламп и подсветку клеток. Надписи, номера и управление остаются элементами интерфейса на выбранном языке.
 
 В проект входят итоговые файлы WebP. Команда `node scripts/arcade-images.mjs` экспортирует уменьшенные копии из готовых изображений для первого показа меню. Полноразмерные обложки заменяют превью по мере загрузки. Эта же команда готовит уменьшенные копии значков для правил, льда и 18 игровых спрайтов в [public/arcade](../public/arcade). Размеры перечислены в [spriteSizes.js](../src/games/spriteSizes.js). Для монеты используется исходный значок панели.
 
@@ -42,9 +42,9 @@ Composition: a winter valley seen in gentle perspective a little above a snowy f
 Soft hand-painted richly colored, polished nostalgic holiday storybook game illustration, gorgeous immersive lighting, calm Nordic winter at blue hour. Shaded midnight blue and turquoise throughout, medium-dark ground to contrast with bright white snowballs in game, few small accents of amber in windows, subtle texture, no flat vector graphics. No falling snow, people, animals, buildings in foreground, large starbursts, shiny objects or high contrast lights. No frame or corners, no letters, no watermark or text. Square 1:1.
 ```
 
-## Обложка «Гирлянды»
+## Первый эскиз «Гирлянды»
 
-[public/art/game5.webp](../public/art/game5.webp)
+Для финальной обложки ниже использовали игровую лампу и обновлённый набор значков.
 
 ```text
 Use case: stylized-concept
@@ -54,9 +54,9 @@ Style: highly polished cozy hand painted gouache and airbrush winter storybook c
 Constraints: Full silhouette entirely inside square frame with only 6% empty margin around. Genuine transparent background outside ALL objects. No words, no faces, no border box, no panel, no background, no environment, no shadow plane or halo, no hands. No other objects.
 ```
 
-## Обложка «Лови подарки»
+## Первый эскиз «Лови подарки»
 
-[public/art/game6.webp](../public/art/game6.webp)
+Уточка и сани из эскиза пригодились для следующего набора подарков.
 
 ```text
 Use case: stylized-concept
@@ -154,4 +154,40 @@ Colour specification by tile: first row left to right soft warm cranberry red ca
 
 ```text
 A sheet of three independent BLANK horizontal game nameplate assets from a polished storybook winter night fair, landscape 3:2 format, three vertical tiers, precisely one sprite in each row, each occupies 96% of the width and 30% of total height. Transparent gap between each row. Each banner is a wide HORIZONTAL blank enameled plaque, about 5:1 width to height. Tasteful clean understated graphic design. Top and bottom edges of every panel absolutely straight from side to side, short stepped cutout curved chamfers on corners only. Super thin finely polished champagne gold 2px inlaid hairline at the outline, small exquisite flared corners at the extreme left end and right end. Very simple almost flat, mild bevel, NOT bulky. No flourishes or shapes extending outside the edges. Extremely subtle snow speckles near very corners. Each plaque has a broad empty uninterrupted opaque surface for text to be added later. Everything inside them should be DARK, smooth and nearly solid. No snow, no highlights cutting across interior face, patterned at very edges only. Top row dark sapphire midnight blue lacquer with a tiny inset sapphire stud on the extreme left and right tips; second row dark forest emerald teal lacquer with tiny malachite studs. Third row is different, IVORY white ice enamel panel with pale icy blue rim for a light game mode. These plaques have 88% of width and 80% of height BLANK negative space, NO characters NO letters NO emblem NO words NO symbols NO icons. Perfect frontal orthographic 2D game graphic, exactly 3 separate objects on real transparent alpha. Frame each fully with transparent margin all around. Matching the quality of a hand-painted fairytale, classy, tactile.
+```
+
+## Смайлики в подарках
+
+Игрушки лежат в отдельных файлах. Откройте [утку](../public/arcade/present-duck.webp), [оленя](../public/arcade/present-deer.webp), [кота](../public/arcade/present-cat.webp), [чат](../public/arcade/present-chat.webp), [сердце](../public/arcade/present-heart.webp) или [пряник](../public/arcade/present-cookie.webp). Они остаются в игре без доступа к Twitch.
+
+```text
+Create a single high quality TRANSPARENT cutout game art sheet for the fan game WELOVEYOLKI. Use the supplied cover as the reference for the characters, shapes, red and gold holiday sleigh, materials and art direction. ONLY six chunky 3D Twitch-style emote presents. These are isolated physical pickups falling into a sled in the game. Exactly SIX SEPARATE ISOLATED cutouts, in a perfectly regular orthogonal 3 column × 2 row grid landscape sheet with transparent empty padding. All six have the SAME APPROXIMATE WIDTH & HEIGHT and their visual centres are located at x=16.666%,50%,83.333%, y=25%,75%. Each object fits comfortably in its own SQUARE cell with a full 9% safe inset from all four edges of its cell and absolutely NO overlap. Transparent background and clear empty gutters, no outlines around the cells. Front view, fully upright, no ground, no scenery, no drop shadows behind, no loose particles, stars or flying parts, no strings, no text, no numerals, no logos or lettering. They are NOT round ball ornaments, these are expressive emotes peeking out of tiny OPEN festive gifts.
+
+Each pickup shows ONE adorably bold reaction emote HEAD peeking out of the open top of a very short and wide jewel-coloured square GIFT BOX with a gold stripe of ribbon down its centre, and a tiny sculpted shiny gold bow on the front, just tall enough to read as a gift at very small sizes. NO lids. The emote is HUGE, filling top TWO THIRDS of each image, the box is ONLY BOTTOM THIRD. Make faces legible, with very simple and chunky features, conveyed almost like a Twitch sticker, hand painted bright volumetric enamel, highlights, crisp silhouette, golden reflections and warm bounce light. Match the gorgeous quality of the 3D duck & reindeer in supplied art, not flat vectors.
+TOP LEFT: the exact happy laughing yellow duck with orange bill, arched eyes closed, as on the cover, in a red present.
+TOP CENTRE: The exact big-eyed little chestnut brown reindeer face with big red nose, compact antlers all within the cell, in an emerald green present.
+TOP RIGHT: the mint kitten with white sugar icing on its head from the cover, cheeky wink, in a cranberry red present.
+BOTTOM LEFT: the chunky shiny amethyst PURPLE SPEECH BUBBLE with pointy tail and a white delighted happy face inside it as on the cover, in a red present.
+BOTTOM CENTRE: the pink puffy ruby HEART from the cover, with two cute sparkling dot eyes and tiny happy smile in an emerald green present.
+BOTTOM RIGHT: a gleeful gingerbread cookie face with white icing on top and a warm open smile and two red candy cheeks peeking from a sapphire blue present.
+Check there are exactly six small separate emotes with a gift box each, three by two, isolated on transparent.
+```
+
+### Коробка для смайлика канала
+
+[Передняя стенка с лентой](../public/arcade/present-box.webp) закрывает нижний край смайлика с Twitch. Сам смайлик приходит с CDN, исходная картинка остаётся у владельца.
+
+```text
+The reference image is an emote arcade game sprite sheet. Need exactly ONE new reusable empty gift box for the same game, so that the game can put a different emote in it. Draw only the tiny red GIFT BOX BASE under the DUCK on the first present. No duck, no head, no characters at all. ONE EMPTY broad short OPEN red gift box, with one large sculpted golden ribbon stripe and the detailed generous shiny pale gold bow on the front. Same festive glossy metallic cranberry red gift box as in the sheet, slightly wider on the upper edge, with rounded corners. Same frontal straight-on camera view, seen very slightly from above, showing a narrow horizontal dark red inside opening. Short height, a WIDE object, close to TWO AND A HALF TIMES as wide as tall. The bow is on the FRONT of the box and not above it. At the top edge of the opening include a narrow gold rolled lip, but NO lid. ONE reusable standalone game sprite occupying 90% width of a 2:1 landscape canvas, centered, isolated on transparent. Gorgeous polished volumetric surfaces, crisp silhouette. No other presents or objects, no characters, no particles, no floor, no shadow, no typography, nothing else.
+```
+
+### Подпись канала в меню
+
+Для подписи на ленте использована вторая строка. [Знак канала](BRAND.md) перенесён с аватарки Twitch отдельным слоем. Надпись «Мини-игры» остаётся текстом на выбранном языке.
+
+```text
+Ultra precise clean two-line typesetting specimen as a flat black mask on a PURE WHITE opaque (#ffffff) sheet of paper. Widescreen, no perspective. This will become an elegant game event poster title. The ONLY words, spelled literally, as two separate horizontal lines centred on the sheet, are
+WELOVEYOLKI
+WELOVEGAMES
+Use solid PURE BLACK modern geometric sans serif type like Gilroy with a perfectly circular "O". The first line is bold 800 weight, second line semibold 600 weight, a refined and professional sports stream. Both lines must span 92% of the full canvas width. Both text lines are BIG, left and right edges optically aligned, no extra spacing within the words, just a moderate even comfortable natural letter spacing. Always straight baseline. Make sure adjacent glyphs do not touch, allow a little air even between the E, V, and Y. Horizontal generous white gap separating the two words. First line letters are W,E,L,O,V,E,Y,O,L,K,I - EXACTLY 11 letters. Second line letters are W,E,L,O,V,E,G,A,M,E,S - EXACTLY 11 letters. All letters at the same cap height and in a consistent font within a word. Absolutely clean professionally typeset vector-like finish. No extra marks, no dividers, no ink smudges, no handwritten or decorative stylisation, no symbols, no icons or logos; absolutely flat two tone black and white. These are plain uppercase text words.
 ```

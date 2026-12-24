@@ -5,7 +5,14 @@ import { hash } from 'node:crypto'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { createStore } from '../server/store.mjs'
-import { packRoster, unpackRoster, updatePlayers } from '../shared/live-tree.mjs'
+import {
+  growthRowsVersion,
+  packRoster,
+  rosterVersion,
+  unpackRoster,
+  updatePlayers,
+  worldRowsVersion,
+} from '../shared/live-tree.mjs'
 import { clockSample, listenWorld, readSessionBody, sessionAuth } from '../src/session.js'
 
 const json = (value) => JSON.parse(JSON.stringify(value))
@@ -66,6 +73,26 @@ test('a session stalls after 30 seconds without bytes, including browsers withou
   }
   const fallback = { json: async () => ({ ok: true }) }
   assert.deepEqual(await readSessionBody(fallback, new AbortController()), { ok: true })
+})
+
+test('an arcade tab keeps the same identity and live capabilities across transport reconnects', () => {
+  const id = 'a'.repeat(32)
+  const auth = sessionAuth('viewer', undefined, undefined, id)
+  const sent = []
+  auth((packet) => sent.push(json(packet)))
+  auth((packet) => sent.push(json(packet)))
+  assert.equal(sent.length, 2)
+  for (const payload of sent) {
+    assert.deepEqual(payload, {
+      liveTree: true,
+      worldStats: true,
+      playerId: 'viewer',
+      arcadeTab: id,
+      roster: rosterVersion,
+      growthRows: growthRowsVersion,
+      worldRows: worldRowsVersion,
+    })
+  }
 })
 
 test('a late or failed integrity check cannot delay a join or change the next handshake', async (t) => {

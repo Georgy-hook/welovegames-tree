@@ -440,6 +440,10 @@ async function exercise(url, index, width, height, lang, theme) {
       } else if (kind === 'snake') {
         await oneMove(() => hit(slot(0)), 0)
         await oneMove(() => press('d'), 1)
+        // Layout checks may finish during the countdown. Both slots can
+        // still be occupied. Wait for those turns to reach the board before
+        // testing the next pair of inputs, regardless of renderer speed.
+        await expect(get('.wg-turn:not(.wg-danger)')).toHaveCount(0, { timeout: 4000 })
         await oneMove(() => press('ArrowDown'), 2)
         if (touch) {
           // A real touch drag, with the on-screen arrows hidden, should turn only once.

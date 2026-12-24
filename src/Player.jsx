@@ -17,15 +17,15 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Подкормите ёлку', 'Feed your tree'),
       t(
-        'У вас три подкормки и три игрушки. Каждая подкормка даёт обеим ёлкам по 10 см. Чем выше ёлка, тем больше на ней мест. Раз в час забирайте подарок.',
-        'You start with three bags of food and three ornaments. Tap Feed to grow both trees by 10 cm. Taller trees hold more ornaments. Claim a free gift every hour.',
+        'У вас три подкормки и три игрушки. Нажмите «Подкормить», и ваша ёлка и ёлка чата WELOVEGAMES вырастут на 10 см. Забирайте подарок каждый час.',
+        'You have three bags of food and three ornaments. Tap Feed to grow your tree and the WELOVEGAMES chat tree by 10 cm. Claim a gift every hour.',
       ),
       'food',
     ],
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        'Нажмите «Нарядить», выберите игрушку и коснитесь ветки. Если там тесно, нажмите «Сюда» или выберите другую ветку. Звезду можно сменить, нажав на неё.',
+        'Нажмите «Нарядить» и выберите игрушку. Коснитесь ветки или нажмите «Сюда», если тесно. Чтобы сменить звезду, нажмите на неё.',
         'Tap Decorate, pick an ornament and tap a branch. If it’s crowded, tap Here to use the highlighted spot or pick another branch. Tap the topper to change it.',
       ),
       'bag',
@@ -41,7 +41,7 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Загляните к соседям', 'Meet the neighbors'),
       t(
-        'На общей ёлке нажмите на игрушку, чтобы узнать, кто её повесил. Свою копию отправьте из рюкзака. В разделе «Лидеры» можно дарить игрушки и меняться генами.',
+        'Нажмите на игрушку на общей ёлке, чтобы узнать, кто её повесил. Копии отправляйте из рюкзака. В «Лидерах» можно дарить игрушки и обмениваться генами.',
         'Tap an ornament on the shared tree to see who hung it. Send a copy of yours from the bag. Open Rankings to send gifts or trade genes.',
       ),
       'friend',
@@ -263,7 +263,8 @@ export function Chat({
     for (const entry of catalog) {
       if (entry.hidden || !entry.key.startsWith('twitch_')) continue
       const code = entry.name.replace(/ ✦$/, '')
-      if (entry.animated || !map.has(code)) map.set(code, entry)
+      // The newest ID wins for a reused name. In chat, keep its animated variant.
+      if (entry.animated || !map.get(code)?.animated) map.set(code, entry)
     }
     return map
   }, [catalog])

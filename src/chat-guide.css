@@ -8,6 +8,29 @@
 .modal-guide .guide-media .still {
   padding: 8%;
 }
+/* Reserve both navigation buttons and the complete caption on short
+   portrait screens. The clip can shrink, but never crop its controls. */
+@media (max-width: 499px) and (max-height: 540px) and (orientation: portrait) {
+  .game .modal-guide .guide-pages {
+    display: grid;
+    grid-template-rows: minmax(64px, 1fr) max-content max-content;
+    gap: 7px;
+    max-height: calc(100dvh - 106px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .game .modal-guide .guide-media {
+    min-height: 0;
+  }
+  .game .modal-guide .guide-media .guide {
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .game .modal-guide .guide-media .still {
+    padding: 6px;
+  }
+  .game .modal-guide .guide-copy {
+    gap: 4px;
+  }
+}
 .guide-media .guide-motion,
 .chat-body .chat-latest {
   position: absolute;

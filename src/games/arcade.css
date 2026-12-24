@@ -201,10 +201,10 @@
   --preview: url('./previews/catch.webp?inline');
 }
 .modal-games {
-  --wg-ribbon-preview: url('./previews/title.webp?inline');
+  --wg-ribbon-preview: url('./previews/fair-ribbon.webp?inline');
 }
 [data-preview='title'] {
-  --preview: var(--wg-ribbon-preview);
+  --preview: url('./previews/title.webp?inline');
 }
 [data-preview='badge'] {
   --preview: url('./previews/cup.webp?inline');

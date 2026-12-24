@@ -2,12 +2,20 @@
 // for input and compensate for the trip to the server, once per round.
 export const catchWindow = 90
 
-// The old wave disappears before its acknowledgement. Consume its existing
-// protection in the preview, but never assume that a new shield was caught.
-export function catchCue(g, passed) {
-  const ahead = passed != null && passed === g.rows[0]?.at
-  const shield = Math.max(0, g.shield - Number(ahead))
-  return { cue: g.rows[Number(ahead)], shield, ahead }
+// Several drops may finish before a single server reply. Use the same
+// absolute end times as the animations, even after a delayed timer or sync.
+// Consume existing protection only. A falling shield is not a pickup yet.
+export function catchPreview(g, start, inputLead, now) {
+  const end = (row) => start + row.at - inputLead + catchWindow
+  let index = 0
+  while (index < g.rows.length && end(g.rows[index]) <= now) index++
+  const cue = g.rows[index]
+  return {
+    index,
+    cue,
+    shield: Math.max(0, g.shield - index),
+    expires: cue ? end(cue) : Infinity,
+  }
 }
 
 export function catchLead(g) {

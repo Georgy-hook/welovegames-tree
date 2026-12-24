@@ -67,7 +67,9 @@ export function catchRun(g, { send, finish }) {
     const reach = Number(row.kind === 'gift' && s.shield > 0)
     if (!contact) {
       const x = sledPosition(slide, rim)
-      const lane = slide.to < x ? Math.ceil(x - 0.5) : Math.round(x)
+      // A tie goes to the lane we're moving towards. Math.ceil just past
+      // the left midpoint yields -0, which differs from the wire value 0.
+      const lane = slide.to < x ? Math.max(0, Math.ceil(x - 0.5)) : Math.round(x)
       contact = { lane, origin: lane, active: s.ack > 0 }
     }
     // Keep a catch even if the player immediately steers for the next row.

@@ -105,10 +105,60 @@ export async function handheld(store, url) {
         task = requestAnimationFrame(measure)
       })
     async function play() {
+      // The public menu time includes input and checking the coin limit.
+      // Split out network contention from the first render and server wait.
+      await page.evaluate(() => {
+        performance.setResourceTimingBufferSize(1500)
+        const timing = (window.arcadeTiming = { start: performance.now() })
+        document.querySelector('.shortcut.games').addEventListener(
+          'pointerdown',
+          () => {
+            timing.pressed = performance.now()
+          },
+          { once: true },
+        )
+        const observer = new MutationObserver(() => {
+          if (!timing.lobby && document.querySelector('.wg-lobby')) timing.lobby = performance.now()
+          if (document.querySelector('.wg-choice:enabled')) {
+            timing.ready = performance.now()
+            observer.disconnect()
+          }
+        })
+        observer.observe(document.querySelector('#root'), {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['disabled'],
+        })
+      })
       const start = performance.now()
       await tap('.shortcut.games')
       await find('.wg-choice:enabled').first().waitFor()
       const menuMs = Math.round(performance.now() - start)
+      const menuDetails = await page.evaluate(() => {
+        const { start, pressed, lobby, ready } = window.arcadeTiming
+        const elapsed = (mark) => (Number.isFinite(mark) ? Math.round(mark - start) : null)
+        const all = performance.getEntriesByType('resource')
+        return {
+          pressedMs: elapsed(pressed),
+          lobbyMs: elapsed(lobby),
+          readyMs: elapsed(ready),
+          assets: all
+            .filter((e) => /\/assets\/Games-[\w-]+\.(js|css)$/.test(e.name))
+            .map((e) => ({
+              file: e.name.split('/').pop(),
+              startMs: elapsed(e.startTime),
+              sentMs: elapsed(e.requestStart),
+              endMs: elapsed(e.responseEnd),
+              bytes: e.encodedBodySize,
+            })),
+          competingBytes: all
+            .filter(
+              (e) => e.responseEnd > start && e.startTime < ready && !/\/assets\/Games-/.test(e.name),
+            )
+            .reduce((sum, e) => sum + e.encodedBodySize, 0),
+        }
+      })
       await tap('.wg-medal')
       const loading = performance.now()
       await tap('.wg-choice[data-kind=catch]')
@@ -148,6 +198,7 @@ export async function handheld(store, url) {
         kbps: 720,
         socketRttMs: 200,
         menuMs,
+        menuDetails,
         fieldMs,
         ...result,
         contacts,

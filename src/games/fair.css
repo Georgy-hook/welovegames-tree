@@ -9,7 +9,7 @@
   --fair-label-navy: url('/arcade/fair/label-navy.webp');
   --fair-label-holly: url('/arcade/fair/label-holly.webp');
   --fair-label: var(--fair-label-navy);
-  --fair-ribbon: url('/arcade/fair/ribbon.webp');
+  --fair-ribbon: var(--wg-ribbon, var(--wg-ribbon-preview));
   --fair-ribbon-blue: url('/arcade/fair/ribbon-blue.webp');
   --fair-ribbon-green: url('/arcade/fair/ribbon-green.webp');
   --fair-blue: url('/arcade/fair/blue.webp');
@@ -81,6 +81,32 @@
   top: 0;
   left: 0;
   background: var(--fair-fir) center / contain no-repeat;
+}
+/* Use the channel's own mark. Keep the compact ribbon legible in landscape. */
+.game .modal-games:has(.wg-menu) .dialog > header h2::before {
+  background-image: url('./previews/wlg.webp?inline');
+  width: 11.6%;
+  left: 9.5%;
+  height: 54%;
+  top: 17%;
+  filter: drop-shadow(0 1px 2px #4e0a21);
+}
+@media (min-height: 581px) and (min-width: 361px) {
+  .game .modal-games:has(.wg-menu) .wg-lobby-heading {
+    display: grid;
+    justify-items: center;
+    font-size: 0.91em;
+    line-height: 1;
+    gap: 1px;
+    transform: translateY(-31%);
+  }
+  .game .modal-games:has(.wg-menu) .wg-lobby-heading::after {
+    content: '';
+    height: clamp(8px, 0.43em, 9px);
+    aspect-ratio: 474 / 48;
+    background: url('./previews/wlg-name.webp?inline') center / contain no-repeat;
+    filter: drop-shadow(0 1px 1px #610d1e);
+  }
 }
 .game .modal-games:has(.wg-menu) .dialog > header h2::after {
   right: 0;

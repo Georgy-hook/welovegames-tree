@@ -3,10 +3,52 @@ import { readyImage, readyImages } from '../readyImages.js'
 export const winter = ['wlgNygift', 'wlgNydeer', 'wlgNyduck', 'wlgNyfire']
 const toys = [1, 4, 3, 7]
 
+const channel = (item) => item.name.startsWith('wlg')
+
+function staticFaces(catalog) {
+  // The store appends new IDs after the saved catalog. A replacement can keep its old name.
+  const names = new Map()
+  for (const item of catalog) {
+    if (item.hidden || item.animated || !item.key?.startsWith('twitch_')) continue
+    if (item.name && item.image) names.set(item.name, item)
+  }
+  const images = new Map()
+  for (const item of names.values()) {
+    const previous = images.get(item.image)
+    if (!previous || channel(item) || !channel(previous)) images.set(item.image, item)
+  }
+  return [...images.values()]
+}
+
+function shuffle(items, random) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    const previous = items[i]
+    items[i] = items[j]
+    items[j] = previous
+  }
+  return items
+}
+
+export function channelFaces(catalog, limit = 14, random = Math.random) {
+  const faces = staticFaces(catalog)
+  const wlg = shuffle(faces.filter(channel), random)
+  const others = shuffle(
+    faces.filter((item) => !channel(item)),
+    random,
+  )
+  return wlg.concat(others).slice(0, Math.max(0, limit))
+}
+
+function winterFaces(catalog) {
+  const faces = staticFaces(catalog.filter((item) => winter.includes(item.name)))
+  return winter.map((name) => faces.find((item) => item.name === name))
+}
+
 export function matchFaces(catalog, failed = [], t = (ru) => ru) {
-  return winter.map((name, i) => {
-    const emote = catalog.find((item) => item.name === name && !item.animated)
-    if (emote?.image && !failed.includes(i)) return emote
+  const faces = winterFaces(catalog)
+  return faces.map((emote, i) => {
+    if (emote && !failed.includes(i)) return emote
     return (
       catalog.find((item) => item.key === 'toy' + toys[i]) || {
         key: 'toy' + toys[i],
@@ -19,26 +61,28 @@ export function matchFaces(catalog, failed = [], t = (ru) => ru) {
 
 // Freeze the faces at round start, so an emote loading late can never change a pair.
 export function preload(catalog, { game, signal, emote = readyImage } = {}) {
-  const sources = [
-    ...new Set(
-      catalog
-        .filter(
-          (item) =>
-            item.key.startsWith('twitch_') &&
-            !item.animated &&
-            item.image &&
-            (game !== 'match' || winter.includes(item.name)),
-        )
-        .map((item) => item.image),
-    ),
-  ].slice(0, 14)
+  // A shared preload (no game specified) must also be ready for Match.
+  const fixed = !game || game === 'match' ? winterFaces(catalog).filter(Boolean) : []
+  const entries = new Map(fixed.map((item) => [item.image, item]))
+  if (game !== 'match') {
+    for (const item of channelFaces(catalog)) {
+      if (entries.size >= 14) break
+      if (!entries.has(item.image)) entries.set(item.image, item)
+    }
+  }
+  const sources = [...entries.keys()]
   const loaded = new Map()
-  const entries = new Map(catalog.filter((item) => !item.animated).map((item) => [item.image, item]))
   const pending = new Set(sources)
+  let pendingChannel = sources.filter((src) => channel(entries.get(src))).length
+  let loadedChannel = 0
   const waiting = new Set()
   for (const src of sources) {
     function settle(img) {
       pending.delete(src)
+      if (channel(entries.get(src))) {
+        pendingChannel--
+        if (img) loadedChannel++
+      }
       if (img) loaded.set(src, img)
       for (const check of waiting) check()
     }
@@ -54,41 +98,50 @@ export function preload(catalog, { game, signal, emote = readyImage } = {}) {
     )
   }
   return async (kind) => {
-    if (!ready(kind)) {
+    signal?.throwIfAborted()
+    const needed = kind === 'memory' ? 8 : 10
+    const canImprove = () => kind !== 'match' && pendingChannel > 0 && loadedChannel < needed
+    if (!ready(kind) || canImprove()) {
       await new Promise((resolve) => {
+        let grace
         function finish() {
           waiting.delete(check)
+          signal?.removeEventListener('abort', finish)
           clearTimeout(timeout)
+          clearTimeout(grace)
           resolve()
         }
         const check = () => {
-          if (ready(kind)) finish()
+          if (!ready(kind)) return
+          if (!canImprove()) return finish()
+          // Give channel faces one short chance to displace globals, within the original deadline.
+          grace ??= setTimeout(finish, 80)
         }
         const timeout = setTimeout(finish, 950)
         waiting.add(check)
+        signal?.addEventListener('abort', finish, { once: true })
+        check()
       })
+      signal?.throwIfAborted()
     }
-    const emotes = sources
+    const decoded = sources
       .filter((src) => loaded.has(src))
       .map((src) => ({
         ...entries.get(src),
         sprite: loaded.get(src),
       }))
-    // Keep distinct faces within one turn. Replays get a fresh selection.
-    if (kind !== 'match') {
-      for (let i = emotes.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        const previous = emotes[i]
-        emotes[i] = emotes[j]
-        emotes[j] = previous
-      }
-    }
+    // Keep channel priority on replay even when global faces finished decoding first.
+    const emotes = kind === 'match' ? decoded : channelFaces(decoded, 10)
     const local = Array.from({ length: 10 }, (_, i) => {
       const key = 'toy' + ((i % 8) + 1)
       return catalog.find((item) => item.key === key) || { name: key, image: '/art/' + key + '.webp' }
     })
     // Reserve a different fallback for every card pair, even with partial CDN availability.
-    return local.map((item, i) => (emotes[i] ? { ...emotes[i], fallback: item.image } : item))
+    return local.map((item, i) =>
+      emotes[i]
+        ? { ...emotes[i], fallback: item.image, fallbackName: item.key ? item.name : undefined }
+        : item,
+    )
   }
 }
 

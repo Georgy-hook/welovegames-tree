@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catchRun } from '../server/catch.mjs'
 import {
-  catchCue,
+  catchPreview,
   catchLead,
   catchWindow,
   createSledHold,
@@ -35,13 +35,17 @@ test('the lane cue and shield advance together before the previous wave is ackno
   const first = { at: 1000, lane: 0, kind: 'gift' }
   const second = { at: 1700, lane: 2, kind: 'gift', snow: [0] }
   const g = { rows: [first, second], shield: 1 }
-  assert.deepEqual(catchCue(g, null), { cue: first, shield: 1, ahead: false })
-  assert.deepEqual(catchCue(g, 1000), { cue: second, shield: 0, ahead: true })
+  const before = catchPreview(g, 0, catchWindow, 999)
+  assert.equal(before.cue, first)
+  assert.equal(before.shield, 1)
+  const after = catchPreview(g, 0, catchWindow, 1000)
+  assert.equal(after.cue, second)
+  assert.equal(after.shield, 0)
   const ack = { rows: [second], shield: 0 }
-  assert.deepEqual(catchCue(ack, 1000), { cue: second, shield: 0, ahead: false })
-  assert.deepEqual(catchCue(ack, 1700), { cue: undefined, shield: 0, ahead: true })
+  assert.deepEqual(catchPreview(ack, 0, catchWindow, 1000), { ...after, index: 0 })
+  assert.equal(catchPreview(ack, 0, catchWindow, 1700).cue, undefined)
   const pickup = { rows: [{ ...first, kind: 'shield' }, second], shield: 0 }
-  assert.equal(catchCue(pickup, 1000).shield, 0)
+  assert.equal(catchPreview(pickup, 0, catchWindow, 1000).shield, 0)
 })
 
 test('hiding during a drag commits the visible lane once, leaving no delayed movement', (t) => {
@@ -77,6 +81,18 @@ test('a reversal, immediate correction or unmount supersedes any queued drag', (
   sender.flush()
   t.mock.timers.tick(35)
   assert.deepEqual(sent, [1, 2, 4])
+})
+
+test('an unfinished slide into the leftmost lane reports the same 0 in memory and on the wire', (t) => {
+  const { g, s, land, start } = round(t)
+  const rim = start + s.rows[0].at - catchWindow
+  // At the rim this two-lane slide (76 ms) has 8 ms to go. The first
+  // present is on lane 1 or 3. Lane 0 must be recorded even on this miss.
+  t.mock.timers.tick(rim - 68 - Date.now())
+  g.move(0, 1)
+  land()
+  assert.equal(s.landed, 0)
+  assert.equal(s.landed, JSON.parse(JSON.stringify(s)).landed)
 })
 
 test('every row is attainable on held arrows with 200 ms RTT and 210 ms reaction time', (t) => {

@@ -1,83 +1,51 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef } from 'react'
 
 // Some in-app browsers and private sessions do not keep an HTTP image cache.
 // Keep the small, fixed set of menu downloads until the dialog closes.
 // Each visible image owns its URL, so decoded bitmaps can be freed between views.
 const Gallery = createContext(null)
 
-function gallery() {
-  const downloads = new Map()
-  const pending = new Set()
-  let controller
-  function interrupt() {
-    // When a player taps through the previews, free all six HTTP connections
-    // for the selected board. Keep covers that have already finished.
-    controller?.abort()
-    controller = null
-    for (const src of pending) downloads.delete(src)
-    pending.clear()
-  }
-  return {
-    interrupt,
-    load(src, cachedOnly) {
-      if (cachedOnly) return downloads.get(src) ?? Promise.resolve(null)
-      controller ??= new AbortController()
-      if (!downloads.has(src)) {
-        pending.add(src)
-        const task = fetch(src, { signal: controller.signal, priority: 'auto' })
-          .then((response) => {
-            if (!response.ok) throw Error('Cover unavailable')
-            return response.blob()
-          })
-          .catch(() => {
-            if (downloads.get(src) === task) downloads.delete(src)
-            return null
-          })
-          .finally(() => {
-            if (!downloads.has(src) || downloads.get(src) === task) pending.delete(src)
-          })
-        downloads.set(src, task)
-      }
-      return downloads.get(src)
-    },
-    close() {
-      interrupt()
-      downloads.clear()
-    },
-  }
-}
-
 function attach(images, src, cachedOnly, display) {
   let disposed = false
   let url
+  let detach
   images.load(src, cachedOnly).then((blob) => {
     if (disposed || !blob) return
     url = URL.createObjectURL(blob)
-    display(url)
+    detach = display(url, blob)
   })
   return () => {
     disposed = true
+    detach?.()
     if (url) URL.revokeObjectURL(url)
   }
 }
 
-export function MenuGallery({ starting, lobby, panel, children }) {
-  const [images] = useState(gallery)
-  useLayoutEffect(() => {
-    if (starting) images.interrupt()
-  }, [images, starting])
+export function MenuGallery({ images, lobby, panel, children }) {
+  // The title, rules and losing result use the same ribbon, even with no
+  // HTTP cache. Keep one URL through those screens. If Play interrupted its
+  // transfer, try again on return without delaying the board.
+  const ribbon = useRef(null)
   useEffect(() => {
-    if (!lobby) return
-    const dialog = panel.current.closest('.dialog')
+    if (!lobby || ribbon.current) return
+    const modal = panel.current.closest('.modal-games')
     const detach = attach(images, '/arcade/fair/ribbon.webp', false, (url) => {
-      dialog.style.setProperty('--wg-ribbon', 'url("' + url + '")')
+      ribbon.current = detach
+      modal.style.setProperty('--wg-ribbon', 'url("' + url + '")')
+      return () => modal.style.removeProperty('--wg-ribbon')
     })
     return () => {
-      dialog.style.removeProperty('--wg-ribbon')
-      detach()
+      if (!ribbon.current) detach()
     }
   }, [images, panel, lobby])
-  useEffect(() => () => images.close(), [images])
+  useEffect(
+    () => () => {
+      ribbon.current?.()
+      ribbon.current = null
+      images.close()
+    },
+    [images],
+  )
   return <Gallery.Provider value={images}>{children}</Gallery.Provider>
 }
 
@@ -87,8 +55,16 @@ export function MenuArt({ src, cachedOnly = false, ...props }) {
   useEffect(() => {
     if (src.startsWith('data:')) return
     const node = ref.current
-    return attach(images, src, cachedOnly, (url) => {
+    return attach(images, src, cachedOnly, (url, blob) => {
+      const loaded = () => images.displayed(src, blob, true)
+      const failed = () => images.displayed(src, blob, false)
+      node.addEventListener('load', loaded)
+      node.addEventListener('error', failed)
       node.src = url
+      return () => {
+        node.removeEventListener('load', loaded)
+        node.removeEventListener('error', failed)
+      }
     })
   }, [images, src, cachedOnly])
   if (src.startsWith('data:')) return <img src={src} {...props} />

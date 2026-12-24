@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createMemoryInput, HINT } from '../../shared/memory.mjs'
 import { Board } from './Board'
+import { replaceMemoryFace } from './memoryFaces'
 import './memory.css'
 
 function message(g, t, spareMoves, left, pending) {
@@ -22,6 +23,7 @@ function message(g, t, spareMoves, left, pending) {
 
 export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
   const suggested = useRef(null)
+  const [pictures, setPictures] = useState(faces)
   const [{ pending, buffering, buffered }, setInput] = useState({ pending: [], buffered: false })
   const [input] = useState(() =>
     createMemoryInput((pending, buffering, buffered) => setInput({ pending, buffering, buffered })),
@@ -93,7 +95,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
         {g.cards.map((v, i) => {
           const preview = g.hint === i
           const value = preview ? g.cards[g.first] : v
-          const face = value ? faces[value - 1] : null
+          const face = value ? pictures[value - 1] : null
           const paired = v && g.cards.indexOf(v) !== g.cards.lastIndexOf(v)
           const card = t('Карточка ', 'Card ') + (i + 1)
           const waiting = pending.includes(i)
@@ -122,16 +124,21 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
               aria-description={description}
               onClick={() => input.press(i)}
             >
-              <img
-                key={v}
-                alt=""
-                draggable="false"
-                src={face?.image || g.pictures.card}
-                onError={(e) => {
-                  if (face?.fallback && e.currentTarget.getAttribute('src') !== face.fallback)
-                    e.currentTarget.src = face.fallback
-                }}
-              />
+              {face?.letter ? (
+                <b aria-hidden="true" style={{ color: '#112745', fontSize: 'clamp(18px, 5cqw, 30px)' }}>
+                  {face.letter}
+                </b>
+              ) : (
+                <img
+                  key={face?.image || g.pictures.card}
+                  alt=""
+                  draggable="false"
+                  src={face?.image || g.pictures.card}
+                  onError={() => {
+                    if (face) setPictures((prev) => replaceMemoryFace(prev, value, face, t))
+                  }}
+                />
+              )}
             </button>
           )
         })}

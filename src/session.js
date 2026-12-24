@@ -10,7 +10,7 @@ import {
 
 // Verify the actual HTTP copies while Socket.IO opens the transport. If the
 // digest is late, unavailable or stale, the handshake requests a full world.
-export function sessionAuth(playerId, cursor, world) {
+export function sessionAuth(playerId, cursor, world, arcadeTab) {
   let first = true
   let verified
   async function check({ from, height, contribution, tag }) {
@@ -38,6 +38,7 @@ export function sessionAuth(playerId, cursor, world) {
       liveTree: true,
       worldStats: true,
       playerId,
+      arcadeTab,
       worldCursor,
       roster: rosterVersion,
       growthRows: growthRowsVersion,
@@ -266,7 +267,9 @@ export function useSession(t, notify) {
         const s = (socket.current = io({
           // Survives an automatic transport reconnect, never copied to a
           // second tab, URL, profile, or storage.
-          auth: { ...sessionAuth(initial.me.id, worldCursor, initial.world), arcadeTab: actionId() },
+          // Keep the handshake callback intact so live deltas and the
+          // one-use cursor survive the addition of the per-tab identifier.
+          auth: sessionAuth(initial.me.id, worldCursor, initial.world, actionId()),
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))

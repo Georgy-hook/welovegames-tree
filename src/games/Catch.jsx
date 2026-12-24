@@ -4,13 +4,15 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { directionOf } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
 import {
-  catchCue,
   catchLead,
+  catchPreview,
   catchWindow,
   createSledHold,
   createSledSender,
   steerSled,
 } from '../../shared/catch.mjs'
+import { catchPopupDuration, fallingGift, landedGift } from './catchGifts'
+import { giftParade, replaceFailedGift, wrappedGift, streakName } from './giftParade'
 import './catch.css'
 
 const lanes = [0, 1, 2, 3, 4]
@@ -42,7 +44,7 @@ function Countdown({ start, t }) {
 // One compositor animation per wave, even when four lanes are occupied.
 // Keep the original clock across renders. Only resync a noticeably late
 // wave, e.g. after coming back from a background tab.
-function Drop({ row, start, inputLead, safe, risk, bonus, pictures }) {
+function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onFailure }) {
   const node = useRef(null)
   const flight = useRef(null)
   const { at, fall, kind, lane, snow } = row
@@ -83,7 +85,19 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures }) {
   )
   return (
     <div className="catch-drop" aria-hidden ref={node}>
-      <img data-bonus={bonus || undefined} style={{ left: left(lane) }} alt="" src={pictures[kind]} />
+      {present ? (
+        <span
+          className="catch-present"
+          data-present={present.name}
+          data-bonus={bonus || undefined}
+          style={{ left: left(lane) }}
+        >
+          <img className="catch-face" alt="" draggable="false" src={present.src} onError={onFailure} />
+          {present.box && <img className="catch-box" src={present.box} alt="" draggable="false" />}
+        </span>
+      ) : (
+        <img style={{ left: left(lane) }} alt="" src={pictures[kind]} />
+      )}
       {bonus && <img className="catch-extra" style={{ left: left(lane) }} alt="" src={pictures.coin} />}
       {snow.map((x) => (
         <span className="catch-snow" data-safe={safe || undefined} key={x} style={{ left: left(x) }}>
@@ -97,7 +111,7 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures }) {
 
 // The sled responds locally. Coalesce only fast drag samples, preserving
 // the last lane, and always send absolute positions instead of deltas.
-function useSled(g, move, pad, start, inputLead) {
+function useSled(g, move, pad, nextContact) {
   const [{ lane, moved }, setLane] = useState({ lane: g.lane, moved: 0 })
   const sled = useRef(null)
   const slide = useRef(steerSled(null, g.lane, 0))
@@ -114,8 +128,8 @@ function useSled(g, move, pad, start, inputLead) {
   )
   useLayoutEffect(() => {
     send.current = move
-    contact.current = g.rows.length ? start + g.rows[0].at - inputLead : 0
-  }, [move, start, g.rows, inputLead])
+    contact.current = nextContact
+  }, [move, nextContact])
   useLayoutEffect(() => sender.cancel, [sender])
 
   function go(x, dragging = false) {
@@ -234,52 +248,96 @@ export default function Catch({ g, move, t, pad, left: limit }) {
   const { seconds, goal, max, gifts } = rulesFor('catch', g.medal)
   const start = g.end - seconds * 1000
   const [inputLead] = useState(() => catchLead(g))
-  const { lane, board, button, go, sled, impact } = useSled(g, move, pad, start, inputLead)
+  // Match the server countdown. A delayed or restored round may already be live.
+  const [deadline] = useState(() => start - 300)
+  const [parade, setParade] = useState(null)
+  const { giftArt } = g
+  useEffect(() => {
+    if (!giftArt) return
+    const controller = new AbortController()
+    const time = Math.min(1800, deadline - performance.now())
+    giftParade(giftArt, controller.signal, time).then((list) => {
+      if (!controller.signal.aborted) setParade(performance.now() < deadline ? list : [])
+    })
+    return () => controller.abort()
+  }, [giftArt, deadline])
+  const present = (number) => wrappedGift(parade || [], number, g.pictures.gift)
+  function onFailure(e) {
+    const src = e.currentTarget.getAttribute('src')
+    if (src !== g.pictures.gift) setParade((list) => replaceFailedGift(list, src))
+  }
+  const collected = present(landedGift(g))
   const labels = {
     gift: t('Подарок', 'Gift'),
     shield: t('Щит', 'Shield'),
   }
   const next = g.rows[0]
-  // Point at the next wave as soon as the current one disappears, even
-  // while its result is travelling back. Only the server awards shields.
-  const [passed, setPassed] = useState(null)
   const at = next?.at
-  useEffect(() => {
-    if (!at) return
-    const delay = start + at - inputLead + catchWindow - performance.now()
-    const timer = setTimeout(() => setPassed(at), Math.max(0, delay))
+  // One wake-up per visible wave. A late acknowledgement must never
+  // point back at a drop that has already disappeared.
+  const [clock, setClock] = useState(g.received)
+  const { cue, shield, index, expires } = catchPreview(g, start, inputLead, Math.max(clock, g.received))
+  useLayoutEffect(() => {
+    if (!Number.isFinite(expires)) return
+    const now = performance.now()
+    if (now >= expires) {
+      setClock(now)
+      return
+    }
+    const timer = setTimeout(
+      () => setClock(Math.max(expires, performance.now())),
+      Math.ceil(expires - now),
+    )
     return () => clearTimeout(timer)
-  }, [start, at, inputLead])
-  const { cue, shield, ahead } = catchCue(g, passed)
+  }, [expires])
+  const { lane, board, button, go, sled, impact } = useSled(
+    g,
+    move,
+    pad,
+    cue ? expires - catchWindow : 0,
+  )
   // With CSS animation disabled, leave a brief static result instead of
   // obscuring the incoming wave or hiding the result entirely.
   const popup = useRef(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = popup.current
     if (!node) return
+    const contact = at == null ? Infinity : start + at - inputLead
+    const duration = catchPopupDuration(contact - performance.now())
+    if (!duration) {
+      node.hidden = true
+      return
+    }
+    node.style.setProperty('--popup-life', duration + 'ms')
     const timer = setTimeout(() => {
       node.hidden = true
-    }, 470)
+    }, duration)
     return () => clearTimeout(timer)
-  }, [g.wave])
+  }, [g.wave, start, at, inputLead])
   const bonus =
-    !ahead &&
+    index === 0 &&
     cue?.kind === 'gift' &&
     g.streak % 4 === 3 &&
     g.earned + (1 - (g.caught % 2)) < Math.min(max, limit)
-  const target =
+  const nextGift = cue && present(fallingGift(g, index))
+  const itemName =
     cue &&
     (bonus ? t('Подарок с бонусом', 'Bonus gift') : labels[cue.kind]) +
-      ' · ' +
-      t('полоса ', 'lane ') +
-      (cue.lane + 1)
+      (nextGift?.box ? ' · ' + nextGift.name : '')
+  const target = cue && itemName + ' · ' + t('полоса ', 'lane ') + (cue.lane + 1)
   const missed = gifts - g.caught - g.giftsLeft
   const needed = goal - g.caught
   const delta = rewardChange(g.earned, g.delta, limit)
+  // Keep the shield instructions in the status line. When they take the
+  // place of a guest's milestone, carry its short name on the reward.
+  const guest =
+    g.event === 'bonus' && g.streak < 20 && (g.shield > 0 || next?.kind === 'shield')
+      ? streakName(g.streak)
+      : null
   const feedback = {
     gift: delta ? t('Подарок +1', 'Gift +1') : t('Пойман!', 'Caught!'),
     miss: t('Мимо', 'Missed'),
-    bonus: t('Серия', 'Streak') + (delta ? ' +' + delta : '!'),
+    bonus: (guest || t('Серия', 'Streak')) + (delta ? ' +' + delta : '!'),
     snow: delta ? t('Снежок −1', 'Snow −1') : t('Снежок!', 'Snowball!'),
     shield: t('Щит ×3', 'Shield ×3'),
   }
@@ -307,6 +365,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
       <div className="wg-playfield">
         <div
           className="wg-catch catch-field"
+          data-roster={parade === null ? 'waiting' : 'ready'}
           style={{ backgroundImage: 'url(' + g.pictures['arc-valley'] + ')' }}
           {...board}
           role="group"
@@ -314,7 +373,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         >
           {lanes.map((x) => {
             const danger = !shield && cue?.snow.includes(x)
-            const name = danger ? t('Снежок', 'Snowball') : cue?.lane === x && labels[cue.kind]
+            const name = danger ? t('Снежок', 'Snowball') : cue?.lane === x && itemName
             return (
               <button
                 type="button"
@@ -331,10 +390,25 @@ export default function Catch({ g, move, t, pad, left: limit }) {
               />
             )
           })}
+          {g.event && (
+            <b
+              ref={popup}
+              key={g.wave}
+              className="catch-pop"
+              data-event={g.event}
+              data-present={collected?.name}
+              style={{ '--lane-x': 10 + g.landed * 20 + 'cqw' }}
+            >
+              {collected && <img src={collected.src} alt="" onError={onFailure} />}
+              {feedback[g.event]}
+            </b>
+          )}
           {g.rows.map((row, i) => (
             <Drop
               key={row.at}
               row={row}
+              present={present(fallingGift(g, i))}
+              onFailure={onFailure}
               pictures={g.pictures}
               start={start}
               inputLead={inputLead}
@@ -347,17 +421,6 @@ export default function Catch({ g, move, t, pad, left: limit }) {
             <img src={g.pictures['arc-sled']} alt="" data-impact={impact ? g.wave % 2 : undefined} />
             {shield > 0 && <img className="catch-guard" src={g.pictures['shield']} alt="" />}
           </div>
-          {g.event && (
-            <b
-              ref={popup}
-              key={g.wave}
-              className="catch-pop"
-              data-event={g.event}
-              style={{ left: Math.max(19, Math.min(81, 10 + g.landed * 20)) + '%' }}
-            >
-              {feedback[g.event]}
-            </b>
-          )}
           {!g.wave && <Countdown {...{ start, t }} />}
         </div>
       </div>
@@ -382,6 +445,10 @@ export default function Catch({ g, move, t, pad, left: limit }) {
           t('Серия сбита!', 'Streak lost!')
         ) : bonus ? (
           t('Поймайте бонус +1', 'Catch the +1 bonus')
+        ) : g.streak >= 4 && g.streak % 4 < 2 && needed > 4 ? (
+          <span className="catch-chain" data-streak={Math.floor(g.streak / 4)}>
+            {t('Серия', 'Streak')} ×{g.streak - (g.streak % 4)} · {streakName(g.streak)}
+          </span>
         ) : needed <= 0 || needed > g.giftsLeft ? (
           t('До финиша · ', 'Gifts left · ') + g.giftsLeft
         ) : g.earned >= limit || needed <= 4 ? (

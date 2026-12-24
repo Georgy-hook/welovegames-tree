@@ -30,6 +30,7 @@ await context.addInitScript((id) => {
 }, id)
 const errors = []
 const downloads = new Map()
+let boardStyles = 0
 const timeout = setTimeout(() => {
   throw Error('Recovery timed out')
 }, 85000)
@@ -58,6 +59,12 @@ async function tab(primary = false) {
         downloads.set(file, (downloads.get(file) || 0) + 1)
     })
     await page.route('**/art/game2.webp', (route) => route.abort(), { times: 1 })
+    // Vite waits for the stylesheet before importing the JS module. Its
+    // rejection must not poison the shared promise across all six boards.
+    await page.route('**/assets/Round-*.css', (route) => {
+      boardStyles++
+      return boardStyles === 1 ? route.abort() : route.continue()
+    })
     await page.routeWebSocket('**/socket.io/**', (client) => {
       const server = client.connectToServer()
       close = () => client.close({ code: 1012, reason: 'test reconnect' })
@@ -128,6 +135,19 @@ try {
   await back()
   await expect(covers).toHaveCount(6)
 
+  await expect.poll(() => boardStyles).toBe(1)
+  await tap('.wg-help')
+  await expect(get('.wg-guide')).toBeVisible()
+  await expect
+    .poll(() =>
+      get('.wg-guide-index').evaluate(
+        (index) => getComputedStyle(index.closest('.wg-bar'), '::before').backgroundImage,
+      ),
+    )
+    .toMatch(/blob:/)
+  await back()
+  assert.equal(downloads.get('/arcade/fair/ribbon.webp'), 1)
+
   // Cancel a round while the mandatory background is still arriving.
   const interrupted = Promise.withResolvers()
   await p.route(
@@ -141,6 +161,7 @@ try {
   )
   await tap('[data-kind=catch]')
   await interrupted.promise
+  await expect.poll(() => boardStyles).toBe(2)
   await expect(get('.wg-preparing [role=status]')).toContainText('Таймер ещё не идёт')
   await expect(get('.wg-preparing p')).toContainText('Щит')
   await back()
@@ -271,6 +292,14 @@ try {
   await tap('.wg-help')
   await expect(get('.wg-guide-go .wg-network')).toContainText('Сверяем лимит')
   await expect(get('.wg-guide-play')).toHaveCount(0)
+  await expect(get('.wg-back-button')).toBeFocused()
+  await p.keyboard.press('ArrowRight')
+  await expect(get('.wg-guide')).toHaveAttribute('data-kind', 'snow')
+  await p.keyboard.press('ArrowLeft')
+  await expect(get('.wg-guide')).toHaveAttribute('data-kind', 'memory')
+  await back()
+  await expect(get('.wg-help')).toBeFocused()
+  await tap('.wg-help')
   await expect.poll(() => typeof releaseBalance).toBe('function')
   await second.bringToFront()
   await second.locator('[data-kind=lights]').tap()
@@ -326,7 +355,7 @@ try {
   assert.equal(app.store.me(id).coins, baseline + 90)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed: Back and close, cover retry, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, ranking retry, recovered win without double payment, disconnect and replay',
+    'Passed: Back and close, stylesheet and cover retry, shared guide ribbon, field priority, cache lifetime, cancelled load, offline art, busy tab, late payment, two wallets, lost and delayed acknowledgements, ranking retry, recovered win without double payment, disconnect and replay',
   )
 } finally {
   clearTimeout(timeout)

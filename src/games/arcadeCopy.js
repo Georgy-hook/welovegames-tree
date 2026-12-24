@@ -42,9 +42,9 @@ export function howTo(kind, medal, t) {
         [
           'card',
           t(
-            `Откройте 8 пар за ${seconds} с. У каждой карты есть двойник.`,
-            `Match 8 pairs in ${seconds}s. Flip two cards at a time.`,
-          ) + (medal ? t(` У вас ${moves} попыток.`, ` You have ${moves} tries.`) : ''),
+            `Найдите 8 пар за ${seconds} с. Запоминайте смайлики и игрушки.`,
+            `Match 8 pairs in ${seconds}s. Remember the emotes and ornaments.`,
+          ) + (medal ? t(` У вас ${moves} ходов.`, ` You have ${moves} moves.`) : ''),
         ],
         [
           'find',
@@ -149,8 +149,8 @@ export function howTo(kind, medal, t) {
         [
           'arc-lamp',
           t(
-            `Зажгите 3 поля за ${seconds} с. Нажатие переключает лампу и соседей по сторонам.`,
-            `Light three boards in ${seconds}s. Tap a lamp to toggle it and its neighbors above, below, left and right.`,
+            `Зажгите три гирлянды для ёлки WELOVEGAMES за ${seconds} с. Лампы переключаются крестом.`,
+            `Light all 3 strings for the WELOVEGAMES tree in ${seconds}s. Tap a lamp to switch it and its four neighbors.`,
           ),
         ],
         [
@@ -185,29 +185,36 @@ export function howTo(kind, medal, t) {
         [
           'arc-sled',
           t(
-            `Поймайте ${goal} из ${gifts} за ${seconds} с. Ведите сани пальцем, нажмите на полосу или ← →. После касания сразу двигайтесь дальше.`,
-            `Catch ${goal} of ${gifts} gifts in ${seconds}s. Tap, drag or use ← → or A/D. Move on as soon as the gift touches the sled.`,
+            `Поймайте ${goal} из ${gifts} за ${seconds} с. Ведите сани пальцем, жмите на полосу или ← →.`,
+            `Catch ${goal} of ${gifts} gifts in ${seconds}s. Tap a lane, drag the sled or use ← → or A/D.`,
           ),
         ],
         [
           'coin',
           t(
-            'Монета за каждый нечётный подарок. Ещё одна за каждые 4 подряд. Всего до 32 монет.',
-            'Get 1 coin for gifts 1, 3, 5 and so on. Every 4 in a row add 1 coin. Up to 32 per round.',
+            'Монета за 1-й, 3-й, 5-й… Ещё одна за каждые 4 подряд. До 32 монет.',
+            '1 coin for gifts 1, 3, 5… Get 1 more for every 4 in a row. Max 32.',
           ),
         ],
         [
           'snowball',
           t(
             'Снежок сбивает серию и отнимает монету. За 4 подарка одна монета защищена.',
-            'A snowball breaks the streak and costs 1 coin. Every 4 gifts secure one coin until the finish.',
+            'Snowballs break your streak and cost 1 coin. Every 4 gifts lock in a coin.',
           ),
         ],
         [
           'shield',
           t(
-            'Щит ловит и на соседних полосах. Снежки не страшны 3 волны.',
-            'A shield blocks snowballs and catches gifts in adjacent lanes for three waves.',
+            'Щит на 3 волны. Снежки безвредны, сани ловят и рядом.',
+            'Shields block snowballs and reach the next lanes for 3 waves.',
+          ),
+        ],
+        [
+          'present-duck',
+          t(
+            'До старта напишите wlgNyduck в чате игры. Ловите утку!',
+            'Send wlgNyduck in game chat before you play to catch a duck.',
           ),
         ],
       ]
@@ -242,8 +249,8 @@ export function firstMove(kind, t) {
       )
     case 'catch':
       return t(
-        'Ловите подарки. Щит поможет достать их и на соседних полосах.',
-        'Catch gifts. A shield lets you reach the next lane on either side.',
+        'Ловите смайлики WELOVEGAMES. Щит достанет и соседние подарки.',
+        'Catch WELOVEGAMES emotes. A shield reaches the lanes on both sides.',
       )
   }
 }

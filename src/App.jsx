@@ -184,6 +184,11 @@ export default function App() {
   const kind = modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
+  // Read once per sleigh run. Chat activity must not rerender a live board.
+  const gameChat = useRef([])
+  useLayoutEffect(() => {
+    gameChat.current = chat || []
+  }, [chat])
   useLayoutEffect(() => {
     if (me?.id && !navigator.connection?.saveData) warmGames()
   }, [me?.id])
@@ -450,10 +455,11 @@ export default function App() {
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
     games: [
-      t('Мини-игры', 'Mini-games'),
+      <span className="wg-lobby-heading">{t('Мини-игры', 'Mini-games')}</span>,
       <PlayerDirectory.Provider value={data.players}>
         <Games
           soundtrackHost={music.arcade}
+          gameChat={gameChat}
           records={me.arcade}
           clockOffset={data.clockOffset}
           tryPrize={tryPrize}
