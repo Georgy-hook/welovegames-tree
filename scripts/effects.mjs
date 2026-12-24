@@ -35,6 +35,13 @@ try {
         localStorage.setItem('lang', mobile ? 'ru' : 'en')
         localStorage.setItem('paradeMode', 'off')
         const offsets = new Map(Object.entries(clips).map(([k, [v]]) => [v, k]))
+        const routes = new WeakMap()
+        const { connect } = AudioNode.prototype
+        AudioNode.prototype.connect = function (to, ...args) {
+          const result = connect.call(this, to, ...args)
+          routes.set(this, to)
+          return result
+        }
         const { start } = AudioBufferSourceNode.prototype
         const { play } = HTMLMediaElement.prototype
         window.heard = []
@@ -59,7 +66,11 @@ try {
             }
             window.checked = true
           }
-          const note = { cue, ended: false }
+          const gains = []
+          for (let node = routes.get(this); node; node = routes.get(node)) {
+            if (node instanceof GainNode) gains.push(node.gain)
+          }
+          const note = { cue, ended: false, gains }
           window.heard.push(note)
           this.addEventListener('ended', () => (note.ended = true))
           return result
@@ -96,10 +107,44 @@ try {
     await fit('.modal-audio .fx-mixer')
     await expect.poll(heard).toContain('tap')
     expect(await page.evaluate(() => window.bad)).toEqual([])
-    await click('.fx-switch + label + .fx-switch')
-    const sliders = q('.fx-mixer input')
-    await sliders.nth(1).fill('57')
-    await sliders.first().fill('71')
+    const level = (name) => q('[data-level="' + name + '"]')
+    const speaker = (name) => '[data-channel="' + name + '"] .fx-mute'
+    const groups = { ui: 90, tree: 87, arcade: 46, scene: 23 }
+    const route = (cue) =>
+      page.evaluate(
+        (cue) =>
+          window.heard
+            .findLast((n) => n.cue === cue)
+            ?.gains.map((g) => Math.round(g.value * 100))
+            .slice(-2),
+        cue,
+      )
+    await expect(q('.fx-mixer input')).toHaveCount(6)
+    await level('music').fill('57')
+    await level('effects').fill('71')
+    for (const [name, cue] of Object.entries({
+      scene: 'step',
+      tree: 'glass',
+      arcade: 'card',
+      ui: 'tap',
+    })) {
+      const count = (await heard()).length
+      await level(name).fill(String(groups[name] - 1))
+      await level(name).press('ArrowRight')
+      await expect.poll(async () => (await heard()).slice(count)).toContain(cue)
+      await expect.poll(() => route(cue)).toEqual([groups[name], 71])
+    }
+    await click(speaker('scene'))
+    await expect(level('scene')).toHaveValue('0')
+    await expect(level('tree')).toHaveValue('87')
+    // A disconnected or suspended group need not process an AudioParam
+    // ramp. Check that release on a muted slider starts no new source.
+    const mutedAt = await heard()
+    await level('scene').press('Home')
+    await level('tree').press('ArrowDown')
+    await expect.poll(() => route('glass')).toEqual([86, 71])
+    expect((await heard()).slice(mutedAt.length)).toEqual(['glass'])
+    await level('tree').fill('87')
     await click('.fx-back')
     await click('.modal-menu .close')
     await click('.music-toggle')
@@ -107,13 +152,17 @@ try {
     await click('.music-library')
     await click('.music-heading .mixer-button')
     await fit('.music-dialog .fx-mixer')
-    await expect(sliders.first()).toHaveValue('71')
-    await expect(q('.fx-switch').nth(1)).toHaveAttribute('aria-checked', 'false')
+    await expect(level('effects')).toHaveValue('71')
+    await expect(q(speaker('scene'))).toHaveAttribute('aria-checked', 'false')
+    await click(speaker('scene'))
+    await expect(level('scene')).toHaveValue('23')
+    await expect.poll(heard).toContain('step2')
     await click('.music-close')
     await click('.shortcut.bag')
     await expect.poll(heard).toContain('zip')
+    await expect.poll(() => route('zip')).toEqual([90, 71])
     await click('.product-card[data-item]')
-    await expect.poll(heard).toContain('glass')
+    await expect.poll(() => route('glass')).toEqual([90, 71])
     await click('.modal-bag .close')
     // A reduced-motion tree should still react to hands and keyboard.
     const tree = q('.view .plant')
@@ -137,12 +186,14 @@ try {
       .click()
     await q('.place').press('Enter')
     await expect.poll(heard).toContain('hang')
+    await expect.poll(() => route('hang')).toEqual([87, 71])
     await expect(q('.view .hanging')).toHaveCount(1)
     await click('.actions .emerald')
     await expect.poll(heard).toContain('growth')
     await click('.market')
     await click('[data-hourly-coins]')
     await expect.poll(heard).toContain('coins')
+    await expect.poll(() => route('coins')).toEqual([90, 71])
     await expect.poll(vol).toBeLessThan(0.45)
     await click('.gift-sound')
     await expect.poll(() => page.evaluate(() => window.heard.every((n) => n.ended))).toBe(true)
@@ -168,8 +219,10 @@ try {
     await click('.modal-shop .close')
     await click('.music-library')
     await click('.music-heading .mixer-button')
-    await expect(sliders.first()).toHaveValue('71')
-    await expect(sliders.nth(1)).toHaveValue('57')
+    await expect(level('effects')).toHaveValue('71')
+    await expect(level('music')).toHaveValue('57')
+    for (const [name, value] of Object.entries(groups))
+      await expect(level(name)).toHaveValue(String(value))
     for (const [width, height] of mobile
       ? [
           [280, 653],
@@ -190,7 +243,7 @@ try {
     console.log(
       mobile ? 'touch' : 'desktop',
       Object.keys(clips).length,
-      'samples; mix, duck, reward, silence and persistence passed',
+      'samples; four channels, master, duck, reward, silence and persistence passed',
     )
   }
   expect(errors).toEqual([])

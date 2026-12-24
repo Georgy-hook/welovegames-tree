@@ -91,5 +91,6 @@ export function confirmedFx(action, result) {
       : action.type === 'profile' && result?.spent
         ? 'chest'
         : actions[action.type]
-  if (name) playFx(name, { scope: 'reward', volume: name === 'tick' ? 0.45 : 1 })
+  const scope = ['share', 'remove', 'accept'].includes(action.type) ? 'tree' : 'reward'
+  if (name) playFx(name, { scope, volume: name === 'tick' ? 0.45 : 1 })
 }

@@ -72,11 +72,11 @@ export default function App() {
   const music = useMusic(t)
   const [giftSounds] = useState(createGiftSounds)
   useEffect(listenForEffects, [])
-  const { enabled: effectsOn, setEnabled } = useEffects()
-  const prepareGift = effectsOn ? giftSounds.prepare : undefined
+  const { enabled: effectsOn, setEnabled, sound: rewardSoundOn } = useEffects('ui')
+  const prepareGift = rewardSoundOn ? giftSounds.prepare : undefined
   useLayoutEffect(() => {
-    if (!effectsOn) giftSounds.stop()
-  }, [giftSounds, effectsOn])
+    if (!rewardSoundOn) giftSounds.stop()
+  }, [giftSounds, rewardSoundOn])
   const [toast, say] = useState(''),
     timer = useRef()
   const [feedback, mark] = useState('')
@@ -398,7 +398,7 @@ export default function App() {
   const ctx = {
     ...data,
     giftSounds,
-    rewardSoundOn: effectsOn,
+    rewardSoundOn,
     prepareGift,
     topperChoice,
     previewTopper,

@@ -1,7 +1,6 @@
-import { prefs } from '../prefs.js'
 import { soundSprite } from './rewardAudio.js'
 import { clips } from './fxClips.js'
-import { getMix, effectsBus, makeRoom, refreshMix, subscribeMix } from './mix.js'
+import { channelFor, channels, getMix, effectsBus, makeRoom, refreshMix, subscribeMix } from './mix.js'
 
 const open = soundSprite('/sounds/winter.mp3')
 const active = new Set()
@@ -59,10 +58,8 @@ let warm = null
 let retryAfter = 0
 
 function allowed(scope) {
-  const { enabled, scenes } = getMix()
-  if (!unlocked || !enabled || !globalThis.document || document.hidden) return false
-  if (scope === 'scene') return scenes
-  return scope !== 'arcade' || prefs.getItem('arcade-sounds') !== 'off'
+  const mix = getMix()
+  return unlocked && mix.enabled && mix[channelFor(scope)] > 0 && globalThis.document && !document.hidden
 }
 
 function ready() {
@@ -158,7 +155,7 @@ export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, sign
       gain = context.createGain()
       node.buffer = buffer
       node.playbackRate.value = Math.min(1.7, Math.max(0.63, rate))
-      const bus = effectsBus(context)
+      const bus = effectsBus(context, scope)
       const start = context.currentTime
       const end = start + length / node.playbackRate.value
       gain.gain.value = (levels[name] ?? 0.69) * Math.min(volume, 1.3)
@@ -172,7 +169,7 @@ export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, sign
       } else gain.connect(bus)
       node.onended = clean
       node.start(start, offset, length)
-      if (accents[name]) makeRoom(accents[name])
+      if (accents[name]) makeRoom(accents[name], scope)
     })
     .catch(clean)
 }
@@ -210,13 +207,20 @@ export function listenForEffects() {
   function leave() {
     stopFx()
   }
-  let on = getMix().enabled
+  let previous = getMix()
   const unsubscribe = subscribeMix(() => {
     const next = getMix()
-    if (!next.enabled) stopFx()
-    else if (!next.scenes) stopFx('scene')
+    if (previous.enabled && !next.enabled) stopFx()
+    else {
+      for (const key of channels) {
+        if (previous[key] && !next[key]) {
+          stopFx(key)
+          if (key === 'ui') stopFx('reward')
+        }
+      }
+    }
     if (
-      !on &&
+      !previous.enabled &&
       next.enabled &&
       !document.hidden &&
       document.hasFocus() &&
@@ -225,7 +229,7 @@ export function listenForEffects() {
       unlock({})
       playFx('switch')
     }
-    on = next.enabled
+    previous = next
   })
   const gestures = ['keydown', 'pointerdown', 'pointerup', 'click']
   for (const name of gestures) window.addEventListener(name, unlock, true)

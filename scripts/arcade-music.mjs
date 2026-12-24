@@ -55,6 +55,7 @@ try {
     localStorage.setItem('lang', 'ru')
     localStorage.setItem('giftSound', 'off')
     localStorage.setItem('arcade-sounds', 'on')
+    localStorage.setItem('arcadeLevel', '37')
     window.players = []
     window.overlap = false
     const play = HTMLAudioElement.prototype.play
@@ -134,6 +135,7 @@ try {
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
   assert.equal(await page.evaluate(() => localStorage.getItem('giftSound')), 'on')
   assert.equal(await page.evaluate(() => localStorage.getItem('arcade-sounds')), 'off')
+  assert.equal(await page.evaluate(() => localStorage.getItem('arcadeLevel')), '37')
   await expect(music).toHaveAttribute('aria-pressed', 'true')
   assert.deepEqual(downloads, [])
   await playing()

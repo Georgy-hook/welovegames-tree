@@ -66,8 +66,49 @@
   width: 100%;
   box-sizing: border-box;
 }
-.game .fx-mixer button:disabled {
-  opacity: 0.67;
+.game .fx-mixer > * {
+  flex-shrink: 0;
+}
+.fx-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 8px;
+}
+.fx-channel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 0 3px;
+  color: #f9fbff;
+  background: #102c55;
+  border: 1px solid #537da9;
+  border-radius: 16px;
+  box-shadow: inset 0 3px 6px #091c3c6b;
+}
+.game .fx-channel .fx-fader {
+  align-self: stretch;
+  grid-template-rows: 1fr auto;
+}
+.fx-channel .fx-fader img {
+  flex: none;
+  object-fit: contain;
+}
+.game .fx-mixer .fx-mute {
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  color: #ffdf91;
+}
+.game .fx-mixer .fx-mute[aria-checked='false'] {
+  color: #c3d7fa;
+  background: #081e40;
+  border-color: #476996;
+}
+.game .fx-mixer :is(button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .game .fx-switch i {
   margin-left: auto;
@@ -112,6 +153,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .fx-fader b {
   font-variant-numeric: tabular-nums;
@@ -121,8 +164,8 @@
   background: transparent;
   margin: 0;
   padding: 0;
-  height: 38px;
-  min-height: 38px;
+  height: 44px;
+  min-height: 44px;
   min-width: 0;
   width: 100%;
   cursor: pointer;

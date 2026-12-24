@@ -3,7 +3,7 @@ import { kinds } from '../../shared/arcade.mjs'
 import { contactDelay } from '../../shared/snake.mjs'
 import { deferred } from '../deferred'
 import { useEffects } from '../music/useEffects.js'
-import { usePreference } from '../navigation'
+import { setChannelEnabled } from '../music/mix.js'
 import { nextReward, payoutDeadlines } from './arcadeProgress'
 import { prepareRound } from './faces'
 import { menuGallery, roundImages } from './roundImages'
@@ -80,9 +80,7 @@ export default function Games({
   const [audio] = useState(createArcadeSounds)
   const music = useArcadeMusic(soundtrackHost)
   const [gallery] = useState(menuGallery)
-  const { enabled, setEnabled } = useEffects()
-  const [localSound, setLocalSound] = usePreference('arcade-sounds', ['on', 'off'])
-  const sound = enabled && localSound === 'on'
+  const { enabled, setEnabled, sound } = useEffects('arcade')
   const [entries, setEntries] = useState(null)
   const [retryWallet, setRetryWallet] = useState(false)
   const [query, setQuery] = useState(0)
@@ -413,7 +411,7 @@ export default function Games({
 
   function toggleSound() {
     // Muting here affects games only. An explicit unmute opens both gates.
-    setLocalSound(sound ? 'off' : 'on')
+    setChannelEnabled('arcade', !sound)
     if (!enabled) setEnabled(true)
   }
 

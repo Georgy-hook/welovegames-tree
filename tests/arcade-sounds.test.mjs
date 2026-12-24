@@ -245,10 +245,12 @@ test('concurrent effects share one decode and releasing them keeps a running gif
     [clips.pad],
   )
   saved.set('arcade-sounds', 'off')
+  gestures.emit('storage', { key: 'arcade-sounds' })
   sound.play('card')
   await setImmediate()
   assert.equal(voices.length, 1)
   saved.set('arcade-sounds', 'on')
+  gestures.emit('storage', { key: 'arcade-sounds' })
   const gift = soundSprite('/sounds/gifts.mp3')()
   const output = voices[0].context
   assert.equal(gift.context, output)
