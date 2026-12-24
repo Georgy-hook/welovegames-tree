@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { prefs } from './prefs'
+import { fetchTree, nextGuest, watchGuestTree } from './guestRefresh.js'
 
 export function usePreference(key, allowed) {
   const read = () => {
@@ -34,22 +35,15 @@ export function useReducedMotion() {
   return reduced
 }
 
-async function fetchTree(id, signal) {
-  const response = await fetch('/api/tree/' + encodeURIComponent(id), { signal })
-  if (!response.ok) throw Error('TREE')
-  const json = await response.json()
-  if (json.id !== id || !Array.isArray(json.items)) throw Error('TREE')
-  return json
-}
-
 // A visit belongs to its originating screen. Never let a delayed response
 // replace a different tree or close the next dialog.
 export function useGuestTree(data, status, onVisit, onFailure) {
   const [guest, view] = useState(null)
   const [visiting, setVisiting] = useState(null)
   const flight = useRef(null)
+  const watcher = useRef(null)
   const id = guest?.id
-  const revision = id ? data.players.find((p) => p.id === id)?.treeRevision : undefined
+  const revision = id ? data?.players.find((p) => p.id === id)?.treeRevision : undefined
   function cancel() {
     if (!flight.current) return false
     flight.current.abort()
@@ -72,7 +66,7 @@ export function useGuestTree(data, status, onVisit, onFailure) {
     try {
       const tree = await fetchTree(id, request.signal)
       if (request.signal.aborted || flight.current !== request) return
-      view(tree)
+      view((current) => (current?.id === id ? nextGuest(current, tree) : tree))
       onVisit()
     } catch {
       if (flight.current === request) onFailure()
@@ -89,41 +83,17 @@ export function useGuestTree(data, status, onVisit, onFailure) {
     [],
   )
   useEffect(() => {
-    if (!id || status !== 'online' || (revision != null && revision <= guest.treeRevision)) return
-    let disposed = false,
-      retry,
-      request,
-      timeout
-    async function refresh() {
-      if (disposed || request || document.hidden) return
-      clearTimeout(retry)
-      request = new AbortController()
-      timeout = setTimeout(() => request?.abort(), 8000)
-      try {
-        const next = await fetchTree(id, request.signal)
-        if (disposed || request.signal.aborted) return
-        view((current) =>
-          current?.id === id && !(next.treeRevision < current.treeRevision) ? next : current,
-        )
-        if (revision == null || next.treeRevision < revision) retry = setTimeout(refresh, 4000)
-      } catch {
-        if (!disposed) retry = setTimeout(refresh, 4000)
-      } finally {
-        clearTimeout(timeout)
-        request = null
-      }
-    }
-    const start = setTimeout(refresh, 120)
-    document.addEventListener('visibilitychange', refresh)
+    if (!id || visiting || status !== 'online') return
+    const sub = watchGuestTree(id, (tree) => view((current) => nextGuest(current, tree)))
+    watcher.current = sub
     return () => {
-      disposed = true
-      request?.abort()
-      clearTimeout(start)
-      clearTimeout(timeout)
-      clearTimeout(retry)
-      document.removeEventListener('visibilitychange', refresh)
+      watcher.current = null
+      sub.close()
     }
-  }, [id, revision, guest?.treeRevision, status])
+  }, [id, status, visiting])
+  useEffect(() => {
+    watcher.current?.update(guest?.treeRevision, revision)
+  }, [id, status, visiting, guest?.treeRevision, revision])
   return { guest, visit, cancel, home, visiting }
 }
 

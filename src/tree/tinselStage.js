@@ -7,7 +7,7 @@ import { tinselMaterial } from './tinselMaterials.js'
 const capacity = 1024
 function upload(attribute, count) {
   attribute.clearUpdateRanges()
-  attribute.addUpdateRange(0, 16 * count)
+  attribute.addUpdateRange(0, attribute.itemSize * count)
   attribute.needsUpdate = true
 }
 
@@ -29,9 +29,18 @@ function ribbon({ geometry, material }) {
   }
   const start = section('ribbonStart'),
     end = section('ribbonEnd')
+  // Three interior samples let the centreline clear the same sprays as
+  // foil and beads without multiplying the number of stripes or GLB copies.
+  const bends = ['bendA', 'bendB', 'bendC'].map((name) => {
+    const a = new THREE.InstancedBufferAttribute(new Float32Array(3 * capacity), 3).setUsage(
+      THREE.DynamicDrawUsage,
+    )
+    shape.setAttribute(name, a)
+    return a
+  })
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
-      'attribute mat4 ribbonStart;\nattribute mat4 ribbonEnd;\n' +
+      'attribute mat4 ribbonStart;\nattribute mat4 ribbonEnd;\nattribute vec3 bendA,bendB,bendC;\n' +
       shader.vertexShader
         .replace(
           '#include <beginnormal_vertex>',
@@ -41,7 +50,16 @@ function ribbon({ geometry, material }) {
         vec3 objectNormal = mat3(seam) * normal;
       `,
         )
-        .replace('#include <begin_vertex>', 'vec3 transformed = (seam * vec4(0.,position.yz,1.)).xyz;')
+        .replace(
+          '#include <begin_vertex>',
+          `
+          float t = alongCord * 4.;
+          vec3 correction = bendA * max(0., 1. - abs(t-1.))
+                          + bendB * max(0., 1. - abs(t-2.))
+                          + bendC * max(0., 1. - abs(t-3.));
+          vec3 transformed = (seam * vec4(0.,position.yz,1.)).xyz + correction;
+        `,
+        )
   }
   const axis = new THREE.Vector3(),
     widthAxis = new THREE.Vector3(),
@@ -54,7 +72,8 @@ function ribbon({ geometry, material }) {
     axis.set(1, 0, 0)
     // Four samples per Blender repeat. Keep a seam on every real hook,
     // distributing any remaining steps evenly across the adjoining span.
-    let section = 0,
+    let previous = 0,
+      section = 0,
       span = 0,
       from = 0,
       steps = 0,
@@ -89,12 +108,32 @@ function ribbon({ geometry, material }) {
         .multiplyScalar(width)
         .setPosition(points[i].x, points[i].y, points[i].z)
       matrix.elements[15] = 1
-      if (i > 0) matrix.toArray(end.array, (section - 1) * 16)
+      if (i > 0) {
+        matrix.toArray(end.array, (section - 1) * 16)
+        const left = points[previous],
+          right = points[i]
+        for (let j = 0; j < 3; j++) {
+          const t = (j + 1) * 0.25
+          const u = previous + (i - previous) * t
+          const k = Math.floor(u),
+            f = u - k
+          const p = points[k],
+            q = points[k + 1]
+          bends[j].setXYZ(
+            section - 1,
+            p.x + (q.x - p.x) * f - left.x - (right.x - left.x) * t,
+            p.y + (q.y - p.y) * f - left.y - (right.y - left.y) * t,
+            p.z + (q.z - p.z) * f - left.z - (right.z - left.z) * t,
+          )
+        }
+      }
+      previous = i
       if (i < count) matrix.toArray(start.array, section++ * 16)
     }
     shape.instanceCount = section
     upload(start, section)
     upload(end, section)
+    for (const attr of bends) upload(attr, section)
   }
   return { mesh, wrap }
 }
@@ -115,7 +154,10 @@ function repeats({ geometry, material, length, kind }) {
   const arc = new Float64Array(capacity + 1)
   const repeatsBySpan = new Map()
   const beads = kind === 'beads'
-  function wrap(points, width, stops) {
+  function wrap(points, width, stops, transient) {
+    // Hysteresis is useful during a pull, but the final spacing must depend
+    // only on the current span. A late viewer has no previous wrap history.
+    if (!transient) repeatsBySpan.clear()
     // Restart the arc measure at each hook. Pulling on one span cannot slide
     // beads or shift the twist phase of foil beyond the neighbouring pins.
     let count = 0,
@@ -187,6 +229,7 @@ function sameFit(a, b) {
 
 export function createTinsel(scene, canvas, schedule) {
   let part, model, surface, preview, settings, lastPull, strand, stops
+  let oldPath, target, rest, oldWidth, width
   let disposed = false,
     dirty = false,
     drawing = false,
@@ -234,6 +277,8 @@ export function createTinsel(scene, canvas, schedule) {
     discard(request?.part)
     strand = lastPull = settings = request = failed = undefined
     drawing = false
+    oldPath = target = rest = oldWidth = width = undefined
+    delete data.tinselFitted
     if (part) part.mesh.visible = false
     delete canvas.tinselPath
     delete data.tinsel
@@ -245,7 +290,7 @@ export function createTinsel(scene, canvas, schedule) {
   window.addEventListener('online', retry)
   return {
     measure(map) {
-      if (map.model !== model) return
+      if (map.model !== model || surface === map) return
       surface = map
       dirty = true
       if (preview?.turns || model?.tinsel?.turns) schedule()
@@ -253,7 +298,7 @@ export function createTinsel(scene, canvas, schedule) {
     impulse(cue) {
       if (drawing && strand.impulse(cue)) schedule()
     },
-    update(next, day, now, animate) {
+    update(next, day, now, animate, growth = 1, measured) {
       if (model !== next) {
         const ownerChanged = model && (model.treeKey !== next.treeKey || model.seed !== next.seed)
         if (ownerChanged || next.treeKey !== 'my') preview = null
@@ -266,12 +311,21 @@ export function createTinsel(scene, canvas, schedule) {
           model?.species !== next.species ||
           model?.crown !== next.crown
         ) {
+          // On an interrupted feed the scene finishes the previous branch
+          // extension before starting another. Use that same last target.
+          oldPath = growth < 1 ? (target ?? rest) : null
+          oldWidth = oldPath ? foilScale(model, settings.turns) : width
           surface = null
+          delete data.tinselFitted
           dirty = true
         }
         model = next
         if (ownerChanged && model.treeKey === 'my')
           canvas.dispatchEvent(new CustomEvent('fir-thread-ready'))
+      }
+      if (measured?.model === model && measured !== surface) {
+        surface = measured
+        dirty = true
       }
       const style = preview || model.tinsel
       if (!style?.turns || model.treeKey === 'world') {
@@ -305,19 +359,44 @@ export function createTinsel(scene, canvas, schedule) {
       const { mesh, wrap } = part
       mesh.material.emissiveIntensity = day ? 0.28 : 0.68
       if (!strand) strand = createStrand()
-      const fit = dirty || !sameFit(settings, style)
-      if (fit) {
-        const path = tinselPath(model, style, surface)
-        strand.fit(path, style.pins, animate)
+      const edited = !sameFit(settings, style)
+      const fit = dirty || edited || oldPath != null
+      if (dirty || edited) {
+        if (edited) oldPath = null
+        target = tinselPath(model, style, surface)
+        if (oldPath?.length !== target.length) oldPath = null
         stops = [
           ...(style.pins || [])
             .map((p) => p.slot)
-            .filter((n) => n > 0 && n < path.length - 1)
+            .filter((n) => n > 0 && n < target.length - 1)
             .sort((a, b) => a - b),
-          path.length - 1,
+          target.length - 1,
         ]
-        dirty = false
         settings = style
+      }
+      if (fit) {
+        // Sample both final canopies only once. The existing branch growth
+        // clock drives XYZ, including the contact of each pinned knot.
+        width = foilScale(model, style.turns)
+        if (oldPath && growth < 1) {
+          const t = surface ? growth : 0
+          width = oldWidth + (width - oldWidth) * t
+          rest = target.map((p, i) => {
+            const q = oldPath[i]
+            return {
+              x: q.x + (p.x - q.x) * t,
+              y: q.y + (p.y - q.y) * t,
+              z: q.z + (p.z - q.z) * t,
+              front: p.front,
+            }
+          })
+        } else {
+          rest = target
+          oldPath = null
+        }
+        strand.fit(rest, style.pins, animate && (drawing || !!preview), dirty || !edited)
+        dirty = false
+        if (surface && !oldPath) data.tinselFitted = String(model.height)
       }
       const pull = style.pull
       if (pull !== lastPull || (pull && fit)) {
@@ -326,7 +405,7 @@ export function createTinsel(scene, canvas, schedule) {
       }
       if (!strand.active && drawing && mesh.visible) return false
       const moving = strand.step(now, animate)
-      wrap(strand.points, foilScale(model, style.turns) * part.width, stops)
+      wrap(strand.points, width * part.width, stops, moving || !!pull || !!oldPath)
       drawing = mesh.visible = true
       canvas.tinselPath = strand.points
       if (data.tinsel !== String(style.turns)) data.tinsel = String(style.turns)

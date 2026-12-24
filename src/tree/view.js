@@ -511,16 +511,16 @@ export function createView(
   // shader and alpha cutoff as the visible tree, independent of CSS zoom.
   const pickingCamera = new THREE.OrthographicCamera(-40, 40, 0, 100, 0.1, 220)
   pickingCamera.position.z = 120
-  function readSurface(query) {
-    needsSurface = false
+  // A graft or an instant growth step changes the entire visible envelope.
+  // Read the new geometry offscreen, retaining the previous complete frame
+  // until the new braid can be drawn. Never wait synchronously for the GPU.
+  let fitting
+  function measureSurface() {
+    const model = fir.prior
     const width = 400,
       height = 500
     surfaceTarget ??= new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace })
     const pixels = new Uint8Array(width * height * 4)
-    const request = ++sampleNumber
-    const model = fir.prior
-    const current = () =>
-      !disposed && request === sampleNumber && model === fir.prior && (!pending || pending[1] === model)
     const uniforms = fir.leavesMesh.material.uniforms
     const wave = uniforms.wave.value.clone()
     const socket = uniforms.socket.value
@@ -534,44 +534,10 @@ export function createView(
       presents.group.visible = false
       trim?.hide(true)
       renderer.render(scene, pickingCamera)
-      renderer
-        .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
-        .then(
-          () => ({ width, height, pixels, model, hasGlass: fittings.hasGlass }),
-          () => null,
-        )
-        .then(async (surface) => {
-          if (!current()) return
-          const visible = await visibleNeedles(context, query)
-          if (!current()) return
-          // A working picking pass doesn't guarantee a visible tree, nor
-          // should a failed readback alone disable a healthy screen draw.
-          const usable = surface && usableSurface(surface)
-          const bare = visible === false || (visible == null && usable === false)
-          if (!bare) {
-            retried = null
-            if (usable) trim?.measure(surface)
-            onSurface(usable ? surface : null)
-            return
-          }
-          // A lost upload need not raise a WebGL error. Give this model one
-          // clean draw with a fresh texture upload before using its 2D canopy.
-          if (retried === model) return onBare(model)
-          retried = model
-          fir.leavesMesh.geometry.dispose()
-          pineCache?.restore()
-          pineCache = undefined
-          uniforms.pineMap.value.needsUpdate = true
-          shadowModel = null
-          needsSurface = true
-          schedule()
-        })
-        .catch(() => {
-          if (current()) onSurface(null)
-        })
-        .finally(() => {
-          if (query) context.deleteQuery(query)
-        })
+      return renderer.readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels).then(
+        () => ({ width, height, pixels, model, hasGlass: fittings.hasGlass }),
+        () => null,
+      )
     } finally {
       fir.branchesMesh.visible = true
       fittings.group.visible = true
@@ -582,6 +548,60 @@ export function createView(
       uniforms.socket.value = socket
       renderer.setRenderTarget(null)
     }
+  }
+  function readSurface(query, sample = measureSurface()) {
+    needsSurface = false
+    const request = ++sampleNumber
+    const model = fir.prior
+    const current = () =>
+      !disposed && request === sampleNumber && model === fir.prior && (!pending || pending[1] === model)
+    sample
+      .then(async (surface) => {
+        if (!current()) return
+        const visible = await visibleNeedles(context, query)
+        if (!current()) return
+        // A working picking pass doesn't guarantee a visible tree, nor
+        // should a failed readback alone disable a healthy screen draw.
+        const usable = surface && usableSurface(surface)
+        const bare = visible === false || (visible == null && usable === false)
+        if (!bare) {
+          retried = null
+          if (usable) trim?.measure(surface)
+          onSurface(usable ? surface : null)
+          return
+        }
+        // A lost upload need not raise a WebGL error. Give this model one
+        // clean draw with a fresh texture upload before using its 2D canopy.
+        if (retried === model) return onBare(model)
+        retried = model
+        fir.leavesMesh.geometry.dispose()
+        pineCache?.restore()
+        pineCache = undefined
+        fir.leavesMesh.material.uniforms.pineMap.value.needsUpdate = true
+        shadowModel = null
+        needsSurface = true
+        schedule()
+      })
+      .catch(() => {
+        if (current()) onSurface(null)
+      })
+      .finally(() => {
+        if (query) context.deleteQuery(query)
+      })
+  }
+  function prepareFit(model) {
+    const ticket = (fitting = { model, sample: measureSurface(), waiting: true })
+    const proceed = (surface) => {
+      if (ticket !== fitting || disposed || !ticket.waiting) return
+      clearTimeout(timer)
+      ticket.waiting = false
+      if (surface && usableSurface(surface)) ticket.surface = surface
+      schedule()
+    }
+    // A suspended driver must not stall a scene. A late readback can still
+    // refine the live strand via readSurface, if this is still the same tree.
+    const timer = setTimeout(proceed, 180)
+    ticket.sample.then(proceed)
   }
   let loaded = false
   loadPine()
@@ -670,6 +690,19 @@ export function createView(
         const changed = !sameTree(previous, model)
         const heightChange = changed ? 0 : model.height - previous.height
         const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= 1760
+        if (fitting?.model !== model) {
+          fitting = null
+          if (
+            trim &&
+            needsSurface &&
+            canvas.dataset.tinsel &&
+            model.tinsel?.turns &&
+            previous?.treeKey === model.treeKey &&
+            previous.seed === model.seed &&
+            (changed || heightChange)
+          )
+            prepareFit(model)
+        }
         const lightingChange = !changed && dayMode !== day
         dayMode = day
         if (animateHere() && (changed || previous !== model || lightingChange)) {
@@ -691,7 +724,9 @@ export function createView(
           }
         }
       }
+      if (fitting?.waiting) return
       const effect = transition
+      let growthFraction = 1
       if (effect) {
         effect.start ??= now
         const elapsed = now - effect.start
@@ -707,7 +742,8 @@ export function createView(
           const t = elapsed / effect.duration
           if (effect.grow) {
             const progress = Math.min(1, elapsed / 480)
-            fir.extend(growthFrame(effect.grow, fir.prior, 1 - (1 - progress) ** 2))
+            growthFraction = 1 - (1 - progress) ** 2
+            fir.extend(growthFrame(effect.grow, fir.prior, growthFraction))
             if (progress === 1) effect.grow = null
           }
           const { wave, glint } = fir.leavesMesh.material.uniforms
@@ -729,7 +765,14 @@ export function createView(
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
       const rocking = presents.update(now, fir.prior, dayMode, uniforms)
-      const draping = trim?.update(fir.prior, dayMode, now, animateHere())
+      const draping = trim?.update(
+        fir.prior,
+        dayMode,
+        now,
+        animateHere(),
+        growthFraction,
+        fitting?.surface,
+      )
       animating = fittings.update(now, uniforms, dayMode) || rocking || draping
       if (
         presents.group.children.length &&
@@ -743,8 +786,13 @@ export function createView(
       wasRocking = rocking
       if (animating) schedule()
       const first = !lastHeight
-      if (needsSurface && !effect?.grow) readSurface(checkFrame(() => redraw(true)))
-      else redraw(true)
+      if (needsSurface && (!effect?.grow || fitting)) {
+        readSurface(
+          checkFrame(() => redraw(true)),
+          fitting?.sample,
+        )
+        fitting = null
+      } else redraw(true)
       if (first) {
         observer?.observe(canvas)
         onReady()
@@ -818,6 +866,7 @@ export function createView(
     }, 100)
   }
   function redraw(force) {
+    if (fitting?.waiting) return
     // While the camera is zooming, leave resizing to the debounced observer.
     // Reading layout and reallocating a multisampled buffer per frame is costly.
     if (force && lastHeight) return draw()

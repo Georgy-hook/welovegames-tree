@@ -26,6 +26,7 @@ try {
     // Test a late query result and a driver unable to allocate a query.
     const { createQuery, getQueryParameter } = gl
     const delayed = new WeakSet()
+    const skipped = new WeakSet()
     gl.createQuery = function () {
       const fault = window.firFaults?.[this.canvas.closest('.view')?.dataset.view]
       if (fault === 'all') return null
@@ -35,7 +36,11 @@ try {
     }
     gl.getQueryParameter = function (query, key) {
       if (key === this.QUERY_RESULT_AVAILABLE && delayed.delete(query)) return false
-      return getQueryParameter.call(this, query, key)
+      const value = getQueryParameter.call(this, query, key)
+      // Some drivers report visible samples for an empty query with the
+      // intercepted draw omitted. Simulate zero samples for that query only.
+      // Keep native availability, all healthy draws and the actual retry.
+      return key === this.QUERY_RESULT && skipped.has(query) ? 0 : value
     }
     // A routine ornament redraw can also hide a one-frame fault. Count actual
     // pine texture uploads after the drop to distinguish the recovery pass.
@@ -64,6 +69,10 @@ try {
       }
       if (fault === 'screen' || fault === 'all' || (fault === 'once' && !frame.skipped)) {
         frame.skipped++
+        if (fault !== 'all') {
+          const query = this.getQuery(this.ANY_SAMPLES_PASSED, this.CURRENT_QUERY)
+          if (query) skipped.add(query)
+        }
         return
       }
       draw.apply(this, args)

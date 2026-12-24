@@ -248,7 +248,7 @@ function customize(p, style, purchase = []) {
   return { spent, purchased }
 }
 
-function publicData(p, online) {
+function publicData(p, online, previous) {
   const { id, name, avatar, twitch, height, votes, contribution, color, secondary, species, seed } = p
   return {
     id,
@@ -273,7 +273,7 @@ function publicData(p, online) {
     // Older clients explicitly clear their layout with a zero-turn pattern.
     ...(p.tinsel &&
       !p.tinselHidden && {
-        tinsel: copyTinsel(p.tinsel),
+        tinsel: sameTinsel(p.tinsel, previous?.tinsel) ? previous.tinsel : copyTinsel(p.tinsel),
         ...(p.tinsel.turns && { tinselKey: p.tinselKey }),
       }),
     online,
@@ -498,9 +498,8 @@ export function createStore(
       if (p.arcadePayments?.length && p.arcadePayments.at(-1).time <= now() - coinWindow)
         delete p.arcadePayments
       const prev = players.get(p.id)
-      const next = publicData(p, false)
+      const next = publicData(p, false, prev)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
-      if (sameTinsel(next.tinsel, prev?.tinsel)) next.tinsel = prev.tinsel
       // Hiding tinsel removes fields, which a comparison of only the new keys misses.
       if (
         !prev ||
@@ -545,7 +544,9 @@ export function createStore(
     }
     if (events.deadline) nextDeadline = Math.min(nextDeadline, events.deadline)
     for (const [id, p] of changed) {
-      trees.delete(id)
+      // The tree cache stores only the hanging items. Keep it warm through
+      // growth, grafts and tinsel edits. The header always comes from player().
+      if (events.decor.has(id)) trees.delete(id)
       trackPlayer(p)
       events.ids.add(id)
       if (publicChanges.has(id)) {
@@ -932,6 +933,7 @@ export function createStore(
           const i = owned()
           check(!i.shared, 'SHARED')
           i.shared = true
+          if (i.x !== null) events.decor.add(id)
           contribute(i)
           break
         }

@@ -159,6 +159,7 @@ function Scene({ ctx }) {
   const { start: pullTinsel, hints: tinselHints } = useTinselDrag({
     ctx,
     model,
+    surface,
     tree,
     ref,
     own,

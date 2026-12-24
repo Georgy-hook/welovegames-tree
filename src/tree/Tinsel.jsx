@@ -33,7 +33,7 @@ function thread(canvas, detail) {
 
 const chime = () => playFx('glass', { scope: 'tree', volume: 0.8, rate: 1.13 })
 
-export function useTinselDrag({ ctx, model, tree, ref, own, selected, choosing, busy }) {
+export function useTinselDrag({ ctx, model, surface, tree, ref, own, selected, choosing, busy }) {
   const grip = useRef()
   const revision = useRef(null)
   const pulling = useRef(false)
@@ -96,7 +96,7 @@ export function useTinselDrag({ ctx, model, tree, ref, own, selected, choosing, 
         return !best || d < best.d ? { d, point: p } : best
       }, null)
     const handle = nearest(handles, clientX, clientY)?.point
-    const hooks = branchHooks(model, handle, handles)
+    const hooks = branchHooks(model, handle, handles, surface)
     let match
     const style = (p, show = false) => {
       if (!pinned)
@@ -263,7 +263,10 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
     [model, value, surface],
   )
   const picked = handles.find((h) => h.slot === slot)
-  const hooks = useMemo(() => branchHooks(model, picked, handles), [model, picked, handles])
+  const hooks = useMemo(
+    () => branchHooks(model, picked, handles, surface),
+    [model, picked, handles, surface],
+  )
   const callback = useRef()
   function focus(slot) {
     plant.current
@@ -285,7 +288,7 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
       ? handles.find((h) => h.slot === Number(anchor.dataset.slot))
       : onStrand(node.current?.tinselPath, box, e.clientX, e.clientY) && choiceAt(handles, box, e)
     if (!source) return
-    const options = branchHooks(model, source, handles)
+    const options = branchHooks(model, source, handles, surface)
     let target, ghost
     function drag(p) {
       const distance = Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY)

@@ -104,6 +104,7 @@ export function createGameServer({
   dbPath = 'data/game.sqlite',
   extras = [],
   twitch = setupTwitch,
+  percent,
 } = {}) {
   const app = express()
   app.disable('x-powered-by')
@@ -126,13 +127,13 @@ export function createGameServer({
   const connected = new Map()
   // Keep profile commits in arrival order across tabs, including asynchronous photo uploads.
   const profileQueue = new Map()
-  const store = createStore(dbPath, extras, (id) => connected.has(id))
+  const store = createStore(dbPath, extras, (id) => connected.has(id), undefined, percent)
   const allow = limiter()
-  // A profile, presence or inventory change anywhere in this batch takes
-  // precedence over sending just the fields changed by feed/share.
+  // A complete profile (grafts, tinsel, presence) wins over any shorter
+  // growth or ornament revision in the same 500 ms batch.
   const dirty = new Map()
-  function mark(id, growthOnly = false) {
-    dirty.set(id, growthOnly && dirty.get(id) !== false)
+  function mark(id, compact = false) {
+    dirty.set(id, compact && dirty.get(id) !== false)
   }
   let worldDirty = false,
     legacyDirty = false,
@@ -179,7 +180,9 @@ export function createGameServer({
   }
   function publish(events, ackId) {
     let self
-    for (const id of events.publicIds) mark(id, events.world)
+    // Ornament positions are private to each tree view, not part of the roster.
+    // Send the new revision so visitors refresh without resending every pin.
+    for (const id of events.publicIds) mark(id, events.world || events.decor.has(id))
     if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
     if (events.message) io.emit('chat', events.message)

@@ -440,7 +440,16 @@ test(
     store.act(actor.id, { type: 'profile', name: 'Полярная звезда' })
     store.act(actor.id, { type: 'feed' })
     store.act(actor.id, { type: 'share', id: items[1].id })
-    const a = await join(actor, initial)
+    // This case needs a verified cursor. Under CPU load the socket can open
+    // before Web Crypto finishes, correctly taking the full snapshot path
+    // covered by the late integrity check test. Observe the real digest.
+    const digest = t.mock.method(crypto.subtle, 'digest')
+    async function verifiedAuth(user, snapshot) {
+      const auth = sessionAuth(user.id, snapshot.worldCursor, snapshot.world)
+      await digest.mock.calls.at(-1).result
+      return auth
+    }
+    const a = await join(actor, initial, await verifiedAuth(actor, initial))
     assert.equal(a.events[0], 'worldDelta')
     assert.equal(a.deltas[0].from, 1)
     assert.equal(a.deltas[0].items.length, 1)
@@ -451,7 +460,7 @@ test(
     assert.equal(a.packed, false)
 
     const current = await snapshot(guest)
-    const b = await join(guest, current, undefined, 'polling')
+    const b = await join(guest, current, await verifiedAuth(guest, current), 'polling')
     assert.equal(b.events[0], 'worldDelta')
     assert.equal(b.deltas[0].items.length, 0)
     assert.equal(b.world.items, current.world.items)

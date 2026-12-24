@@ -216,7 +216,18 @@ export function updatePlayers(players, changes, seeds, batch) {
       previous.species === kind
     )
       continue
-    if (batch) batch.changed = true
+    if (batch) {
+      batch.changed = true
+      // A revision without a growth contribution also carries hanging-item
+      // changes (sale, move, theft). Let active visitors request them promptly.
+      if (
+        previous &&
+        previous.treeRevision !== treeRevision &&
+        previous.contribution === contribution &&
+        previous.height === height
+      )
+        batch.growthOnly = false
+    }
     players.set(id, {
       ...previous,
       id,

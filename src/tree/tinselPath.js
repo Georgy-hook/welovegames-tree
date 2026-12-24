@@ -1,5 +1,5 @@
-import { depthAt } from './support.js'
-import { projectBranch } from './growth.js'
+import { drape, flank, needleSupport } from './tinselSupport.js'
+import { projectBranch, sameTree } from './growth.js'
 import { growthScale } from './stages.js'
 
 const tau = 2 * Math.PI
@@ -28,30 +28,6 @@ export function pullStyle(style, dx, dy) {
   }
 }
 
-// Frontmost needles in a small brush around the strand. The cord can dip
-// behind stray sprays, without being drawn through the centre of the tree.
-function skin(surface, x, y) {
-  const u = Math.round((0.5 + x / 80) * surface.width)
-  const v = Math.round((1 - y / 100) * surface.height)
-  let a = 0,
-    b = 0,
-    c = 0
-  for (let j = -4; j <= 4; j += 2) {
-    for (let i = -4; i <= 4; i += 2) {
-      const d = depthAt(surface, u + i, v + j)
-      if (d >= a) {
-        c = b
-        b = a
-        a = d
-      } else if (d >= b) {
-        c = b
-        b = d
-      } else c = Math.max(c, d)
-    }
-  }
-  return (c / 255 - 0.5) * 88
-}
-
 // Orthographic units, measured from the trunk foot. Follow this particular
 // tree's tier lengths, including the imprint of grafted shapes and odd seeds.
 function radii(model) {
@@ -73,6 +49,7 @@ function radii(model) {
 export function tinselPath(model, style, surface) {
   if (!style?.turns) return []
   const { turns, phase, sag } = style
+  surface = mapFor(model, surface)
   const radiiByHeight = radii(model)
   const samples = 72 * turns
   const points = []
@@ -92,22 +69,27 @@ export function tinselPath(model, style, surface) {
       (2 + 5.2 / turns) * loop * scallop +
       Math.sin(angle * 1.3 + (seed % 11) + drift) * loop * 0.87
     const row = Math.floor(y)
-    const r = radiiByHeight[row] + (radiiByHeight[row + 1] - radiiByHeight[row]) * (y - row)
+    let r = radiiByHeight[row] + (radiiByHeight[row + 1] - radiiByHeight[row]) * (y - row)
+    const side = Math.sin(angle)
+    if (surface) {
+      const edge = flank(surface, side, y)
+      if (edge > 0) r = Math.min(37.4, 0.15 * r + 0.85 * edge)
+    }
     // The ends disappear into real boughs. The rest winds around the back,
     // where it is occluded by both the needles and the trunk in the depth buffer.
     const tuck = 0.69 + 0.31 * clamp(Math.min(i, samples - i) / 4, 0, 1)
-    const x = Math.sin(angle) * r * 0.97 * tuck
-    let z = front * (r + width * 0.23) * tuck
-    if (surface && front > 0) {
-      const d = skin(surface, x, y)
-      if (d > 0) z = Math.max(z, Math.min(r + 6, d + width * 0.41) * tuck)
-    }
-    points.push({ x, y, z, front: front > 0.12 })
+    const x = side * r * 0.97 * tuck
+    const z = front * (r + width * 0.23) * tuck
+    points.push({ x, y, z, front: front > 0.12 && i > 1 && i < samples - 1 })
   }
-  if (style.pins?.length) bindToBranches(points, model, style.pins, surface, width)
-  // Soften the steps of the sampled depth map; retain the side silhouette.
+  if (style.pins?.length) bindToBranches(points, model, style.pins, surface)
+  if (surface) {
+    drape(points, surface, width, style.pins && new Set(style.pins.map((p) => p.slot)))
+    return points
+  }
+  // Before the first GPU measurement, use the smoothed branch envelope.
   return points.map((p, i) => {
-    if (!i || i === samples || !p.front) return p
+    if (!i || i === samples || !p.front || style.pins?.some((pin) => pin.slot === i)) return p
     const depth = (j) => points[clamp(i + j, 0, samples)].z
     return { ...p, z: (depth(-2) + 2 * depth(-1) + 4 * p.z + 2 * depth(1) + depth(2)) * 0.1 }
   })
@@ -128,10 +110,35 @@ export function onStrand(path, box, x, y) {
 
 // A pin is a requested camera coordinate plus a stable index along the braid.
 // Resolve it against this seed's front shoots on growth and on every graft.
-// Saved clients and guests use the same positions without a depth readback.
+// Use the measured seat only while it describes this exact canopy.
+function mapFor(model, surface) {
+  const tree = surface?.model
+  if (tree && (tree.height !== model.height || !sameTree(tree, model))) return null
+  return surface
+}
+// Keep enough of the shoot under the attachment to support the knot.
+const extent = (map, side, y) => Math.max(0, flank(map, side, y) - 1.6) / 0.8
 const branchesByModel = new WeakMap()
-function branches(model) {
-  if (branchesByModel.has(model)) return branchesByModel.get(model)
+function branches(model, surface) {
+  const map = mapFor(model, surface)
+  const key = map ?? model
+  if (branchesByModel.has(key)) return branchesByModel.get(key)
+  if (map) {
+    const supported = []
+    // The front shoots cover more than just the projected branch axes.
+    // Test the possible attachment coordinates on the real needle field.
+    for (let y = 21; y <= 82; y++) {
+      const left = Math.max(7, Math.ceil(50 - extent(map, -1, 100 - y)))
+      const right = Math.min(93, Math.floor(50 + extent(map, 1, 100 - y)))
+      for (let x = left; x <= right; x++) {
+        if (needleSupport(map, (x - 50) * 0.8, 100 - y)) supported.push({ x, y })
+      }
+    }
+    // Preserve the deterministic projection as a fallback on an incomplete readback.
+    const options = supported.length ? supported : branches(model)
+    branchesByModel.set(key, options)
+    return options
+  }
   const choices = []
   for (const b of model.branches) {
     if (b.pitch < 1 || Math.cos(b.yaw) < 0.14) continue
@@ -150,26 +157,59 @@ const dist = (a, b) => Math.hypot((a.x - b.x) * 0.8, a.y - b.y)
 // A graft can put two old positions next to the very same shoot. Reserve
 // exact matches first, then relocate only the pins that need a new branch.
 // Preserve the original saved coordinates so a later graft can restore them.
-function fitPins(model, pins) {
-  const shoots = branches(model)
+function fitPins(model, pins, surface) {
+  const shoots = branches(model, surface)
+  // Match a narrow graft to its nearest shoulder at the same height before
+  // searching. A pin beyond this shape should not jump to a much wider tier.
+  function desired(pin) {
+    if (!surface) return pin
+    const limit = extent(surface, pin.x - 50, 100 - pin.y)
+    if (Math.abs(pin.x - 50) <= limit) return pin
+    return { ...pin, x: 50 + Math.sign(pin.x - 50) * limit }
+  }
   const placed = []
   function nearest(pin, gap) {
     let best,
       score = Infinity
     for (const b of shoots) {
-      const d = dist(b, pin)
-      if (d > score || (d === score && b.z <= best.z)) continue
-      if (placed.some((q) => dist(q.target, b) < gap)) continue
+      if (Math.abs(b.y - pin.y) > score) continue
+      let d = dist(b, pin)
+      if (d > score) continue
+      if (surface) {
+        d += 0.8 * Math.abs(b.y - pin.y)
+        if ((b.x - 50) * (pin.x - 50) < 0) d += 3
+      }
+      if (placed.length) {
+        let space = 9
+        for (const q of placed) space = Math.min(space, dist(q.target, b))
+        if (space < gap) continue
+        // Relax the handle spacing before jumping to the opposite side
+        // of a narrow graft. Favour the local side of the same whorl.
+        d += (9 - space) * 1.15
+      }
+      if (d > score || (d === score && (surface || b.z <= best.z))) continue
+      if (surface && d === 0) return b
       score = d
       best = b
     }
     return best
   }
-  const sites = pins.map((pin) => ({ pin, target: nearest(pin, 0) })).filter((s) => s.target)
+  const sites = pins
+    .map((pin) => {
+      const wish = desired(pin)
+      return { pin, wish, target: nearest(wish, 0) }
+    })
+    .filter((s) => s.target)
   sites.sort((a, b) => dist(a.pin, a.target) - dist(b.pin, b.target))
   for (const site of sites) {
-    if (placed.some((q) => dist(q.target, site.target) < 9)) {
-      site.target = nearest(site.pin, 9) ?? nearest(site.pin, 7) ?? nearest(site.pin, 5) ?? site.target
+    if (placed.some((q) => dist(q.target, site.target) < (surface ? 6.5 : 9))) {
+      const gaps = surface ? [5, 3] : [9, 7, 5]
+      for (const gap of gaps) {
+        const replacement = nearest(site.wish, gap)
+        if (!replacement) continue
+        site.target = replacement
+        break
+      }
     }
     placed.push(site)
   }
@@ -204,19 +244,20 @@ export function strandAnchors(path, pins = []) {
   return [...handles.values()].sort((a, b) => a.slot - b.slot)
 }
 
-export function branchHooks(model, selected, handles) {
+export function branchHooks(model, selected, handles, surface) {
   if (!selected) return []
   const hooks = []
-  const candidates = branches(model)
-    .map((p) => {
-      const d = dist(p, selected)
-      // Prefer a nearby twig on this turn over pulling straight down through the next.
-      const cost = d + Math.max(0, Math.abs(p.y - selected.y) - 6)
-      return { ...p, d, cost }
-    })
-    .sort((a, b) => a.cost - b.cost)
+  const candidates = []
+  for (const p of branches(model, surface)) {
+    const d = dist(p, selected)
+    if (d < 9 || d > 32) continue
+    // Prefer a nearby twig on this turn over pulling straight down through the next.
+    const cost = d + Math.max(0, Math.abs(p.y - selected.y) - 6)
+    candidates.push({ ...p, d, cost })
+  }
+  candidates.sort((a, b) => a.cost - b.cost)
   for (const p of candidates) {
-    if (p.d < 9 || p.d > 23) continue
+    if (p.d > 23) continue
     if (
       handles.some((h) => h.slot !== selected.slot && dist(p, h) < 9) ||
       hooks.some((h) => dist(p, h) < 11)
@@ -233,9 +274,8 @@ export function branchHooks(model, selected, handles) {
     // At the narrow leader a neighbour on the previous turn may occupy
     // both adjacent shoots. Offer a more distant accessible hook instead.
     for (const gap of [9, 8, 7, 6]) {
-      const best = candidates.find(
-        (p) =>
-          p.d <= 32 && p.d >= 9 && handles.every((h) => h.slot === selected.slot || dist(p, h) >= gap),
+      const best = candidates.find((p) =>
+        handles.every((h) => h.slot === selected.slot || dist(p, h) >= gap),
       )
       if (best) return [{ x: best.x, y: best.y }]
     }
@@ -254,20 +294,20 @@ export function withPin(style, slot, point) {
   return { ...style, pins }
 }
 
-function bindToBranches(path, model, pins, surface, width) {
+function bindToBranches(path, model, pins, surface) {
   const knots = []
-  for (const { pin, target } of fitPins(model, pins)) {
+  for (const { pin, target } of fitPins(model, pins, surface)) {
     const p = path[pin.slot]
     if (!p) continue
     const x = (target.x - 50) * 0.8,
       y = 100 - target.y
-    const z = Math.max(target.z, surface ? skin(surface, x, y) - width * 0.11 : 0)
-    knots.push({ slot: pin.slot, dx: x - p.x, dy: y - p.y, dz: z - p.z })
+    const z = target.z ?? p.z
+    knots.push({ slot: pin.slot, x, y, dx: x - p.x, dy: y - p.y, dz: z - p.z })
   }
   // Fade each adjustment to zero at the next hook, so moving a single
   // attachment cannot pull its neighbours off their selected branches.
   for (let k = 0; k < knots.length; k++) {
-    const { slot, dx, dy, dz } = knots[k]
+    const { slot, x, y, dx, dy, dz } = knots[k]
     const left = Math.min(15, slot - (knots[k - 1]?.slot ?? 0))
     const right = Math.min(15, (knots[k + 1]?.slot ?? path.length - 1) - slot)
     for (let i = slot - left + 1; i < slot + right; i++) {
@@ -277,11 +317,11 @@ function bindToBranches(path, model, pins, surface, width) {
       p.x += dx * weight
       p.y += dy * weight
       p.z += dz * weight
-      if (i === slot) p.front = true
+      if (i === slot) {
+        p.x = x
+        p.y = y
+        p.front = true
+      }
     }
   }
-  if (surface)
-    for (const p of path) {
-      if (p.front) p.z = Math.max(p.z, skin(surface, p.x, p.y) + 0.11 * width)
-    }
 }

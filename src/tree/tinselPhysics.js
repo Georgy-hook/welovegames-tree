@@ -15,7 +15,7 @@ export function createStrand() {
     previous
   let moving = false
 
-  function fit(path, pins = [], animate = true) {
+  function fit(path, pins = [], animate = true, refit = false) {
     const replace = rest.length !== path.length
     if (replace) {
       points = path.map((p) => ({ ...p }))
@@ -26,6 +26,14 @@ export function createStrand() {
       previous = undefined
       grip = undefined
     }
+    // A grab belongs to the old placement. The editor reapplies an active
+    // grab against the new path, but only a real release sends a ripple.
+    const dragged = grip != null
+    if (dragged && !refit && animate) pull(null)
+    if (dragged) {
+      grip = undefined
+      goals.fill(0)
+    }
     pinned.fill(0)
     pinned[0] = pinned[path.length - 1] = 1
     for (const { slot } of pins) pinned[slot] = 1
@@ -34,7 +42,7 @@ export function createStrand() {
         q = points[i],
         j = stride * i
       q.front = p.front
-      if (pinned[i] || !animate) {
+      if (pinned[i] || !animate || (refit && dragged)) {
         offsets.fill(0, j, j + 3)
         velocity.fill(0, j, j + 3)
       } else if (replace) {
@@ -43,9 +51,27 @@ export function createStrand() {
         const arc = Math.max(0, Math.sin((Math.PI * i) / (path.length - 1)))
         offsets[j + 1] = (1.45 + 0.7 * Math.sin(i * 0.15)) * arc
         offsets[j + 2] = 0.65 * arc
+      } else if (refit) {
+        // Carry the current spring displacement in the branch's local frame.
+        // A narrower crown must never produce a sideways pull. An identical
+        // depth readback leaves the current gust uninterrupted.
+        const old = rest[i]
+        const shift = Math.max(Math.abs(p.x - old.x), Math.abs(p.y - old.y), Math.abs(p.z - old.z))
+        if (old.front !== p.front) {
+          offsets.fill(0, j, j + 3)
+          velocity.fill(0, j, j + 3)
+        } else if (shift > 0.001) {
+          // A fast turn of the helix, or a released grab, may have left
+          // more energy than a newly supporting shoot could absorb.
+          const keep = clamp(1.2 - shift * 0.14, 0.22, 1)
+          offsets[j] = clamp(offsets[j] * keep, -0.8, 0.8)
+          offsets[j + 1] = clamp(offsets[j + 1] * keep, -1, 1)
+          offsets[j + 2] = clamp(offsets[j + 2] * keep, -0.25, 0.25)
+          for (let k = j; k < j + 3; k++) velocity[k] = clamp(velocity[k] * keep, -12, 12)
+        }
       } else {
-        // Equal topology: keep the current world pose and momentum through
-        // pointer release, reattachment, growth and a late depth readback.
+        // A hand pulling a hook gives the neighbouring span inertia in
+        // world coordinates until the slack catches up with the pointer.
         offsets[j] = clamp(q.x - p.x, -14, 14)
         offsets[j + 1] = clamp(q.y - p.y, -14, 14)
         offsets[j + 2] = clamp(q.z - p.z, -3, 6)
@@ -174,9 +200,17 @@ export function createStrand() {
       const j = stride * i,
         p = points[i],
         base = rest[i]
+      if (pinned[i] && grip !== i) {
+        p.x = base.x
+        p.y = base.y
+        p.z = base.z
+        continue
+      }
       p.x = clamp(base.x + offsets[j], Math.min(-37.7, base.x), Math.max(37.7, base.x))
       p.y = clamp(base.y + offsets[j + 1], Math.min(10.4, base.y), Math.max(86.5, base.y))
-      p.z = base.z + Math.max(-1.6, offsets[j + 2])
+      // The depth readback on the front half is a contact surface. Stop
+      // an inward rebound at that surface; the back half remains occluded.
+      p.z = base.z + (base.front ? Math.max(0, offsets[j + 2]) : Math.min(0, offsets[j + 2]))
     }
     return moving
   }
