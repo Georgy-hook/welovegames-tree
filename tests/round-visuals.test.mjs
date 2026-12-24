@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+import { roundImages } from '../src/games/roundImages.js'
+import { displaySource, exportsByName } from '../src/games/spriteSizes.js'
+import sharp from 'sharp'
+import { stat } from 'node:fs/promises'
 import { matchFaces, prepareRound, winter } from '../src/games/faces.js'
 import { readyDisplayedImage, readyImages } from '../src/readyImages.js'
 
@@ -52,6 +56,9 @@ test('snake keeps its ten snacks but decodes each of eight local pictures just o
     'snake-head',
     'snake-segment',
     'snake-tail',
+    'shield',
+    'snow',
+    'leaf',
     'toy1',
     'toy2',
     'toy3',
@@ -61,6 +68,20 @@ test('snake keeps its ten snacks but decodes each of eight local pictures just o
     'toy7',
     'toy8',
   ])
+})
+
+test('lights and catch request only assets used in that game and never wait for Twitch', async (t) => {
+  const images = sprites(t)
+  for (const [kind, sources] of [
+    ['lights', ['arc-lamp']],
+    ['catch', ['arc-valley', 'arc-sled', 'gift', 'shield', 'snowball', '/hud/coin']],
+  ]) {
+    images.length = 0
+    const round = await prepareRound(kind, winter.map(twitch), new AbortController().signal)
+    assert.deepEqual(names(images), sources)
+    assert.deepEqual(round.faces, [])
+    assert.deepEqual(round.art, images)
+  }
 })
 
 test('memory freezes eight unique, decoded faces, even with partial Twitch availability', async (t) => {
@@ -168,4 +189,145 @@ test('the opening waits for a displayed Twitch prize to switch to its still fall
   still.resolve()
   await loading
   assert.equal(ready, true)
+})
+
+test('a board uses the pinned copies that finished decoding, including fallback emotes', async (t) => {
+  const calls = []
+  const spritesSeen = sprites(t)
+  t.mock.method(globalThis, 'fetch', async (src, options) => {
+    calls.push(src)
+    if (src.startsWith('/emotes/')) {
+      assert.equal(options.priority, 'auto')
+      if (src === '/emotes/' + winter[0]) return new Response('', { status: 404 })
+    } else assert.equal(options.priority, 'high')
+    return new Response(new Blob(['image'], { type: 'image/webp' }))
+  })
+  const created = new Set()
+  t.mock.method(URL, 'createObjectURL', () => {
+    const src = 'blob:' + (created.size + 1)
+    created.add(src)
+    return src
+  })
+  t.mock.method(URL, 'revokeObjectURL', (src) => assert(created.delete(src)))
+  const controller = new AbortController()
+  for (const kind of ['memory', 'snake', 'snow', 'catch', 'lights', 'match']) {
+    const images = roundImages()
+    const { pictures, faces } = await prepareRound(kind, [], controller.signal, images)
+    for (const url of Object.values(pictures)) assert(created.has(url), kind)
+    const shown = kind === 'match' ? matchFaces(faces) : faces.slice(0, kind === 'memory' ? 8 : 10)
+    for (const face of shown) assert(created.has(face.image), kind + ' ' + face.name)
+    assert.deepEqual(new Set(spritesSeen.map((s) => s.src)), created)
+    assert.equal(created.size, new Set(calls).size)
+    images.release()
+    images.release()
+    assert.equal(created.size, 0)
+    calls.length = spritesSeen.length = 0
+  }
+  // With the first winter emote unavailable and the next three already
+  // decoded, the original toy must survive the second matchFaces lookup.
+  const partial = roundImages()
+  const { faces } = await prepareRound('match', winter.map(twitch), controller.signal, partial)
+  for (const face of matchFaces(faces)) assert(created.has(face.image))
+  assert.equal(created.size, 4)
+  partial.release()
+  assert.equal(created.size, 0)
+})
+
+test('abandoning a download cannot attach a late blob to the next round', async (t) => {
+  const late = Promise.withResolvers()
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, blob: () => late.promise }))
+  const create = t.mock.method(URL, 'createObjectURL')
+  const images = roundImages()
+  const controller = new AbortController()
+  const wait = prepareRound('lights', [], controller.signal, images)
+  images.release()
+  late.resolve(new Blob(['late']))
+  await assert.rejects(wait, { name: 'AbortError' })
+  assert.equal(create.mock.callCount(), 0)
+})
+
+test('failed local artwork is released and a second attempt reads it afresh', async (t) => {
+  let broken = true
+  const get = t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['lamp'])))
+  const revoke = t.mock.method(URL, 'revokeObjectURL')
+  sprites(t, async () => {
+    if (broken) throw Error('Decode failed')
+  })
+  const signal = new AbortController().signal
+  const images = roundImages()
+  await assert.rejects(prepareRound('lights', [], signal, images), /Decode failed/)
+  images.release()
+  assert.equal(revoke.mock.callCount(), 1)
+  broken = false
+  const replay = roundImages()
+  await prepareRound('lights', [], signal, replay)
+  replay.release()
+  assert.equal(get.mock.callCount(), 2)
+  assert.equal(revoke.mock.callCount(), 2)
+})
+
+test('smaller exports cover the rendered pixel size and never replace the original on a large display', async () => {
+  for (const [name, side] of Object.entries(exportsByName)) {
+    const file = 'public/arcade/' + name + '.webp'
+    const { width, height, hasAlpha } = await sharp(file).metadata()
+    assert.equal(Math.max(width, height), side, name)
+    const source = await sharp('public/art/' + name + '.webp').metadata()
+    assert.equal(hasAlpha, source.hasAlpha, name)
+    assert((await stat(file)).size < (await stat('public/art/' + name + '.webp')).size, name)
+  }
+  for (const src of ['/art/snake-head.webp', '/art/toy1.webp', '/art/leaf.webp']) {
+    assert.equal(displaySource(src, 'snake', 780), src.replace('/art/', '/arcade/'))
+    assert.equal(displaySource(src, 'snake', 2000), src)
+  }
+  for (const src of ['/art/toy1.webp', '/art/toy8.webp']) {
+    assert.equal(displaySource(src, 'memory', 780), src.replace('/art/', '/arcade/'))
+    assert.equal(displaySource(src, 'memory', 1170), src)
+    assert.equal(displaySource(src, 'match', 780), src.replace('/art/', '/arcade/'))
+  }
+  for (const game of ['snake', 'snow']) {
+    assert.equal(displaySource('/art/ice.webp', game, 780), '/arcade/ice.webp')
+    assert.equal(displaySource('/art/ice.webp', game, 1170), '/art/ice.webp')
+  }
+  for (const src of ['/art/toy9.webp', 'https://example.org/art/toy1.webp', '/art/../leaf.webp']) {
+    assert.equal(displaySource(src, 'snake', 480), src)
+  }
+})
+
+test('a missing small copy falls back to one full-sized download before play', async (t) => {
+  sprites(t)
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (src) => {
+    calls.push(src)
+    return new Response(new Blob(['image'], { type: 'image/webp' }), {
+      status: src.startsWith('/arcade/') ? 404 : 200,
+    })
+  })
+  const images = roundImages('snake', 780)
+  try {
+    await images.ready(['/art/leaf.webp', '/art/leaf.webp'], new AbortController().signal)
+    assert.deepEqual(calls, ['/arcade/leaf.webp', '/art/leaf.webp'])
+    assert(images.url('/art/leaf.webp').startsWith('blob:'))
+  } finally {
+    images.release()
+  }
+})
+
+test('replays reuse decoded local files but keep fresh, disposable image URLs', async (t) => {
+  const local = new Map()
+  const get = t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['picture'])))
+  const revoke = t.mock.method(URL, 'revokeObjectURL')
+  sprites(t)
+  const signal = new AbortController().signal
+  const views = new Set()
+  for (let n = 0; n < 3; n++) {
+    const images = roundImages('lights', 780, local)
+    const { pictures } = await prepareRound('lights', [], signal, images)
+    views.add(pictures['arc-lamp'])
+    await images.emote('/emotes/winter', signal)
+    assert.equal(local.size, 1)
+    images.release()
+  }
+  assert.equal(views.size, 3)
+  assert.equal(get.mock.callCount(), 4)
+  assert.equal(revoke.mock.callCount(), 6)
 })

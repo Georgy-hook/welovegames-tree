@@ -176,8 +176,14 @@ button.replace-star:hover {
 .modal-shop .dialog {
   width: min(100%, 590px);
 }
-:is(.modal-prize, .modal-games, .modal-social) .dialog > header h2 {
+:is(.modal-prize, .modal-social) .dialog > header h2 {
   background-image: url(/art/ribbon.webp);
+  padding-top: 0;
+}
+.modal-games .dialog > header h2 {
+  /* The arcade lends its illustrated heading to the shared dialog.
+     Don't start a second, uncancellable download during the module import. */
+  background-image: var(--wg-ribbon, var(--wg-ribbon-preview, none));
   padding-top: 0;
 }
 .modal-menu .dialog {

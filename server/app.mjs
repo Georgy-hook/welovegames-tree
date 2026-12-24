@@ -616,7 +616,29 @@ export function createGameServer({
       }
     })
   })
-  attachGames(io, { player: store.player, reward: (id, amount) => publish(store.reward(id, amount)) })
+  attachGames(io, {
+    player: store.player,
+    restorePayments: store.restorePayments,
+    settle(id, coins, mark, payments) {
+      const events = store.settleGame(id, coins, mark, payments)
+      // The write is committed. A failed profile read must not turn it into
+      // an unpaid round or let this payment bypass the rolling limit.
+      try {
+        publish(events)
+      } catch (error) {
+        console.error('Game profile refresh failed', error.message)
+        setImmediate(() => {
+          if (lifetime.signal.aborted || !connected.has(id)) return
+          try {
+            io.to(id).emit('state', { me: store.me(id) })
+          } catch (retry) {
+            console.error('Game profile retry failed', retry.message)
+          }
+        })
+      }
+      return events.result
+    },
+  })
   return {
     server,
     store,

@@ -1,0 +1,169 @@
+import React from 'react'
+import { BookOpen, ImageOff, RotateCcw, WifiOff } from 'lucide-react'
+import { rulesFor, coinLimit, coinWindow } from '../../shared/arcade.mjs'
+import { recordLabel } from './arcadeProgress'
+import coin from './previews/rule-coin.webp?inline'
+import { MenuArt } from './MenuArt'
+import { Prize } from './Records'
+import { poster, Wallet } from './Arcade'
+
+function summary(g, t) {
+  switch (g.kind) {
+    case 'memory':
+      return [
+        t('Пары', 'Pairs') + ' ' + g.pairs + '/8',
+        t('Ходы', 'Moves') + ' ' + g.tries + (g.moves ? '/' + g.moves : ''),
+        t('Лучшая серия', 'Best streak') + ' ' + g.bestStreak,
+      ]
+    case 'snow':
+      return [
+        t('Вы', 'You') + ' ' + g.mine + ' ∶ ' + g.theirs + ' ' + (g.rival || t('Бот', 'Bot')),
+        t('Серия', 'Streak') + ' ' + g.bestStreak,
+        g.fastest && t('Лучший бросок ', 'Fastest hit ') + g.fastest + t(' мс', ' ms'),
+      ]
+    case 'snake':
+      return [
+        t('Собрано', 'Collected') + ' ' + g.count + '/10',
+        t('Уровень', 'Level') + ' ' + g.level,
+        t('Бонусы', 'Power-ups') + ' ' + g.powers,
+      ]
+    case 'match':
+      return [
+        t('Очки', 'Score') + ' ' + g.score + '/' + g.goal,
+        t('Ходы', 'Moves') + ' ' + g.turn + '/' + g.moves,
+        t('Лучшая группа', 'Largest group') + ' ' + g.largest,
+      ]
+    case 'lights':
+      return [
+        t('Поля', 'Boards') + ' ' + g.cleared + '/3',
+        t('Ходы', 'Moves') + ' ' + g.taps,
+        t('Лучшая серия', 'Best streak') + ' ' + g.bestStreak,
+      ]
+    case 'catch':
+      return [
+        t('Подарки', 'Gifts') + ' ' + recordLabel('catch', g.caught, t),
+        t('Серия', 'Streak') + ' ' + g.best,
+        t('Снежки', 'Snowballs') + ' ' + g.hits,
+      ]
+  }
+}
+
+export default function Result({ g, t, network, play, entries, openGuide, records, tryPrize }) {
+  const title = {
+    art: t('Не удалось загрузить поле.', 'Couldn’t load the board.'),
+    busy: t('Игра уже открыта в другой вкладке.', 'You’re already playing in another tab.'),
+    stalled: t('Сервер не ответил вовремя.', 'The server took too long to respond.'),
+    offline: g.beforeStart
+      ? t('Связь прервалась. Игра не началась.', 'Connection lost before the game started.')
+      : t('Связь прервалась. Партия завершена.', 'Connection lost. The round has ended.'),
+    failed: t('Не удалось начислить монеты', 'Couldn’t add coins'),
+    win: g.badge && g.personal?.first ? t('Медаль ваша!', 'Medal earned!') : t('Победа!', 'You won!'),
+    loss:
+      g.kind === 'snow'
+        ? t('Соперник оказался быстрее', 'Your rival was quicker')
+        : t('Ходы кончились', 'Out of moves'),
+    crash: t('Хвост попался на зуб!', 'Ouch! You bit your tail!'),
+    draw: t('Ничья!', 'A tie!'),
+    timeout: t('Время вышло!', 'Time’s up!'),
+  }[g.result]
+  const played = ['win', 'loss', 'timeout', 'crash', 'draw'].includes(g.result)
+  const icon = g.badge
+    ? '/art/medal1.webp'
+    : g.result === 'win'
+      ? '/hud/cup.webp'
+      : g.result === 'crash'
+        ? '/art/snake-head.webp'
+        : poster(g.kind)
+  const ErrorIcon =
+    g.result === 'offline' || g.result === 'stalled' ? WifiOff : g.result === 'art' ? ImageOff : null
+  const best = g.personal
+  return (
+    <div className="wg-center wg-final" role="status" data-result={g.result}>
+      {ErrorIcon ? (
+        <ErrorIcon aria-hidden="true" size={44} />
+      ) : (
+        <MenuArt
+          alt=""
+          width="78"
+          height="78"
+          src={icon}
+          data-preview={
+            g.badge
+              ? 'medal'
+              : g.result === 'win'
+                ? 'badge'
+                : g.result === 'crash'
+                  ? 'rule-snake-head'
+                  : g.kind
+          }
+          onLoad={(e) => {
+            e.currentTarget.dataset.ready = ''
+          }}
+        />
+      )}
+      <strong>{title}</strong>
+      {played && (
+        <>
+          <div className="wg-summary">
+            {summary(g, t)
+              .filter(Boolean)
+              .map((s) => (
+                <span key={s}>{s}</span>
+              ))}
+          </div>
+          {best && (
+            <small className="wg-best" data-improved={best.better || undefined}>
+              {best.better ? t('Личный рекорд', 'Personal best') : t('Рекорд', 'Best')} ·{' '}
+              {recordLabel(g.kind, best.best, t)}
+              {best.value !== best.best &&
+                ' · ' + t('Сейчас ', 'This run ') + recordLabel(g.kind, best.value, t)}
+            </small>
+          )}
+          {g.result === 'win' && g.medal && !g.badge && g.kind === 'snow' && (
+            <small>
+              {t('Для медали и рекорда нужно 8 попаданий.', 'You need 8 hits for a medal and a record.')}
+            </small>
+          )}
+          {g.result === 'timeout' && g.kind === 'catch' && (
+            <small>
+              {t('До победы не хватило ', 'Gifts short of the goal · ') +
+                (rulesFor('catch', g.medal).goal - g.caught)}
+            </small>
+          )}
+        </>
+      )}
+      {(!!g.coins || g.capped) && (
+        <div className="wg-payout">
+          {!!g.coins && (
+            <b className="wg-gold">
+              <img alt={t('Монеты', 'Coins')} src={coin} /> +{g.coins}
+            </b>
+          )}
+          {g.capped && (
+            <small>
+              {t(
+                `За ${coinWindow / 60000} минут вы уже получили ${coinLimit} монет.`,
+                `You reached ${coinLimit} coins in ${coinWindow / 60000} minutes.`,
+              )}
+            </small>
+          )}
+        </div>
+      )}
+      {g.capped && entries && <Wallet {...{ entries, t }} />}
+      <Prize {...{ g, t, records, tryPrize }} />
+      <div className="wg-result-buttons">
+        {network || (
+          <button type="button" className="btn" onClick={() => play(g.kind)}>
+            <RotateCcw size={17} /> {played ? t('Ещё раз', 'Play again') : t('Повторить', 'Retry')}
+          </button>
+        )}
+        {played && (
+          <button type="button" className="btn soft" onClick={() => openGuide(g.kind)}>
+            <BookOpen size={17} />
+            {t('Правила', 'Rules')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

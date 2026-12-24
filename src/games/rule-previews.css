@@ -1,0 +1,34 @@
+/* Loaded alongside the boards so these icons never delay the six start buttons. */
+[data-preview='rule-card'] {
+  --preview: url('./previews/rule-card.webp?inline');
+}
+[data-preview='rule-find'] {
+  --preview: url('./previews/rule-find.webp?inline');
+}
+[data-preview='rule-target'] {
+  --preview: url('./previews/rule-target.webp?inline');
+}
+[data-preview='rule-snowball'] {
+  --preview: url('./previews/rule-snowball.webp?inline');
+}
+[data-preview='rule-snake-head'] {
+  --preview: url('./previews/rule-snake-head.webp?inline');
+}
+[data-preview='rule-shield'] {
+  --preview: url('./previews/rule-shield.webp?inline');
+}
+[data-preview='rule-snow'] {
+  --preview: url('./previews/rule-snow.webp?inline');
+}
+[data-preview='rule-leaf'] {
+  --preview: url('./previews/rule-leaf.webp?inline');
+}
+[data-preview='rule-bolt'] {
+  --preview: url('./previews/rule-bolt.webp?inline');
+}
+[data-preview='rule-arc-lamp'] {
+  --preview: url('./previews/rule-arc-lamp.webp?inline');
+}
+[data-preview='rule-arc-sled'] {
+  --preview: url('./previews/rule-arc-sled.webp?inline');
+}

@@ -1,0 +1,416 @@
+// Extended layout sweep. This uses a real in-memory session with six saved
+// records, then fixture payouts for the longest strings and combined rewards.
+import assert from 'node:assert/strict'
+import { launchGraphics } from './graphics-browser.mjs'
+import { createGameServer } from '../server/app.mjs'
+import { once } from 'node:events'
+import { io } from 'socket.io-client'
+import { kinds } from '../shared/arcade.mjs'
+import { detours, toggle } from './arcade-strategy.mjs'
+
+// Exercise both combinations without doubling the default local smoke run.
+const alternate = process.argv.includes('--alternate')
+const sizes = [
+  [320, 480],
+  [320, 568],
+  [320, 650],
+  [344, 882],
+  [360, 640],
+  [375, 667],
+  [380, 694],
+  [381, 844],
+  [390, 844],
+  [393, 852],
+  [400, 590],
+  [400, 591],
+  [411, 732],
+  [420, 856],
+  [432, 919],
+  [460, 655],
+  [480, 320],
+  [480, 400],
+  [514, 330],
+  [540, 720],
+  [554, 568],
+  [555, 540],
+  [568, 320],
+  [600, 500],
+  [613, 710],
+  [639, 375],
+  [667, 375],
+  [700, 570],
+  [731, 600],
+  [732, 690],
+  [752, 701],
+  [768, 1024],
+  [800, 600],
+  [828, 530],
+  [844, 390],
+  [896, 414],
+  [915, 412],
+  [960, 540],
+  [1024, 600],
+  [1180, 820],
+  [1366, 768],
+  [1600, 900],
+  [1920, 1080],
+]
+
+const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
+app.server.listen(0, '127.0.0.1')
+await once(app.server, 'listening')
+const host = 'http://127.0.0.1:' + app.server.address().port
+const browser = await launchGraphics({ args: ['--mute-audio'] })
+const errors = []
+let rival,
+  total = 0,
+  trials = 0
+try {
+  for (const lang of ['ru', 'en'])
+    for (const pad of ['on', 'off']) {
+      const theme = (lang === 'ru') !== alternate ? 'night' : 'day'
+      const medal = (pad === 'on') !== alternate
+      const p = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 1,
+        reducedMotion: 'reduce',
+        locale: lang,
+        hasTouch: true,
+        isMobile: true,
+      })
+      p.setDefaultTimeout(7500)
+      const { id, token } = app.store.login().result
+      for (const kind of kinds)
+        for (const medal of [true, false]) {
+          const value = { catch: 42, snow: 12, match: 10 }[kind] || 37543
+          app.store.settleGame(id, 0, { kind, medal, value })
+        }
+      await p.context().addCookies([{ name: 'wlgtree', value: token, url: host, httpOnly: true }])
+      await p.addInitScript((id) => localStorage.setItem('guide-' + id, '1'), id)
+      const q = (sel) => p.locator(sel)
+      const click = async (sel) => await q(sel).click()
+      p.on('pageerror', (err) => errors.push(err.message))
+      await p.route('**/*', (r) =>
+        new URL(r.request().url()).origin === host ? r.continue() : r.abort(),
+      )
+      await p.addInitScript(
+        ({ lang, theme, pad }) => {
+          localStorage.setItem('lang', lang)
+          localStorage.setItem('theme', theme)
+          localStorage.setItem('virtualPad', pad)
+          localStorage.setItem('paradeMode', 'off')
+        },
+        { lang, theme, pad },
+      )
+
+      let fixture, live, disconnect
+      await p.routeWebSocket('**/socket.io/**', (client) => {
+        if (disconnect) return // Keep the connection down until this page is closed.
+        disconnect = () => client.close({ code: 1012, reason: 'Connection lost' })
+        const server = client.connectToServer()
+        server.onMessage((msg) => {
+          if (typeof msg === 'string' && msg.startsWith('42["game",')) live = JSON.parse(msg.slice(2))[1]
+          client.send(msg)
+        })
+        client.onMessage((msg) => {
+          if (fixture && typeof msg === 'string' && msg.startsWith('42["game:start",')) {
+            if (fixture === 'waiting') return
+            const [, kind, request] = JSON.parse(msg.slice(2))
+            const body = {
+              kind,
+              request,
+              id: 'mock' + request,
+              medal: true,
+              result: 'win',
+              badge: true,
+              personal: { first: true, better: true, value: 66_723, best: 66_723 },
+              wallet: [
+                [268000, 32],
+                [245700, 118],
+              ],
+              capped: true,
+              coins: 12,
+            }
+            if (fixture === 'full')
+              Object.assign(body, {
+                caught: 44,
+                best: 36,
+                hits: 3,
+                // Records already have all six wins. Also replay the earlier
+                // third-medal result while the account has since moved on.
+                personal: { first: true, better: true, value: 44, best: 44, medals: medal ? 6 : 3 },
+              })
+            if (fixture === 'duel')
+              Object.assign(body, {
+                rival: 'WWWWWWWWWWWWWWWWWWWWWWWWW',
+                badge: false,
+                mine: 7,
+                theirs: 5,
+                fastest: 237,
+                bestStreak: 7,
+                personal: undefined,
+              })
+            if (fixture === 'best')
+              Object.assign(body, {
+                pairs: 8,
+                tries: 15,
+                bestStreak: 5,
+                moves: 15,
+                personal: { first: false, better: false, value: 37602, best: 16631 },
+              })
+            client.send('42' + JSON.stringify(['game', body]))
+            return
+          }
+          server.send(msg)
+        })
+      })
+
+      async function check(kind) {
+        let count = 0
+        for (const [width, height] of sizes) {
+          trials++
+          await p.setViewportSize({ width, height })
+          await p.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+          )
+          const issues = await p.evaluate(() => {
+            const d = document.querySelector('.modal-games .dialog')
+            const issues = []
+            if (!d) return ['dialog missing']
+            if (d.scrollWidth > d.clientWidth + 1 || d.scrollHeight > d.clientHeight + 1)
+              issues.push(
+                'dialog ' + [d.scrollWidth - d.clientWidth, d.scrollHeight - d.clientHeight].join('/'),
+              )
+            const r = (el) => el.getBoundingClientRect()
+            const arr = (sel) =>
+              [...d.querySelectorAll(sel)].filter(
+                (e) => e.getClientRects().length && e.offsetWidth && e.offsetHeight,
+              )
+            for (const el of arr(
+              'button,.wg-choice .wg-caption,.wg-stats,.wg-bar strong,.wg-feedback,.wg-clock,.wg-stage > *,.wg-wallet,.wg-summary,.wg-records, .wg-lobby-footer, .wg-guide-head',
+            )) {
+              const box = r(el)
+              const name = el.className || el.textContent.slice(0, 12)
+              if (el.tagName === 'BUTTON' && Math.min(el.offsetWidth, el.offsetHeight) < 24)
+                issues.push('small target ' + name + ' ' + el.offsetWidth + '×' + el.offsetHeight)
+              if (
+                el.tagName === 'BUTTON' &&
+                !el.contains(
+                  document.elementFromPoint(box.left + box.width * 0.5, box.top + box.height * 0.5),
+                )
+              )
+                issues.push('hit ' + name)
+              if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0)
+                issues.push('clip ' + name + ' ' + el.scrollWidth + '>' + el.clientWidth)
+              if (
+                box.top < 0 ||
+                box.left < 0 ||
+                box.bottom > innerHeight + 1 ||
+                box.right > innerWidth + 1
+              )
+                issues.push('outside ' + name)
+            }
+            function cross(sel) {
+              const els = arr(sel)
+              for (let i = 0; i < els.length; i++)
+                for (let j = i + 1; j < els.length; j++) {
+                  const a = r(els[i]),
+                    b = r(els[j])
+                  if (
+                    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 &&
+                    Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3
+                  )
+                    issues.push(
+                      'overlap ' +
+                        (els[i].className || els[i].tagName) +
+                        ' & ' +
+                        (els[j].className || els[j].tagName),
+                    )
+                }
+            }
+            cross('.wg-bar button,.wg-bar strong,.wg-bar .wg-clock, .close, .wg-bar .wg-tally')
+            cross(
+              '.wg-stage .wg-grid,.wg-stage .wg-snake,.wg-stage .wg-catch,.wg-stage .wg-pad,.wg-stage .wg-feedback,.wg-stage .wg-stats,.wg-stage .wg-track,.wg-stage .lights-actions,.wg-stage .catch-stats,.wg-stage .catch-notice,.wg-stage .match-stats,.wg-stage .memory-note',
+            )
+            cross('.wg-menu button,.close')
+            cross('header #modalHeading,.wg-menu .wg-options')
+            for (const poster of arr('.wg-poster')) {
+              // object-fit contains the picture within the element's box.
+              // Only the visible area needs to clear the payout and medal.
+              if (!poster.naturalWidth || !poster.naturalHeight) continue
+              const outer = r(poster)
+              const scale = Math.min(
+                outer.width / poster.naturalWidth,
+                outer.height / poster.naturalHeight,
+              )
+              const gap = (outer.width - poster.naturalWidth * scale) / 2
+              const top = outer.top + (outer.height - poster.naturalHeight * scale) / 2
+              const pay = r(poster.parentElement.querySelector('.wg-gold'))
+              if (outer.right - gap > pay.left + 2 && top < pay.bottom - 2)
+                issues.push('payout covers poster')
+              const medal = poster.parentElement.querySelector('.wg-won img')
+              if (medal && outer.left + gap < r(medal).right - 2 && top < r(medal).bottom - 2)
+                issues.push('medal covers poster')
+            }
+            cross('.wg-guide-go small,.wg-guide-play')
+            cross('.wg-records table,.wg-records .wg-milestones')
+            cross('.wg-records .wg-prize')
+            cross('.wg-trophies,.wg-lobby-footer .wg-wallet,.wg-lobby-footer .wg-network')
+            for (const el of arr('.wg-guide-copy')) {
+              if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+                issues.push(
+                  'rules need scroll ' +
+                    [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight].join('/'),
+                )
+            }
+            for (const el of arr('.wg-caption > *'))
+              if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth)
+                issues.push('caption ' + el.textContent)
+            return [...new Set(issues)]
+          })
+          if (issues.length) {
+            count++
+            total++
+            console.log('! ' + lang + ' ' + kind + ' ' + width + 'x' + height + ' ' + issues.join(';'))
+          }
+        }
+        if (count) console.log(lang, pad, kind, 'issues', count, '/', sizes.length)
+        await p.setViewportSize({ width: 390, height: 844 })
+      }
+
+      await p.goto(host)
+      await q('main.' + theme).waitFor()
+      await q('.offline').waitFor({ state: 'hidden' })
+      await click('.shortcut.games')
+      await q('.wg-choice:enabled').first().waitFor()
+      if (medal) await click('.wg-medal')
+
+      await check('lobby')
+      {
+        await click('.wg-trophies')
+        await q('.wg-records').waitFor()
+        await check('records')
+        await p.keyboard.press('Escape')
+        await q('.wg-lobby').waitFor()
+      }
+      {
+        await click('.wg-help')
+        await q('.wg-guide').waitFor()
+        for (const kind of kinds) {
+          await check('guide-' + kind)
+          await p.keyboard.press('ArrowRight')
+        }
+        await p.keyboard.press('Escape')
+        await q('.wg-lobby').waitFor()
+      }
+      fixture = 'waiting'
+      await click(lang === 'ru' ? '.wg-choice[data-kind=catch]' : '.wg-choice[data-kind=lights]')
+      await q('.wg-preparing [role=status] span')
+        .filter({ hasText: /Ждём ответ|Waiting for/ })
+        .waitFor()
+      await check('preparing')
+      await p.keyboard.press('Escape')
+      await q('.wg-lobby').waitFor()
+      fixture = null
+      for (const kind of kinds) {
+        if (kind === 'snow') {
+          const { token } = app.store.login().result
+          rival = io(host, { transports: ['websocket'], extraHeaders: { Cookie: 'wlgtree=' + token } })
+          await once(rival, 'connect')
+          rival.emit('game:start', 'snow')
+        }
+        await click('.wg-choice[data-kind=' + kind + ']')
+        await q('.wg-' + kind).waitFor()
+
+        if (kind === 'lights') {
+          if (!live.medal) {
+            const lamps = q('.wg-lights button')
+            const [wrong] = detours(live)
+            await lamps.nth(wrong).click()
+            await q('.lights-actions [data-recovery]').waitFor()
+            await check('restore')
+            await p.keyboard.press('r')
+            await q('.lights-actions [data-recovery]').waitFor({ state: 'hidden' })
+            await q('.wg-lights[aria-busy=false]').waitFor()
+            assert.equal(live.action, 'restore')
+            assert.equal(live.distance, 2)
+            await lamps.nth(toggle(live)).click()
+            await q('.lights-advice [role=status]:not(:empty)').waitFor({ state: 'attached' })
+            await check('one-move')
+          }
+          await p.keyboard.press('h')
+          await q('.wg-lights [data-hint]').waitFor()
+        }
+        await check(kind)
+        assert(await q('.wg-' + kind).isVisible(), kind + ' finished before the screen sweep')
+        await click('.wg-back-button')
+        await q('.wg-choice:enabled').first().waitFor()
+        if (rival) {
+          rival.disconnect()
+          rival = null
+        }
+      }
+
+      for (const [name, kind] of [
+        ['full', 'catch'],
+        ['duel', 'snow'],
+        ['best', 'memory'],
+      ]) {
+        fixture = name
+        await click('.wg-choice[data-kind=' + kind + ']')
+        await q('.wg-final').waitFor()
+        if (name === 'full') {
+          const key = medal ? 'title' : 'badge'
+          await q('.wg-final .wg-prize [data-preview=' + key + ']').waitFor()
+        } else assert.equal(await q('.wg-final .wg-prize').count(), 0)
+        await check(name)
+        await click('.wg-back-button')
+        await q('.wg-lobby').waitFor()
+        if (name === 'full') {
+          await check('caps')
+          await click('.wg-help')
+          await q('.wg-guide').waitFor()
+          await check('caps-guide')
+          await p.keyboard.press('Escape')
+          await q('.wg-lobby').waitFor()
+        }
+      }
+      fixture = null
+      await click('.wg-choice[data-kind=catch]')
+      await q('.wg-catch').waitFor()
+      assert.equal(await q('.catch-stats .wg-gold img').count(), 0)
+      await check('catch-capped')
+      await disconnect()
+      await q('[data-result=offline] .wg-network').waitFor()
+      await check('offline')
+      await click('.wg-back-button')
+      await q('.wg-lobby-footer .wg-network').waitFor()
+      assert.equal(await q('.wg-choice:enabled').count(), 0)
+      await check('disconnected')
+      await click('.wg-trophies')
+      await q('.wg-records').waitFor()
+      await check('offline-records')
+      await p.keyboard.press('Escape')
+      await click('.wg-help')
+      await q('.wg-guide-go .wg-network').waitFor()
+      await check('offline-help')
+      await p.close()
+      console.log(
+        lang,
+        theme,
+        pad,
+        medal ? 'medal' : 'regular',
+        trials,
+        'views checked;',
+        total,
+        'issues',
+      )
+    }
+  assert.deepEqual(errors, [])
+  assert.equal(total, 0)
+  console.log('Passed:', trials, 'views across', sizes.length, 'viewport sizes')
+} finally {
+  rival?.disconnect()
+  await browser.close()
+  await app.close()
+}

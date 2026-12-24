@@ -1,0 +1,83 @@
+/* Keep the same grid footprint for waiting, aiming, hints and scores. */
+.wg-games[data-game='snow'] .wg-snow button {
+  text-shadow:
+    0 1px 3px #072f68,
+    0 0 5px #072f68;
+}
+.wg-games[data-game='snow'] .wg-snow .wg-target::after {
+  right: 4%;
+  bottom: 4%;
+  padding: 0.06em 0.32em;
+  border-radius: 0.32em;
+  font-size: clamp(12px, 4cqmin, 22px);
+  line-height: 1.1;
+  color: #fff;
+  background-color: #163658;
+  text-shadow: none;
+  pointer-events: none;
+}
+.wg-games .wg-snow [data-hit='self'] {
+  background-color: #028978b8;
+  border-color: #adffda;
+}
+.wg-games .wg-snow [data-hit='rival'] {
+  background-color: #6141acb8;
+  border-color: #e3c5ff;
+}
+.wg-games .wg-snow [data-missed]:not([data-hit]) {
+  color: white;
+  background-color: #a52c4bd9;
+  border-color: #ffd3d6;
+}
+.wg-games .wg-snow [data-missed] span {
+  font-size: 1.4em;
+  line-height: 1;
+}
+.wg-games .wg-snow button[data-hint] {
+  background-color: #ffe96fda;
+  border-color: #ffe075;
+  color: #492d09;
+  text-shadow: none;
+}
+.wg-games .wg-snow [data-hit] b {
+  position: absolute;
+  right: 3%;
+  top: 4%;
+  padding: 1px 0.34em;
+  border-radius: 1em;
+  color: #492d09;
+  background: #ffe179;
+  text-shadow: none;
+  font-size: clamp(12px, 5cqmin, 23px);
+  pointer-events: none;
+}
+.wg-games[data-game='snow'] .wg-feedback {
+  position: relative;
+  font-size: min(1em, 6cqw);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-snow [data-hit] b {
+    animation: wg-duel-coins 340ms 100ms ease-out backwards;
+  }
+  :root:not([data-motion='off']) .wg-games[data-game='snow'] .wg-feedback i {
+    position: absolute;
+    bottom: 0;
+    height: 2px;
+    width: min(100%, 12em);
+    border-radius: 2px;
+    background-color: currentColor;
+    transform-origin: left center;
+    animation: wg-duel-clock linear forwards;
+  }
+}
+@keyframes wg-duel-coins {
+  from {
+    transform: translate(-40%, 70%) scale(0.55);
+    opacity: 0;
+  }
+}
+@keyframes wg-duel-clock {
+  to {
+    transform: scaleX(0);
+  }
+}

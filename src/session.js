@@ -165,7 +165,12 @@ function actionId() {
 // true. Remove it before Socket.IO rejects outstanding, non-buffered ACKs.
 export function discardBufferedActions(socket) {
   if (socket.sendBuffer.length)
-    socket.sendBuffer = socket.sendBuffer.filter((packet) => packet.data?.[0] !== 'act')
+    socket.sendBuffer = socket.sendBuffer.filter((packet) => {
+      // A round belongs to one connection. In particular a queued start
+      // would create a hidden game after we have discarded its local run.
+      const name = packet.data?.[0]
+      return name !== 'act' && !(typeof name === 'string' && name.startsWith('game:'))
+    })
 }
 
 export function useSession(t, notify) {
@@ -259,7 +264,9 @@ export function useSession(t, notify) {
         let header = initial.serverTime && clockSample(initial.serverTime, received, tick)
         set({ ...initial, clockOffset: header?.offset ?? 0 })
         const s = (socket.current = io({
-          auth: sessionAuth(initial.me.id, worldCursor, initial.world),
+          // Survives an automatic transport reconnect, never copied to a
+          // second tab, URL, profile, or storage.
+          auth: { ...sessionAuth(initial.me.id, worldCursor, initial.world), arcadeTab: actionId() },
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))

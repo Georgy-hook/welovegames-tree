@@ -10,7 +10,6 @@ import './main.css'
 import App from './App'
 import './responsive.css'
 import './dialogs-responsive.css'
-import './games/layout.css'
 import './hud.css'
 import './contrast.css'
 

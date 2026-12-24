@@ -1,0 +1,519 @@
+// Play every game to a real server result. No time travel, seeded decks, or
+// fabricated incoming packets. Optional --capture writes only to work/arcade.
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { expect } from '@playwright/test'
+import { io } from 'socket.io-client'
+import { createGameServer } from '../server/app.mjs'
+import { kinds, coinLimit } from '../shared/arcade.mjs'
+import { HINT } from '../shared/lights.mjs'
+import { ahead } from '../shared/snake.mjs'
+import { choose, detours, toggle } from './arcade-strategy.mjs'
+import { launchGraphics } from './graphics-browser.mjs'
+
+const capture = process.argv.includes('--capture')
+const desktop = process.argv.includes('--desktop')
+const slow = process.argv.includes('--slow')
+const viewport = desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 }
+const timeout = setTimeout(
+  () => {
+    throw Error('Arcade test timed out')
+  },
+  slow ? 420000 : 260000,
+)
+const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
+app.server.listen(0, '127.0.0.1')
+await once(app.server, 'listening')
+const host = 'http://127.0.0.1:' + app.server.address().port
+const browser = await launchGraphics({ args: ['--mute-audio'] })
+const page = await browser.newPage({
+  viewport,
+  locale: 'ru-RU',
+  deviceScaleFactor: desktop ? 1 : 2,
+  hasTouch: !desktop,
+  isMobile: !desktop,
+})
+const { id, token } = app.store.login().result
+const baseline = app.store.me(id).coins
+let g,
+  rival,
+  earned = 0
+const errors = []
+const get = (s) => page.locator(s)
+const press = (key) => page.keyboard.press(key)
+const interact = (target) => (desktop ? target.click() : target.tap())
+const tap = (s) => interact(get(s))
+const take = async (name, delay = 0) => {
+  if (!capture) return
+  if (delay) await sleep(delay)
+  await page.screenshot({ path: 'work/arcade/' + (desktop ? 'desktop-' : 'phone-') + name + '.png' })
+}
+
+function inspect(payload) {
+  if (typeof payload === 'string' && payload.startsWith('42["game",'))
+    g = JSON.parse(payload.slice(2))[1]
+}
+async function until(test, ms = 6500) {
+  const end = Date.now() + ms
+  while (!test()) {
+    if (Date.now() > end) throw Error('Timed out waiting for ' + test + ' after ' + JSON.stringify(g))
+    await sleep(12)
+  }
+}
+async function next(before) {
+  await until(() => g !== before)
+}
+
+async function openArcade() {
+  const button = get('.shortcut.games')
+  await button.waitFor()
+  const start = performance.now()
+  await interact(button)
+  await get('.wg-choice:enabled').first().waitFor()
+  await expect(get('.wg-choice:enabled')).toHaveCount(kinds.length)
+  console.log('Arcade ready in %d ms', Math.round(performance.now() - start))
+}
+
+async function setup() {
+  page.setDefaultTimeout(slow ? 45000 : 9500)
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.context().addCookies([{ name: 'wlgtree', value: token, url: host, httpOnly: true }])
+  await page.route('**/*', (r) =>
+    new URL(r.request().url()).origin === host ? r.continue() : r.abort(),
+  )
+  if (slow) {
+    await page.routeWebSocket('**/socket.io/**', (client) => {
+      const server = client.connectToServer()
+      client.onMessage((msg) => setTimeout(() => server.send(msg), 100))
+      server.onMessage((msg) =>
+        setTimeout(() => {
+          inspect(msg)
+          client.send(msg)
+        }, 100),
+      )
+    })
+  } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
+  await page.addInitScript(
+    ({ id, desktop }) => {
+      localStorage.setItem('guide-' + id, '1')
+      localStorage.setItem('lang', 'ru')
+      localStorage.setItem('theme', 'night')
+      localStorage.setItem('virtualPad', desktop ? 'off' : 'on')
+      localStorage.setItem('paradeMode', 'off')
+      const start = AudioBufferSourceNode.prototype.start
+      window.cues = 0
+      window.roundURLs = new Set()
+      const makeURL = URL.createObjectURL
+      const revokeURL = URL.revokeObjectURL
+      URL.createObjectURL = (blob) => {
+        const url = makeURL(blob)
+        if (blob?.type === 'image/webp') window.roundURLs.add(url)
+        return url
+      }
+      URL.revokeObjectURL = (url) => {
+        window.roundURLs.delete(url)
+        revokeURL(url)
+      }
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.cues++
+        return start.apply(this, args)
+      }
+    },
+    { id, desktop },
+  )
+  await page.goto(host)
+  await get('.gamebtn.emerald').waitFor()
+  await get('.offline').waitFor({ state: 'hidden' })
+  if (slow) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 100,
+      downloadThroughput: 90000,
+      uploadThroughput: 45000,
+    })
+  }
+  await openArcade()
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
+  await press('m')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.wg-poster')].every((i) => i.naturalWidth),
+  )
+  await take('lobby', 350)
+  await rapidLights()
+  await tap('.wg-medal')
+  await tap('.wg-help')
+  // Help opens at the last played game, and wraps from six back to one.
+  const first = kinds.indexOf('lights')
+  for (const kind of [...kinds.slice(first), ...kinds.slice(0, first)]) {
+    await expect(get('.wg-guide')).toBeVisible()
+    await expect(get('.wg-games')).toHaveAttribute('data-game', kind)
+    if (kind === 'snake') await take('rules', 230)
+    assert.equal(g, undefined)
+    await press('ArrowRight')
+  }
+  await press('Escape')
+  await get('.wg-lobby').waitFor()
+  assert.equal(g, undefined)
+}
+
+// Four quick contacts must produce three distinct moves even when the first
+// server reply arrives after the last tap. Use real pointer events.
+async function rapidLights() {
+  await tap('.wg-choice[data-kind=lights]')
+  const buttons = get('.wg-lights > button')
+  await buttons.first().waitFor()
+  await until(() => g?.kind === 'lights')
+  const board = g.lamps
+  assert.equal(g.distance, 2)
+  const centers = await buttons.evaluateAll((items) =>
+    items.map((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return [x + width / 2, y + height / 2]
+    }),
+  )
+  const [a, b, c] = detours(g)
+  for (const index of [a, a, b, c]) {
+    const [x, y] = centers[index]
+    if (desktop) await page.mouse.click(x, y)
+    else await page.touchscreen.tap(x, y)
+  }
+  await until(() => g.taps === 3)
+  await expect(get('.wg-lights [data-pending]')).toHaveCount(0)
+  assert.equal(g.turn, 3)
+  assert(g.canRestore)
+  await get('.wg-pad-switch').focus()
+  await press('r')
+  await until(() => g.action === 'restore')
+  assert.deepEqual(g.lamps, board)
+  await get(desktop ? '.wg-pad-switch' : '.wg-key')
+    .first()
+    .focus()
+  await press('h')
+  await until(() => g.hint !== null)
+  await expect(get('.wg-lights [data-hint]')).toBeFocused()
+  assert.equal(g.turn, 5)
+  await tap('.wg-back-button')
+  await get('.wg-lobby').waitFor()
+  assert.equal(app.store.me(id).coins, baseline)
+  g = undefined
+}
+
+function turn({ body, food, power, powers, dir }) {
+  const goal = power && powers < 3 ? power.cell : food
+  const queue = [{ head: body[0], dir }]
+  const occupied = new Set(body.slice(0, -1))
+  for (const step of queue) {
+    for (const direction of [step.dir, (step.dir + 1) % 4, (step.dir + 3) % 4]) {
+      const head = ahead(step.head, direction)
+      if (occupied.has(head)) continue
+      const first = step.first ?? direction
+      if (head === goal) return first
+      occupied.add(head)
+      queue.push({ head, dir: direction, first })
+    }
+  }
+  return queue[1]?.first ?? dir
+}
+
+async function play(kind) {
+  if (kind === 'snow') {
+    const { token } = app.store.login().result
+    rival = io(host, { transports: ['websocket'], extraHeaders: { Cookie: 'wlgtree=' + token } })
+    await once(rival, 'connect')
+    rival.emit('game:start', 'snow')
+  }
+  const before = g
+  const loading = performance.now()
+  await tap('.wg-choice[data-kind=' + kind + ']')
+  await until(() => g !== before, 30000)
+  assert.equal(g.kind, kind)
+  assert(g.medal)
+  await get('.wg-' + kind).waitFor()
+  console.log(kind, 'ready in', Math.round(performance.now() - loading), 'ms')
+  const realSprites = get('.wg-playfield img')
+  if (['lights', 'memory', 'match', 'snake', 'catch'].includes(kind)) {
+    await expect
+      .poll(() =>
+        realSprites.evaluateAll(
+          (images) =>
+            images.length > 0 &&
+            images.every(
+              (image) =>
+                image.currentSrc.startsWith('blob:') && image.complete && image.naturalWidth > 0,
+            ),
+        ),
+      )
+      .toBe(true)
+  }
+  await page.evaluate(() => {
+    let start = 0,
+      last = 0,
+      frames = []
+    window.finishFrames = () => {
+      cancelAnimationFrame(id)
+      const ordered = frames.toSorted((a, b) => a - b)
+      return [
+        Math.round((frames.length * 1000) / (last - start)),
+        +ordered[Math.floor(ordered.length * 0.95)]?.toFixed(1),
+        frames.filter((n) => n > 50).length,
+        frames.length,
+      ]
+    }
+    function frame(time) {
+      if (last) frames.push(time - last)
+      else start = time
+      last = time
+      id = requestAnimationFrame(frame)
+    }
+    let id = requestAnimationFrame(frame)
+  })
+  const seen = []
+  const start = Date.now()
+  let took = false
+  let pendingTurn
+  while (!g.result) {
+    const packet = g
+    if (kind === 'lights') {
+      if (!g.blocked) {
+        await sleep(140)
+        if (g.hint === null && g.taps === 0) await press('h')
+        else {
+          if (g.hint !== null) {
+            await expect(get('.wg-lights [data-hint]')).toBeFocused()
+            await press('Enter')
+          } else {
+            if (g.size === 4 && !took) {
+              await take(kind, 240)
+              took = true
+            }
+            await interact(get('.wg-lights button').nth(toggle(g)))
+          }
+        }
+      }
+    } else if (kind === 'snow') {
+      if (g.target >= 0 && !g.missed) {
+        await sleep(150)
+        if (!took && g.turn > 1) {
+          await take(kind)
+          took = true
+        }
+        await press(String(g.target + 1))
+      }
+    } else if (kind === 'catch') {
+      if (g.rows.length) {
+        await interact(get('.catch-lane').nth(g.rows[0].lane))
+        if (g.wave === 6) await take('shield', 240)
+        if (g.wave === 15) await take(kind, 180)
+        if (g.wave === 3 && !g.hits && g.streak === 3 && earned < coinLimit) {
+          await expect(get('.catch-extra')).toBeVisible()
+          await take('streak', 270)
+        }
+      }
+    } else if (kind === 'snake') {
+      if (g.tick && !g.queued.length) {
+        // For a slow connection, aim where the head will be when the
+        // key reaches the game. A turn can be queued one tile in advance.
+        const early = slow && g.interval <= 280
+        // At 200 ms RTT plus input and painting time, a command for a
+        // short tick needs to target the following tile. Avoid ambiguous
+        // arrivals on the exact boundary and include an unconfirmed turn.
+        const heading = pendingTurn?.tick === g.tick ? pendingTurn.dir : g.dir
+        const cell = ahead(g.body[0], heading)
+        const future = early ? { ...g, dir: heading, body: [cell, ...g.body.slice(0, -1)] } : g
+        if (!early || (cell !== g.food && cell !== g.power?.cell)) {
+          const direction = turn(future)
+          if (direction !== future.dir) {
+            if (early) await sleep(Math.round(g.interval * 1.5 - 230))
+            // Avoid steering with an old plan after a long paint or a late frame.
+            if (packet !== g) continue
+            await press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][direction])
+            pendingTurn = early ? { tick: packet.tick + 1, dir: direction } : undefined
+          }
+        }
+        if (!took && g.power && g.count >= 2) {
+          await take(kind)
+          took = true
+        }
+      }
+    } else {
+      const index = choose(g, 0, seen)
+      if (index === HINT && kind === 'memory') {
+        // Wait for the card to be painted. A network trace observes the
+        // reply before the browser and React have delivered its UI.
+        await get('.memory-note button').waitFor()
+        await get('.wg-pad-switch').focus()
+        await press('h')
+      } else if (index != null) {
+        if (kind === 'memory' && g.hint != null) await get('.memory-preview').waitFor()
+        await sleep(kind === 'match' ? 300 : 90)
+        if (!took && (kind === 'match' ? g.turn >= 2 : g.pairs >= 3)) {
+          await take(kind, 130)
+          took = true
+        }
+        await interact(get('.wg-grid button').nth(index))
+      }
+    }
+    await next(packet)
+  }
+  rival?.disconnect()
+  rival = undefined
+  const outcome = g
+  const frames = await page.evaluate(() => window.finishFrames())
+  await expect(get('.wg-final')).toHaveAttribute('data-result', g.result)
+  await expect(get('.wg-result-buttons button').first()).toBeVisible()
+  assert(['win', 'loss', 'timeout', 'crash'].includes(g.result))
+  assert.equal(g.badge, g.result === 'win' && (kind !== 'snow' || g.mine >= 8))
+  earned += g.coins
+  assert(earned <= coinLimit)
+  const current = app.store.me(id)
+  assert.equal(current.coins, baseline + earned)
+  if (g.badge) {
+    assert.equal(current.arcade[kind].medal, g.personal.best)
+    await expect(get('.wg-best')).toBeVisible()
+    if (g.personal.first) {
+      const count = Object.values(current.arcade).filter((entry) => entry.medal).length
+      assert.equal(g.personal.medals, count)
+      const prize = get('.wg-final .wg-prize')
+      if (count === 3) await expect(prize).toContainText('Кубок')
+      else if (count === 6) await expect(prize).toContainText('Мастер мини-игр')
+      else await expect(prize).toHaveCount(0)
+    }
+  }
+  if (g.capped) {
+    assert.equal(earned, coinLimit)
+    await expect(get('.wg-wallet')).toContainText('0/' + coinLimit)
+  }
+  console.info(
+    kind,
+    g.result,
+    Math.round((Date.now() - start) / 100) / 10 + 's',
+    g.coins,
+    'coins',
+    g.personal?.value ?? '-',
+    'record value',
+    g.powers ?? '',
+    'avgFPS / p95ms / >50ms / frames',
+    frames,
+    'capped',
+    g.capped,
+  )
+  if (kind === 'lights' || kind === 'catch') await take('result-' + kind, 450)
+  if (kind === 'lights') {
+    // Replaying cannot keep a stale board or pay again on cancellation.
+    await interact(get('.wg-result-buttons button').first())
+    await next(outcome)
+    assert.notEqual(g.id, outcome.id)
+    assert.equal(g.taps, 0)
+    await get('.wg-lights').waitFor()
+  }
+  await tap('.wg-back-button')
+  await get('.wg-lobby').waitFor()
+  if (outcome.badge) await expect(get('[data-kind=' + kind + '] .wg-won')).toBeVisible()
+  assert.equal(app.store.me(id).coins, baseline + earned)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const menu = new Set([...document.querySelectorAll('[data-menu-art]')].map((img) => img.src))
+        // The reused dialog heading is a CSS background. Only the exact
+        // live URL on this heading may outlive a round along with menu art.
+        const heading = document.querySelector('.modal-games #modalHeading')
+        const ribbon = getComputedStyle(heading).backgroundImage.match(/^url\("(blob:[^"]+)"\)$/)
+        if (ribbon) menu.add(ribbon[1])
+        return [...window.roundURLs].filter((src) => !menu.has(src)).length
+      }),
+    )
+    .toBe(0)
+  return outcome
+}
+
+try {
+  await setup()
+  const outcomes = []
+  for (const kind of ['lights', 'memory', 'catch', 'snow', 'snake', 'match']) {
+    const result = await play(kind)
+    if (!['snake', 'match'].includes(kind)) assert.equal(result.result, 'win', kind)
+    outcomes.push(result)
+  }
+  // Random refills, an early collision or a slow device may leave a
+  // few coins. Finish the wallet with a real repeated win and verify
+  // that this doesn't award a duplicate medal.
+  while (earned < coinLimit) {
+    const replay = await play('lights')
+    assert(replay.coins > 0 && !replay.personal.first)
+  }
+  const count = outcomes.filter((g) => g.badge).length
+  await expect(get('.wg-won')).toHaveCount(count)
+  await expect(get('.wg-choice [data-allowance="0"]')).toHaveCount(kinds.length)
+  await take('medals', 350)
+  await tap('.wg-trophies')
+  await expect(get('[data-record] td:last-child[data-won]')).toHaveCount(count)
+  await expect(get('[data-prize=d9]')).toBeEnabled()
+  if (count < kinds.length) await expect(get('[data-prize=t9]')).toBeDisabled()
+  if (count === kinds.length) {
+    await expect(get('.wg-milestones p')).toContainText('Все медали ваши!')
+    await expect(get('[data-prize=t9]')).toBeEnabled()
+  }
+  if (count === kinds.length - 1) await expect(get('.wg-milestones p')).toContainText('Последняя медаль')
+  await take('records', 350)
+  await press('Escape')
+  await expect(get('.wg-trophies')).toBeFocused()
+  const cues = await page.evaluate(() => window.cues)
+  assert(cues > 0)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await openArcade()
+  await expect(get('.wg-won')).toHaveCount(count)
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  await expect(get('.wg-wallet')).toContainText('0/' + coinLimit)
+  await press('m')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
+  await tap('.wg-trophies')
+  const wardrobe = performance.now()
+  await tap('[data-prize=d9]')
+  await get('[data-style=d9]').waitFor()
+  console.log('Dressing room ready in %d ms', Math.round(performance.now() - wardrobe))
+  await expect(get('[data-style=d9]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(get('[data-style=d9]')).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => window.roundURLs.size)).toBe(0)
+  await tap('.studio-save')
+  await until(() => app.store.me(id).style.badge === 'd9')
+  await expect(get('.modal-profile')).toBeVisible()
+  if (count === kinds.length) {
+    await press('Escape')
+    await expect(get('.modal-profile')).toHaveCount(0)
+    await openArcade()
+    await tap('.wg-trophies')
+    await tap('[data-prize=t9]')
+    await get('[data-style=t9]').waitFor()
+    await expect(get('[data-style=t9]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(get('[data-style=t9]')).toBeInViewport()
+    await tap('.studio-save')
+    await until(() => app.store.me(id).style.title === 't9')
+    await expect(get('.modal-profile .look-card')).toContainText('Мастер мини-игр')
+    assert.equal(app.store.me(id).style.badge, 'd9')
+    console.log('Both arcade rewards equipped on the same profile')
+  }
+  assert.equal(app.store.me(id).coins, baseline + earned)
+  assert.deepEqual(errors, [])
+  console.log(
+    'Passed:',
+    viewport,
+    slow ? '6x CPU, 720 kbit/s, +200ms socket RTT' : 'loopback',
+    count,
+    'medals',
+    earned,
+    'coins',
+    cues,
+    'audio cues',
+  )
+} finally {
+  clearTimeout(timeout)
+  rival?.disconnect()
+  await browser.close()
+  app.server.closeAllConnections()
+  await app.close()
+}

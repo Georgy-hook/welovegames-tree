@@ -108,8 +108,12 @@ try {
   await click(a, '.wg-target')
   await expect(b.locator('.wg-score')).toContainText('0 ∶ 1')
   await shot(b, 'duel')
-  await close(a)
-  await close(b)
+  for (const p of [a, b]) {
+    await close(p)
+    await expect(p.locator('.wg-lobby')).toBeVisible()
+    await close(p)
+    await expect(p.locator('.modal-games')).toHaveCount(0)
+  }
   await a.setViewportSize({ width: 320, height: 640 })
   await shot(a, 'small')
   await a.setViewportSize({ width: 812, height: 375 })

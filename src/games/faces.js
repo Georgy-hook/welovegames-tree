@@ -9,6 +9,7 @@ export function matchFaces(catalog, failed = [], t = (ru) => ru) {
     if (emote?.image && !failed.includes(i)) return emote
     return (
       catalog.find((item) => item.key === 'toy' + toys[i]) || {
+        key: 'toy' + toys[i],
         name: t('Игрушка ', 'Ornament ') + toys[i],
         image: '/art/toy' + toys[i] + '.webp',
       }
@@ -17,7 +18,7 @@ export function matchFaces(catalog, failed = [], t = (ru) => ru) {
 }
 
 // Freeze the faces at round start, so an emote loading late can never change a pair.
-export function preload(catalog, { game, signal } = {}) {
+export function preload(catalog, { game, signal, emote = readyImage } = {}) {
   const sources = [
     ...new Set(
       catalog
@@ -41,7 +42,7 @@ export function preload(catalog, { game, signal } = {}) {
       if (img) loaded.set(src, img)
       for (const check of waiting) check()
     }
-    readyImage(src, signal, 'auto').then(settle, () => settle(null))
+    emote(src, signal, 'auto').then(settle, () => settle(null))
   }
 
   // Match uses only the four winter faces in the first ten slots.
@@ -93,13 +94,15 @@ export function preload(catalog, { game, signal } = {}) {
 
 const boards = {
   memory: ['card'],
-  snake: ['ice', 'snake-head', 'snake-segment', 'snake-tail'],
+  snake: ['ice', 'snake-head', 'snake-segment', 'snake-tail', 'shield', 'snow', 'leaf'],
   snow: ['ice', 'target', 'snowball'],
   match: [],
+  lights: ['arc-lamp'],
+  catch: ['arc-valley', 'arc-sled', 'gift', 'shield', 'snowball', 'coin'],
 }
 
-async function loadFaces(kind, catalog, signal) {
-  if (kind === 'snow') return { faces: [], art: [] }
+async function loadFaces(kind, catalog, signal, ready, emote) {
+  if (kind === 'snow' || kind === 'lights' || kind === 'catch') return { faces: [], art: [] }
   // Late emotes can no longer join this round. Release their bandwidth for
   // missing local faces, especially on a connection with a slow Twitch CDN.
   const emotes = new AbortController()
@@ -107,7 +110,7 @@ async function loadFaces(kind, catalog, signal) {
   signal.addEventListener('abort', stop, { once: true })
   let faces
   try {
-    faces = await preload(catalog, { game: kind, signal: emotes.signal })(kind)
+    faces = await preload(catalog, { game: kind, signal: emotes.signal, emote })(kind)
   } finally {
     signal.removeEventListener('abort', stop)
     stop()
@@ -115,18 +118,23 @@ async function loadFaces(kind, catalog, signal) {
   signal.throwIfAborted()
   const used = kind === 'match' ? matchFaces(faces) : faces.slice(0, kind === 'memory' ? 8 : 10)
   const local = used.filter((item) => !item.sprite).map((item) => item.image)
-  return { faces, art: await readyImages(local, signal) }
+  return { faces: kind === 'match' ? used : faces, art: await ready(local, signal) }
 }
 
 // Only start the timed round once all of its actual, frozen faces can be painted.
-export async function prepareRound(kind, catalog, signal) {
+export async function prepareRound(kind, catalog, signal, images) {
   signal.throwIfAborted()
+  const ready = images?.ready ?? readyImages
+  const files = boards[kind].map((name) => (name === 'coin' ? '/hud/' : '/art/') + name + '.webp')
   const [board, { faces, art }] = await Promise.all([
-    readyImages(
-      boards[kind].map((name) => '/art/' + name + '.webp'),
-      signal,
-    ),
-    loadFaces(kind, catalog, signal),
+    ready(files, signal),
+    loadFaces(kind, catalog, signal, ready, images?.emote),
   ])
-  return { faces, art: [...board, ...art] }
+  const url = images?.url ?? ((src) => src)
+  const pictures = Object.fromEntries(boards[kind].map((name, i) => [name, url(files[i])]))
+  return {
+    pictures,
+    faces: faces.map((face) => ({ ...face, image: url(face.image) })),
+    art: [...board, ...art],
+  }
 }

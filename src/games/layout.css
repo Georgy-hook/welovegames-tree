@@ -206,6 +206,12 @@
   .wg-round:not(.has-pad) .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track) {
     margin-bottom: 2px;
   }
+  /* A long rule can be taller than the score. Center their combined
+     height instead of pinning the actions to the middle of the rail. */
+  .wg-round:not(.has-pad) .wg-stage {
+    grid-template-areas: 'board .' 'board stats' 'board response' 'board tip' 'board .';
+    grid-template-rows: 1fr auto auto auto 1fr;
+  }
 }
 @media (min-width: 732px) and (min-height: 700px) {
   .wg-round .wg-stage {
@@ -234,13 +240,15 @@
   .wg-bar .wg-clock {
     font-size: 18px;
   }
-  .wg-bar .wg-pad-switch.compact {
+}
+@media (min-width: 860px) and (min-height: 700px) {
+  .wg-round .wg-bar .wg-pad-switch.compact {
     width: auto;
     border-radius: 14px;
     padding-inline: 12px;
   }
-  .wg-bar .wg-pad-switch.compact span,
-  .wg-bar .wg-pad-switch.compact i {
+  .wg-round .wg-bar .wg-pad-switch.compact span,
+  .wg-round .wg-bar .wg-pad-switch.compact i {
     display: flex;
   }
 }
@@ -355,6 +363,15 @@
     font-size: 13px;
   }
 }
+@media (min-width: 400px) and (max-height: 470px) {
+  .wg-round:not(.has-pad) .wg-stage {
+    grid-template-columns: minmax(0, 1fr) clamp(142px, 100% - 250px, 192px);
+  }
+  .wg-round:not(.has-pad) .wg-stage > small {
+    font-size: 12.5px;
+    line-height: 1.24;
+  }
+}
 @media (max-height: 470px) {
   .game .modal-games:has(.wg-round) {
     --above: 10px;
@@ -406,182 +423,6 @@
   }
 }
 
-/* On a short phone, keep the four games within thumb reach. */
-.wg-menu .wg-lobby .wg-choice {
-  min-width: 0;
-}
-.wg-menu .wg-lobby strong {
-  line-height: 1.16;
-}
-.wg-menu .wg-choice > span {
-  min-width: 0;
-}
-.wg-menu .wg-choice span span {
-  line-height: 1.23;
-}
-.wg-menu .wg-pad-switch {
-  justify-self: stretch;
-}
-.wg-menu .wg-choice .wg-gold {
-  white-space: nowrap;
-  line-height: 1;
-}
-@media (min-width: 541px) and (max-height: 730px) {
-  .wg-menu .wg-lobby {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .wg-menu .wg-choice {
-    grid-template: auto / clamp(54px, 9vw, 76px) minmax(0, 1fr);
-    gap: 10px;
-    text-align: left;
-    padding: 12px;
-  }
-  .wg-menu .wg-choice > span {
-    justify-items: start;
-    gap: 4px;
-  }
-  .wg-menu .wg-choice > img {
-    width: 100%;
-  }
-  .wg-menu .wg-choice > svg {
-    display: none;
-  }
-  .wg-menu .wg-choice .wg-gold {
-    position: static;
-    background: none;
-    padding: 0;
-  }
-}
-@media (max-width: 540px) and (max-height: 660px) {
-  .wg-games.wg-menu {
-    gap: 8px;
-  }
-  .game .wg-menu .wg-pad-switch {
-    font-size: 14px;
-    min-height: 44px;
-    padding: 4px 8px;
-    gap: 7px;
-  }
-  .wg-menu .wg-lobby {
-    gap: 8px;
-  }
-  .wg-menu .wg-lobby .wg-choice {
-    padding: 6px;
-    grid-template-columns: 54px minmax(0, 1fr);
-  }
-  .wg-menu .wg-lobby .wg-choice > svg {
-    display: none;
-  }
-  .wg-menu .wg-choice > span {
-    gap: 2px;
-  }
-  .wg-menu .wg-choice span span {
-    font-size: 12px;
-  }
-}
-@media (max-height: 490px) and (min-width: 400px) {
-  .game .modal-games:has(.wg-menu) .dialog {
-    padding-inline: 12px;
-    padding-bottom: 10px;
-    position: relative;
-    width: min(100%, 742px);
-  }
-  .wg-games.wg-menu {
-    gap: 8px;
-  }
-  .wg-menu .wg-lobby {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .wg-menu .wg-lobby .wg-choice {
-    grid-template: auto / clamp(42px, 8vw, 64px) minmax(0, 1fr);
-    padding: 6px;
-    gap: 7px;
-    text-align: left;
-  }
-  .wg-menu .wg-choice > span {
-    justify-items: start;
-    gap: 1px;
-  }
-  .wg-menu .wg-choice span span,
-  .wg-games.wg-menu > small {
-    font-size: 12px;
-  }
-  .wg-menu .wg-choice .wg-gold {
-    position: static;
-    padding: 0;
-    background: none;
-    font-size: 12px;
-  }
-  .wg-menu .wg-choice > img {
-    width: 100%;
-  }
-  .wg-menu .wg-choice > svg {
-    display: none;
-  }
-  .wg-menu .wg-choice strong {
-    font-size: 15px;
-  }
-  .game .wg-menu .wg-pad-switch {
-    width: 82px;
-    min-height: 44px;
-    position: absolute;
-    inset: 9px auto auto 9px;
-    z-index: 8;
-    padding: 3px 6px;
-    gap: 4px;
-  }
-  .game .wg-menu .wg-pad-switch img {
-    width: 24px;
-  }
-  .game .wg-menu .wg-pad-switch span {
-    display: none;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    width: min(55%, 265px);
-  }
-}
-@media (max-height: 530px) and (max-width: 399px) {
-  .game .modal-games:has(.wg-menu) .dialog {
-    padding-inline: 10px;
-    padding-bottom: 12px;
-  }
-  .wg-menu .wg-lobby .wg-choice {
-    grid-template-columns: 46px minmax(0, 1fr);
-  }
-  .wg-menu .wg-lobby .wg-choice strong {
-    padding-right: 56px;
-    justify-self: stretch;
-  }
-  .wg-menu .wg-lobby .wg-choice .wg-gold {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    font-size: 11px;
-    gap: 2px;
-  }
-  .wg-menu .wg-lobby .wg-gold img {
-    width: 15px;
-    height: 15px;
-  }
-}
-@media (max-height: 340px) {
-  .game .modal-games:has(.wg-menu) .dialog > header {
-    min-height: 51px;
-    padding-bottom: 4px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header h2 {
-    height: 44px;
-  }
-  .game .modal-games:has(.wg-menu) .dialog > header .close {
-    top: 3px;
-    right: 0;
-  }
-  .game .wg-menu .wg-pad-switch {
-    top: 4px;
-  }
-}
 /* A short portrait viewport needs the height for the six-row board. */
 @media (max-width: 399px) and (max-height: 560px) {
   .wg-round .wg-pad {
@@ -697,25 +538,106 @@
     gap: 5px;
   }
 }
-@media (min-width: 400px) and (max-width: 540px) and (max-height: 490px) {
-  .wg-menu .wg-lobby .wg-choice {
-    grid-template-columns: 42px minmax(0, 1fr);
-  }
-  .wg-menu .wg-lobby .wg-choice strong {
-    font-size: 14px;
-  }
-  .wg-menu .wg-lobby .wg-choice span span {
-    font-size: 11.5px;
-  }
-  .wg-menu .wg-lobby .wg-choice > svg {
-    display: none;
-  }
-}
-
 .game.day .wg-games .wg-gold,
 .game.day .wg-games .wg-feedback,
 .game.day .wg-games .match-result,
 .game.day .wg-games .match-stats b,
 .game.day .wg-games .match-note b {
   color: #853d00;
+}
+.wg-goal,
+.wg-bonus-key {
+  display: none;
+}
+@media (min-width: 732px) and (min-height: 640px) {
+  .wg-round:not(.has-pad) .wg-stage {
+    grid-template-areas: 'board goal' 'board stats' 'board response' 'board controls' 'board tip';
+    grid-template-rows: 1fr auto auto auto 1fr;
+  }
+  .wg-round:not(.has-pad) .wg-goal {
+    grid-area: goal;
+    display: grid;
+    align-self: end;
+    justify-items: center;
+    gap: 6px;
+    padding-bottom: 16px;
+  }
+  .wg-goal > img {
+    width: clamp(62px, 13cqh, 104px);
+    height: clamp(62px, 13cqh, 104px);
+    object-fit: contain;
+  }
+  .wg-goal strong {
+    font-size: clamp(16px, 2.1cqw, 20px);
+    line-height: 1.16;
+    text-wrap: balance;
+  }
+  .wg-goal > span {
+    color: var(--muted);
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 23px;
+  }
+  .wg-goal span img {
+    width: 16px;
+    height: 24px;
+  }
+  .wg-round:not(.has-pad) .wg-stage .wg-track {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.15;
+  }
+  .wg-round:not(.has-pad) .wg-stage :is(.match-stats, .wg-score, .wg-stats, .wg-track, .catch-stats) {
+    background: var(--tile);
+    border-block: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 13px 6px;
+    margin-bottom: 12px;
+    width: 100%;
+  }
+  .wg-round:not(.has-pad) .wg-stage .wg-bonus-key {
+    display: grid;
+    border-block: 1px solid var(--line);
+    gap: 8px;
+    padding: 12px 0;
+    margin: 0 auto 15px;
+    justify-content: center;
+    text-align: left;
+  }
+  .wg-bonus-key > span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: clamp(13px, 1.8cqw, 15px);
+  }
+  .wg-bonus-key img {
+    width: 25px;
+    height: 25px;
+    object-fit: contain;
+  }
+  .wg-bonus-key > span[data-active] {
+    color: var(--accent);
+    font-weight: 900;
+  }
+  .wg-round[data-game='snake']:not(.has-pad) .wg-stage > small {
+    padding-top: 6px;
+    width: 100%;
+    font-size: 14px;
+  }
+  .wg-round:not(.has-pad) .wg-stage .wg-feedback {
+    font-weight: 900;
+    margin: 0;
+  }
+}
+@media (min-width: 732px) and (min-height: 640px) and (max-height: 730px) {
+  .wg-round:not(.has-pad) .wg-goal {
+    padding-bottom: 10px;
+  }
+  .wg-round:not(.has-pad) .wg-goal > img {
+    width: 59px;
+    height: 59px;
+  }
 }

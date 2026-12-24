@@ -175,6 +175,8 @@ try {
   await expect(find('.toast')).toContainText('рюкзак')
   await expect(find('.wg-memory')).toBeVisible()
   await press('Escape')
+  await expect(find('.wg-lobby')).toBeVisible()
+  await press('Escape')
   await find('.market').click()
   const balance = await find('.purse').innerText()
   await delayAction(

@@ -1,7 +1,7 @@
-# Run via npm run qa:windows [-- desktop|phone|crowd|browser]. Keep this process
+# Run via npm run qa:windows [-- desktop|phone|crowd|browser|arcade]. Keep this process
 # separate from the user's terminal. A job limit cannot be detached later.
 param(
-  [ValidateSet('driver','desktop','phone','crowd','browser')][string]$Task='driver'
+  [ValidateSet('driver','desktop','phone','crowd','browser','arcade')][string]$Task='driver'
 )
 $ErrorActionPreference='Stop'
 $arguments=[Environment]::GetCommandLineArgs()
@@ -94,6 +94,10 @@ if ($Task -eq 'driver') {
   node scripts/gpu-check.mjs
 } elseif ($Task -eq 'browser') {
   npm.cmd run test:browser
+} elseif ($Task -eq 'arcade') {
+  npm.cmd run test:arcade
+  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  node scripts/arcade.mjs --slow
 } else {
   npm.cmd run build
   if ($LASTEXITCODE) { exit $LASTEXITCODE }

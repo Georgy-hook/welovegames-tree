@@ -58,6 +58,27 @@ export default defineConfig(({ mode }) => {
                   '" /></template>\n    $&',
               )
           }
+          // Warm only the small menu after sign-in. Boards and pictures
+          // stay off the network until the player opens the arcade.
+          const games = Object.values(bundle).find(
+            (chunk) => chunk.type === 'chunk' && chunk.facadeModuleId?.endsWith('/src/games/Games.jsx'),
+          )
+          if (games) {
+            const files = [
+              games.fileName,
+              ...games.imports.filter((name) =>
+                bundle[name]?.moduleIds?.some((id) => id.endsWith('/shared/arcade.mjs')),
+              ),
+            ]
+            const links = files.map(
+              (name) =>
+                '<link rel="modulepreload" crossorigin fetchpriority="high" href="/' + name + '" />',
+            )
+            html = html.replace(
+              '<template id="fir-assets">',
+              '<template id="arcade-assets">' + links.join('') + '</template>\n    $&',
+            )
+          }
           if (!engine) return html
           return html.replace(
             '<template id="fir-assets">',

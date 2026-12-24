@@ -1,0 +1,69 @@
+.wg-match button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-games .wg-match button[data-hint] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.wg-games .wg-match button.match-miss:is(:focus, [data-cursor]) {
+  outline-color: #fa715b;
+}
+
+.match-stats .match-progress,
+.match-stats .match-request {
+  position: relative;
+  white-space: nowrap;
+}
+
+.match-progress::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    currentColor var(--score),
+    var(--accent) var(--score) var(--projected),
+    var(--line) var(--projected)
+  );
+}
+
+/* Preserve the request's exact dimensions when all four emotes qualify. */
+.match-request > span {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.match-request[data-all] {
+  background: color-mix(in srgb, var(--gold) 18%, var(--tile));
+  border-color: var(--gold);
+}
+
+.match-request[data-all] > span {
+  visibility: hidden;
+}
+
+.match-request[data-all] > b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.match-note .match-result {
+  white-space: nowrap;
+  font-weight: 900;
+}
+
+.match-note .match-result > span {
+  color: var(--accent);
+}
+
+@media (min-width: 400px) and (max-width: 491px) and (max-height: 590px) {
+  .wg-round .match-note .match-result {
+    font-size: 11.5px;
+  }
+}

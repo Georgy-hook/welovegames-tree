@@ -47,6 +47,10 @@ const loadItems = () => import('./Items')
 const Shop = deferred(loadItems, 'Shop')
 const Inventory = deferred(loadItems, 'Inventory')
 const Prize = deferred(loadItems, 'Prize')
+function warmGames() {
+  const hints = document.getElementById('arcade-assets')?.content
+  if (hints?.firstChild) document.head.append(hints)
+}
 const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
 const Social = deferred(() => import('./social/Social'))
@@ -179,6 +183,9 @@ export default function App() {
   const kind = modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
+  useLayoutEffect(() => {
+    if (me?.id && !navigator.connection?.saveData) warmGames()
+  }, [me?.id])
   function changingScreen() {
     previewTopper(null)
     generation.current++
@@ -196,6 +203,21 @@ export default function App() {
     }
     show({ kind, extra })
   }
+  // A busy shared tree can update several times between two game ticks.
+  // Keep the game props stable, but return to the latest outfit draft.
+  const openStudio = useRef(null)
+  useLayoutEffect(() => {
+    openStudio.current = ({ slot, id }) => {
+      if (kind !== 'games') return
+      open('studio', {
+        ...extra?.studio,
+        slot,
+        edits: { ...extra?.studio?.edits, [slot]: id },
+        focusReward: id,
+      })
+    }
+  })
+  const tryPrize = useCallback((prize) => openStudio.current(prize), [])
   useEffect(() => {
     const wide = window.matchMedia('(min-width: 1041px)')
     function resize() {
@@ -429,6 +451,10 @@ export default function App() {
     games: [
       t('Мини-игры', 'Mini-games'),
       <Games
+        records={me.arcade}
+        clockOffset={data.clockOffset}
+        tryPrize={tryPrize}
+        key={me.id}
         status={status}
         socket={socket}
         lang={lang}
@@ -646,6 +672,7 @@ export default function App() {
         </div>
       )}
       {reconnect &&
+        kind !== 'games' &&
         (status === 'loading' || status === 'offline' ? (
           <div className="offline glass" role="status">
             {reconnect}

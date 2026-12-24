@@ -1,13 +1,18 @@
 import { match } from './match.mjs'
 import { snake } from './snake.mjs'
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { memory } from './memory.mjs'
+import { duel, sampleTransport } from './duel.mjs'
+import { lights } from './lights.mjs'
+import { catchRun } from './catch.mjs'
+import { arcade, kinds, coinLimit, coinWindow, rulesFor } from '../shared/arcade.mjs'
 
-const LIMIT = 150
-const WINDOW = 300_000
+const solo = { memory, snake, match, lights, catch: catchRun }
 
 // Exactly one active game per player, across all of their tabs.
-export function attachGames(io, { player, reward }) {
+export function attachGames(io, { player, reward, settle, restorePayments }) {
   const games = new Map()
+  const pages = new Map()
   const payments = new Map()
   let waiting = null
 
@@ -15,6 +20,7 @@ export function attachGames(io, { player, reward }) {
     g.socket.emit('game', {
       id: g.id,
       kind: g.kind,
+      medal: g.medal,
       request: g.request,
       ...g.state,
       remaining: Math.max(0, g.deadline - Date.now()),
@@ -33,34 +39,86 @@ export function attachGames(io, { player, reward }) {
   // a completed round, its socket, or the opponent for the next five minutes.
   function remember(pid, entries) {
     clearTimeout(payments.get(pid)?.timer)
-    const timer = setTimeout(() => payments.delete(pid), WINDOW)
+    // A restart never extends the original deadlines.
+    const ms = Math.max(1, entries.at(-1).time + coinWindow - Date.now())
+    const timer = setTimeout(() => payments.delete(pid), ms)
     timer.unref()
     payments.set(pid, { entries, timer })
+  }
+
+  restorePayments?.(remember)
+
+  function historyFor(pid, now) {
+    return (payments.get(pid)?.entries ?? []).filter((p) => p.time > now - coinWindow)
+  }
+
+  // Use relative deadlines for older clients and a server timestamp so a
+  // delayed snapshot never restarts its original countdown.
+  // The client can count down without polling or trusting its wall clock.
+  function wallet(history, now) {
+    return history.map((p) => [p.time + coinWindow - now, p.amount])
   }
 
   function finish(g, result, score) {
     if (games.get(g.pid) !== g) return
     remove(g)
     const now = Date.now()
-    const history = (payments.get(g.pid)?.entries ?? []).filter((p) => p.time > now - WINDOW)
-    const balance = LIMIT - history.reduce((n, p) => n + p.amount, 0)
-    const coins = Math.min(balance, score)
-    if (coins) {
-      try {
-        reward(g.pid, coins)
-      } catch (error) {
-        console.error('Game reward failed', error)
-        send(g, { result: 'failed', coins: 0 })
-        return
-      }
-      history.push({ time: now, amount: coins })
-      remember(g.pid, history)
+    const history = historyFor(g.pid, now)
+    const balance = coinLimit - history.reduce((n, p) => n + p.amount, 0)
+    const coins = Math.min(balance, arcade[g.kind].max, score)
+    // A duel always has the same targets, timing and scoring in both modes.
+    // The medal threshold is personal and never affects the other player.
+    const badge =
+      g.medal && result === 'win' && (g.kind !== 'snow' || g.state.mine >= rulesFor('snow', true).goal)
+    const attempt = result === 'win' && (!g.medal || badge) ? winningMark(g, now) : null
+    // historyFor returns a new list. Commit it with the reward, then swap
+    // the in-memory list. A failed write cannot use up any allowance.
+    if (coins) history.push({ time: now, amount: coins })
+    let personal
+    try {
+      if (settle) {
+        if (coins || attempt) personal = settle(g.pid, coins, attempt, history)
+      } else if (coins) reward(g.pid, coins)
+    } catch (error) {
+      console.error('Game reward failed', error)
+      send(g, { result: 'failed', coins: 0 })
+      return
     }
-    send(g, { result, coins, capped: coins < score })
+    if (coins) {
+      remember(g.pid, history)
+      g.socket.to?.(g.pid).emit('game:wallet', wallet(history, now), now)
+    }
+    send(g, {
+      result,
+      coins,
+      badge,
+      personal,
+      capped: coins < score,
+      wallet: wallet(history, now),
+      walletAt: now,
+    })
   }
 
+  function abandon(g) {
+    remove(g)
+    // A departing opponent is replaced in place, keeping scores and timers.
+    g.quit?.()
+  }
+  const hooks = { player, send, finish }
   io.on('connection', (socket) => {
     const pid = socket.data.playerId
+    // A reconnect may beat the stale transport's heartbeat timeout. Only the
+    // same page, with the same authenticated player, can retire that socket.
+    const tab = socket.handshake?.auth?.arcadeTab
+    const page = typeof tab === 'string' && /^[a-f0-9-]{32,36}$/i.test(tab) ? pid + ':' + tab : null
+    if (page) {
+      // Retire stale transports even before their delayed first start arrives.
+      const previous = pages.get(page)
+      pages.set(page, socket)
+      const old = games.get(pid)
+      if (previous && old?.socket === previous) abandon(old)
+    }
+    let latestRequest
     const current = () => {
       const g = games.get(pid)
       if (g?.socket === socket) return g
@@ -68,50 +126,66 @@ export function attachGames(io, { player, reward }) {
     function leave(request) {
       const g = current()
       if (!g || (request != null && request !== g.request)) return
-      remove(g)
-      // A departing opponent is replaced in place, keeping scores and timers.
-      g.quit?.()
+      abandon(g)
     }
-    socket.on('disconnect', () => leave())
+    socket.on('disconnect', () => {
+      if (page && pages.get(page) === socket) pages.delete(page)
+      leave()
+    })
     socket.on('game:leave', leave)
-    socket.on('game:start', (kind, request) => {
+    socket.on('game:balance', (ack) => {
+      const now = Date.now()
+      const entries = wallet(historyFor(pid, now), now)
+      if (typeof ack === 'function') ack(entries, now)
+      else socket.emit('game:wallet', entries, now)
+    })
+    socket.on('game:start', (kind, request, medal = false) => {
+      if (page && pages.get(page) !== socket) return
       if (request != null && !Number.isSafeInteger(request)) return
-      if (!['memory', 'snow', 'snake', 'match'].includes(kind)) return
-      if (games.has(pid)) {
+      if (!kinds.includes(kind) || typeof medal !== 'boolean') return
+      // A retry can arrive after Leave, or after a result is already visible.
+      // Only a retry of the currently owned round may refresh its state.
+      if (request != null) {
         const existing = current()
-        if (existing && request != null && request === existing.request && kind === existing.kind)
+        if (
+          existing &&
+          request === existing.request &&
+          kind === existing.kind &&
+          medal === existing.medal
+        )
           return send(existing)
-        socket.emit('game', { kind, request, result: 'busy', coins: 0 })
+        if (latestRequest != null && request <= latestRequest) return
+        latestRequest = request
+      }
+      if (games.has(pid)) {
+        socket.emit('game', { kind, request, medal, result: 'busy', coins: 0 })
         return
       }
-      const g = { id: randomUUID(), pid, socket, kind, request, state: {}, deadline: 0 }
+      const g = { id: randomUUID(), pid, socket, kind, request, medal, state: {}, deadline: 0 }
       games.set(pid, g)
-      if (kind === 'memory') memory(g)
-      if (kind === 'match') match(g, { send, finish })
-      if (kind === 'snake') snake(g, { send, finish })
-      if (kind === 'snow') {
-        // A busy event loop can dispatch a new start before the queue timer runs.
-        if (waiting && waiting.deadline <= Date.now()) {
-          const expired = waiting
+      if (kind !== 'snow') return solo[kind](g, hooks)
+      sampleTransport(g, () => games.get(pid) === g)
+      // A busy event loop can dispatch a new start before the queue timer runs.
+      if (waiting && waiting.deadline <= Date.now()) {
+        const expired = waiting
+        waiting = null
+        clearTimeout(expired.timer)
+        duel(expired, null, hooks)
+      }
+      if (waiting) {
+        const other = waiting
+        waiting = null
+        clearTimeout(other.timer)
+        duel(other, g, hooks)
+      } else {
+        waiting = g
+        g.state.searching = true
+        g.deadline = Date.now() + 8000
+        send(g)
+        g.timer = setTimeout(() => {
           waiting = null
-          clearTimeout(expired.timer)
-          duel(expired, null)
-        }
-        if (waiting) {
-          const other = waiting
-          waiting = null
-          clearTimeout(other.timer)
-          duel(other, g)
-        } else {
-          waiting = g
-          g.state.searching = true
-          g.deadline = Date.now() + 8000
-          send(g)
-          g.timer = setTimeout(() => {
-            waiting = null
-            duel(g, null)
-          }, 8000)
-        }
+          duel(g, null, hooks)
+        }, 8000)
       }
     })
     socket.on('game:move', (id, move, turn) => {
@@ -119,145 +193,18 @@ export function attachGames(io, { player, reward }) {
       if (g && id === g.id && Number.isInteger(move)) g.move?.(move, turn)
     })
   })
+}
 
-  function memory(g) {
-    const deck = Array.from({ length: 16 }, (_, i) => 1 + (i % 8))
-    for (let i = 15; i > 0; i--) {
-      const j = randomInt(i + 1)
-      ;[deck[i], deck[j]] = [deck[j], deck[i]]
-    }
-    const s = (g.state = { cards: Array(16).fill(0), pairs: 0, tries: 0, turn: 0, blocked: false })
-    let first = null
-    let last = -Infinity
-    g.deadline = Date.now() + 60_000
-    const expired = () => finish(g, 'timeout', s.pairs * 2)
-    g.timer = setTimeout(expired, 60_000)
-    send(g)
-    g.move = (i, turn) => {
-      const now = Date.now()
-      if (s.blocked || g.pending || s.cards[i] !== 0 || now >= g.deadline) return
-      if (turn != null && turn !== s.turn) return
-      // Two taps can arrive together on mobile. Space them without losing the second.
-      const wait = last + 90 - now
-      if (wait > 0) {
-        if (now + wait < g.deadline) {
-          g.pending = setTimeout(() => {
-            g.pending = null
-            g.move(i, turn)
-          }, wait)
-        }
-        return
-      }
-      last = now
-      s.cards[i] = deck[i]
-      if (first === null) first = i
-      else {
-        s.turn = ++s.tries
-        const other = first
-        first = null
-        if (deck[other] === deck[i]) {
-          if (++s.pairs === 8) return finish(g, 'win', 30)
-        } else {
-          s.blocked = true
-          clearTimeout(g.timer)
-          g.timer = setTimeout(
-            () => {
-              const left = g.deadline - Date.now()
-              if (left <= 0) return expired()
-              s.cards[other] = s.cards[i] = 0
-              s.blocked = false
-              send(g)
-              g.timer = setTimeout(expired, left)
-            },
-            Math.min(650, g.deadline - now),
-          )
-        }
-      }
-      send(g)
-    }
-  }
-
-  function duel(a, b) {
-    const seats = [a, b]
-    const scores = [0, 0]
-    const names = seats.map((g) => g && player(g.pid).name)
-    let turn = 0,
-      target = -1,
-      winner = null,
-      hitCell = -1
-    let timer, botTimer, opened
-    const attempts = [0, 0]
-    const each = (fn) =>
-      seats.forEach((g, i) => {
-        if (g) fn(g, i)
-      })
-
-    function render(done = false) {
-      each((g, i) => {
-        g.state = {
-          rival: seats[1 - i] ? names[1 - i] : null,
-          mine: scores[i],
-          theirs: scores[1 - i],
-          turn,
-          target,
-          hitCell,
-          missed: target >= 0 && attempts[i] === turn,
-          hit: winner === null ? null : winner === i,
-        }
-        if (!done) return send(g)
-        const lead = scores[i] - scores[1 - i]
-        finish(g, lead === 0 ? 'draw' : lead > 0 ? 'win' : 'loss', scores[i] * 2 + (lead > 0 ? 8 : 0))
-      })
-    }
-
-    function resolve(i) {
-      clearTimeout(timer)
-      clearTimeout(botTimer)
-      if (i !== null) scores[i]++
-      winner = i
-      hitCell = i === null ? -1 : target
-      target = -1
-      render(turn === 12)
-      if (turn < 12) timer = setTimeout(pop, randomInt(600, 1100))
-    }
-    function bot(i) {
-      botTimer = setTimeout(() => resolve(Date.now() - opened < 1650 ? i : null), randomInt(500, 1050))
-    }
-    function pop() {
-      turn++
-      winner = null
-      hitCell = -1
-      target = randomInt(9)
-      opened = Date.now()
-      render()
-      timer = setTimeout(() => resolve(null), 1650)
-      const empty = seats.indexOf(null)
-      if (empty >= 0) bot(empty)
-    }
-    each((g, i) => {
-      g.move = (cell, round) => {
-        if (target < 0 || turn !== round || attempts[i] === turn || cell < 0 || cell > 8) return
-        const elapsed = Date.now() - opened
-        if (elapsed >= 1650) return resolve(null)
-        attempts[i] = turn
-        if (cell === target && elapsed >= 90) resolve(i)
-        else {
-          g.state.missed = true
-          send(g)
-        }
-      }
-      g.quit = () => {
-        seats[i] = null
-        if (!seats[1 - i]) {
-          clearTimeout(timer)
-          clearTimeout(botTimer)
-        } else {
-          render()
-          if (target >= 0 && attempts[i] !== turn) bot(i)
-        }
-      }
-    })
-    render()
-    timer = setTimeout(pop, 1900)
-  }
+// No client timestamps or move counters are used in a personal record.
+// Subtract remaining time from the active part only, excluding countdowns.
+function winningMark({ kind, medal, state, deadline }, now) {
+  const value =
+    kind === 'snow'
+      ? state.mine
+      : kind === 'catch'
+        ? state.caught
+        : kind === 'match'
+          ? state.turn
+          : Math.max(1, rulesFor(kind, medal).seconds * 1000 - Math.max(0, deadline - now))
+  return { kind, medal, value }
 }

@@ -1,7 +1,13 @@
-// The ticket and box use the same Web Audio output. Decode each clip on
+// The arcade, ticket and box use the same Web Audio output. Decode each clip on
 // demand, independently of the gramophone and without keeping the device awake.
 let context, idle
 let users = 0
+
+// The browser can finish a delayed resume (or end a phone interruption)
+// long after the last client released its session and the fade timer fired.
+function rest() {
+  if (!users && !idle && context.state === 'running') context.suspend().catch(() => {})
+}
 
 async function load(path) {
   const response = await fetch(path, { signal: AbortSignal.timeout?.(10000) })
@@ -15,13 +21,17 @@ export function soundSprite(path) {
     const Audio = window.AudioContext || window.webkitAudioContext
     if (!Audio || document.hidden) return
     try {
-      if (!context || context.state === 'closed') context = new Audio({ latencyHint: 'interactive' })
+      if (!context || context.state === 'closed') {
+        context = new Audio({ latencyHint: 'interactive' })
+        context.addEventListener?.('statechange', rest)
+      }
       const wake = context.resume()
       buffer ??= load(path).catch(() => {
         buffer = null
         return null
       })
       clearTimeout(idle)
+      idle = null
       users++
       let closed = false
       return {
@@ -36,7 +46,8 @@ export function soundSprite(path) {
           if (--users) return
           // Allow a short fade before suspending, even on rapid navigation.
           idle = setTimeout(() => {
-            if (context.state === 'running') context.suspend().catch(() => {})
+            idle = null
+            rest()
           }, 60)
         },
       }
@@ -45,3 +56,6 @@ export function soundSprite(path) {
     }
   }
 }
+
+// One in-flight download and decoded buffer for both the arcade and the ticket.
+export const openChimes = soundSprite('/sounds/lottery.mp3')

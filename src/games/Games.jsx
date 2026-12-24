@@ -1,493 +1,497 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, ImageOff, RotateCcw, Timer, WifiOff } from 'lucide-react'
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { prefs } from '../prefs'
+import { nextReward, payoutDeadlines } from './arcadeProgress'
 import { prepareRound } from './faces'
-import Match from './Match'
-import { Board } from './Board'
+import { roundImages } from './roundImages'
+import { title, firstMove } from './arcadeCopy'
+import { createArcadeSounds } from './arcadeSounds'
+import { BackButton, Clock, Connection, Goal, Guide, Lobby, SoundButton, Preview } from './Arcade'
 import { PadSwitch } from './PadSwitch'
-import Snake from './Snake'
+import { MenuGallery } from './MenuArt'
+import Result from './Result'
+import Records from './Records'
 import './games.css'
+import './layout.css'
 import './motion.css'
+import './arcade.css'
 
-// A reopened modal can receive the previous round's last packet on the same socket.
-let requestSequence = 0
-const kinds = ['memory', 'snow', 'snake', 'match']
-
-function useTime(end) {
-  const [, refresh] = useState(0)
-  const seconds = Math.max(0, Math.ceil((end - performance.now()) / 1000))
-  useEffect(() => {
-    if (!seconds) return
-    const next = end - (seconds - 1) * 1000
-    const timer = setTimeout(() => refresh((n) => n + 1), Math.ceil(next - performance.now()) + 1)
-    return () => clearTimeout(timer)
-  }, [end, seconds])
-  return seconds
+// Load the six boards together only when the arcade opens. The menu,
+// trophy case and guide can already be used while this small module arrives.
+let Round, loading
+function loadBoards() {
+  return (loading ??= import('./Round').then(
+    (mod) => {
+      Round = mod.default
+    },
+    (error) => {
+      loading = undefined
+      throw error
+    },
+  ))
 }
 
+// A reopened dialog may still receive packets from an older round.
+let requestSequence = 0
 const emptyCatalog = []
-export default function Games({ socket, lang, catalog = emptyCatalog, pad, togglePad, status }) {
+const soundPref = 'arcade-sounds'
+
+export default function Games({
+  socket,
+  records,
+  clockOffset = 0,
+  tryPrize,
+  lang,
+  catalog = emptyCatalog,
+  pad,
+  togglePad,
+  status,
+}) {
   const panel = useRef(null)
-  // A keyboard user may have opened the dialog before the game bundle arrived.
-  React.useLayoutEffect(() => {
-    const box = panel.current?.closest('.dialog')
-    if (box && box === document.activeElement && box.matches(':focus-visible'))
-      box.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
+  useEffect(() => {
+    loadBoards().catch(() => {}) // A click retries a failed prefetch.
   }, [])
   const t = (ru, en) => (lang === 'ru' ? ru : en)
-  const titles = [
-    t('Найди пару', 'Matching pairs'),
-    t('Снежки', 'Snowball duel'),
-    t('Змейка', 'Snake'),
-    t('Смайлопад', 'Emote rush'),
-  ]
-  const rules = [
-    t('Откройте 8 пар за минуту.', 'Match 8 pairs in one minute.'),
-    t('12 бросков на скорость.', 'Race to hit 12 targets first.'),
-    catalog.some((item) => item.key.startsWith('twitch_'))
-      ? t('Поймайте 10 смайликов на льду.', 'Catch 10 emotes on the ice.')
-      : t('Соберите 10 игрушек на льду.', 'Collect 10 ornaments on the ice.'),
-    t('Соберите 72 очка за 12 ходов.', 'Score 72 points in 12 moves.'),
-  ]
   const [g, update] = useState(null)
-  // A transport connection can precede the roster and state by several seconds.
-  // Don't start a timed round until the session has caught up.
-  const online = status === 'online' && !!socket?.connected
+  const [medal, changeMode] = useState(false)
+  const [audio] = useState(createArcadeSounds)
+  const [localBlobs] = useState(() => new Map())
+  useEffect(() => () => localBlobs.clear(), [localBlobs])
+  const [sound, setSound] = useState(() => prefs.getItem(soundPref) === 'on')
+  const [entries, setEntries] = useState(null)
+  const [retryWallet, setRetryWallet] = useState(false)
+  const [query, setQuery] = useState(0)
+  const updateCount = useRef(0)
+  const lastWallet = useRef(0)
+  const { left, next } = nextReward(entries ?? [], performance.now())
+  useEffect(() => {
+    if (!next) return
+    // Repaint prices only when a payout leaves the rolling window.
+    const timer = setTimeout(
+      () => setEntries((list) => list?.filter(([at]) => at > performance.now())),
+      Math.max(0, Math.ceil(next - performance.now()) + 1),
+    )
+    return () => clearTimeout(timer)
+  }, [next])
   const active = useRef(null)
-  const loading = useRef(null)
-  const round = useRef(null)
-  const serial = useRef(0)
+  const lastKind = useRef(null)
+  const fromRecords = useRef(false)
+  const latency = useRef(null)
+  const inputRef = useRef(null)
+  const playing = !!g && !g.guide && !g.records && !g.result && !g.starting && !g.searching
+  const online = status === 'online' && !!socket?.connected
+
   function stop(connection) {
-    if (loading.current) loading.current.abort()
-    else if (active.current && connection?.connected) connection.emit('game:leave', serial.current)
-    loading.current = null
+    const run = active.current
     active.current = null
-    round.current = null
+    audio.stop()
+    if (!run) return
+    clearTimeout(run.watchdog)
+    run.controller.abort()
+    run.images.release()
+    if (run.sent != null && connection?.connected) connection.emit('game:leave', run.request)
   }
+
+  const ready = online && entries != null
+  const wallet = useEffectEvent((list, stamp) => {
+    if (Number.isFinite(stamp)) {
+      if (stamp < lastWallet.current) return
+      lastWallet.current = stamp
+    }
+    updateCount.current++
+    setEntries(
+      payoutDeadlines(list, performance.now(), latency.current, stamp, Date.now() + clockOffset),
+    )
+    setRetryWallet(false)
+  })
+
+  useEffect(() => {
+    if (!online) return
+    const before = updateCount.current
+    const start = performance.now()
+    let disposed = false
+    // One small acknowledgement on opening/reconnecting: no polling while
+    // playing. Use it as our first estimate of one-way transport latency.
+    socket.timeout(7000).emit('game:balance', (error, list, stamp) => {
+      // A newer payment from another tab can overtake a held acknowledgement.
+      if (disposed || before !== updateCount.current || !socket.connected) return
+      if (error) {
+        setRetryWallet(true)
+        return
+      }
+      if (!active.current?.previous) latency.current = Math.min(500, (performance.now() - start) / 2)
+      wallet(list, stamp)
+    })
+    // Echoes contain no client time or score. They run only in a snow duel's warm-up.
+    function echo(reply) {
+      if (typeof reply === 'function') reply()
+    }
+    socket.on('game:echo', echo)
+    socket.on('game:wallet', wallet)
+    return () => {
+      disposed = true
+      latency.current = null
+      socket.off('game:echo', echo)
+      socket.off('game:wallet', wallet)
+    }
+  }, [socket, online, query])
+
   useEffect(() => {
     function receive(state) {
-      if (state.kind !== active.current || state.request !== serial.current) return
-      if (state.result) active.current = null
+      // A last move can settle while Back is travelling to the server.
+      // Keep that payment, but never restore the dismissed board or its sounds.
+      if (state.result && state.wallet) wallet(state.wallet, state.walletAt)
+      const run = active.current
+      if (!run || run.sent == null || state.kind !== run.kind || state.request !== run.request) return
+      clearTimeout(run.watchdog)
       const received = performance.now()
-      update({ ...state, faces: round.current?.faces, received, end: received + (state.remaining || 0) })
+      const prev = run.previous
+      // The initial board (or matchmaking status) is sent immediately. Measure
+      // again every round in case the player switched from Wi-Fi to mobile.
+      if (!prev) latency.current = Math.min(500, (received - run.sent) / 2)
+      // Preserve the clock across moves. A delayed packet should not rewind
+      // falling objects or the countdown. A snow throw has its own deadline.
+      const estimate = received + (state.remaining || 0) - latency.current
+      const end = state.kind === 'snow' || !prev ? estimate : Math.min(prev.end, estimate)
+      const snapshot = {
+        ...state,
+        faces: run.assets.faces,
+        pictures: run.assets.pictures,
+        received,
+        latency: latency.current,
+        end,
+      }
+      audio.update(prev, snapshot)
+      if (state.result) {
+        active.current = null
+        run.images.release()
+      } else run.previous = snapshot
+      update(snapshot)
     }
     function offline() {
-      if (active.current) {
-        update({ kind: active.current, result: 'offline', beforeStart: !!loading.current })
-        stop()
-      }
+      // Even if we were looking at the rules or results, another tab can
+      // exhaust the shared cap before this connection comes back.
+      updateCount.current++
+      lastWallet.current = 0
+      setEntries(null)
+      setRetryWallet(false)
+      const run = active.current
+      if (!run) return
+      update({ kind: run.kind, medal: run.medal, result: 'offline', beforeStart: run.sent == null })
+      stop()
+    }
+    function hide() {
+      if (!document.hidden) return
+      audio.stop()
+      if (active.current) active.current.quiet = true
     }
     if (!socket) return
+    document.addEventListener('visibilitychange', hide)
     socket.on('disconnect', offline).on('game', receive)
     return () => {
+      document.removeEventListener('visibilitychange', hide)
       socket.off('game', receive).off('disconnect', offline)
       stop(socket)
     }
-  }, [socket])
+  }, [socket, audio])
 
   function leave() {
     stop(socket)
     update(null)
   }
+
+  // Escape and a phone's Back button follow the same path as the arrow
+  // from every arcade screen. The modal's own X always closes it.
+  const backToGames = useEffectEvent((event) => {
+    if (!g || event.detail === 'click' || event.defaultPrevented) return
+    event.preventDefault()
+    leave()
+  })
+  useLayoutEffect(() => {
+    const dialog = panel.current.closest('.dialog')
+    const cancel = (event) => backToGames(event)
+    dialog.addEventListener('cancel', cancel)
+    return () => dialog.removeEventListener('cancel', cancel)
+  }, [])
+
+  function openRecords() {
+    stop(socket)
+    fromRecords.current = true
+    update({ records: true })
+  }
+
+  function openGuide(kind) {
+    stop(socket)
+    update({ kind, guide: true })
+  }
+
   async function play(kind) {
-    if (!online || !socket.connected || active.current) return
-    active.current = kind
-    update({ kind, starting: true })
-    const ticket = ++requestSequence
-    serial.current = ticket
+    if (!ready || !socket.connected || active.current) return
     const controller = new AbortController()
-    loading.current = controller
-    const deadline = setTimeout(() => controller.abort(), 25000)
+    const pixels = Math.min(window.innerWidth, window.innerHeight) * window.devicePixelRatio
+    const run = {
+      kind,
+      medal,
+      request: ++requestSequence,
+      controller,
+      images: roundImages(kind, pixels, localBlobs),
+    }
+    active.current = run
+    if (sound) audio.prepare()
+    update({ kind, medal, starting: true })
+    // A module import cannot be aborted, even after its art has loaded.
+    // Time out the whole preparation and ignore a late module on another board.
+    const timeout = setTimeout(() => {
+      if (active.current !== run) return
+      stop(socket)
+      update({ kind, medal, result: 'art' })
+    }, 25000)
+    run.watchdog = timeout
     try {
-      const loaded = await prepareRound(kind, catalog, controller.signal)
+      const [assets] = await Promise.all([
+        prepareRound(kind, catalog, controller.signal, run.images),
+        loadBoards(),
+      ])
+      run.assets = assets
       controller.signal.throwIfAborted()
-      if (loading.current !== controller || !socket.connected) return
-      round.current = loaded
-      socket.emit('game:start', kind, ticket)
-    } catch {
-      if (loading.current !== controller) return
-      active.current = null
-      update({ kind, result: 'art' })
-    } finally {
-      clearTimeout(deadline)
-      controller.abort()
-      if (loading.current === controller) loading.current = null
-    }
-  }
-  function move(i) {
-    // Ignore clicks while the replacement tiles are still passing through
-    // other rows. The server independently checks its 220 ms turn interval.
-    if (g.kind === 'match' && g.turn > 0 && performance.now() - g.received < 220) return
-    if (active.current === g.kind && socket.connected && g.request === serial.current)
-      socket.emit('game:move', g.id, i, g.turn)
-  }
-  const index = kinds.indexOf(g?.kind)
-  const playing = !!g && !g.result && !g.starting && !g.searching
-  const lastKind = useRef(null)
-  useEffect(() => {
-    // Return keyboard focus to the previous game when leaving a round.
-    if (!g && lastKind.current)
-      panel.current.querySelector('[data-kind="' + lastKind.current + '"]')?.focus()
-    if (g?.kind) lastKind.current = g.kind
-    if (online && g?.result) panel.current.querySelector('.wg-center button')?.focus()
-  }, [g?.kind, g?.result, online])
-  useEffect(() => {
-    function key(e) {
-      if (
-        e.code !== 'KeyG' ||
-        e.target?.isContentEditable ||
-        e.target?.closest?.('input,textarea,select,[role="textbox"]') ||
-        e.repeat ||
-        e.isComposing ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        e.defaultPrevented
-      )
+      if (active.current !== run) return
+      if (!socket.connected) {
+        stop(socket)
+        update({ kind, medal, result: 'offline', beforeStart: true })
         return
-      e.preventDefault()
-      togglePad()
+      }
+      run.watchdog = setTimeout(() => {
+        if (active.current !== run) return
+        stop(socket)
+        update({ kind, medal, result: 'stalled' })
+      }, 12000)
+      run.sent = performance.now()
+      update({ kind, medal, starting: true, sent: true })
+      socket.emit('game:start', kind, run.request, medal)
+    } catch {
+      if (active.current !== run) return
+      stop(socket)
+      update({ kind, medal, result: 'art' })
+    } finally {
+      clearTimeout(timeout)
+      controller.abort()
     }
+  }
+
+  function move(i, sequence) {
+    const run = active.current
+    if (!socket.connected || !run?.previous || run.previous.id !== g.id) return
+    // Direction and lane changes have their own sequence numbers. A packet
+    // received between a pointer event and React's commit must not eat them.
+    const continuous = g.kind === 'snake' || g.kind === 'catch'
+    if (!continuous && run.previous.turn !== g.turn) return
+    if (run.previous.blocked || (g.kind === 'snow' && run.previous.target !== g.target)) return
+    if (sound && run.quiet && !document.hidden) {
+      run.quiet = false
+      audio.prepare()
+    }
+    const token = continuous ? sequence : g.turn
+    socket.emit('game:move', g.id, i, token)
+  }
+
+  function toggleSound() {
+    const enabled = !sound
+    prefs.setItem(soundPref, enabled ? 'on' : 'off')
+    setSound(enabled)
+    if (!enabled) audio.stop()
+    else if (active.current) {
+      active.current.quiet = false
+      audio.prepare()
+    }
+  }
+
+  useLayoutEffect(() => {
+    const el = panel.current
+    const box = el.closest('.dialog')
+    if (!box) return
+    box.scrollTop = 0
+    if (!g) {
+      const last = lastKind.current
+      if (fromRecords.current) {
+        el.querySelector('.wg-trophies')?.focus({ preventScroll: true })
+        fromRecords.current = false
+      } else if (last) el.querySelector('[data-kind="' + last + '"]')?.focus({ preventScroll: true })
+      else if (box === document.activeElement && box.matches(':focus-visible'))
+        el.querySelector('.wg-choice:not(:disabled)')?.focus({ preventScroll: true })
+    } else {
+      if (g.kind) lastKind.current = g.kind
+      if (ready && g.result)
+        el.querySelector('.wg-result-buttons button')?.focus({ preventScroll: true })
+    }
+  }, [g?.kind, g?.result, g?.guide, g?.records, ready])
+
+  // A swipe can suppress the next native click, so pad buttons respond
+  // to touch on pointer-up/down. If that changed the layout, the browser
+  // can retarget its delayed click to a lamp, hint or Replay underneath.
+  useEffect(() => {
+    const dialog = panel.current.closest('.dialog')
+    let touch
+    const down = (e) => {
+      if (!e.isPrimary) return
+      touch = e.pointerType === 'touch' ? e.target.closest('button') : null
+    }
+    const click = (e) => {
+      if (!touch || !e.detail) return
+      const origin = touch
+      touch = null
+      if (!origin.contains(e.target)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    dialog.addEventListener('pointerdown', down, true)
+    dialog.addEventListener('click', click, true)
+    return () => {
+      dialog.removeEventListener('pointerdown', down, true)
+      dialog.removeEventListener('click', click, true)
+    }
+  }, [])
+
+  const shortcut = useEffectEvent((e) => {
+    if (
+      g?.guide ||
+      g?.records ||
+      panel.current?.closest('[inert]') ||
+      !['KeyG', 'KeyM', 'KeyH'].includes(e.code) ||
+      e.target?.isContentEditable ||
+      e.target?.closest?.('input,textarea,select,[role="textbox"]') ||
+      e.repeat ||
+      e.isComposing ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.defaultPrevented
+    )
+      return
+    if (e.code === 'KeyH') {
+      if (playing && g.kind === 'memory') {
+        e.preventDefault()
+        inputRef.current?.(16)
+      }
+      return
+    }
+    e.preventDefault()
+    if (e.code === 'KeyG') togglePad()
+    else toggleSound()
+  })
+  useEffect(() => {
+    const key = (e) => shortcut(e)
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [togglePad])
-  return (
-    <section
-      ref={panel}
-      className={
-        'wg-games' +
-        (g ? ' wg-session' : ' wg-menu') +
-        (playing ? ' wg-round' : '') +
-        (pad ? ' has-pad' : '')
-      }
-      data-game={g?.kind}
-      onKeyDownCapture={(e) => {
-        if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+  }, [])
+
+  const network = !online ? (
+    <Connection {...{ status, socket, t }} />
+  ) : ready ? null : retryWallet ? (
+    <button
+      type="button"
+      className="wg-network"
+      onClick={() => {
+        setRetryWallet(false)
+        setQuery((n) => n + 1)
       }}
     >
-      {!online && (status === 'offline' || status === 'loading') && (
-        <p role="status">{t('Ждём подключения…', 'Connecting…')}</p>
-      )}
-      {!g ? (
-        <>
-          <PadSwitch {...{ pad, togglePad, t }} />
-          <div
-            className="wg-lobby"
-            onKeyDown={(e) => {
-              if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
-              const options = [...e.currentTarget.querySelectorAll('.wg-choice')]
-              const columns = options[0].offsetTop === options[1].offsetTop ? 2 : 1
-              const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key]
-              if (!step) return
-              e.preventDefault()
-              const current = options.indexOf(e.target)
-              const next = current + step
-              if (
-                columns > 1 &&
-                Math.abs(step) === 1 &&
-                Math.floor(next / columns) !== Math.floor(current / columns)
-              )
-                return
-              options[next]?.focus()
-            }}
-          >
-            {kinds.map((kind, i) => (
-              <button
-                key={kind}
-                data-kind={kind}
-                className="wg-choice"
-                disabled={!online}
-                onClick={() => play(kind)}
-              >
-                <img src={`/art/game${i + 1}.webp`} alt="" />
-                <span>
-                  <strong>{titles[i]}</strong>
-                  <span>{rules[i]}</span>
-                  <b className="wg-gold">
-                    <img alt="" src="/art/coin.webp" /> {t('до', 'up to')} {[30, 32, 36, 30][i]}
-                  </b>
-                </span>
-                <ChevronRight size={20} />
-              </button>
-            ))}
-          </div>
-          <small>
-            {t(
-              'Общий лимит игр — 150 монет за 5 минут.',
-              'Earn up to 150 coins every 5 minutes across all games.',
-            )}
-          </small>
-        </>
-      ) : (
-        <>
-          <div className="wg-bar">
-            <button
-              className="btn soft wg-back-button"
-              aria-label={t('Игры', 'Games')}
-              title={
-                playing
-                  ? t('Выйти из партии без награды', 'Leave without a reward')
-                  : t('К играм', 'Back to games')
-              }
-              onClick={leave}
-            >
-              <ArrowLeft size={20} /> <span>{t('Игры', 'Games')}</span>
-            </button>
-            <strong>{titles[index]}</strong>
-            {g.end && !g.result && g.kind !== 'snow' && <Clock g={g} />}
-            <PadSwitch {...{ pad, togglePad, t }} compact />
-          </div>
-          <div className="wg-stage">
-            {g.result ? (
-              <Result {...{ g, t, online, play }} />
-            ) : g.starting ? (
-              <div className="wg-center" role="status">
-                <img alt="" width="68" height="68" src={`/art/game${index + 1}.webp`} />
-                <strong>{t('Готовим поле…', 'Setting up…')}</strong>
-                <span>{t('Таймер ещё не идёт.', 'The clock hasn’t started yet.')}</span>
-              </div>
-            ) : g.kind === 'memory' ? (
-              <Memory {...{ g, move, t, pad }} faces={g.faces} />
-            ) : g.kind === 'snake' ? (
-              <SnakeRound {...{ g, move, t, pad }} faces={g.faces} />
-            ) : g.kind === 'match' ? (
-              <Match {...{ g, move, t, pad }} catalog={g.faces} />
-            ) : g.searching ? (
-              <Search {...{ g, t }} />
-            ) : (
-              <Duel {...{ g, move, t, pad }} />
-            )}
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
-function SnakeRound(props) {
-  const ready = useTime(props.g.end - 90_000)
-  return <Snake {...props} ready={ready} />
-}
-
-function Clock({ g }) {
-  const seconds = Math.min(g.kind === 'snake' ? 90 : 60, useTime(g.end))
-  return (
-    <span className="wg-clock">
-      <Timer size={16} /> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      <span>
+        {t('Лимит неизвестен', 'Limit unavailable')}
+        <b>{t('Повторить', 'Retry')}</b>
+      </span>
+    </button>
+  ) : (
+    <span className="wg-network" role="status">
+      {t('Сверяем лимит…', 'Checking limit…')}
     </span>
   )
-}
-
-function Result({ g, t, online, play }) {
-  const title = {
-    art: t('Не удалось загрузить поле.', 'Couldn’t load the board.'),
-    busy: t('Игра уже открыта в другой вкладке.', 'You’re already playing in another tab.'),
-    offline: g.beforeStart
-      ? t('Связь прервалась. Игра не началась.', 'Connection lost before the game started.')
-      : t('Связь прервалась. Партия завершена.', 'Connection lost. The round has ended.'),
-    failed: t('Не удалось начислить монеты', 'Couldn’t add coins'),
-    win: t('Победа!', 'You won!'),
-    loss:
-      g.kind === 'match'
-        ? t('Ходы кончились', 'Out of moves')
-        : t('Соперник оказался быстрее', 'Your rival was quicker'),
-    crash: t('Хвост попался на зуб!', 'Ouch! You bit your tail!'),
-    draw: t('Ничья!', 'A tie!'),
-    timeout: t('Время вышло!', 'Time’s up!'),
-  }[g.result]
-  const icon = g.result === 'win' ? 'cup' : g.result === 'crash' ? 'snake-head' : 'snow'
-  const ErrorIcon = g.result === 'offline' ? WifiOff : g.result === 'art' ? ImageOff : null
+  const common = {
+    network,
+    pad,
+    togglePad,
+    sound,
+    toggleSound,
+    left,
+    entries,
+    t,
+    online: ready,
+    play,
+    medal,
+    openGuide,
+    records,
+  }
+  const board = { g, move, t, pad, left, inputRef }
   return (
-    <div className="wg-center" role="status" data-result={g.result}>
-      {ErrorIcon ? (
-        <ErrorIcon aria-hidden="true" size={44} />
-      ) : (
-        <img alt="" width="68" height="68" src={'/art/' + icon + '.webp'} />
-      )}
-      <strong>{title}</strong>
-      {g.cards && (
-        <span>
-          {t('Пары', 'Pairs')} {g.pairs}/8 · {t('Ходы', 'Moves')} {g.tries}
-        </span>
-      )}
-      {g.body && (
-        <span>
-          {t('Собрано', 'Collected')} {g.count}/10 · {t('Уровень', 'Level')} {g.level}
-        </span>
-      )}
-      {g.score != null && (
-        <span>
-          {t('Очки', 'Score')} {g.score}/{g.goal} · {t('Ходы', 'Moves')} {g.turn}/{g.moves}
-        </span>
-      )}
-      {g.mine != null && (
-        <span>
-          {t('Вы', 'You')} {g.mine} ∶ {g.theirs} {g.rival || t('Бот', 'Bot')}
-        </span>
-      )}
-      {!!g.coins && (
-        <b className="wg-gold">
-          <img alt="" src="/art/coin.webp" /> +{g.coins}
-        </b>
-      )}
-      {g.capped && (
-        <small>
-          {t(
-            'Достигнут лимит в 150 монет за 5 минут.',
-            'You’ve reached the five-minute limit of 150 coins.',
-          )}
-        </small>
-      )}
-      <button className="btn" disabled={!online} onClick={() => play(g.kind)}>
-        <RotateCcw size={17} /> {ErrorIcon ? t('Повторить', 'Retry') : t('Ещё раз', 'Play again')}
-      </button>
-    </div>
-  )
-}
-
-function Memory({ g, move, t, faces, pad }) {
-  return (
-    <>
-      <p className="wg-stats">
-        {t('Пары', 'Pairs')} {g.pairs}/8 · {t('Ходы', 'Moves')} {g.tries}
-      </p>
-      <Board
-        columns={4}
-        phase={g.turn * 2 + Number(!!g.blocked)}
-        t={t}
-        pad={pad}
-        className="wg-grid wg-memory"
-        data-blocked={g.blocked || undefined}
-        aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
+    <MenuGallery starting={g?.starting} lobby={!g} panel={panel}>
+      <section
+        ref={panel}
+        className={
+          'wg-games' +
+          (g ? ' wg-session' : ' wg-menu') +
+          (playing ? ' wg-round' : '') +
+          (pad ? ' has-pad' : '')
+        }
+        data-game={g?.kind}
+        data-medal={medal || undefined}
+        onKeyDownCapture={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          // Rapid presses on the last cell must not start a new round when
+          // focus transfers to Replay between the key events.
+          if (
+            e.repeat ||
+            (g?.result &&
+              g.received &&
+              performance.now() - g.received < 320 &&
+              e.target.closest('.wg-result-buttons'))
+          )
+            e.preventDefault()
+        }}
       >
-        {g.cards.map((v, i) => (
-          <button
-            key={i}
-            className={
-              v
-                ? g.cards.indexOf(v) !== g.cards.lastIndexOf(v)
-                  ? 'wg-face wg-paired'
-                  : 'wg-face'
-                : 'wg-back'
-            }
-            aria-disabled={!!v || !!g.blocked}
-            aria-label={v ? faces[v - 1].name : t('Карточка ', 'Card ') + (i + 1)}
-            onClick={() => !v && !g.blocked && move(i)}
-          >
-            <img
-              key={v}
-              alt=""
-              draggable="false"
-              src={v ? faces[v - 1].image : '/art/card.webp'}
-              onError={(e) => {
-                const fallback = faces[v - 1]?.fallback
-                if (fallback && e.currentTarget.getAttribute('src') !== fallback)
-                  e.currentTarget.src = fallback
-              }}
-            />
-          </button>
-        ))}
-      </Board>
-      <small>
-        {t(
-          'Нажмите на две карточки или выберите их стрелками и Enter.',
-          'Tap two cards or use the arrow keys and Enter.',
+        {!g ? (
+          <Lobby
+            {...common}
+            openRecords={openRecords}
+            changeMode={changeMode}
+            lastKind={lastKind.current}
+          />
+        ) : g.records ? (
+          <Records {...{ t, records, leave, tryPrize, online }} />
+        ) : g.guide ? (
+          <Guide {...common} leave={leave} kind={g.kind} />
+        ) : (
+          <>
+            <div className="wg-bar">
+              <BackButton {...{ t, playing, leave }} />
+              <strong>{title(g.kind, t)}</strong>
+              {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} />}
+              <SoundButton {...{ t, sound, toggleSound }} />
+              <PadSwitch {...{ pad, togglePad, t }} compact />
+            </div>
+            <div className="wg-stage">
+              {playing && <Goal kind={g.kind} medal={g.medal} records={records} t={t} />}
+              {g.result ? (
+                <Result {...{ g, t, network, play, entries, openGuide, records, tryPrize }} />
+              ) : g.starting ? (
+                <div className="wg-center wg-preparing">
+                  <Preview width="68" height="68" kind={g.kind} cachedOnly />
+                  <div role="status">
+                    <strong>{t('Готовим поле…', 'Setting up…')}</strong>
+                    <span>
+                      {g.sent
+                        ? t('Ждём ответ сервера…', 'Waiting for the server…')
+                        : t('Таймер ещё не идёт.', 'The clock hasn’t started yet.')}
+                    </span>
+                  </div>
+                  <p>{firstMove(g.kind, t)}</p>
+                </div>
+              ) : (
+                <Round {...board} />
+              )}
+            </div>
+          </>
         )}
-      </small>
-    </>
-  )
-}
-
-function Search({ g, t }) {
-  const left = useTime(g.end)
-  return (
-    <div className="wg-center wg-search" role="status">
-      <img alt="" width="56" height="56" src="/art/find.webp" />
-      <strong>{t('Ищем соперника…', 'Finding a rival…')}</strong>
-      <span>
-        {t('Если никто не придёт, через ', 'A bot will join in ')}
-        {left}
-        {t(' с подключится бот.', 's if nobody joins.')}
-      </span>
-    </div>
-  )
-}
-
-function Duel({ g, move, t, pad }) {
-  useEffect(() => {
-    function key(e) {
-      if (
-        !e.repeat &&
-        !e.defaultPrevented &&
-        !e.isComposing &&
-        /^[1-9]$/.test(e.key) &&
-        !e.target?.isContentEditable &&
-        !e.target?.closest?.('input,textarea,select,[role="textbox"]') &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        g.target >= 0 &&
-        !g.missed
-      ) {
-        e.preventDefault()
-        move(Number(e.key) - 1)
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [move])
-  return (
-    <>
-      <div className="wg-score">
-        <span>{t('Вы', 'You')}</span>
-        <b key={g.mine + g.theirs} data-scored={g.mine + g.theirs > 0 || undefined}>
-          {g.mine} ∶ {g.theirs}
-        </b>
-        <span title={g.rival || undefined}>{g.rival || t('Бот', 'Bot')}</span>
-      </div>
-      <Board
-        columns={3}
-        phase={g.target < 0 ? 0 : g.turn}
-        t={t}
-        pad={pad}
-        className="wg-grid wg-snow"
-        aria-label={t('Снежки, поле 3 на 3', 'Snowballs, 3 by 3 board')}
-      >
-        {Array.from({ length: 9 }, (_, i) => (
-          <button
-            key={i}
-            data-key={i + 1}
-            aria-label={
-              (g.target === i && !g.missed ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (i + 1)
-            }
-            className={g.target === i && !g.missed ? 'wg-target' : ''}
-            onClick={() => g.target >= 0 && !g.missed && move(i)}
-          >
-            {i === g.hitCell ? (
-              <img className={g.hit ? 'wg-hit' : 'wg-rival'} src="/art/snowball.webp" alt="" />
-            ) : i === g.target && !g.missed ? (
-              <img src="/art/target.webp" alt={t('Мишень', 'Target')} />
-            ) : (
-              i + 1
-            )}
-          </button>
-        ))}
-      </Board>
-      <p className="wg-feedback" data-miss={g.missed || undefined} aria-live="polite" aria-atomic="true">
-        {g.turn}/12 ·{' '}
-        {g.missed
-          ? t('Мимо!', 'Miss!')
-          : g.hit === true
-            ? t('В точку!', 'You hit it!')
-            : g.hit === false
-              ? t('Очко соперника', 'Rival scores')
-              : g.target >= 0
-                ? t('Мишень ', 'Target ') + (g.target + 1)
-                : t('Приготовьтесь…', 'Get ready…')}
-      </p>
-      <small>
-        {t('Нажмите на мишень или клавишу от 1 до 9.', 'Tap the target or press a number from 1 to 9.')}
-      </small>
-    </>
+      </section>
+    </MenuGallery>
   )
 }

@@ -1,3 +1,4 @@
+import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
@@ -159,6 +160,11 @@ function customize(p, style, purchase = []) {
     if (!id) continue
     const option = byId.get(id)
     check(option?.slot === slot, 'ITEM')
+    if (option.medals != null) {
+      // Only server records grant these. A purchase confirmation must remain invalid.
+      check(medalCount(p.arcade) >= option.medals, 'ITEM')
+      continue
+    }
     if (option.price === 0) continue
     const approved = confirmed.delete(id)
     if (p.unlocked.includes(id)) continue
@@ -277,6 +283,8 @@ export function createStore(
   const players = new Map()
   const seeds = new Map()
   const giftDeadlines = new Map()
+  // Reuse the startup scan. No extra reads on socket connections or turns.
+  const openingPayments = new Map()
   let nextDeadline = Infinity
   function trackPlayer(p) {
     if (p.giftsReset) {
@@ -286,6 +294,11 @@ export function createStore(
   }
   for (const row of sql('SELECT data FROM players').iterate()) {
     const p = read(row)
+    if (p.arcadePayments?.length) {
+      const cutoff = now() - coinWindow
+      const entries = p.arcadePayments.filter(({ time }) => time > cutoff)
+      if (entries.length) openingPayments.set(p.id, entries)
+    }
     players.set(p.id, publicData(p, false))
     indexSeed(seeds, p)
     trackPlayer(p)
@@ -336,6 +349,8 @@ export function createStore(
       online: online(id),
       offers: pending.filter((o) => o.expires > time),
     }
+    // The arcade sends its own compact countdown only to interested tabs.
+    delete view.arcadePayments
     // A snapshot can fall between a deadline and the next socket flush.
     for (const o of pending) if (o.expires <= time && o.from === id) view.syringes++
     if (p.giftsReset <= time) {
@@ -382,6 +397,8 @@ export function createStore(
     const publicChanges = new Map()
     const save = (p) => {
       check(Number.isSafeInteger(p.coins) && p.coins >= 0)
+      if (p.arcadePayments?.length && p.arcadePayments.at(-1).time <= now() - coinWindow)
+        delete p.arcadePayments
       const prev = players.get(p.id)
       const next = publicData(p, false)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
@@ -504,14 +521,37 @@ export function createStore(
       return { id: p.id, token }
     })
   }
-  const reward = (id, coins) =>
+  // Best scores belong to the same private account as the wallet. A capped
+  // win can still earn a medal. Publish neither change until both commit.
+  const settleGame = (id, coins, mark, payments) =>
     transact((save) => {
-      check(Number.isSafeInteger(coins) && coins > 0)
+      check(Number.isSafeInteger(coins) && (coins > 0 || (coins === 0 && mark)))
       const p = load(id)
       check(p, 'TARGET')
+      let personal
+      if (mark) {
+        const { kind, medal, value } = mark
+        check(
+          kinds.includes(kind) && typeof medal === 'boolean' && Number.isSafeInteger(value) && value > 0,
+        )
+        const mode = medal ? 'medal' : 'normal'
+        const records = (p.arcade ??= {})
+        const scores = (records[kind] ??= {})
+        const best = scores[mode]
+        const higher = kind === 'catch' || kind === 'snow'
+        const better = best == null || (higher ? value > best : value < best)
+        if (better) scores[mode] = value
+        personal = { better, first: best == null, value, best: scores[mode] }
+        // Pin the milestone to this award. A later win in another tab must
+        // not add or remove a prize on the still-open results screen.
+        if (medal && personal.first) personal.medals = medalCount(records)
+      }
       p.coins += coins
-      save(p)
+      if (coins && payments?.length) p.arcadePayments = payments
+      if (coins || personal?.better) save(p)
+      return personal
     })
+  const reward = (id, coins) => settleGame(id, coins, null)
   function cleanup() {
     const time = now()
     const result = transact((save, events) => {
@@ -874,6 +914,11 @@ export function createStore(
     chat,
     act,
     reward,
+    settleGame,
+    restorePayments(remember) {
+      for (const [id, entries] of openingPayments) remember(id, entries)
+      openingPayments.clear()
+    },
     cleanup,
     settle,
     players() {

@@ -170,10 +170,18 @@ test('a sleeping tab never replays buffered actions when it wakes on a new socke
   const act = (type) => socket.timeout(500).emitWithAck('act', { type })
   const pending = act('share')
   expired = true
-  const results = Promise.allSettled([pending, act('give'), act('feed')])
+  const results = Promise.allSettled([
+    pending,
+    act('give'),
+    act('feed'),
+    socket.timeout(500).emitWithAck('game:balance'),
+  ])
+  socket.emit('game:start', 'snake', 41)
+  socket.emit('game:move', 'round', 2, 1)
+  socket.emit('game:leave', 41)
   socket.emit('syncWorld')
   assert.equal(socket.connected, true)
-  assert.equal(socket.sendBuffer.length, 3)
+  assert.equal(socket.sendBuffer.length, 7)
   socket.onclose('ping timeout')
   expired = false
   socket.onconnect('after')

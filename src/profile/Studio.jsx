@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronRight, RotateCcw, Shuffle, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, LockKeyhole, RotateCcw, Shuffle, Upload } from 'lucide-react'
+import { medalCount } from '../../shared/arcade.mjs'
 import { byId, cosmetics, slots } from '../../shared/cosmetics.mjs'
 import { art } from '../session'
 import { Coins } from '../Wardrobe'
@@ -25,10 +26,12 @@ const emptyLabel = {
   ink: ['Обычный', 'Default'],
 }
 const priceFor = (item, me) => (item?.price && !me.unlocked?.includes(item.id) ? item.price : 0)
+const locked = (item, medals) => (item?.medals ?? 0) > medals
 
-function Choice({ item, slot, player, me, t, active, choose, busy }) {
+function Choice({ item, slot, player, me, medals, t, active, choose, busy }) {
   const id = item?.id || ''
   const price = priceFor(item, me)
+  const pending = locked(item, medals)
   const name = item
     ? labelOf(item, t)
     : slot === 'portrait' && player.avatar
@@ -38,16 +41,25 @@ function Choice({ item, slot, player, me, t, active, choose, busy }) {
     ? t('Купить за ', 'Buy for ') + price
     : (me.style?.[slot] || '') === id
       ? t('Надето', 'Equipped')
-      : item?.price
-        ? t('Куплено', 'Owned')
-        : t('Бесплатно', 'Free')
+      : item?.medals
+        ? t('Получено', 'Earned')
+        : item?.price
+          ? t('Куплено', 'Owned')
+          : t('Бесплатно', 'Free')
   return (
     <button
       type="button"
-      disabled={busy}
+      disabled={busy || pending}
+      data-locked={pending || undefined}
       className="studio-choice"
       data-style={id || 'default'}
-      aria-description={price ? status : undefined}
+      aria-description={
+        pending
+          ? t('Получите медали в разных мини-играх', 'Earn medals in different mini-games')
+          : price
+            ? status
+            : undefined
+      }
       aria-pressed={active}
       onClick={() => choose(id)}
     >
@@ -78,7 +90,20 @@ function Choice({ item, slot, player, me, t, active, choose, busy }) {
       >
         {name}
       </span>
-      <span className="choice-price">{price ? <Coins value={price} /> : status}</span>
+      <span className="choice-price">
+        {pending ? (
+          <>
+            {t('Медали за мини-игры', 'Mini-game medals')}
+            <b>
+              <LockKeyhole aria-hidden size={13} /> {medals}/{item.medals}
+            </b>
+          </>
+        ) : price ? (
+          <Coins value={price} />
+        ) : (
+          status
+        )}
+      </span>
     </button>
   )
 }
@@ -96,9 +121,15 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     panel = useRef()
   const upload = useRef()
   const previous = useRef({})
+  const focusReward = useRef(initial.focusReward)
   const savedScroll = useRef(initial.scroll ?? 0)
   const changedPhoto = avatar !== undefined && avatar !== me.avatar
-  const style = { ...me.style, ...(changedPhoto && avatar ? { portrait: '' } : {}), ...edits }
+  const medals = medalCount(me.arcade)
+  const style = { ...me.style, ...(changedPhoto && avatar ? { portrait: '' } : {}) }
+  // A draft restored after a game must still match the current player's achievements.
+  for (const [key, id] of Object.entries(edits)) {
+    if (!locked(byId.get(id), medals)) style[key] = id
+  }
   const look = {
     ...me,
     name: initial.account?.name?.normalize('NFKC').trim().replace(/\s+/gu, ' ') || me.name,
@@ -146,6 +177,14 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     else {
       if (old.slot && old.slot !== slot) savedScroll.current = 0
       rack.current.scrollTop = savedScroll.current
+      if (focusReward.current) {
+        const selected = rack.current.querySelector('.studio-choice[aria-pressed=true]:enabled')
+        if (selected?.dataset.style === focusReward.current) {
+          selected.scrollIntoView({ block: 'nearest' })
+          selected.focus({ preventScroll: true })
+        }
+        focusReward.current = null
+      }
       if (old.confirm)
         (
           panel.current.querySelector('.studio-save:enabled,.studio-earn') ??
@@ -194,7 +233,9 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     set(
       Object.fromEntries(
         slots.map((k) => {
-          const choices = shelf[k].filter((i) => !priceFor(i, me) && i.id !== style[k])
+          const choices = shelf[k].filter(
+            (i) => !locked(i, medals) && !priceFor(i, me) && i.id !== style[k],
+          )
           return [k, choices[Math.floor(Math.random() * choices.length)]?.id || '']
         }),
       ),
@@ -425,7 +466,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                   key={item?.id || 'default'}
                   player={look}
                   active={(style[slot] || '') === (item?.id || '')}
-                  {...{ item, slot, me, t, choose, busy }}
+                  {...{ item, slot, me, medals, t, choose, busy }}
                 />
               ))}
             </div>

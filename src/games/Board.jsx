@@ -1,14 +1,32 @@
-import React, { Children, cloneElement, useEffect, useRef, useState } from 'react'
+import React, { Children, cloneElement, useEffect, useLayoutEffect, useRef } from 'react'
 import { VirtualPad, directionOf } from './Controls'
 import './match.css'
 
-// All three boards keep the same set of buttons for a whole round, including
-// unavailable cells. Only the current cell belongs in the Tab sequence.
+// Only the current cell belongs in the Tab sequence. Disabled cells are
+// still focusable so the layout is consistent when navigating with arrows.
 export function Board({ children, columns, t, pad, phase, ...rest }) {
   const grid = useRef(null)
-  const pressed = useRef(null)
+  const presses = useRef(new Map())
+  const clickPress = useRef(null)
   const position = useRef(0)
-  const [cursor, setCursor] = useState(0)
+  // Rove between the two affected DOM buttons. Re-rendering a full board
+  // on focus alone competes with the next pointer event on small phones.
+  function rove(index) {
+    const cells = grid.current.children
+    const old = cells[position.current]
+    if (old && old !== cells[index]) {
+      old.tabIndex = -1
+      old.removeAttribute('data-cursor')
+    }
+    const current = cells[index]
+    if (current.tabIndex !== 0) current.tabIndex = 0
+    current.toggleAttribute('data-cursor', !!pad)
+    position.current = index
+  }
+
+  useLayoutEffect(() => {
+    rove(grid.current.children[position.current] ? position.current : 0)
+  })
 
   function focusCell(index) {
     grid.current?.children[index]?.focus({ preventScroll: true })
@@ -40,7 +58,19 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
 
   useEffect(() => {
     function key(e) {
-      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        !grid.current ||
+        grid.current.closest('[inert]') ||
+        e.target?.isContentEditable ||
+        e.target?.closest?.('input,textarea,select,[role="textbox"]')
+      )
+        return
       const direction = directionOf(e)
       if (direction >= 0) {
         e.preventDefault()
@@ -74,29 +104,48 @@ export function Board({ children, columns, t, pad, phase, ...rest }) {
         >
           {Children.map(children, (child, i) =>
             cloneElement(child, {
-              tabIndex: cursor === i ? 0 : -1,
-              'data-cursor': cursor === i && pad ? '' : undefined,
+              tabIndex: -1,
               onFocus(e) {
-                position.current = i
-                setCursor(i)
+                rove(i)
                 child.props.onFocus?.(e)
               },
               onPointerDown(e) {
-                if (e.button === 0) pressed.current = { i, phase }
+                if (e.button !== 0) return
+                const press = { i, phase, x: e.clientX, y: e.clientY }
+                if (e.pointerType === 'touch') {
+                  presses.current.set(e.pointerId, press)
+                  clickPress.current = null
+                } else clickPress.current = press
+                child.props.onPointerDown?.(e)
               },
-              onPointerCancel() {
-                pressed.current = null
+              onPointerCancel(e) {
+                presses.current.delete(e.pointerId)
+                if (e.pointerType !== 'touch') clickPress.current = null
               },
-              onClick(e) {
-                // A pointer held across a turn must not select a newly fallen tile
-                // or throw at a new target. Keyboard and assistive clicks have detail 0.
+              onPointerUp(e) {
+                if (e.pointerType !== 'touch') return
+                // The OS may suppress click for a second thumb. Resolve
+                // each contact independently, including simultaneous taps.
+                const press = presses.current.get(e.pointerId)
+                presses.current.delete(e.pointerId)
+                if (!press || press.i !== i || press.phase !== phase) return
                 if (
-                  e.detail &&
-                  pressed.current &&
-                  (pressed.current.phase !== phase || pressed.current.i !== i)
+                  Math.hypot(e.clientX - press.x, e.clientY - press.y) > 22 ||
+                  !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))
                 )
                   return
-                // Safari doesn't focus a button on tap.
+                focusCell(i)
+                child.props.onClick?.(e)
+              },
+              onClick(e) {
+                // Touch was handled on release. A held click across a turn
+                // must not select a newly fallen tile or a new target.
+                const press = clickPress.current
+                if (e.detail) {
+                  if (e.nativeEvent.pointerType === 'touch') return
+                  clickPress.current = null
+                  if (!press || press.phase !== phase || press.i !== i) return
+                }
                 focusCell(i)
                 child.props.onClick?.(e)
               },

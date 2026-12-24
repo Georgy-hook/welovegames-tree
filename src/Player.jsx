@@ -33,8 +33,8 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Заработайте монеты', 'Earn coins'),
       t(
-        `Зарабатывайте монеты в мини-играх. Джойстик включает экранные кнопки. Раз в час в магазине можно забрать ${HOURLY_COINS} монет и бесплатно сыграть в лотерею.`,
-        `Earn coins in mini-games. Tap the joystick for on-screen controls. Every hour you can claim ${HOURLY_COINS} coins and play the lottery for free in the shop.`,
+        `Выберите одну из шести игр. Книга открывает правила, джойстик включает экранные кнопки. Каждый час в магазине вас ждут ${HOURLY_COINS} монет и бесплатный билет.`,
+        `Pick one of six games. Tap the book for rules or the joystick for controls. Every hour, visit the shop for ${HOURLY_COINS} coins and a free lottery ticket.`,
       ),
       'games',
     ],

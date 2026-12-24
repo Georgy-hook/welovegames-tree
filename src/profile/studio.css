@@ -280,6 +280,31 @@
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 15%, var(--tile));
 }
+.studio .studio-choice[data-locked] {
+  opacity: 1;
+  border: 2px dashed var(--line);
+  background: color-mix(in srgb, var(--tile) 55%, transparent);
+  box-shadow: none;
+}
+.studio-choice[data-locked] .choice-pin {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.studio-choice[data-locked] .choice-price {
+  width: min(100%, 94px);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  gap: 3px;
+}
+.studio-choice[data-locked] .choice-price b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .choice-tick {
   position: absolute;
   right: 4px;

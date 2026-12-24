@@ -279,7 +279,7 @@ try {
   await b.click('[data-slot="title"]')
   await expect(b.get('[data-style="' + equipped.title + '"]')).toHaveAttribute('aria-pressed', 'true')
   await b.click('.studio-earn')
-  await expect(b.get('.wg-choice')).toHaveCount(4)
+  await expect(b.get('.wg-choice')).toHaveCount(6)
   await b.page.setViewportSize({ width: 320, height: 480 })
   await b.page.keyboard.press('Escape')
   await dressed(b.studio.locator('.look-card'), 'en')

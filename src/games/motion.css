@@ -16,6 +16,12 @@
   .wg-choice:nth-child(4) > img {
     animation-delay: 135ms;
   }
+  .wg-choice:nth-child(5) > img {
+    animation-delay: 180ms;
+  }
+  .wg-choice:nth-child(6) > img {
+    animation-delay: 225ms;
+  }
   .wg-choice:nth-child(even) > img {
     --tilt: 13deg;
   }
@@ -182,6 +188,10 @@
   .match-drop {
     animation: wg-drop 180ms calc(var(--column) * 6ms) backwards;
   }
+  /* Alternate the timeline without discarding 36 decoded <img> nodes. */
+  .wg-match[data-odd] .match-drop {
+    animation-name: wg-drop-odd;
+  }
   :root:not([data-motion='off']) .match-group img {
     transform: scale(1.08);
     animation: wg-lift 165ms ease-out;
@@ -200,6 +210,20 @@
     }
     72% {
       transform: translateY(5%) scale(1.06, 0.88);
+      opacity: 1;
+    }
+    87% {
+      transform: translateY(-3%) scale(0.97, 1.04);
+    }
+  }
+  @keyframes wg-drop-odd {
+    from {
+      transform: translateY(var(--drop));
+      opacity: 0.35;
+      animation-timing-function: ease-in;
+    }
+    73% {
+      transform: translateY(4%) scale(1.05, 0.9);
       opacity: 1;
     }
     87% {

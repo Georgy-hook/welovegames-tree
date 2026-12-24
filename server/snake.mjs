@@ -1,70 +1,150 @@
 import { randomInt } from 'node:crypto'
+import { rulesFor } from '../shared/arcade.mjs'
+import { ahead, col, leafTrim, powerSteps, row, size, queueTurn } from '../shared/snake.mjs'
 
-const size = 12
-const wrap = (n) => (n + size) % size
-const x = (cell) => cell % size
-const y = (cell) => Math.floor(cell / size)
+const cycle = ['shield', 'snow', 'leaf']
+const axis = (a, b) => Math.min(Math.abs(a - b), size - Math.abs(a - b))
+const distance = (a, b) => axis(col(a), col(b)) + axis(row(a), row(b))
 
-function foodSpot(body) {
-  // Avoid dropping a snack under the snake or right in front of its nose.
-  const distance = (a, b) => Math.min(wrap(a - b), wrap(b - a))
-  const [head] = body
+function spot(body, other, min, max) {
   const options = []
   for (let i = 0; i < size * size; i++) {
-    if (body.includes(i)) continue
-    const steps = distance(x(i), x(head)) + distance(y(i), y(head))
-    if (steps >= 3 && steps <= 9) options.push(i)
+    if (body.includes(i) || (other != null && distance(i, other) < 2)) continue
+    const steps = distance(i, body[0])
+    if (steps >= min && steps <= max) options.push(i)
   }
   return options[randomInt(options.length)]
 }
 
 export function snake(g, { send, finish }) {
+  const { seconds, goal } = rulesFor('snake', g.medal)
+  const intervals = g.medal ? [260, 225, 190] : [295, 255, 215]
+  const countdown = 2000
   const s = (g.state = {
     body: [77, 76, 75, 74, 73],
     food: 57,
     dir: 1,
     count: 0,
     level: 1,
-    interval: 295,
+    interval: intervals[0],
     value: 3,
     earned: 0,
     tick: 0,
+    power: null,
+    powers: 0,
+    shield: 0,
+    slow: 0,
+    ack: 0,
+    queued: [],
   })
+  let rotation = 0
+  let spawnAt = 0
   const queue = []
-  g.deadline = Date.now() + 92_000
-  g.move = (dir) => {
-    const prev = queue.at(-1) ?? s.dir
-    if (Number.isInteger(dir) && dir >= 0 && dir < 4 && queue.length < 2 && dir % 2 !== prev % 2)
-      queue.push(dir)
+  // A last-moment turn can reach us just after the tick on mobile.
+  // Wait only on an otherwise fatal straight step. A commanded turn
+  // into the snake is final, and the round clock never pauses.
+  let rescueUntil = 0
+  g.deadline = Date.now() + seconds * 1000 + countdown
+  g.move = (dir, seq) => {
+    // Acknowledge even a rejected reversal or a full queue so the preview clears.
+    if (seq != null) {
+      if (!Number.isSafeInteger(seq) || seq <= s.ack) return
+      s.ack = seq
+    }
+    queueTurn(queue, s.dir, dir)
+    if (!rescueUntil || !queue.length) return
+    clearTimeout(g.timer)
+    if (Date.now() >= rescueUntil) return crash()
+    rescueUntil = 0
+    step()
+  }
+
+  function crash() {
+    rescueUntil = 0
+    finish(g, 'crash', s.earned)
+  }
+
+  function powers(next) {
+    s.shield = Math.max(0, s.shield - 1)
+    s.slow = Math.max(0, s.slow - 1)
+    if (s.power) {
+      if (s.power.cell === next && !s.grew) {
+        s.picked = s.power.kind
+        s.powers++
+        if (s.picked === 'shield') s.shield = 32
+        if (s.picked === 'snow') s.slow = 16
+        if (s.picked === 'leaf') {
+          s.trimmed = leafTrim(s.body)
+          if (s.trimmed) s.previousTail = s.body[s.body.length - s.trimmed]
+          s.body.length -= s.trimmed
+        }
+      }
+      // Breaking a loop can leave nothing for a previously spawned leaf to cut.
+      s.power.steps--
+      const redundant = s.power.kind === 'leaf' && !leafTrim(s.body)
+      if (s.power.cell === next || !s.power.steps || redundant) {
+        s.power = null
+        spawnAt = s.tick + 5
+      }
+    }
+    if (s.count && !s.power && s.tick >= spawnAt) {
+      // Skip a redundant pickup if the previous effect is still active.
+      for (let i = 0; i < cycle.length; i++) {
+        const kind = cycle[rotation++ % cycle.length]
+        if (kind === 'shield' && s.shield) continue
+        if (kind === 'snow' && s.slow) continue
+        if (kind === 'leaf' && !leafTrim(s.body)) continue
+        s.power = { kind, cell: spot(s.body, s.food, 4, 7), steps: powerSteps }
+        break
+      }
+    }
   }
 
   function step() {
+    s.grew = false
+    s.picked = null
+    s.trimmed = 0
+    s.saved = false
     if (Date.now() >= g.deadline) return finish(g, 'timeout', s.earned)
+    const straight = !queue.length
     s.dir = queue.shift() ?? s.dir
-    const [head] = s.body
-    const col = wrap(x(head) + [0, 1, 0, -1][s.dir])
-    const row = wrap(y(head) + [-1, 0, 1, 0][s.dir])
-    const next = row * size + col
+    s.queued = [...queue]
+    const next = ahead(s.body[0], s.dir)
     // Moving onto the outgoing tip is safe: it leaves on the same tick.
-    if (s.body.slice(0, -1).includes(next)) return finish(g, 'crash', s.earned)
+    const hit = s.body.slice(0, -1).indexOf(next)
+    if (hit >= 0) {
+      if (!s.shield) {
+        if (!straight) return crash()
+        const now = Date.now()
+        rescueUntil = Math.min(now + 100, g.deadline)
+        g.timer = setTimeout(crash, Math.max(0, rescueUntil - now))
+        return
+      }
+      s.saved = true
+      // Shed the loop beyond the bite. Keep the chosen direction and the
+      // next queued turn, with no overlapping segments on the following tick.
+      s.shield = 0
+      s.body.length = hit + 1
+    }
     s.previousTail = s.body.at(-1)
     s.grew = s.food === next
     s.body.unshift(next)
     s.tick++
-    if (s.food !== next) s.body.pop()
+    if (!s.grew) s.body.pop()
     else {
       s.lastFood = next
       s.food = -1
       s.earned += s.value
-      if (++s.count === 10) return finish(g, 'win', s.earned)
+      if (++s.count === goal) return finish(g, 'win', s.earned)
       s.level = s.count >= 7 ? 3 : s.count >= 3 ? 2 : 1
-      s.interval = [295, 255, 215][s.level - 1]
       s.value = (s.count + 1) % 3 === 0 ? 5 : 3
-      s.food = foodSpot(s.body)
+      s.food = spot(s.body, s.power?.cell, 3, 9)
     }
+    powers(next)
+    s.interval = intervals[s.level - 1] + (s.slow ? 90 : 0)
     send(g)
     g.timer = setTimeout(step, Math.min(s.interval, Math.max(0, g.deadline - Date.now())))
   }
   send(g)
-  g.timer = setTimeout(step, 2000)
+  g.timer = setTimeout(step, countdown)
 }

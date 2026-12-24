@@ -67,7 +67,7 @@ try {
   await expect(get('[data-topper="crown"]')).toHaveAttribute('aria-pressed', 'true')
   await expect(get('.wardrobe .btn')).toContainText('Не хватает')
   await click('.wardrobe .btn')
-  await expect(get('.wg-choice')).toHaveCount(4)
+  await expect(get('.wg-choice')).toHaveCount(6)
   await close()
   assert.equal(app.store.me(me).coins, 150)
   app.store.reward(me, 1800)
@@ -146,6 +146,9 @@ try {
   await click('.wardrobe .btn')
   await expect(get('.replace-star img')).toHaveAttribute('src', '/art/top-ice.webp')
   assert.equal(app.store.me(me).coins, balance - 320)
+  // Equipping closes the overlay with history.back(). A simultaneous reload
+  // can be cancelled by that same-document navigation in Chromium.
+  await p.waitForFunction(() => !document.querySelector('.shade .dialog') && !history.state?.wlgOverlay)
   await p.reload()
   await expect(get('.replace-star img')).toHaveAttribute('src', '/art/top-ice.webp')
   await click('.replace-star')
@@ -156,19 +159,15 @@ try {
   await expect(get('.replace-star img')).toHaveAttribute('src', '/hud/top-gold.webp')
   assert.equal(app.store.me(me).coins, balance - 320)
   await click('.shortcut.games')
-  await expect(get('.wg-choice')).toHaveCount(4)
+  await expect(get('.wg-choice')).toHaveCount(6)
   await shot('games')
-  for (const [i, name] of [
-    [2, 'snake'],
-    [3, 'match'],
-    [0, 'pairs'],
-  ]) {
-    await get('.wg-choice').nth(i).click()
-    await p.waitForTimeout(650)
-    await shot(name)
-    if (capture && i === 2) await p.screenshot({ path: 'work/v2/rink.png' })
+  for (const kind of ['snake', 'match', 'memory', 'lights', 'catch', 'snow']) {
+    await click('.wg-choice[data-kind="' + kind + '"]')
+    await expect(get(kind === 'snow' ? '.wg-search' : '.wg-' + kind)).toBeVisible()
+    await shot(kind === 'memory' ? 'pairs' : kind)
+    if (capture && kind === 'snake') await p.screenshot({ path: 'work/v2/rink.png' })
     await close()
-    await click('.shortcut.games')
+    await expect(get('.wg-choice[data-kind="' + kind + '"]')).toBeFocused()
   }
   await close()
   await p.setViewportSize({ width: 320, height: 568 })
@@ -209,7 +208,7 @@ try {
   await expect(get('.lab-compose .btn')).toBeInViewport({ ratio: 0.93 })
   await close()
   assert.deepEqual(issues, [])
-  console.log('Collection, emotes, shop, search, lab, 4 games and persistent topper changes passed')
+  console.log('Collection, emotes, shop, search, lab, 6 games and persistent topper changes passed')
 } finally {
   await browser.close()
   await app.close()

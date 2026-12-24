@@ -1,0 +1,169 @@
+.wg-power-status {
+  grid-area: response;
+  min-height: 28px;
+  font-size: 14px;
+  font-weight: 800;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-power-status,
+.wg-power-status > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wg-power-status > span {
+  white-space: nowrap;
+  gap: 3px;
+}
+.wg-power-status img {
+  width: 19px;
+  height: 19px;
+  object-fit: contain;
+}
+.wg-power-status .wg-effect {
+  padding: 1px 5px;
+  border-radius: 12px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+}
+.wg-power,
+.wg-turn {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  translate: -50% -50%;
+  width: calc(100% / 12);
+  aspect-ratio: 1;
+  pointer-events: none;
+  border-radius: 30%;
+}
+.wg-power {
+  background: #193763;
+  outline: 1px solid #fff;
+  box-shadow: 0 2px 4px #0f2c6080;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.wg-snake .wg-power img {
+  height: 88%;
+  align-self: start;
+}
+.wg-power i {
+  position: absolute;
+  bottom: 1px;
+  border-radius: 2px;
+  height: max(2px, 10%);
+  left: 0;
+  background: #84ffe9;
+}
+.wg-power[data-fading] {
+  outline-color: #ffba53;
+}
+.wg-power[data-fading] i {
+  background: #ffba53;
+}
+.wg-power[data-fading]::after {
+  content: attr(data-fading);
+  position: absolute;
+  right: -20%;
+  top: -20%;
+  min-width: 1.1em;
+  border-radius: 50%;
+  color: #381b04;
+  background: #ffda7d;
+  outline: 1px solid #193763;
+  font-size: clamp(10px, min(3cqw, 3cqh), 14px);
+  font-weight: 1000;
+  line-height: 1.1;
+}
+.wg-spark-value {
+  white-space: nowrap;
+}
+.wg-spark-value svg,
+.wg-snake .wg-food.bonus svg {
+  color: #ffcf52;
+  fill: #fff7ab;
+  background: #563313;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.wg-snake .wg-food.bonus svg {
+  width: clamp(10px, 55%, 19px);
+  height: auto;
+  top: -20%;
+  right: -19%;
+}
+.wg-turn {
+  z-index: 21;
+  color: #fff;
+  background: #122e5dbe;
+  font-size: min(5.5cqw, 5.5cqh);
+  font-weight: 1000;
+  line-height: 1;
+}
+.wg-turn[data-occupied] {
+  background: transparent;
+  outline: 2px solid #17376b;
+  box-shadow: 0 0 0 3px #fff;
+}
+.wg-rink[data-shield] .wg-part-head {
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #ffc42f);
+}
+.wg-rink[data-slow] .wg-part-tail {
+  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #238aff);
+}
+@media (min-width: 400px) and (max-width: 731px) and (max-height: 590px) {
+  .wg-power-status {
+    font-size: 12px;
+    gap: 3px;
+    min-height: 22px;
+  }
+  .wg-power-status img {
+    width: 15px;
+    height: 15px;
+  }
+  .wg-power-status .wg-effect {
+    padding: 1px 3px;
+  }
+  .wg-round[data-game='snake'] .wg-stage .wg-track {
+    column-gap: 6px;
+    font-size: 12px;
+  }
+  .wg-round[data-game='snake'] .wg-gold {
+    gap: 2px;
+  }
+  .wg-round[data-game='snake'] .wg-gold img {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (min-width: 400px) and (max-width: 491px) and (max-height: 590px) {
+  .wg-power-status {
+    font-size: 11px;
+  }
+  .wg-power-status .wg-effect {
+    gap: 1px;
+    padding-inline: 1px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-power {
+    animation: wg-gain 250ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-power i {
+    transition: width 150ms linear;
+  }
+}
+
+.wg-power-status .wg-danger {
+  color: #ffac9f;
+}
+.day .wg-power-status .wg-danger {
+  color: #962713;
+}
+.wg-turn.wg-danger {
+  border-radius: 50%;
+  color: white;
+  background: #ad241bd9;
+  outline: 2px solid #fff4bf;
+}

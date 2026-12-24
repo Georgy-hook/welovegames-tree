@@ -1,8 +1,7 @@
-import { soundSprite } from './rewardAudio'
+import { openChimes as open } from './rewardAudio.js'
 
 // See scripts/ticket_audio.py. The foil has a 100 ms guard on each side,
 // then three half-second slots for the seals and four for the outcomes.
-const open = soundSprite('/sounds/lottery.mp3')
 const endings = ['coins', 'gift', 'jackpot', 'miss']
 const lift = 0.72 // The prize starts to rise after the ticket folds away.
 

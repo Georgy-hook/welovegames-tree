@@ -288,7 +288,7 @@ try {
   }
 
   // Reopen the transport but keep the authoritative state in flight. All
-  // four timed games must remain disabled until the session confirms it.
+  // six games must remain disabled until the session confirms it.
   const lobby = await tab()
   let disconnect, releaseState
   await lobby.routeWebSocket(/socket\.io/, (client) => {
@@ -306,13 +306,17 @@ try {
   await lobby.goto(origin)
   await ready(lobby)
   await lobby.locator('.shortcut.games').tap()
-  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(4)
+  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(6)
   await disconnect()
   await expect.poll(() => !!releaseState).toBe(true)
-  await expect(lobby.locator('.wg-games > [role=status]')).toBeVisible()
-  await expect(lobby.locator('.wg-choice:disabled')).toHaveCount(4)
+  await expect(lobby.locator('.wg-lobby-footer .wg-network[role=status]')).toBeVisible()
+  await expect(lobby.locator('.wg-trophies')).toBeInViewport({ ratio: 0.99 })
+  await expect(lobby.locator('.offline')).toHaveCount(0)
+  await expect(lobby.locator('.wg-choice:disabled')).toHaveCount(6)
   releaseState()
-  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(4)
+  await expect(lobby.locator('.wg-choice:enabled')).toHaveCount(6)
+  await expect(lobby.locator('.wg-lobby-footer .wg-wallet')).toBeVisible()
+  await expect(lobby.locator('.wg-network')).toHaveCount(0)
   await lobby.close()
 
   const missingArt = await tab()
