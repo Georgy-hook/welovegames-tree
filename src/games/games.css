@@ -202,8 +202,23 @@
   place-items: center;
   translate: -50% -50%;
 }
-.wg-piece img {
-  scale: 0.72;
+.wg-trail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  clip-path: inset(0);
+  z-index: 5;
+}
+.wg-piece {
+  top: 0;
+  left: 0;
+}
+.wg-piece[hidden] {
+  display: none;
+}
+.wg-piece .wg-part-segment {
+  width: 67.5%;
+  height: 90%;
 }
 .wg-joint .wg-part-head {
   scale: 1.25;
@@ -242,9 +257,6 @@
 .wg-countdown {
   white-space: nowrap;
 }
-.wg-bite {
-  opacity: 0;
-}
 .wg-score-float {
   opacity: 0;
   z-index: 19;
@@ -269,43 +281,14 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Alternate animation names so a step restarts without replacing the sprites. */
-  .wg-rink [data-step='1'] {
-    --swivel: wg-swivel-odd;
-  }
   .wg-joint .wg-part-head {
     transition: rotate 60ms ease-out;
-  }
-  .wg-joint [data-turn] {
-    animation: var(--swivel, wg-swivel) calc(var(--tick) * 0.66) ease-out both;
-  }
-  @keyframes wg-swivel-odd {
-    from {
-      transform: rotate(var(--bend));
-    }
-  }
-  @keyframes wg-swivel {
-    from {
-      transform: rotate(var(--bend));
-    }
   }
   .wg-food img {
     animation: wg-snack 1.1s ease-in-out infinite alternate;
   }
   .wg-score-float {
     animation: wg-earn 0.8s 0.18s ease-out forwards;
-  }
-  .wg-bite {
-    animation: wg-swallow calc(var(--tick) * 0.72) linear both;
-  }
-  @keyframes wg-swallow {
-    from {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-      scale: 0.3;
-    }
   }
   @keyframes wg-snack {
     from {

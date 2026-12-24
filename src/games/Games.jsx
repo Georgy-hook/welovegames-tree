@@ -1,5 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { kinds } from '../../shared/arcade.mjs'
+import { contactDelay } from '../../shared/snake.mjs'
 import { deferred } from '../deferred'
 import { prefs } from '../prefs'
 import { nextReward, payoutDeadlines } from './arcadeProgress'
@@ -90,6 +91,8 @@ export default function Games({
     audio.stop()
     if (!run) return
     clearTimeout(run.watchdog)
+    clearTimeout(run.cue)
+    clearTimeout(run.outro)
     run.controller.abort()
     run.images.release()
     if (run.sent != null && connection?.connected) connection.emit('game:leave', run.request)
@@ -164,7 +167,14 @@ export default function Games({
       // Keep that payment, but never restore the dismissed board or its sounds.
       if (state.result && state.wallet) wallet(state.wallet, state.walletAt)
       const run = active.current
-      if (!run || run.sent == null || state.kind !== run.kind || state.request !== run.request) return
+      if (
+        !run ||
+        run.outro ||
+        run.sent == null ||
+        state.kind !== run.kind ||
+        state.request !== run.request
+      )
+        return
       clearTimeout(run.watchdog)
       const received = performance.now()
       const prev = run.previous
@@ -183,7 +193,31 @@ export default function Games({
         latency: latency.current,
         end,
       }
-      audio.update(prev, snapshot)
+      const delay =
+        state.kind === 'snake' && !run.checking && !document.hidden
+          ? contactDelay(snapshot, received)
+          : 0
+      if (delay && state.result === 'win') {
+        // Payment is already final. Show the last pickup and let the scarf
+        // clear the target before replacing the board, even on loopback.
+        run.finishView = () => {
+          if (active.current !== run) return
+          clearTimeout(run.outro)
+          audio.update(prev, snapshot)
+          active.current = null
+          run.images.release()
+          update({ ...snapshot, received: performance.now() })
+        }
+        run.outro = setTimeout(run.finishView, delay + 80)
+        update({ ...snapshot, result: undefined, finishing: true })
+        return
+      }
+      if (delay && !state.result) {
+        clearTimeout(run.cue)
+        run.cue = setTimeout(() => {
+          if (active.current === run) audio.update(prev, snapshot)
+        }, delay)
+      } else audio.update(prev, snapshot)
       run.checking = false
       if (state.result) {
         active.current = null
@@ -204,6 +238,7 @@ export default function Games({
       setRetryWallet(false)
       const run = active.current
       if (!run) return
+      if (run.outro) return run.finishView()
       update({ kind: run.kind, medal: run.medal, result: 'offline', beforeStart: run.sent == null })
       stop()
     }
@@ -325,7 +360,7 @@ export default function Games({
 
   function move(i, sequence) {
     const run = active.current
-    if (!socket.connected || !run?.previous || run.previous.id !== g.id) return
+    if (!socket.connected || !run?.previous || run.outro || run.previous.id !== g.id) return
     // Direction and lane changes have their own sequence numbers. A packet
     // received between a pointer event and React's commit must not eat them.
     const continuous = g.kind === 'snake' || g.kind === 'catch'
@@ -491,7 +526,7 @@ export default function Games({
     openGuide,
     records,
   }
-  const board = { g, move, t, pad, left, inputRef }
+  const board = { g, move, t, pad, left: g?.finishing ? left + g.coins : left, inputRef }
   return (
     <MenuGallery starting={g?.starting} lobby={!g} panel={panel}>
       <section

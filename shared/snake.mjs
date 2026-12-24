@@ -119,7 +119,7 @@ export function project(g, sent, now, previous = g) {
   let blocked = false
   // At the fastest speed a server packet can arrive during the following
   // glide. Stop after two unconfirmed steps if the connection actually stalls.
-  while (now >= due && due < g.end - commitDelay && frame.tick < g.tick + 2) {
+  while (frame.count < goal && now >= due && due < g.end - commitDelay && frame.tick < g.tick + 2) {
     const dir = turns[0] ?? frame.dir
     const next = glide(frame, dir)
     if (next === frame) {
@@ -157,4 +157,12 @@ export function steerAt(g, sent, now, dir) {
   // Once a corner is committed, the second key in a quick pair is always
   // for the next cell. Never replace a deliberate turn with another one.
   return frame.tick + (late && !turns.length ? 0 : 1 + turns.length)
+}
+
+// The server sends a pickup only once it has committed the move. On a
+// fast connection the sprite can still be gliding towards this cell.
+export function contactDelay(g, now) {
+  if (!g.grew && !g.picked && !g.saved) return 0
+  if (g.result && g.result !== 'win') return 0
+  return Math.max(0, Math.min(g.interval, Math.ceil(g.end - g.nextRemaining - commitDelay - now)))
 }

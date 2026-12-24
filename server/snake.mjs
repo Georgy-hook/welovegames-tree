@@ -153,7 +153,13 @@ export function snake(g, { send, finish }) {
       s.lastFood = next
       s.food = -1
       s.earned += s.value
-      if (++s.count === goal) return finish(g, 'win', s.earned)
+      if (++s.count === goal) {
+        // The win is settled now, but the client can complete this last
+        // glide before covering the rink with the result.
+        s.interval = intervalFor(g.medal, s.count, Math.max(0, s.slow - 1))
+        s.nextRemaining = g.deadline - Date.now() - s.interval
+        return finish(g, 'win', s.earned)
+      }
       s.level = s.count >= 7 ? 3 : s.count >= 3 ? 2 : 1
       s.value = (s.count + 1) % 3 === 0 ? 5 : 3
       s.food = spot(s.body, s.power?.cell, 3, 9)

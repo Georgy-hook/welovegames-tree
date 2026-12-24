@@ -20,9 +20,9 @@ export const exportsByName = {
 const samples = {
   snake: {
     ice: 1,
-    'snake-head': 0.21,
-    'snake-segment': 0.12,
-    'snake-tail': 0.15,
+    'snake-head': 0.12,
+    'snake-segment': 0.075,
+    'snake-tail': 0.09,
     snow: 0.11,
     leaf: 0.11,
     shield: 0.11,

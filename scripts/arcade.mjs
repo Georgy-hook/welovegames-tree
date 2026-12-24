@@ -343,7 +343,11 @@ async function play(kind) {
             pendingTurn = { seq: Math.max(packet.ack, pendingTurn?.seq ?? 0) + 1, dir, tick }
           }
         }
-        if (!took && g.power && g.count >= 2) {
+        // Show a full bend and the pickup together, away from a wrapping edge.
+        const visible = frame.body.every(
+          (cell) => cell % 12 > 0 && cell % 12 < 11 && cell >= 12 && cell < 132,
+        )
+        if (!took && g.power && g.count >= 2 && (visible || g.count >= 6)) {
           await take(kind)
           took = true
         }

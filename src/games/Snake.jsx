@@ -1,6 +1,6 @@
 import { rewardChange } from './arcadeProgress'
 import coin from './previews/rule-coin.webp?inline'
-import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { Sparkles } from 'lucide-react'
 import { directionOf, VirtualPad } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
@@ -15,10 +15,9 @@ import {
   steerAt,
   swipeDirection,
 } from '../../shared/snake.mjs'
+import { delta, makeTrail, sampleTrail, followPhase, unwrap, steps } from './snakePath'
 import './snake-extras.css'
 
-const delta = (a, b) => ((b - a + 18) % 12) - 6
-const bearing = (dx, dy) => (dx > 0 ? 1 : dx < 0 ? 3 : dy > 0 ? 2 : 0)
 function position(cell) {
   return { left: ((col(cell) + 0.5) / 12) * 100 + '%', top: ((row(cell) + 0.5) / 12) * 100 + '%' }
 }
@@ -33,149 +32,109 @@ function scorePosition(cell, next) {
   return { ...position(cell + dx + dy * 12), '--drift': dy * 14 + 'px' }
 }
 
-// A narrower sprite leaves a gap between cell centres. This half-step
-// follower uses the same artwork and takes the corner along the grid, so it
-// never cuts across the inside of a bend. It has no collision footprint.
-function Link({ g, cell, next, dx, dy, wrap }) {
-  const x = delta(col(cell), col(next))
-  const y = delta(row(cell), row(next))
-  function piece(cx, cy, exit) {
-    return (
+// Keep the same DOM nodes through a bend. Their z-order follows the snake,
+// not the order in which the primary and intermediate links were added.
+const TrailSprites = React.memo(function TrailSprites({ path, pictures }) {
+  return path.pieces.map(({ i, part, copies }) =>
+    copies.map(([x, y], j) => (
       <span
-        className={'wg-piece wg-link' + (exit ? ' wg-exit' : '')}
-        data-dx={dx}
-        data-dy={dy}
-        data-next-x={x}
-        data-next-y={y}
-        style={{ left: ((cx + 0.5) / 12) * 100 + '%', top: ((cy + 0.5) / 12) * 100 + '%', zIndex: 1 }}
+        key={j}
+        className={'wg-piece ' + (i % steps ? 'wg-link' : 'wg-joint') + (j ? ' wg-exit' : '')}
+        style={{ zIndex: 64 - i }}
+        data-index={i}
+        data-x={x}
+        data-y={y}
       >
-        <img className="wg-part-segment" src={g.pictures['snake-segment']} alt="" draggable={false} />
+        <img className={'wg-part-' + part} src={pictures['snake-' + part]} alt="" draggable={false} />
       </span>
-    )
-  }
-  const exit = Math.abs(col(next) - col(cell)) > 1 || Math.abs(row(next) - row(cell)) > 1
-  return (
-    <>
-      {piece(col(cell), row(cell), false)}
-      {wrap && piece(col(cell) + dx * 12, row(cell) + dy * 12, true)}
-      {exit && piece(col(next) - x, row(next) - y, true)}
-    </>
+    )),
   )
-}
+})
 
-// Each joint glides from its predecessor's old position, one server tick at a time.
-// The second copy lets a sprite exit one edge while entering the opposite edge.
-function Joint({ g, i, cell, grew, look }) {
-  const head = i === 0
-  const tail = i === g.body.length - 1
-  const from = grew && tail ? cell : (g.body[i + 1] ?? g.previousTail ?? cell)
-  const dx = delta(col(from), col(cell))
-  const dy = delta(row(from), row(cell))
-  const direction = head
-    ? g.dir
-    : bearing(delta(col(cell), col(g.body[i - 1])), delta(row(cell), row(g.body[i - 1])))
-  const bend = g.tick && !grew && tail ? ((bearing(dx, dy) - direction + 6) % 4) - 2 : 0
-  // Look into the next corner as soon as the button goes down. Keep angles
-  // continuous across north so left -> up never spins through 270 degrees.
-  const aim = direction * 90 + (head && look != null ? (((look - direction + 6) % 4) - 2) * 35 : 0)
-  const angle = useRef(aim)
-  const joint = useRef(null)
-  const exit = useRef(null)
-  useLayoutEffect(() => {
-    if (!head) return
-    angle.current += ((((aim - angle.current) % 360) + 540) % 360) - 180
-    for (const node of [joint.current, exit.current]) {
-      if (node) node.firstElementChild.style.rotate = angle.current + 'deg'
-    }
-  }, [head, aim, cell])
-  const wrap = Math.abs((from % 12) - (cell % 12)) > 1 || Math.abs(row(from) - row(cell)) > 1
-  const part = head ? 'head' : tail ? 'tail' : 'segment'
-  const shift = { 'data-dx': dx, 'data-dy': dy }
-  const sprite = (
-    <img
-      className={'wg-part-' + part}
-      data-turn={!!bend || undefined}
-      src={g.pictures['snake-' + part]}
-      alt=""
-      draggable={false}
-      style={{ '--bend': bend * 90 + 'deg', rotate: tail ? direction * 90 + 'deg' : undefined }}
-    />
-  )
-  return (
-    <>
-      {!head && <Link g={g} cell={cell} next={g.body[i - 1]} dx={dx} dy={dy} wrap={wrap} />}
-      <span
-        ref={joint}
-        className="wg-piece wg-joint"
-        {...shift}
-        style={{ ...position(cell), zIndex: 20 - i }}
-      >
-        {sprite}
-      </span>
-      {wrap && (
-        <span
-          ref={exit}
-          {...shift}
-          className="wg-piece wg-joint wg-exit"
-          style={{
-            left: ((col(from) + dx + 0.5) / 12) * 100 + '%',
-            top: ((row(from) + dy + 0.5) / 12) * 100 + '%',
-            zIndex: 20 - i,
-          }}
-        >
-          {sprite}
-        </span>
-      )}
-    </>
-  )
-}
-
-// Use one monotonic phase for every joint, including the edge copies. A late
-// packet can change the path but never starts a fresh animation from rest.
-// React handles corners and snapshots only, not the per-frame transforms.
+// The corner prediction and the server's acknowledgement usually describe
+// the same path. Do not restart a glide just because an input was echoed.
 function Body({ frame, start, look }) {
   const root = useRef(null)
-  const head = useRef(null)
+  const motion = useRef({ angles: 0, samples: [] })
+  const { tick, dir, grew, body, previousTail, interval, pictures } = frame
+  const cells = body.join(',')
+  const path = useMemo(() => makeTrail(frame), [tick, dir, grew, cells, previousTail])
+  const aim = dir * 90 + (look == null ? 0 : (((look - dir + 6) % 4) - 2) * 35)
   useLayoutEffect(() => {
-    const joints = Array.from(root.current.children, (node) => ({
-      node,
-      isHead: node.firstElementChild.classList.contains('wg-part-head'),
-      link: node.dataset.nextX !== undefined,
-      nx: Number(node.dataset.nextX ?? 0),
-      ny: Number(node.dataset.nextY ?? 0),
-      dx: Number(node.dataset.dx),
-      dy: Number(node.dataset.dy),
+    const state = motion.current
+    state.angles = unwrap(state.angles, aim)
+    for (const node of root.current.querySelectorAll('.wg-part-head'))
+      node.style.rotate = state.angles + 'deg'
+  }, [path, aim])
+  useLayoutEffect(() => {
+    const state = motion.current
+    const parts = path.pieces.map(({ i, part }) => ({
+      part,
+      i,
+      nodes: [],
+      sample: state.samples[i] ?? {},
     }))
-    let raf
-    // A turn just past the centre reuses the start of the current glide.
-    // Carry the small overshoot into the bend instead of snapping backwards.
-    const old = head.current
-    const bendAt = performance.now()
-    const changed = old?.tick === frame.tick && old.dir !== frame.dir && bendAt - start < 90
-    const progress = Math.min(1, Math.max(0, (bendAt - start) / frame.interval))
-    const dx0 = changed ? old.x - joints[0].dx * progress : 0
-    const dy0 = changed ? old.y - joints[0].dy * progress : 0
+    for (const node of root.current.children) {
+      parts[node.dataset.index].nodes.push({
+        node,
+        x: Number(node.dataset.x),
+        y: Number(node.dataset.y),
+      })
+    }
+    const changed = path !== state.path
+    state.path = path
+    state.samples = parts.map((part) => part.sample)
+    let first = changed,
+      raf
     function paint() {
       const now = performance.now()
-      const offset = frame.tick ? Math.min(0, Math.max(-1, (now - start) / frame.interval - 1)) : 0
-      const blend = Math.max(0, 1 - (now - bendAt) / 55)
-      for (const { node, dx, dy, isHead, link, nx, ny } of joints) {
-        const shift = link ? offset + 0.5 : offset
-        const x = (shift > 0 ? nx : dx) * shift + (isHead ? dx0 * blend : 0)
-        const y = (shift > 0 ? ny : dy) * shift + (isHead ? dy0 * blend : 0)
-        node.style.transform = 'translate(' + x * 100 + '%, ' + y * 100 + '%)'
-        if (isHead) head.current = { tick: frame.tick, dir: frame.dir, x: x + dx, y: y + dy }
+      const phase = followPhase(state, path, start, interval, now)
+      let moving = phase < 1
+      for (const { part, i, nodes, sample } of parts) {
+        const x = sample.x,
+          y = sample.y
+        const hidden = sample.hidden
+        sampleTrail(path, i, phase, sample, state.hold)
+        if (first && !hidden && x != null) {
+          // Blend a corrected late corner over a few frames. Keep the
+          // correction on each affected link even when another key arrives.
+          const dx = delta(sample.x, x),
+            dy = delta(sample.y, y)
+          const gap = dx * dx + dy * dy
+          if (gap > 0.0064 && gap < 2.25) {
+            sample.dx = dx
+            sample.dy = dy
+            sample.until = now + Math.min(100, 45 + Math.sqrt(gap) * 45)
+          } else sample.until = 0
+        }
+        if (sample.until > now) {
+          const mix = (sample.until - now) / Math.min(100, 45 + Math.hypot(sample.dx, sample.dy) * 45)
+          sample.x += sample.dx * mix
+          sample.y += sample.dy * mix
+          moving = true
+        }
+        for (const record of nodes) {
+          const { node } = record
+          if (record.hidden !== sample.hidden) node.hidden = record.hidden = sample.hidden
+          if (sample.hidden) continue
+          const x = (sample.x + 0.5 + record.x) * 100
+          const y = (sample.y + 0.5 + record.y) * 100
+          node.style.transform = 'translate(' + x + '%, ' + y + '%)'
+          if (part !== 'head' && record.angle !== sample.angle) {
+            node.firstElementChild.style.rotate = sample.angle + 'deg'
+            record.angle = sample.angle
+          }
+        }
       }
-      if (offset < 0) raf = requestAnimationFrame(paint)
+      first = false
+      if (moving) raf = requestAnimationFrame(paint)
     }
     paint()
     return () => cancelAnimationFrame(raf)
-  }, [frame, start])
+  }, [path, start, interval])
   return (
-    <div ref={root} data-step={frame.tick % 2} className={frame.grew ? 'wg-chomp' : undefined}>
-      {frame.body.map((cell, i) => (
-        <Joint key={i} g={frame} i={i} cell={cell} grew={frame.grew} look={look} />
-      ))}
+    <div ref={root} className={'wg-trail' + (frame.grew ? ' wg-chomp' : '')}>
+      <TrailSprites path={path} pictures={pictures} />
     </div>
   )
 }
@@ -205,7 +164,7 @@ function useSteering(g, move) {
     const now = performance.now()
     const active = pending.current.filter((item) => item.seq > g.ack)
     const tick = steerAt(g, active, now, dir)
-    if (tick == null) return
+    if (tick == null || g.finishing) return
     const seq = Math.max(sequence.current, g.ack) + 1
     sequence.current = seq
     pending.current = [...active, { seq, tick, dir }]
@@ -264,11 +223,14 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const { power, shield, slow } = center
   const hazard = danger(frame, turns)
   const swipe = useRef(null)
-  const snack = faces[g.count]
+  // Do not display two snacks while a packet is ahead of the visible head.
+  // Never predict a coin amount if the network is behind the animation.
+  const current = center.tick < g.tick ? center : g
+  const snack = faces[current.count]
   const { goal } = rulesFor('snake', g.medal)
-  const bonus = g.value === 5
-  const room = Math.max(0, left - g.earned)
-  const gain = g.count ? rewardChange(g.earned, g.count % 3 === 0 ? 5 : 3, left) : 0
+  const bonus = current.value === 5
+  const room = Math.max(0, left - current.earned)
+  const gain = current.count ? rewardChange(current.earned, current.count % 3 === 0 ? 5 : 3, left) : 0
   const labels = {
     shield: t('Щит', 'Shield'),
     snow: t('Медленнее', 'Slow down'),
@@ -316,21 +278,21 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
     <>
       <div className="wg-track" aria-live="polite">
         <span>
-          {t('Уровень', 'Level')} {g.level}/3
+          {t('Уровень', 'Level')} {current.level}/3
         </span>
         <span>
-          {g.count}/{goal}
+          {current.count}/{goal}
         </span>
         <span className="wg-gold">
           {left ? (
             <>
               <img
-                key={g.count}
+                key={current.count}
                 data-earned={gain > 0 || undefined}
                 alt={t('Монеты', 'Coins')}
                 src={coin}
               />{' '}
-              +{Math.min(g.earned, left)}
+              +{Math.min(current.earned, left)}
             </>
           ) : g.medal ? (
             t('Медаль', 'Medal')
@@ -371,7 +333,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             {turns.map((dir, index) => {
               const from = index ? ahead(frame.body[0], turns[0]) : frame.body[0]
               const cell = ahead(from, dir)
-              const occupied = cell === g.food || cell === power?.cell || frame.body.includes(cell)
+              const occupied = cell === current.food || cell === power?.cell || frame.body.includes(cell)
               return (
                 <span
                   key={index}
@@ -400,12 +362,12 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             )}
             {center.food !== -1 && (
               <span
-                key={'food' + g.count}
+                key={'food' + current.count}
                 className={'wg-food' + (bonus ? ' bonus' : '')}
-                style={position(g.food)}
+                style={position(current.food)}
               >
                 <img
-                  alt={snack.name + (room ? ' +' + Math.min(g.value, room) : '')}
+                  alt={snack.name + (room ? ' +' + Math.min(current.value, room) : '')}
                   src={snack.image}
                   draggable="false"
                   onError={(e) => {
@@ -416,16 +378,11 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
                 {bonus && <Sparkles size={16} aria-hidden />}
               </span>
             )}
-            {frame.grew && g.grew && frame.tick === g.tick && (
-              <span className="wg-food wg-bite" style={position(g.lastFood)}>
-                <img alt="" src={faces[g.count - 1].image} draggable="false" />
-              </span>
-            )}
             {gain > 0 && (
               <span
                 className="wg-score-float"
-                key={'earn' + g.count}
-                style={scorePosition(g.lastFood, g.food)}
+                key={'earn' + current.count}
+                style={scorePosition(current.lastFood, current.food)}
               >
                 +{gain}
               </span>

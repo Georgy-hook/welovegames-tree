@@ -106,7 +106,7 @@ async function run({ mobile, delay, reduce }) {
         const [x, y] = center(span)
         if (Math.abs(x - 5.5) > 0.02 || Math.abs(y - 6.5) > 0.02) moved = true
         if (moved) {
-          const path = [...region.querySelectorAll('.wg-piece:not(.wg-exit)')].map(center)
+          const path = [...region.querySelectorAll('.wg-piece:not(.wg-exit,[hidden])')].map(center)
           const delta = (d) => d - Math.round(d / 12) * 12
           let gap = 0
           for (let i = 1; i < path.length; i++) {
@@ -125,7 +125,7 @@ async function run({ mobile, delay, reduce }) {
         window.removeEventListener('pointerdown', down, true)
         cancelAnimationFrame(token)
         const part = region.querySelector('.wg-part-segment')
-        return { trace, keys, frames, body: part.getBoundingClientRect().width }
+        return { trace, keys, frames, body: parseFloat(getComputedStyle(part).width) }
       }
     })
   await get('.wg-countdown').waitFor({ state: 'hidden', timeout: 7000 })
