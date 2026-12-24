@@ -592,10 +592,8 @@ export function createGameServer({
         if (events.ids.has(a.target) && ['give', 'steal', 'offer', 'vote'].includes(a.type)) {
           io.to(a.target).emit('notice', a.type)
         }
-        if (a.type === 'accept') {
-          for (const participant of events.ids)
-            if (participant !== id) io.to(participant).emit('notice', 'sold')
-        }
+        if (events.soldTo) io.to(events.soldTo).emit('notice', 'sold')
+        for (const refunded of events.refunds ?? []) io.to(refunded).emit('notice', 'graftRefund')
         // State is delivered before the ack. Avoid sending the inventory twice.
         ack({
           ok: true,
@@ -605,7 +603,7 @@ export function createGameServer({
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
         // A stale picker needs the winning layout before it can suggest another hook.
-        if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY')
+        if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY' || e.message.startsWith('GRAFT_'))
           s.emit('state', { me: store.me(id) })
         if (e.message === 'WORLD_FULL') sendWorld(s, world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })

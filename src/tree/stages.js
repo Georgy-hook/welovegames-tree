@@ -13,7 +13,9 @@ export function growthScale(height) {
   const start = stages[0].from
   const stop = stages.at(-1).from
   const u = Math.log(Math.min(stop, Math.max(start, height || start)) / start) / Math.log(stop / start)
-  return 0.68 + 0.32 * u * (1.42 - 0.42 * u)
+  // The first handful of feedings change the silhouette most. The rate
+  // then falls continuously, with no sudden resize at a stage threshold.
+  return 0.34 + 0.66 * (Math.expm1(-2 * u) / Math.expm1(-2))
 }
 
 export function stageFor(height) {
@@ -29,10 +31,14 @@ export const crowns = [
   { id: 'classic', ru: 'Конус', en: 'Cone' },
   { id: 'bell', ru: 'Колокол', en: 'Bell' },
   { id: 'oval', ru: 'Овал', en: 'Oval' },
+  { id: 'cascade', ru: 'Каскад', en: 'Cascade' },
+  { id: 'lantern', ru: 'Фонарик', en: 'Lantern' },
+  { id: 'cushion', ru: 'Подушка', en: 'Cushion' },
+  { id: 'pagoda', ru: 'Пагода', en: 'Pagoda' },
 ]
 
-// The tree keeps its silhouette when dyed, grafted or given another species.
-export function crownFor({ seed = 1 }) {
+// Untouched legacy trees must resolve to their original four silhouettes.
+export function crownFor({ seed = 1, crown }) {
   const hash = Math.imul(seed, 0x9e3779b9) >>> 0
-  return crowns[Math.floor((hash / 4294967296) * crowns.length)]
+  return crowns.find(({ id }) => id === crown) ?? crowns[hash >>> 30]
 }

@@ -1,6 +1,13 @@
 import { Group, PointLight } from 'three'
 import { motionAllowed } from '../motion.js'
-import { pitch, packages, presentLayout, snowLine } from './presentLayout.js'
+import {
+  pitch,
+  packages,
+  presentCount,
+  presentLayout,
+  presentSpread,
+  snowLine,
+} from './presentLayout.js'
 import { loadPresents, posePresent, presentLight, wrapPresent } from './presentModels.js'
 import { createRock } from './presentMotion.js'
 
@@ -56,23 +63,37 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
   const glow = new PointLight(0xffdfae, 0, 29, 2)
   glow.position.set(0, 0.6, 24.3)
   scene.add(glow)
-  let template,
-    currentSeed,
-    daylight,
+  let template, current, daylight, spread, ready
+  let loading = false,
+    failed = false,
     disposed = false
-  let row = []
-  loadPresents()
-    .then((models) => {
-      if (disposed) return
-      template = models
-      schedule()
-    })
-    .catch(() => {
-      if (!disposed) onReady(false)
-    })
+  const row = []
 
-  function release() {
-    for (const { gift, stopRock } of row) {
+  function report(value) {
+    if (ready === value) return
+    ready = value
+    onReady(value)
+  }
+
+  // Wait until a parcel can actually be seen. A slow response must not
+  // reinsert a previous owner's powder patches after switching trees.
+  function request() {
+    loading = true
+    loadPresents()
+      .then((models) => {
+        if (disposed) return
+        template = models
+        schedule()
+      })
+      .catch(() => {
+        if (disposed) return
+        failed = true
+        schedule()
+      })
+  }
+
+  function release(from = 0) {
+    for (const { gift, stopRock } of row.splice(from)) {
       stopRock?.()
       gift.removeFromParent()
       for (const mesh of gift.children) {
@@ -81,12 +102,14 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
         mesh.material.dispose()
       }
     }
-    row = []
   }
 
   function tap({ index, direction }, button) {
     const item = row[index]
-    if (!item || !animateHere()) return
+    if (!item || !animateHere()) {
+      if (!button) host?.releaseGift(index)
+      return
+    }
     if (button) button.dataset.rocking = ''
     item.stopRock = button ? () => button.removeAttribute('data-rocking') : () => host.releaseGift(index)
     item.rock.tap(performance.now(), direction)
@@ -103,32 +126,71 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
   }
 
   plant?.addEventListener('fir-present', rock)
-  function update(now, seed, day, uniforms) {
-    if (!template) return false
-    const supports = uniforms.parcels.value
-    if (currentSeed !== seed || !row.length) {
-      release()
-      currentSeed = seed
-      daylight = day
-      try {
-        for (const spec of presentLayout(seed)) {
-          const gift = wrapPresent(template, spec, day)
-          gift.children.forEach(seatShade)
-          gift.scale.setScalar(spec.width)
-          const bow = gift.getObjectByName(spec.shape + '_Bow')
-          group.add(gift)
-          row.push({ gift, bow, spec, rock: createRock() })
-        }
-        onReady(true)
-      } catch {
+  function clearSupports(uniforms) {
+    for (const support of uniforms.parcels.value) support.setScalar(0)
+    uniforms.parcelRoll.value.setScalar(0)
+    uniforms.parcelSides.value.setScalar(0)
+  }
+
+  function update(now, model, day, uniforms) {
+    const { seed, height, treeKey } = model
+    const count = presentCount(height)
+    // A Three.js Vector4 starts with w=1. Clear the unused sockets even
+    // before the first mesh arrives so saplings never inherit a false lid.
+    if (!current) clearSupports(uniforms)
+    if (!count || failed) {
+      if (row.length) {
         release()
-        template = null
-        for (const support of supports) support.setScalar(0)
-        onReady(false)
-        return false
+        clearSupports(uniforms)
       }
+      glow.intensity = 0
+      current = model
+      report(!count)
+      return false
+    }
+    if (!template) {
+      if (!loading) request()
+      report(undefined)
+      return false
     }
     const animate = animateHere()
+    const supports = uniforms.parcels.value
+    if (current !== model) {
+      const sameOwner = current && current.seed === seed && current.treeKey === treeKey
+      const next = presentSpread(model)
+      if (!sameOwner || row.length !== count || spread !== next) {
+        if (!sameOwner) release()
+        else if (count < row.length) release(count)
+        clearSupports(uniforms)
+        const parcels = presentLayout(seed, count, next)
+        try {
+          for (const [i, spec] of parcels.entries()) {
+            if (row[i]) {
+              row[i].spec = spec
+              row[i].gift.scale.setScalar(spec.width)
+              continue
+            }
+            const gift = wrapPresent(template, spec, day)
+            gift.children.forEach(seatShade)
+            gift.scale.setScalar(spec.width)
+            const bow = gift.getObjectByName(spec.shape + '_Bow')
+            const rock = createRock()
+            if (sameOwner && animate && current.height < height) rock.tap(now, -spec.x)
+            group.add(gift)
+            row.push({ gift, bow, spec, rock })
+          }
+          report(true)
+        } catch {
+          release()
+          failed = true
+          glow.intensity = 0
+          report(false)
+          return false
+        }
+      }
+      current = model
+      spread = next
+    }
     let moving = false,
       energy = 0
     for (const [i, item] of row.entries()) {
@@ -154,7 +216,9 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
         z * Math.cos(pitch) + (width * dims.lid + rise) * Math.sin(pitch),
         width,
       )
-      uniforms.parcelRoll.value.setComponent(i, Math.tan(pose.angle) * Math.cos(pitch))
+      const tilt = Math.tan(pose.angle) * Math.cos(pitch)
+      if (i < 3) uniforms.parcelRoll.value.setComponent(i, tilt)
+      else uniforms.parcelSides.value.setComponent(i - 3, tilt)
     }
     glow.intensity = (day ? 96 : 122) + energy * 405
     daylight = day

@@ -1,5 +1,5 @@
 // The camera is orthographic. Pitch the snow under the tree towards the
-// viewer, keeping all three footprints and the trunk on the same plane.
+// viewer, keeping the footprints and the trunk on the same plane.
 export const pitch = 0.235
 export const snowLine = 4.55
 const front = Math.sin(pitch)
@@ -14,9 +14,50 @@ export const packages = {
 
 export const fallbackYaw = { Cube: 0.3, Round: 0.29, Wide: 0.09 }
 
+// A bare sapling has no parcel meshes, shadows or controls. The first
+// three retain their original patterns and seats as the crown opens.
+const milestones = [150, 220, 350, 540, 880]
+export function presentCount(height) {
+  return milestones.findLastIndex((cm) => height >= cm) + 1
+}
+
+// Fit the outer pair to the narrower flank of the lower three whorls.
+// The small boxes sit closer together under a spire than under a bell.
+export function presentSpread(model) {
+  if (model.height < milestones[3]) return 1
+  let left = 0,
+    right = 0
+  for (const b of model.branches) {
+    if (b.i >= 3) break
+    const x = Math.sin(b.yaw) * Math.sin(b.pitch) * b.length
+    left = Math.max(left, -x + b.needles * 0.28)
+    right = Math.max(right, x + b.needles * 0.28)
+  }
+  // Subpixel changes on a crowded shared tree shouldn't rebuild every
+  // snow patch and its observer. One step moves an edge by <0.1 units.
+  return Math.min(1, Math.max(0.76, Math.floor((Math.min(left, right) / 28) * 100) / 100))
+}
+
+function seat(shape, width, x, z, yaw, pattern, palette) {
+  const bottom = snowLine - front * z
+  return {
+    shape,
+    width,
+    x,
+    z,
+    bottom,
+    top: bottom + up * width * packages[shape].height,
+    lid: bottom + up * width * packages[shape].lid,
+    yaw,
+    pattern,
+    palette,
+  }
+}
+
 // Seed an independent stream so neither a feed nor decorating a branch
 // changes the wrapping. Visitors to the same tree see the same presents.
-export function presentLayout(seed) {
+export function presentLayout(seed, count = 3, spread = 1) {
+  if (!count) return []
   let state = (seed | 0) ^ 0x6a09e667
   function random() {
     state = (Math.imul(state, 1664525) + 1013904223) | 0
@@ -33,26 +74,28 @@ export function presentLayout(seed) {
   ]
   const pick = (list) => list.splice(Math.floor(random() * list.length), 1)[0]
   const lineup = mirrored ? ['Round', 'Wide', 'Cube'] : ['Cube', 'Wide', 'Round']
-  return lineup.map((shape, i) => {
+  const row = lineup.slice(0, count).map((shape, i) => {
     const side = i - 1
     const width = (shape === 'Wide' ? 9.1 : shape === 'Cube' ? 8.35 : 8.65) + random() * 0.46
     const z = side ? 1.35 + random() * 1.05 : 12.1
     const x = side ? side * (8.45 + random() * 0.48) : random() * 1.5 - 0.75
     const yaw = side ? -side * (0.23 + random() * 0.14) : (random() - 0.5) * 0.3
-    const bottom = snowLine - front * z
-    const lid = bottom + up * width * packages[shape].lid
-    const top = bottom + up * width * packages[shape].height
-    return {
-      shape,
-      width,
-      x,
-      z,
-      bottom,
-      top,
-      lid,
-      yaw,
-      pattern: pick(patterns),
-      palette: pick(pick(colors)),
-    }
+    return seat(shape, width, x, z, yaw, pick(patterns), pick(pick(colors)))
   })
+  if (count < 4) return row
+  // One unused colour from each family. Always alternate shapes against
+  // the neighbour and keep the new bows in front of the rear pair.
+  const remaining = row.map(({ palette }) => (palette + 3) % 6)
+  for (const side of [-1, 1]) {
+    const neighbour = row[1 + side]
+    const shape = neighbour.shape === 'Round' ? 'Cube' : 'Round'
+    const width = (7.5 + random() * 0.46) * spread
+    const z = 12.45 + random() * 0.43
+    const x = side * (11.4 + spread * 5.3 + random() * 0.28)
+    const yaw = -side * (0.12 + random() * 0.18)
+    const pattern = side < 0 ? patterns[0] : pick([row[0].pattern, row[1].pattern])
+    row.push(seat(shape, width, x, z, yaw, pattern, pick(remaining)))
+    if (row.length === count) break
+  }
+  return row
 }

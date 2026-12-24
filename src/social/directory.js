@@ -69,10 +69,4 @@ export function matches(rows, hits, online = false) {
   return filtered
 }
 
-export function hybrid(recipient, donor) {
-  return {
-    ...recipient,
-    species: donor.species,
-    secondary: recipient.color === donor.color ? null : donor.color,
-  }
-}
+export { hybrid } from '../../shared/genes.mjs'

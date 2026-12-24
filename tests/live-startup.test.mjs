@@ -152,7 +152,7 @@ test('a tag identifies the immutable shared copies, survives feeding and stays l
   assert.equal(other.world().items.length, 1)
 })
 
-test('v1 roster preserves the public profile and falls back for older or extended cards', (t) => {
+test('v2 roster preserves the public profile and falls back for older or extended cards', (t) => {
   const store = createStore(':memory:')
   t.after(() => store.close())
   store.login()
@@ -166,6 +166,10 @@ test('v1 roster preserves the public profile and falls back for older or extende
   rows[0].name = 'Ёлка ✨'
   rows[0].style = { portrait: '', frame: 'f1', banner: 'b2', badge: 'd3', title: 't4', ink: 'c2' }
   rows[0].secondary = 'orange'
+  rows[0].grafts = 2
+  rows[0].tips = 'amber'
+  rows[0].tinsel = { turns: 3, phase: 219, sag: 11 }
+  delete rows[1].crown
   rows[1].online = true
   const packed = packRoster(rows)
   assert.ok(packed.every(Array.isArray))
@@ -237,6 +241,50 @@ async function fixture(t) {
   }
   return { store, snapshot, join, url, headers }
 }
+
+test(
+  'a guest sees tinsel and grafts after a live update and a fresh tree request',
+  { timeout: 7000 },
+  async (t) => {
+    const { store, join, snapshot, url } = await fixture(t)
+    const guest = store.login().result
+    const owner = store.login().result
+    const donor = store.login().result
+    store.act(donor.id, { type: 'buy', key: 'syringe' })
+    store.act(donor.id, { type: 'offer', target: owner.id, price: 0 })
+    const [offer] = store.me(owner.id).offers
+    const watching = await join(guest, await snapshot(guest))
+    const editing = await join(owner, await snapshot(owner))
+    const tinsel = {
+      turns: 4,
+      phase: 329,
+      sag: 60,
+      pins: [
+        { slot: 1, x: 92, y: 36 },
+        { slot: 287, x: 11, y: 79 },
+      ],
+    }
+    for (const action of [
+      { type: 'tinsel', ...tinsel },
+      { type: 'accept', id: offer.id },
+      { type: 'feed' },
+    ]) {
+      const ack = await editing.socket.emitWithAck('act', action)
+      assert.equal(ack.ok, true)
+      const expected = json(store.player(owner.id))
+      while (watching.players.get(owner.id).treeRevision !== expected.treeRevision)
+        await once(watching.socket, 'updates')
+      assert.deepEqual(watching.players.get(owner.id), expected)
+    }
+    const guestTree = await (await fetch(url + '/api/tree/' + owner.id)).json()
+    assert.deepEqual(guestTree.tinsel, tinsel)
+    assert.equal(guestTree.crown, offer.crown)
+    assert.equal(guestTree.tips, offer.tips)
+    assert.equal(guestTree.grafts, 1)
+    assert.equal(guestTree.coins, undefined)
+    assert.equal(store.world().tinsel, undefined)
+  },
+)
 
 test('session negotiation rejects unsupported encodings before registration and honors gzip-only clients', async (t) => {
   const { store, url } = await fixture(t)
@@ -421,7 +469,7 @@ test(
     for (const bad of [{ from: 7 }, { height: 9999 }, { tag: 123 }, { contribution: -1 }]) {
       const tab = await join(user, initial, {
         liveTree: true,
-        roster: 2,
+        roster: rosterVersion + 1,
         playerId: id,
         worldCursor: { ...worldCursor, ...bad },
       })

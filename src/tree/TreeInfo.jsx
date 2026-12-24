@@ -1,7 +1,9 @@
 import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { GRAFT_LIMIT, graftCount } from '../../shared/genes.mjs'
 import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
 import { art } from '../session'
+import { TinselButton } from './Tinsel'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
 import { Topper, useCanopy, useSurface } from './Canopy'
@@ -41,10 +43,10 @@ export default function TreeInfo({ ctx }) {
   const space = treeSpace(tree)
   const capacity = treeLimit(shown)
   const chooseStage = (i) => pick(i === index ? null : i)
-  const { seed, species, color, secondary } = tree
+  const { seed, species, color, secondary, crown, tips, tinsel } = tree
   const model = useMemo(
-    () => growth({ height: shown, seed, species, color, secondary }),
-    [shown, seed, species, color, secondary],
+    () => growth({ height: shown, seed, species, color, secondary, crown, tips, tinsel }),
+    [shown, seed, species, color, secondary, crown, tips, tinsel],
   )
   const { positions, diameter } = useMemo(() => {
     // A preview of a younger tree shows only what would fit at that stage.
@@ -129,6 +131,11 @@ export default function TreeInfo({ ctx }) {
         <div>
           {t('Крона', 'Crown')} · {crownFor(tree)[lang]}
         </div>
+        {(!ctx.shared || ctx.guest) && (
+          <small>
+            {t('Прививки', 'Grafts')} · {graftCount(tree)} / {GRAFT_LIMIT}
+          </small>
+        )}
         <div
           className="fir-steps"
           role="group"
@@ -160,6 +167,7 @@ export default function TreeInfo({ ctx }) {
           </button>
         </div>
       </div>
+      {!ctx.guest && !ctx.shared && <TinselButton ctx={ctx} />}
       {next ? (
         <div className="fir-goal">
           <div>

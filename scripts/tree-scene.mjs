@@ -75,7 +75,7 @@ try {
     // extra touch padding. Each visible centre must rock its own parcel.
     const previous = page.viewportSize()
     await page.setViewportSize({ width: 456, height: 320 })
-    for (const gift of [presents.first(), presents.nth(1), presents.last()]) {
+    for (const gift of await presents.all()) {
       await gift.tap()
       await expect(gift).toHaveAttribute('data-rocking', '')
     }
@@ -83,13 +83,8 @@ try {
     await page.setViewportSize(previous)
   }
   await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
-  await expect(presents).toHaveCount(3)
-  // With reduced motion a parcel can still be tapped, including by keyboard.
-  await expect(presents.first()).toHaveAccessibleName('Постучать по подарку слева')
-  await presents.first().focus()
-  await expect(presents.first()).toBeFocused()
-  await press('Enter')
-  await expect(view.locator('[data-rocking]')).toHaveCount(0)
+  await expect(presents).toHaveCount(0)
+  await expect(view.locator('.present-shadows,.present-powder')).toHaveCount(0)
   await expect(cap).toHaveAttribute('data-solid', 'gold')
   await expect(cap.locator('.topper-art')).toBeHidden()
   await expect(cap).toHaveAttribute('aria-expanded', 'false')
@@ -196,9 +191,24 @@ try {
   await expect.poll(async () => (await plant.boundingBox()).x).toBeLessThan(center.x - 10)
   await find('.tree-pan.left').tap()
   await expect.poll(async () => (await plant.boundingBox()).x).toBeCloseTo(center.x, 0)
-  // Drag over the ornament, ensuring that the gesture does not open its bag.
+  // Bare needles pan the close-up. Dragging a personal ornament now
+  // moves it instead (covered by fir-interactions.mjs).
   const touch = await page.context().newCDPSession(page)
-  const target = await toy.boundingBox()
+  const target = await plant.evaluate((root) => {
+    const box = root.parentElement.getBoundingClientRect()
+    const buttons = Array.from(root.querySelectorAll('button'), (el) => el.getBoundingClientRect())
+    for (let dy = 0.65; dy > 0.25; dy -= 0.08)
+      for (let dx = 0.35; dx < 0.66; dx += 0.06) {
+        const x = box.left + dx * box.width,
+          y = box.top + dy * box.height
+        if (
+          document.elementFromPoint(x, y) === root &&
+          !buttons.some((b) => Math.hypot(x - b.x - b.width / 2, y - b.y - b.height / 2) < 30)
+        )
+          return { x, y }
+      }
+    throw Error('Cannot reach a bare branch')
+  })
   const swipe = (type, dx = 0) =>
     touch.send('Input.dispatchTouchEvent', {
       type,
@@ -207,8 +217,8 @@ try {
           ? []
           : [
               {
-                x: target.x + target.width / 2 + dx,
-                y: target.y + target.height / 2,
+                x: target.x + dx,
+                y: target.y,
               },
             ],
     })
@@ -294,6 +304,14 @@ try {
     await expect(find('.growth')).toContainText(String(height))
   }
   await expect(find('.growth')).toContainText('Молодая')
+  await expect(presents).toHaveCount(1)
+  // With reduced motion a parcel can still be tapped, including by keyboard.
+  await expect(presents.first()).toHaveAccessibleName('Постучать по подарку')
+  await expect(presents.first()).toBeVisible()
+  await presents.first().focus()
+  await expect(presents.first()).toBeFocused()
+  await press('Enter')
+  await expect(view.locator('[data-rocking]')).toHaveCount(0)
   await toy.evaluate((el) =>
     Promise.allSettled(
       el
@@ -326,6 +344,7 @@ try {
   await page.goto(url + '/?tree=' + guest)
   await fullTree(guest)
   await expect(find('.growth')).toContainText('Снежинка')
+  await expect(presents).toHaveCount(5)
   await expect(toy).toBeInViewport()
   await expect(find('button.hanging, button.replace-star')).toHaveCount(0)
   await button('Приблизить').tap()
@@ -363,12 +382,12 @@ try {
   // Verify the actual WebGL angles. A tap should move the selected box
   // and its supporting sprays, settle completely and leave rewards alone.
   const beforeGifts = store.me(id).giftAt
-  await presents.nth(1).tap()
-  await expect(presents.nth(1)).toHaveAttribute('data-rocking', '')
+  await presents.first().tap()
+  await expect(presents.first()).toHaveAttribute('data-rocking', '')
   await expect
     .poll(() =>
       page.evaluate(() =>
-        window.firFrames.parcelRoll.some(([l, c, r]) => l === 0 && Math.abs(c) > 0.02 && r === 0),
+        window.firFrames.parcelRoll.some(([l, c, r]) => Math.abs(l) > 0.02 && c === 0 && r === 0),
       ),
     )
     .toBe(true)
@@ -393,7 +412,7 @@ try {
   await expect(canvas).toBeVisible()
   await canvas.evaluate((el) => el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
   await expect(find('.view .winter-trunk')).toBeVisible()
-  await expect(view.locator('.still-present img')).toHaveCount(3)
+  await expect(view.locator('.still-present img')).toHaveCount(1)
   await presents.first().focus()
   await press('Enter')
   await expect(presents.first()).toHaveAttribute('data-rocking', '')
@@ -418,7 +437,7 @@ try {
         .locator('.still-present img')
         .evaluateAll((images) => images.filter((img) => img.naturalWidth === 768).length),
     )
-    .toBe(3)
+    .toBe(1)
   await expect(toy.locator('.bauble-glass')).toBeVisible()
   await cap.click()
   await expect(cap).toHaveAttribute('aria-expanded', 'true')

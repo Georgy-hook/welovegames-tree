@@ -13,9 +13,9 @@ function setup(t, mode = 'off') {
     ready: () => state.ready,
     showIndex: (i) => (state.index = i),
     onTimeout: state.timeout,
-    render(scene, side, signal, prepared, { keepAlive, requested, onStage, following }) {
+    render(scene, side, signal, prepared, { keepAlive, requested, onStage, following, duo, count }) {
       const { promise, resolve } = Promise.withResolvers()
-      runs.push({ scene, signal, resolve, keepAlive, requested, onStage, following })
+      runs.push({ scene, signal, resolve, keepAlive, requested, onStage, following, duo, count })
       return promise
     },
   })
@@ -155,5 +155,25 @@ test('a stalled manual import reports once, ambient and skipped requests stay qu
   runs.at(-1).onStage()
   tick(scenes[0].duration + 20000)
   assert.equal(state.timeout.mock.callCount(), 1)
+  player.cancel()
+})
+
+test('a requested duet owns both arrivals, manual scenes and a playlist never inherit a partner', (t) => {
+  const { player, runs, tick } = setup(t)
+  player.start('duet')
+  assert.equal(runs[0].scene.id, 'airmail-loop')
+  assert.equal(runs[0].duo.id, 'cat-chase')
+  player.start('keeper-window')
+  assert.ok(runs[0].signal.aborted)
+  assert.equal(runs[1].count, 1)
+  assert.equal(runs[1].duo, undefined)
+  runs[1].keepAlive(29000)
+  runs[1].onStage()
+  tick(33000)
+  assert.equal(runs[1].signal.aborted, false)
+  player.start('playlist')
+  assert.ok(runs[1].signal.aborted)
+  assert.equal(runs[2].count, 1)
+  assert.equal(runs[2].duo, undefined)
   player.cancel()
 })

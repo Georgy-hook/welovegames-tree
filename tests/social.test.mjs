@@ -56,6 +56,9 @@ test('graft keeps original color, height and seed, replaces species and old seco
     ...tree,
     secondary: 'green',
     species: 'pine',
+    crown: 'oval',
+    tips: 'frost',
+    grafts: 2,
   })
   assert.equal(hybrid(tree, { species: 'spruce', color: 'blue' }).secondary, null)
   assert.equal(tree.secondary, 'orange')

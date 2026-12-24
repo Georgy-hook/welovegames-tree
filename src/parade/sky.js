@@ -1,6 +1,7 @@
 import { arc, clamp, ease, mix } from './math.js'
 
 export const sky = {
+  'wind-gust': [],
   'santa-gift': ['gift'],
   'santa-bells': ['bell'],
   'santa-star': ['top-gold'],
@@ -529,7 +530,12 @@ function plane(s) {
 }
 
 export function playSky(s) {
-  if (s.actor === 'santa') flight(s)
+  if (s.actor === 'wind') {
+    // Movement is sampled by the snow and tree layers on the shared wind
+    // clock. The two quieter swishes follow each successive crest.
+    if (s.p >= 0.16) s.sound?.('whoosh', 0.28 * s.w, 0.68, 0.73, 'wind')
+    if (s.p >= 0.54) s.sound?.('whoosh', 0.73 * s.w, 0.44, 0.86, 'echo')
+  } else if (s.actor === 'santa') flight(s)
   else if (s.actor === 'flamingo') bird(s)
   else plane(s)
 }

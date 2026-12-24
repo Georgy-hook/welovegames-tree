@@ -14,6 +14,9 @@ const reach = {
 // Height above the path in sprite widths. For a chase the large jump
 // happens on one bank only, so the low pass can stay close to the houses.
 const crossings = {
+  'keeper-hello': [1.45, 0],
+  'keeper-tea': [1.45, 0],
+  'keeper-window': [1.45, 1.45],
   'fox-star': [0.97, 0],
   'fox-lantern': [0.98, 0.98],
   'cat-paw': [0.96, 0.4],
@@ -41,7 +44,13 @@ function snowLane(id, side, layout, gramophone) {
   // When the whole stack is before the horn only the running elf has to
   // pass underneath. Bringing the tower forward too hides his boots.
   const before = id === 'elf-gifts' && stop + size * 0.56 < gramophone.left ? 1.08 : 1.58
-  const pass = outside ? 1.29 : stop < gramophone.left ? before : clearance
+  const pass = id.startsWith('keeper-')
+    ? clearance
+    : outside
+      ? 1.29
+      : stop < gramophone.left
+        ? before
+        : clearance
   const tall = Math.min(pass, clearance)
   if (!tall || floor >= bottom + size * tall + 4) return
   // The central play area stops above the action buttons. There's still a

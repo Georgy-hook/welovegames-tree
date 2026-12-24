@@ -1,4 +1,5 @@
 import { scenes } from './catalog.js'
+import { castSize, supportsCast } from './pairing.js'
 
 const gaps = { normal: [24, 46], often: [8, 17], rare: [60, 110] }
 export function delay(mode, first, random = Math.random) {
@@ -18,10 +19,12 @@ export function program(random = Math.random) {
     get first() {
       return !last
     },
-    next(id) {
+    next(id, count = 1) {
       if (!deck.length) deck = [...scenes]
       const fresh = deck.filter((s) => s.actor !== last?.actor)
-      const choices = fresh.length ? fresh : deck
+      const available = fresh.length ? fresh : deck
+      const group = count > 1 ? available.filter(supportsCast) : []
+      const choices = group.length ? group : available
       const scene = scenes.find((s) => s.id === id) || choices[Math.floor(random() * choices.length)]
       deck = deck.filter((s) => s !== scene)
       last = scene
@@ -107,19 +110,27 @@ export function screening({ picker, mode, ready, render, prepare, showIndex, onT
     if (!ready()) return stop()
     controller = upcoming?.controller ?? new AbortController()
     const { signal } = controller
-    const { scene, side } = picker.next(id)
+    const duet = id === 'duet'
+    // An explicit choice and the sequential playlist always play solo.
+    const count = !id || id === 'random' ? castSize(Math.random()) : 1
+    const { scene, side } = picker.next(duet ? 'airmail-loop' : id, count)
+    const duo = duet
+      ? scenes.find((s) => s.id === (side === 'left' ? 'cat-chase' : 'elf-juggle'))
+      : undefined
     let staged = false
     const following = cursor >= 0 ? scenes[cursor + 1] : undefined
     // Keep an outer guard for the module import or a stalled animation.
     // Only the current request can extend it while a transfer is active.
-    function keepAlive() {
+    let duration = scene.duration
+    function keepAlive(actual = 0) {
       if (signal.aborted) return
+      duration = Math.max(duration, actual)
       clearTimeout(timer)
       timer = setTimeout(() => {
         if (signal.aborted) return
         if (id && !staged) onTimeout?.(scene)
         finish()
-      }, scene.duration + 20000)
+      }, duration + 20000)
     }
     function onStage() {
       staged = true
@@ -137,7 +148,14 @@ export function screening({ picker, mode, ready, render, prepare, showIndex, onT
       upcoming?.activate?.()
       const resources = upcoming?.resources
       upcoming = null
-      await render(scene, side, signal, resources, { keepAlive, requested: !!id, onStage, following })
+      await render(scene, side, signal, resources, {
+        keepAlive,
+        requested: !!id,
+        onStage,
+        following,
+        count,
+        duo,
+      })
     } catch (error) {
       if (!signal.aborted) console.warn('Winter scene skipped', scene.id, error)
     }

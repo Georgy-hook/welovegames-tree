@@ -1,3 +1,5 @@
+import { CROWN_IDS } from './genes.mjs'
+
 // Shared copies are immutable and append-only. A contributor (or a new tab)
 // can already have part of a broadcast. Never re-add that overlapping prefix.
 export function worldDelta({ items, ...stats }, from) {
@@ -66,9 +68,9 @@ export function growthCard({ id, treeRevision, height, contribution, color, seco
   return [id, treeRevision, height, contribution, color, secondary, species]
 }
 
-// Keep this layout fixed for v1 tabs, even if a future profile adds a slot.
-// Only the initial players event uses it. Growth updates keep their 7 fields.
-export const rosterVersion = 1
+// Only v2 peers use the compact initial roster. Older tabs receive complete
+// cards. The high-frequency growth tuple keeps its seven original fields.
+export const rosterVersion = 2
 const rosterFields = [
   'id',
   'name',
@@ -90,7 +92,11 @@ const styleFields = ['portrait', 'frame', 'banner', 'badge', 'title', 'ink']
 export function packRoster(players) {
   const rows = []
   for (const player of players) {
-    const count = rosterFields.length + 1 + Number(Object.hasOwn(player, 'twitchName'))
+    const count =
+      rosterFields.length +
+      1 +
+      ['twitchName', 'crown', 'tips', 'grafts', 'tinsel'].filter((key) => Object.hasOwn(player, key))
+        .length
     if (
       Object.keys(player).length !== count ||
       !player.style ||
@@ -100,6 +106,20 @@ export function packRoster(players) {
     const row = rosterFields.map((key) => player[key])
     for (const key of styleFields) row.push(player.style[key])
     if (row.includes(undefined)) return players
+    // A new tree costs only two more bytes in the common case (",4").
+    // Keep v2 backward-readable for sessions served by an older server.
+    const crown = player.crown == null ? 0 : CROWN_IDS.indexOf(player.crown) + 1
+    if ((!crown && player.crown != null) || (crown && player.grafts === undefined)) return players
+    if (player.grafts !== undefined) row.push(crown)
+    if (player.grafts || player.tips || player.tinsel) {
+      // Up to 4,500 pins at a 300-player join. Only the negotiated initial
+      // roster packs coordinates. The normal profile and tree APIs stay identical.
+      const trim = player.tinsel
+      const tinsel = trim?.pins
+        ? [trim.turns, trim.phase, trim.sag, ...trim.pins.flatMap(({ slot, x, y }) => [slot, x, y])]
+        : trim
+      row.push({ grafts: player.grafts, tips: player.tips, tinsel })
+    }
     if (player.twitchName !== undefined) row.push(player.twitchName)
     rows.push(row)
   }
@@ -113,6 +133,23 @@ export function unpackRoster(players) {
     let i = 0
     for (const key of rosterFields) player[key] = row[i++]
     for (const key of styleFields) player.style[key] = row[i++]
+    if (typeof row[i] === 'number') {
+      const crown = row[i++]
+      if (crown) player.crown = CROWN_IDS[crown - 1]
+      player.grafts = 0
+    }
+    if (row[i] && typeof row[i] === 'object') {
+      const { grafts, tips, tinsel } = row[i++]
+      if (grafts !== undefined) player.grafts = grafts
+      if (tips) player.tips = tips
+      if (Array.isArray(tinsel)) {
+        const [turns, phase, sag] = tinsel
+        const pins = []
+        for (let j = 3; j < tinsel.length; j += 3)
+          pins.push({ slot: tinsel[j], x: tinsel[j + 1], y: tinsel[j + 2] })
+        player.tinsel = { turns, phase, sag, pins }
+      } else if (tinsel) player.tinsel = tinsel
+    }
     if (i < row.length) player.twitchName = row[i]
     return player
   })

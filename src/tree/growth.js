@@ -25,6 +25,10 @@ const forms = {
   classic: { radius: 26, taper: 1, droop: 0 },
   bell: { radius: 28, taper: 1.72, droop: 0.05 },
   oval: { radius: 25, taper: 0.68, droop: -0.07 },
+  cascade: { radius: 21, taper: 0.83, droop: 0.19 },
+  lantern: { radius: 26, taper: 0.91, droop: 0.025 },
+  cushion: { radius: 29, taper: 0.54, droop: -0.12 },
+  pagoda: { radius: 29, taper: 1.06, droop: -0.14 },
 }
 
 export const branchCapacity =
@@ -74,12 +78,18 @@ export function sameTree(previous, model) {
     !!previous &&
     previous.treeKey === model.treeKey &&
     previous.seed === model.seed &&
+    previous.crown === model.crown &&
     previous.profile === model.profile
   )
 }
 
 function fullnessAt(age, form) {
-  return age ** form.taper + (form === forms.oval ? 0.21 * Math.sin(Math.PI * age) : 0)
+  const base = age ** form.taper
+  if (form === forms.lantern) return base * (1.07 - 0.5 * age) + 0.42 * Math.sin(Math.PI * age) ** 2
+  if (form === forms.pagoda) return base * (0.78 + 0.22 * Math.cos(6 * Math.PI * age))
+  if (form === forms.cushion) return base * (1.28 - 0.36 * age)
+  if (form === forms.cascade) return base * (1 - 0.18 * Math.sin(4 * Math.PI * age) ** 2)
+  return base + (form === forms.oval ? 0.21 * Math.sin(Math.PI * age) : 0)
 }
 
 function extentAt(form, fullness, vigor, profile, maturity) {
@@ -92,9 +102,9 @@ export function growth(tree, { lights = true } = {}) {
 
 // Seed and species fix the direction of each shoot. Capture it from the
 // original random stream for historical lookups, including future whorls.
-function build({ seed = 1, species, height, color, secondary }, lights, rays) {
+function build({ seed = 1, species, height, color, secondary, crown, tips, tinsel }, lights, rays) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
-  const form = forms[crownFor({ seed }).id]
+  const form = forms[crownFor({ seed, crown }).id]
   const levels = rays ? maxTiers : continuousTiers(height)
   const n = Math.floor(levels)
   const branches = [],
@@ -176,17 +186,17 @@ function build({ seed = 1, species, height, color, secondary }, lights, rays) {
   }
   if (rays) return { profile, form }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
-  return { branches, bulbs, profile, height, seed, species }
+  return { branches, bulbs, profile, height, seed, species, crown, tips, tinsel }
 }
 
 // Bound the template to one tree. Switching owners cannot retain geometry
 // for every seed, and the saved-height cache holds only matching candidates.
 let template
-export function visitPastBranches({ seed = 1, species, height }, visit) {
-  if (!template || template.seed !== seed || template.species !== species) {
+export function visitPastBranches({ seed = 1, species, height, crown }, visit) {
+  if (!template || template.seed !== seed || template.species !== species || template.crown !== crown) {
     const rays = []
-    const { profile, form } = build({ seed, species }, false, rays)
-    template = { seed, species, rays, profile, form }
+    const { profile, form } = build({ seed, species, crown }, false, rays)
+    template = { seed, species, crown, rays, profile, form }
   }
   const { rays, profile, form } = template
   const levels = continuousTiers(height)

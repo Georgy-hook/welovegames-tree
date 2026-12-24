@@ -1,0 +1,34 @@
+.game .view[data-view='my']:not([data-placing]) .plant {
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.game .view[data-view='my'] button.hanging {
+  touch-action: none;
+  cursor: grab;
+}
+.game .view[data-view='my'] :is(.plant[data-holding], .plant[data-holding] button.hanging) {
+  cursor: grabbing;
+}
+.game .view[data-dragging] .hanging.preview {
+  border-radius: 50%;
+  outline: 2px solid #fff3a7;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #185281aa;
+}
+.game .view[data-dragging] .hanging.preview[data-offered] {
+  outline-color: #ffeda6;
+  box-shadow:
+    0 0 0 6px #086556c9,
+    0 0 16px 5px #ffefa888;
+}
+.game .view[data-dragging='cancel'] .hanging.preview {
+  outline: 2px dashed #fff8cc;
+  box-shadow: 0 0 0 6px #913338bd;
+}
+.game .view[data-dragging='cancel'] .plant[data-holding] {
+  cursor: not-allowed;
+}
+.game .view[data-dragging] .hanging.preview .bauble {
+  animation: none;
+}

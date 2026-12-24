@@ -3,25 +3,38 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
 import { playFx } from '../music/effects.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
-import { fallbackYaw, packages, pitch, presentLayout } from './presentLayout.js'
+import {
+  fallbackYaw,
+  packages,
+  pitch,
+  presentCount,
+  presentLayout,
+  presentSpread,
+} from './presentLayout.js'
 import { createRock } from './presentMotion.js'
 import './presents.css'
 
 const left = (x) => 50 + x * 1.25 + '%'
 
+function useParcels(model) {
+  const count = presentCount(model.height)
+  const spread = useMemo(() => presentSpread(model), [model])
+  return useMemo(() => presentLayout(model.seed, count, spread), [model.seed, count, spread])
+}
+
 // Rendered from the same GLB for browsers without a working WebGL context.
 // In the silhouette these sit between the trunk and the lower sprays.
-export function Wrapped({ seed, layer }) {
-  const row = presentLayout(seed)
-  return [0, 2, 1].map((index) => {
-    if (layer && (layer === 'front') !== (index === 1)) return null
+export function Wrapped({ model, layer }) {
+  const row = useParcels(model)
+  return [0, 2, 1, 3, 4].map((index) => {
+    if (!row[index] || (layer && (layer === 'front') !== row[index].z > 10)) return null
     const { shape, palette, pattern, width, x, bottom, yaw } = row[index]
     return (
       <span
         key={shape + '-' + palette}
         className="still-present"
         data-parcel={index}
-        data-support={shape}
+        data-support={index}
         style={{ left: left(x), bottom: bottom - 0.25 * width + '%', width: 2 * width + '%' }}
       >
         <img
@@ -48,16 +61,21 @@ function Powder({ row }) {
     const plant = host.closest('.plant')
     // Expose the same village snow under the front edge of each parcel.
     // The rear pockets stop at the silhouette of the parcel in front.
-    const rims = row.map((spec) => snowPatch(host, 'snow-rim', spec.shape))
+    const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
     function place() {
       const area = game.getBoundingClientRect()
       const box = plantedBounds(plant)
       const unit = box.height / 100
-      row.forEach(({ shape, width, x, yaw, bottom }, i) => {
+      row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
         const halfFace = width * packages[shape].depth * 0.5
         const reach = 0.59 * width
-        const min = i === 2 ? Math.max(x - reach, row[1].x + row[1].width * 0.47) : x - reach
-        const max = i === 0 ? Math.min(x + reach, row[1].x - row[1].width * 0.47) : x + reach
+        let min = x - reach,
+          max = x + reach
+        for (const other of row) {
+          if (other.z <= z) continue
+          if (other.x < x) min = Math.max(min, other.x + other.width * 0.47)
+          else max = Math.min(max, other.x - other.width * 0.47)
+        }
         const cx = (min + max) / 2
         const px = box.width / 2 + unit * cx
         const slope = shape === 'Round' ? 0 : -Math.tan(yaw) * Math.sin(pitch)
@@ -116,18 +134,23 @@ function rockStill(button, image, { shape }, direction) {
   }
 }
 
-export function Presents({ seed, locked, t, reveal, reduced }) {
-  const row = useMemo(() => presentLayout(seed), [seed])
+export function Presents({ model, locked, t, reveal, reduced }) {
+  const row = useParcels(model)
+  if (!row.length) return null
   const labels = reduced
     ? [
         t('Постучать по подарку слева', 'Tap the gift on the left'),
         t('Постучать по подарку в центре', 'Tap the gift in the middle'),
         t('Постучать по подарку справа', 'Tap the gift on the right'),
+        t('Постучать по крайнему подарку слева', 'Tap the far left gift'),
+        t('Постучать по крайнему подарку справа', 'Tap the far right gift'),
       ]
     : [
         t('Качнуть подарок слева', 'Rock the gift on the left'),
         t('Качнуть подарок в центре', 'Rock the gift in the middle'),
         t('Качнуть подарок справа', 'Rock the gift on the right'),
+        t('Качнуть крайний подарок слева', 'Rock the far left gift'),
+        t('Качнуть крайний подарок справа', 'Rock the far right gift'),
       ]
   function tap(event, index) {
     const button = event.currentTarget
@@ -146,7 +169,7 @@ export function Presents({ seed, locked, t, reveal, reduced }) {
       ? event.clientX >= rect.left + rect.width / 2
         ? 1
         : -1
-      : index === 2
+      : x > 0
         ? -1
         : 1
     const image = plant.querySelector('[data-parcel="' + index + '"]')
@@ -159,11 +182,11 @@ export function Presents({ seed, locked, t, reveal, reduced }) {
   return (
     <>
       <div className="present-shadows" aria-hidden="true">
-        {row.map(({ shape, width, bottom, x }) => (
+        {row.map(({ width, bottom, x }, i) => (
           <span
-            key={shape}
+            key={i}
             className="snow-contact"
-            data-support={shape}
+            data-support={i}
             style={{
               left: left(x),
               top: 100 - bottom + width * 0.067 + '%',
@@ -175,20 +198,33 @@ export function Presents({ seed, locked, t, reveal, reduced }) {
       </div>
       <Powder row={row} />
       {!locked &&
-        row.map(({ shape, x, width, top, bottom }, i) => (
+        row.map(({ x, width, top, bottom }, i) => (
           <button
             key={i}
             type="button"
             className="present-target"
             data-present={i}
-            data-support={shape}
+            data-support={i}
+            data-edge={
+              i === 3 || (i === 0 && !row[3])
+                ? 'left'
+                : i === 4 || (i === 2 && !row[4])
+                  ? 'right'
+                  : undefined
+            }
             style={{
               left: left(x),
               width: width * 1.25 + '%',
               bottom: bottom - 0.09 * width + '%',
               height: top - bottom + 0.07 * width + '%',
             }}
-            aria-label={labels[i]}
+            aria-label={
+              row.length === 1
+                ? reduced
+                  ? t('Постучать по подарку', 'Tap the gift')
+                  : t('Качнуть подарок', 'Rock the gift')
+                : labels[i]
+            }
             onClick={(event) => tap(event, i)}
             onFocus={(event) => {
               if (event.currentTarget.matches(':focus-visible')) reveal(0.97, 0.5 + x / 80)

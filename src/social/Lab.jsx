@@ -4,12 +4,36 @@ import { Art, Avatar, Genes, Lookup, Mini, Timer } from './Common'
 import { tradeSelection, resolveTrade } from './trade'
 import { hybrid, matches } from './directory'
 import { StyledName } from '../profile/Identity'
+import { GRAFT_LIMIT, TRAITS, graftCount, graftPreview, graftStatus } from '../../shared/genes.mjs'
+import { crownFor } from '../tree/stages.js'
 
-function Experiment({ recipient, donor, t, own = false }) {
-  const result = hybrid(recipient, donor)
-  const same = result.species === recipient.species && result.secondary === recipient.secondary
+function Characteristics({ tree, t }) {
+  const shape = crownFor(tree)
+  const tip = { frost: t('иней', 'frost'), amber: t('янтарь', 'amber'), ruby: t('рубин', 'ruby') }
+  return (
+    <small className="lab-traits">
+      {t(shape.ru, shape.en)}
+      {tree.tips && ' · ' + tip[tree.tips]}
+    </small>
+  )
+}
+
+function Limitation({ reason, t }) {
+  return (
+    <small className="lab-limit" role="status">
+      {reason === 'GRAFT_FULL'
+        ? t('На этой ёлке уже три прививки. Больше добавить нельзя.', 'This tree has all three grafts.')
+        : t('У ёлки уже есть эти признаки.', 'This tree already has those traits.')}
+    </small>
+  )
+}
+
+function Experiment({ recipient, donor, t, own = false, trait = 'all' }) {
+  const count = graftCount(recipient)
+  const same = Boolean(graftStatus(recipient, donor, trait))
+  const result = same ? recipient : hybrid(recipient, donor, trait)
   // Replay only the small accents. Keep both branch models mounted on rapid switches.
-  const preview = [recipient.id, donor.id, donor.color, donor.species].join(':')
+  const preview = [recipient.id, donor.id, trait, graftPreview(recipient, donor, trait)].join(':')
   return (
     <div className="lab-experiment">
       <div className="lab-window">
@@ -24,12 +48,20 @@ function Experiment({ recipient, donor, t, own = false }) {
       </div>
       <div className="lab-labels">
         <div>
-          <small>{own ? t('Ваша ёлка', 'Your tree') : t('Ёлка соседа', 'Their tree')}</small>
+          <small>
+            {own ? t('Ваша ёлка', 'Your tree') : t('Ёлка соседа', 'Their tree')} · {count}/{GRAFT_LIMIT}
+          </small>
           <Genes tree={recipient} t={t} />
+          <Characteristics tree={recipient} t={t} />
         </div>
         <div key={preview}>
-          <small>{same ? t('Без изменений', 'No change') : t('После прививки', 'After grafting')}</small>
+          <small>
+            {same
+              ? t('Без изменений', 'No change')
+              : t('Прививка', 'Graft') + ' ' + (count + 1) + '/' + GRAFT_LIMIT}
+          </small>
           <Genes tree={result} t={t} />
+          <Characteristics tree={result} t={t} />
         </div>
       </div>
     </div>
@@ -39,6 +71,8 @@ function Experiment({ recipient, donor, t, own = false }) {
 function Compose({ me, player, run, earn, busy, t, sent }) {
   const [paid, setPaid] = useState(false)
   const [price, setPrice] = useState('50')
+  const blocked = graftStatus(player, me)
+  if (blocked) return <Limitation reason={blocked} t={t} />
   const valid = !paid || (/^\d{1,4}$/.test(price) && Number(price) > 0)
   async function submit(e) {
     e.preventDefault()
@@ -48,7 +82,12 @@ function Compose({ me, player, run, earn, busy, t, sent }) {
       me.offers.length < 30 &&
       valid &&
       (await run(
-        { type: 'offer', target: player.id, price: paid ? Number(price) : 0 },
+        {
+          type: 'offer',
+          target: player.id,
+          price: paid ? Number(price) : 0,
+          preview: graftPreview(player, me),
+        },
         t('Предложение отправлено', 'Offer sent'),
       ))
     )
@@ -80,14 +119,11 @@ function Compose({ me, player, run, earn, busy, t, sent }) {
           />
         )}
       </div>
-      <small>
-        {!valid
-          ? t('Введите цену от 1 до 9999 монет.', 'Enter a price of 1 to 9999 coins.')
-          : t(
-              'На ответ есть час. Если сосед не согласится, шприц вернётся.',
-              'They have an hour to accept. You get your syringe back if they don’t.',
-            )}
-      </small>
+      {!valid && (
+        <small role="status">
+          {t('Введите цену от 1 до 9999 монет.', 'Enter a price of 1 to 9999 coins.')}
+        </small>
+      )}
       {me.offers.length >= 30 ? (
         <small role="status">
           {t(
@@ -145,63 +181,140 @@ function Compose({ me, player, run, earn, busy, t, sent }) {
           <Art name="coin" size={22} />
         </button>
       )}
+      {valid && me.offers.length < 30 && (
+        <small>
+          {t(
+            'На ответ есть час. Если сосед откажется или не ответит, шприц вернётся.',
+            'They have one hour to reply. You get your syringe back if they decline or don’t reply.',
+          )}
+        </small>
+      )}
     </form>
   )
 }
 
-function Decision({ offer, me, t, run, busy, clockOffset, withdrawn, earn }) {
+function Decision({ offer, me, player, t, run, busy, clockOffset, withdrawn, earn }) {
   const incoming = offer.to === me.id
   const short = offer.price - me.coins
+  const [trait, choose] = useState('all')
+  const [confirmed, confirm] = useState(false)
+  const last = graftCount(me) + 1 === GRAFT_LIMIT
+  const recipient = incoming ? me : player
+  const blocked = graftStatus(recipient, offer, trait)
+  const names = {
+    all: t('Всё', 'All'),
+    color: t('Цвет', 'Color'),
+    species: t('Вид', 'Species'),
+    crown: t('Крона', 'Crown'),
+    tips: t('Кончики хвои', 'Needle tips'),
+  }
+  const available = TRAITS.filter((key) => !graftStatus(recipient, offer, key))
   return (
     <>
-      <div className="lab-summary">
-        <Art name={offer.price ? 'coin' : 'gift'} />
-        <b>{offer.price ? (incoming ? '−' : '+') + offer.price : t('В подарок', 'Free gift')}</b>
-        {incoming && offer.price > 0 && (
-          <small>
-            {short > 0
-              ? t('Не хватает ', 'Need ') + short + t(' мон.', ' more')
-              : t('Останется ', 'Balance after ') + (me.coins - offer.price)}
-          </small>
+      <Experiment own={incoming} recipient={recipient} donor={offer} t={t} trait={trait} />
+      <div className="lab-decision">
+        {incoming && available.length > 2 && (
+          <div className="lab-choices" role="group" aria-label={t('Что привить', 'Traits to graft')}>
+            {available.map((key) => (
+              <button
+                key={key}
+                type="button"
+                disabled={busy}
+                aria-pressed={trait === key}
+                onClick={() => {
+                  choose(key)
+                  confirm(false)
+                }}
+              >
+                {names[key]}
+              </button>
+            ))}
+          </div>
         )}
-        <span>
-          <Timer until={offer.expires} offset={clockOffset} />
-        </span>
-      </div>
-      <div className="soc-actions">
-        {incoming && short > 0 ? (
-          <button className="btn" disabled={busy} onClick={earn}>
-            <Art name="play" />
-            {t('Заработать', 'Earn coins')}
-          </button>
+        {blocked ? (
+          <Limitation reason={blocked} t={t} />
         ) : (
           incoming && (
-            <button
-              className="btn"
-              disabled={busy || short > 0}
-              onClick={() =>
-                run({ type: 'accept', id: offer.id }, t('Гены получены!', 'Genes received!'))
-              }
-            >
-              {offer.price ? t('Купить за ', 'Buy for ') + offer.price : t('Принять', 'Accept')}
-            </button>
+            <small>
+              {last
+                ? t(
+                    'Последняя прививка. Остальные входящие предложения закроются.',
+                    'Last graft. Your other incoming offers will close.',
+                  )
+                : t(
+                    available.length > 2
+                      ? 'Можно перенять всё или один признак. В обоих случаях уйдёт одна прививка.'
+                      : 'Это одна из трёх прививок на ёлку.',
+                    available.length > 2
+                      ? 'Take all traits or just one. Either choice uses one graft.'
+                      : 'This uses one of the tree’s three grafts.',
+                  )}
+            </small>
           )
         )}
-        <button
-          className="btn soft"
-          disabled={busy}
-          onClick={async () => {
-            const ok = await run(
-              { type: 'decline', id: offer.id },
-              incoming
-                ? t('Вы отказались', 'Offer declined')
-                : t('Предложение отменено', 'Offer withdrawn'),
+        <div className="lab-summary">
+          <Art name={offer.price ? 'coin' : 'gift'} />
+          <b>{offer.price ? (incoming ? '−' : '+') + offer.price : t('В подарок', 'Free gift')}</b>
+          {incoming && offer.price > 0 && (
+            <small>
+              {short > 0
+                ? t('Не хватает ', 'Need ') + short + t(' мон.', ' more')
+                : t('Останется ', 'Balance after ') + (me.coins - offer.price)}
+            </small>
+          )}
+          <span>
+            <Timer until={offer.expires} offset={clockOffset} />
+          </span>
+        </div>
+        <div className="soc-actions">
+          {incoming && !blocked && short > 0 ? (
+            <button className="btn" disabled={busy} onClick={earn}>
+              <Art name="play" />
+              {t('Заработать', 'Earn coins')}
+            </button>
+          ) : (
+            incoming &&
+            !blocked && (
+              <button
+                className="btn"
+                disabled={busy || short > 0}
+                onClick={() => {
+                  if (last && !confirmed) return confirm(true)
+                  run(
+                    { type: 'accept', id: offer.id, trait, preview: graftPreview(me, offer, trait) },
+                    t('Гены получены!', 'Genes received!'),
+                  )
+                }}
+              >
+                {confirmed
+                  ? t('Привить', 'Confirm graft') + (offer.price ? ' · ' + offer.price : '')
+                  : offer.price
+                    ? t('Купить за ', 'Buy for ') + offer.price
+                    : t('Принять', 'Accept')}
+              </button>
             )
-            if (ok && !incoming) withdrawn()
-          }}
-        >
-          {incoming ? t('Отказаться', 'Decline') : t('Отозвать предложение', 'Withdraw offer')}
-        </button>
+          )}
+          <button
+            className="btn soft"
+            disabled={busy}
+            onClick={async () => {
+              if (confirmed) return confirm(false)
+              const ok = await run(
+                { type: 'decline', id: offer.id },
+                incoming
+                  ? t('Вы отказались', 'Offer declined')
+                  : t('Предложение отменено', 'Offer withdrawn'),
+              )
+              if (ok && !incoming) withdrawn()
+            }}
+          >
+            {confirmed
+              ? t('Назад', 'Back')
+              : incoming
+                ? t('Отказаться', 'Decline')
+                : t('Отозвать предложение', 'Withdraw offer')}
+          </button>
+        </div>
       </div>
     </>
   )
@@ -264,7 +377,13 @@ function Picker({ options, choose, find, t, cancel }) {
 
 function Solo({ me, t, shop }) {
   const [color, setColor] = useState(me.color === 'orange' ? 'violet' : 'orange')
-  const donor = { species: me.species === 'pine' ? 'spruce' : 'pine', color }
+  const donor = {
+    species: me.species === 'pine' ? 'spruce' : 'pine',
+    color,
+    crown: crownFor(me).id === 'oval' ? 'spire' : 'oval',
+    tips: { green: 'frost', blue: 'frost', orange: 'amber', violet: 'ruby' }[color],
+  }
+  if (graftCount(me) >= GRAFT_LIMIT) return <Limitation reason="GRAFT_FULL" t={t} />
   return (
     <>
       <b>{t('Примерьте другой цвет хвои', 'Try a new needle color')}</b>
@@ -329,10 +448,12 @@ export default function Lab({
       const player = people.get(mine ? offer.to : offer.from)
       if (player) (mine ? outgoing : incoming).push({ player, offer })
     }
+    const blocked = new Set(players.filter((p) => graftStatus(p, me)).map((p) => p.id))
     const compose = players
       .filter((p) => p.id !== me.id && !pending.has(p.id))
       .sort(
         (a, b) =>
+          Number(blocked.has(a.id)) - Number(blocked.has(b.id)) ||
           Number(b.online) - Number(a.online) ||
           Number(a.color === me.color || a.secondary === me.color) -
             Number(b.color === me.color || b.secondary === me.color) ||
@@ -340,7 +461,7 @@ export default function Lab({
       )
       .map((player) => ({ player }))
     return { compose, incoming, outgoing }
-  }, [players, people, me.id, me.color, me.species, me.offers])
+  }, [players, people, me.id, me.color, me.species, me.crown, me.seed, me.tips, me.offers])
 
   const { compose, incoming, outgoing } = groups
   const [selection, select] = useState(() => {
@@ -471,11 +592,11 @@ export default function Lab({
           </div>
           {picking && <Picker {...{ options, choose, find, t }} cancel={() => choose(player.id)} />}
           <div className="lab-details" hidden={picking}>
-            <Experiment own={receiving} recipient={receiving ? me : player} donor={offer || me} t={t} />
+            {!offer && <Experiment recipient={player} donor={me} t={t} />}
             {offer ? (
               <Decision
-                key={offer.id}
-                {...{ offer, me, t, run, busy, clockOffset, earn }}
+                key={offer.id + graftPreview(receiving ? me : player, offer)}
+                {...{ offer, me, player, t, run, busy, clockOffset, earn }}
                 withdrawn={() => choose(player.id, 'compose', true)}
               />
             ) : (

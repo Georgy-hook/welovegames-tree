@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
+import { TinselButton } from './tree/Tinsel'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
 import { HOURLY_COINS } from '../shared/draw.mjs'
@@ -732,6 +733,7 @@ export function Inventory({ ctx, initial }) {
         </button>
       </div>
       <ShelfTabs {...{ tab, set, t }} />
+      {!ctx.guest && !ctx.shared && <TinselButton ctx={ctx} />}
       {tab === 'tops' ? (
         <Wardrobe ctx={ctx} />
       ) : (

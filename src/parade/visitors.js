@@ -14,45 +14,122 @@ const supports = ['model-left', 'model-right', 'model-cane']
 
 // All targets are in units of one actor canvas, before the stage mirrors
 // the whole encounter. Follow the actual crown width as the tree grows.
-export function garlandFocus(t, x, y, width, { w, h, treeWidth = h * 0.77 }) {
+export function garlandFocus(t, x, y, width, { w, h, treeWidth = h * 0.77, plant }) {
   const row = 0.36 - 0.2 * ease((t - 2.19) / 0.94) + 0.58 * ease((t - 5.79) / 1.53)
   return {
     x: (w * 0.5 - treeWidth * (0.04 + 0.33 * row) - x) / width,
-    y: (h * row - y) / width,
+    y: ((plant?.top ?? 0) + (plant?.height ?? h) * row - y) / width,
     weight: ease((t - 2.08) / 0.79) * ease((8.85 - t) / 0.46),
   }
 }
 
+// The rig travels relative to a fixed mark. A full walk cycle spans two
+// steps. Cut in mid-swing, with the opposite shoe planted at the same
+// projected position in both the GLB and the cropped fallback sheets.
+// Units: Blender frames at 24 Hz, then screen distance in actor widths.
+const forward = { start: 47 / 24, cycle: 20 / 24, stride: 0.166463 }
+const back = { start: 258 / 24, cycle: 20 / 24, stride: -0.166463 }
+const withTea = { ...back, start: back.start + 3 }
+const arrive = { start: 34 / 24, cycle: 22 / 24, stride: 0.347419 }
+const leave = { start: 228 / 24, cycle: 22 / 24, stride: 0.32652 }
+const widthFor = ({ size, stop }) => Math.min(256, size * 1.65, stop * 2.3)
+
+// A sapling, leaning fir or gap between boughs can reveal a head or foot
+// even when the actor's centre is hidden. Always finish beyond the clip.
+// Window walks through the clearing. Tea and Greet turn back in the take.
+export function visitorTrip(s) {
+  if (s.actor !== 'keeper') return
+  const inspect = s.clip === 'Window'
+  const first = inspect ? arrive : forward
+  const last = inspect ? leave : s.clip === 'Tea' ? withTea : back
+  const width = widthFor(s)
+  if (!(width > 0)) return s.trip
+  const mark = s.stop / width - (inspect ? 0.05 : 0)
+  // The lifted teapot reaches farther than the coat. Allow a full extra
+  // frame on slow displays so it too is outside the opening at cut time.
+  const margin = s.clip === 'Tea' ? 0.42 : 0.28
+  const approach = mark + margin - (inspect ? 0.919 : 0.416)
+  const retreat = inspect ? s.w / width - mark + margin - 1.039 : mark + 0.28 - 0.416
+  const before = Math.max(0, Math.ceil(approach / first.stride))
+  const after = Math.max(0, Math.ceil(retreat / Math.abs(last.stride)))
+  const extra = before * first.cycle + after * last.cycle
+  const original = s.duration / 1000
+  // Only walking changes pace. Keep time for the greeting, sip, gaze and
+  // half turn even when resizing a portrait phone to a wide landscape.
+  const enter = inspect ? ((2.37 - 0.73) * original) / 10.34 : 3.2
+  const exit = inspect ? ((11.07 - 9.18) * original) / 10.34 : 2.06
+  const rateIn = inspect ? 10.34 / original : 2.49 / 3.2
+  const rateOut = inspect ? 10.34 / original : 3.81 / 4.45
+  const lead = (before * first.cycle) / rateIn
+  const tail = (after * last.cycle) / rateOut
+  const walk = enter + exit + lead + tail
+  const pace = 1 + Math.min(0.63, extra * 0.036)
+  // Stay within the stage guard even on an ultrawide stream overlay.
+  const added = Math.min(17.5, Math.max(0, walk / pace - enter - exit))
+  const duration = s.trip?.duration ?? Math.round(1000 * (original + added))
+  const start = s.trip?.start ?? ((enter + exit + added) * (enter + lead)) / walk
+  const finish = start + original - enter - exit
+  return { first, last, before, after, duration, start, finish, enter, exit, lead, tail }
+}
+
+// Unwrap periodic root motion into one continuous snow path. Offset the
+// drawing and all three projected supports by exactly the same distance.
+function travel(t, trip, width) {
+  if (!trip) return { t, shift: 0 }
+  const { first, last, before, after } = trip
+  const left = Math.min(before, Math.max(0, Math.ceil((first.start - t) / first.cycle)))
+  const right = Math.min(after, Math.max(0, Math.floor((t - last.start) / last.cycle)))
+  return {
+    t: t + left * first.cycle - right * last.cycle,
+    shift: width * (right * last.stride - left * first.stride),
+  }
+}
+
 function keeper(s) {
-  const { id, time, duration, floor, stop, size } = s
+  const { id, time, duration, floor, stop } = s
   const inspect = id === 'keeper-window'
   const tea = id === 'keeper-tea'
-  const width = Math.min(256, size * 1.65, stop * 2.3)
-  if (inspect) s.cue('wave', 0.51, 'sparkle')
-  else if (tea) s.cue('warm', 0.39, 'glass')
-  else s.cue('bells', 0.357, 'bell')
+  const width = widthFor(s)
+  const trip = s.trip
+  const beat = (p) =>
+    trip ? ((trip.start - trip.enter + (p * duration) / 1000) * 1000) / trip.duration : p
+  if (inspect) s.cue('wave', beat(0.51), 'sparkle')
+  else if (tea) s.cue('warm', beat(0.39), 'glass')
+  else s.cue('bells', beat(0.357), 'bell')
 
   const end = duration / 1000
-  let t,
+  // Sample the original gesture at its original speed, adding walking
+  // distance only in the two intervals in which the rig faces the path.
+  let clock = time
+  if (trip) {
+    const { duration, start, finish, enter, exit, lead, tail } = trip
+    if (time < start) clock = mix(-lead, enter, time / start)
+    else if (time > finish) {
+      clock = mix(end - exit, end + tail, (time - finish) / (duration / 1000 - finish))
+    } else clock = enter + time - start
+  }
+  let source,
     x = stop
   if (inspect) {
     // The Window clip already has the shuffle, the turn towards the lights
     // and a second walk. Centre the inspection, allowing for its root offset.
-    t = mix(0.73, 11.07, s.p)
+    source = mix(0.73, 11.07, clock / end)
     x -= 0.05 * width
   } else {
     // Keep the entire walk continuous. Even when two strides have
     // identical foot contacts, the hand, cane and teapot poses differ.
     const turn = tea ? 11.38 : 8.38
     const actionEnd = end - 4.45
-    if (time < 3.2) t = mix(1.33, 3.82, time / 3.2)
-    else if (time < actionEnd) t = mix(3.82, turn, (time - 3.2) / (actionEnd - 3.2))
-    else t = turn + 3.81 * ((time - actionEnd) / 4.45)
+    if (clock < 3.2) source = mix(1.33, 3.82, clock / 3.2)
+    else if (clock < actionEnd) source = mix(3.82, turn, (clock - 3.2) / (actionEnd - 3.2))
+    else source = turn + 3.81 * ((clock - actionEnd) / 4.45)
   }
-  const alpha = ease(time / 1.3) * ease((end - time) / (inspect ? 2.35 : 1.5))
+  const { t, shift } = travel(source, trip, width)
+  x += shift
+  const alpha = 1
   const y = floor - width * 0.426
   const anchor = inspect
-    ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, garlandFocus(t, x, y, width, s))
+    ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, garlandFocus(source, x, y, width, s))
     : s.model(x, y, width, t, 0, 0, 0, alpha)
   const feet = x + (anchor?.dx ?? 0) * width
   if (!anchor?.contacts) {

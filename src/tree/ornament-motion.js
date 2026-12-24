@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from 'react'
 import { motionAllowed } from '../motion'
 import { playFx } from '../music/effects.js'
 import { nudge } from './sway'
+import { watchBreeze } from './breeze.js'
+import { windAt } from '../parade/wind.js'
 import { wavePeriod } from './growth.js'
 import { hitPosition, hitsNeedles } from './hitPose.js'
 import './ornament-motion.css'
@@ -122,6 +124,7 @@ export function catchOrnament(node, point) {
 export function useTreeMotion(ref, key, model, topper) {
   const prior = useRef({ key, model, topper })
   const sharedWave = useRef(-Infinity)
+  useLayoutEffect(() => watchBreeze(ref.current, windAt), [ref, key])
   useLayoutEffect(() => {
     const root = ref.current
     const ready = () => cascade(root, 880)

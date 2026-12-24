@@ -56,17 +56,18 @@ test('Stage thresholds are inclusive, and the final stage has no fictitious goal
   assert.equal(stageFor(Number.MAX_SAFE_INTEGER).next, null)
 })
 
-const seeds = crowns.map((crown) => {
+const seeds = crowns.map((crown, index) => {
+  if (index >= 4) return { seed: index + 10, crown: crown.id }
   const seed = Array.from({ length: 20 }, (_, i) => i + 1).find((seed) => crownFor({ seed }) === crown)
   assert.ok(seed)
-  return seed
+  return { seed }
 })
 
 test('All species express the seed silhouette and broaden as they mature', () => {
   for (const species of ['fir', 'spruce', 'pine']) {
     const widths = {}
-    for (const seed of seeds) {
-      const tree = { ...base, species, seed }
+    for (const identity of seeds) {
+      const tree = { ...base, species, ...identity }
       const mature = { ...tree, height: 1760, color: 'blue', secondary: 'violet' }
       assert.equal(crownFor(tree), crownFor(mature))
       const reach = (model, tier) => {
@@ -85,12 +86,12 @@ test('All species express the seed silhouette and broaden as they mature', () =>
 })
 
 test('Existing boughs move continuously across every new whorl', () => {
-  for (const seed of seeds) {
+  for (const identity of seeds) {
     for (let n = 9; n <= 28; n++) {
       const height = 110 * 2 ** ((n - 8) / 5)
       assert.equal(tiers(height), n)
-      const before = growth({ ...base, seed, height: height - 1e-6 })
-      const after = growth({ ...base, seed, height })
+      const before = growth({ ...base, ...identity, height: height - 1e-6 })
+      const after = growth({ ...base, ...identity, height })
       assert.equal(after.branches.length - before.branches.length, after.profile.count + 1)
       before.branches.slice(0, -1).forEach((b, j) => {
         const next = after.branches[j]
@@ -106,10 +107,10 @@ test('Existing boughs move continuously across every new whorl', () => {
 
 test('Lights stay on front-facing boughs and have space in the camera projection', () => {
   for (const species of ['fir', 'spruce', 'pine']) {
-    for (const seed of seeds) {
+    for (const identity of seeds) {
       const mounts = new Map()
       for (const { from: height } of stages) {
-        const { bulbs, branches } = growth({ ...base, seed, height, species })
+        const { bulbs, branches } = growth({ ...base, ...identity, height, species })
         assert.ok(bulbs.length > 10 && bulbs.length < 110)
         bulbs.forEach(({ branch, fraction, x, y }, index) => {
           const b = branches[branch]

@@ -7,10 +7,19 @@ export function Art({ name, size = 27 }) {
   return <img alt="" className="soc-art" width={size} height={size} src={'/art/' + name + '.webp'} />
 }
 
-export const Mini = memo(function Mini({ seed, height, species, color, secondary, preview }) {
+export const Mini = memo(function Mini({
+  seed,
+  height,
+  species,
+  color,
+  secondary,
+  crown,
+  tips,
+  preview,
+}) {
   const model = useMemo(
-    () => growth({ seed, height, species, color, secondary }),
-    [seed, height, species, color, secondary],
+    () => growth({ seed, height, species, color, secondary, crown, tips }),
+    [seed, height, species, color, secondary, crown, tips],
   )
   return (
     <div className="soc-mini" data-preview={preview} aria-hidden="true">

@@ -1,3 +1,5 @@
+import { windDuration } from './wind.js'
+
 // Screen time includes entrances and exits. The same order is used by Play all.
 const sprite = (id, actor, duration, ru, en, extra) => ({
   id,
@@ -20,11 +22,12 @@ const portrait = { cat: 54, fox: 4, rabbit: 6, elf: 5, penguin: 5, santa: 6 }
 // On phones a card occupies at most 48 CSS pixels. Keep the full
 // illustration for higher-density cards. The stage picks its own size.
 export function smallCover({ id, actor, kind }) {
-  if (kind !== '2d' || id === 'fox-hide') return
+  if (kind !== '2d' || id === 'fox-hide' || actor === 'wind') return
   return '/parade/cards/' + actor + '.webp'
 }
 
 export function sceneCover({ id, kind, actor }) {
+  if (actor === 'wind') return '/hud/snow.webp'
   if (id === 'fox-hide') return '/parade/snowman-wink.webp'
   if (kind !== '3d') return '/parade/' + actor + '/' + portrait[actor] + '.webp'
   const updated = actor === 'georgy' || actor === 'flamingo'
@@ -50,7 +53,7 @@ export const scenes = [
   sprite('penguin-race', 'penguin', 8600, 'Кто быстрее?', 'Race the rabbit'),
   model('flamingo-dive', 'flamingo', 'Cruise', 8700, 'Нырок за сердцем', 'Dive for a heart'),
   sprite('elf-mail', 'elf', 9600, 'Почта эльфов', 'Elf express'),
-  sprite('fox-hide', 'fox', 11100, 'Прятки за снеговиком', 'Hide and seek'),
+  sprite('fox-hide', 'fox', 13400, 'Прятки за снеговиком', 'Hide and seek'),
   model('airmail-loop', 'airmail', 'Homeward', 10300, 'Мёртвая петля', 'Loop the loop'),
   sprite('cat-ambush', 'cat', 8000, 'Снежная засада', 'Snowball ambush'),
   model('georgy-nod', 'georgy', 'Nod', 6900, 'Георгий встречает чат', 'Georgy greets chat'),
@@ -60,4 +63,5 @@ export const scenes = [
   sprite('elf-gifts', 'elf', 10200, 'Башня подарков', 'Tower of gifts'),
   model('flamingo-santa', 'flamingo', 'Cruise', 9600, 'Эскорт для Санты', 'Escorting Santa'),
   sprite('fox-lantern', 'fox', 12600, 'Лисёнок зажигает огни', 'Lighting the way'),
+  sprite('wind-gust', 'wind', windDuration, 'Позёмка', 'Snow flurry'),
 ]

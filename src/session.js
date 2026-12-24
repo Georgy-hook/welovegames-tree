@@ -143,6 +143,12 @@ const errors = {
   COOLDOWN: ['Ещё рано. Проверьте таймер.', 'Check the timer and try again later.'],
   TARGET: ['Не удалось найти игрока', 'Player not found'],
   EMPTY: ['У игрока нет игрушек', 'This player has no ornaments'],
+  GRAFT_FULL: ['У этой ёлки уже три прививки', 'This tree already has three grafts'],
+  GRAFT_SAME: ['У ёлки уже есть эти признаки', 'This tree already has those traits'],
+  GRAFT_CHANGED: [
+    'Ёлка изменилась. Проверьте результат ещё раз',
+    'The tree changed. Please check the preview again.',
+  ],
   OFFER: ['Проверьте активные предложения', 'Check pending offers'],
   LIMIT: ['Достигнут лимит. Освободите место.', 'Limit reached. Make some space.'],
   OFFLINE: [
@@ -189,6 +195,10 @@ export function useSession(t, notify) {
       steal: ['Сосед стащил одну игрушку.', 'A neighbor stole an ornament.'],
       offer: ['Вам предложили гены. Загляните в обмены.', 'A gene offer is waiting for you.'],
       vote: ['За вашу ёлку проголосовали!', 'Your tree got a vote!'],
+      graftRefund: [
+        'У соседа уже три прививки. Шприц вернулся в рюкзак.',
+        'Their tree has three grafts. Your syringe is back in your bag.',
+      ],
       sold: ['Сосед принял ваши гены!', 'A neighbor accepted your genes!'],
     }
     if (messages[kind]) notify(t(...messages[kind]))

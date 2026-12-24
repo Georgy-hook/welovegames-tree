@@ -1,10 +1,12 @@
 import { motionAllowed } from './motion.js'
+import { windAt } from './parade/wind.js'
 
 const turn = Math.PI * 2
 // R2 sequence with jitter keeps each depth spread across the screen, even
 // when a phone only has two or three of the largest crystals in view.
 const laneStep = 0.754877666
 const heightStep = 0.569840291
+const depthOf = (index) => [1, 0, 2, 0, 1][index % 5]
 const smooth = (fraction) => {
   const t = Math.max(0, Math.min(1, fraction))
   return t * t * (3 - 2 * t)
@@ -20,7 +22,7 @@ export function snowCount(intensity, width, height) {
 // Plan once per flight, not once per frame. Nearby crystals share a gust,
 // then separate as the eddy passes. Each has its own mass and tumble axis.
 export function snowFlight(index, now, progress, random = Math.random, skipPast = false) {
-  const depth = [1, 0, 2, 0, 1][index % 5]
+  const depth = depthOf(index)
   const lane = (0.37 + index * laneStep + now * 0.009 + 0.18 * random()) % 1
   const size = 7 + depth * 5 + depth * depth + random() * (3 + depth)
   const ground = 57 + 10 * depth + random() * 9 + 4 * Math.abs(2 * lane - 1)
@@ -60,7 +62,52 @@ export function snowFlight(index, now, progress, random = Math.random, skipPast 
     })
   }
   const duration = seconds * 1000
-  return { frames, start, duration, delay: (first / steps) * duration, size, lane }
+  return {
+    frames,
+    start,
+    duration,
+    delay: (first / steps) * duration,
+    size,
+    lane,
+    landAt: (duration * land) / steps,
+  }
+}
+
+// Integrate the shared wind as a velocity. Each flake settles in a new
+// lane, rather than flying backwards when the branches spring upright.
+// The crosswind is a helix in the vertical/depth plane, seen through the
+// layer's perspective. Only the compositor has work to do between samples.
+export function snowDrift(flake, storm, now) {
+  const { index, left, landAt, animation } = flake
+  const flight = landAt - animation.currentTime
+  const duration = Math.min(flight, storm.startedAt + storm.duration - now)
+  if (duration < 180) return
+  const depth = depthOf(index)
+  const lane = left / 100
+  const delay = 270 * (storm.direction > 0 ? lane : 1 - lane)
+  const phase = turn * (lane + index * heightStep)
+  const speed = 5 + 2.6 * depth
+  const radius = 1.8 + 1.45 * depth
+  const steps = Math.ceil(duration / 165)
+  const dt = duration / steps
+  const drift = []
+  const translate = []
+  let dx = 0
+  let before = 0
+  for (let i = 0; i <= steps; i++) {
+    const t = dt * i
+    // The gust never lifts a crystal after its contact with the snow.
+    const force = windAt(now + t - delay) * smooth(t / 340) * smooth((duration - t) / 800)
+    const angle = phase + 0.0026 * t
+    const height = radius * Math.abs(force)
+    const dy = height * (Math.cos(angle) - 0.8)
+    const dz = height * 3.8 * Math.sin(angle)
+    dx += 0.0005 * dt * speed * (before + force)
+    before = force
+    drift.push(dx)
+    translate.push(`${fixed(dx)}vw ${fixed(dy)}vmin ${fixed(dz)}vmin`)
+  }
+  return { duration, drift, translate }
 }
 
 export function fallingSnow(host) {
@@ -69,15 +116,20 @@ export function fallingSnow(host) {
   const flakes = []
   const startTime = Math.random() * 600
   let gustSignal
+  let storm
   let intensity = 0
   let frozen = false
 
   function launch(flake, progress = 0) {
+    flake.gust?.cancel()
+    flake.gust = null
+    flake.wind?.animation.cancel()
+    flake.wind = null
     // A flake already in flight is our shared clock. It stops while the
     // tab is hidden or a dialog is open, including several pauses in a row.
     const first = flakes[0]
     const now = first?.animation ? first.start + first.animation.currentTime / 1000 : startTime
-    const { frames, start, duration, delay, size, lane } = snowFlight(
+    const { frames, start, duration, delay, size, lane, landAt } = snowFlight(
       flake.index,
       now,
       progress,
@@ -99,18 +151,21 @@ export function fallingSnow(host) {
       { delay, duration: duration - delay },
     )
     flake.duration = duration
+    flake.landAt = landAt
     flake.start = start
     flake.animation = animation
     if (progress) animation.currentTime = duration * progress
     if (frozen) animation.pause()
     animation.onfinish = () => launch(flake)
+    if (storm && !frozen) blow(flake, performance.now())
   }
 
   function remove() {
-    const { node, animation, gust } = flakes.pop()
+    const { node, animation, gust, wind } = flakes.pop()
     animation.onfinish = null
     animation.cancel()
     gust?.cancel()
+    wind?.animation.cancel()
     node.remove()
   }
 
@@ -137,7 +192,10 @@ export function fallingSnow(host) {
     const pause = host.hasAttribute('data-still') || !motionAllowed()
     if (pause === frozen) return
     frozen = pause
-    if (frozen) stopGust()
+    if (frozen) {
+      stopGust()
+      stopWind()
+    }
     for (const { animation } of flakes) {
       if (animation.playState === 'finished') continue
       if (frozen) animation.pause()
@@ -154,10 +212,49 @@ export function fallingSnow(host) {
     }
   }
 
+  function blow(flake, now) {
+    const path = snowDrift(flake, storm, now)
+    if (!path) return
+    const { duration, drift, translate } = path
+    const animation = flake.node.animate({ translate }, { duration, fill: 'forwards' })
+    flake.wind = { animation, duration, drift }
+  }
+
+  function stopWind() {
+    if (!storm) return
+    storm = null
+    for (const flake of flakes) {
+      if (!flake.wind) continue
+      // Skipping a scene keeps the distance already flown, including
+      // partial keyframe intervals. No style reads or layout flushes.
+      const { animation, duration, drift } = flake.wind
+      const index = Math.min(1, animation.currentTime / duration) * (drift.length - 1)
+      const a = Math.floor(index)
+      const dx = drift[a] + (drift[Math.ceil(index)] - drift[a]) * (index - a)
+      flake.left += dx
+      flake.node.style.left = fixed(flake.left) + '%'
+      animation.cancel()
+      flake.wind = null
+    }
+  }
+
+  function windScene({ detail }) {
+    if (!detail.active) {
+      if (storm?.signal === detail.signal) stopWind()
+      return
+    }
+    if (frozen || detail.signal?.aborted || !motionAllowed()) return
+    stopGust()
+    stopWind()
+    storm = detail
+    const now = performance.now()
+    for (const flake of flakes) blow(flake, now)
+  }
+
   // A passing sleigh, a swoop or a sneeze sends a short wave from the
   // same side as the tree's reaction. Skip crystals about to settle.
   function breeze({ detail: { kind, x, power, signal } }) {
-    if (kind !== 'gust' || frozen || signal?.aborted) return
+    if (kind !== 'gust' || frozen || storm || signal?.aborted) return
     stopGust()
     gustSignal = signal
     const side = x < 0.5 ? 1 : -1
@@ -178,6 +275,7 @@ export function fallingSnow(host) {
   }
 
   game.addEventListener('fir-cue', breeze, true)
+  window.addEventListener('weloveyolki:wind', windScene)
   document.addEventListener('visibilitychange', sync)
   window.addEventListener('resize', resize)
   return {
@@ -188,9 +286,11 @@ export function fallingSnow(host) {
     },
     stop() {
       game.removeEventListener('fir-cue', breeze, true)
+      window.removeEventListener('weloveyolki:wind', windScene)
       document.removeEventListener('visibilitychange', sync)
       window.removeEventListener('resize', resize)
       stopGust()
+      stopWind()
       while (flakes.length) remove()
     },
   }

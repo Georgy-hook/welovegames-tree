@@ -8,11 +8,13 @@ test('Each feeding increases the fitted tree until the last stage, including por
   const start = stages[0].from
   const stop = stages.at(-1).from
   assert.equal(growthScale(0), growthScale(start))
+  assert.equal(growthScale(start), 0.34)
+  assert.ok(growthScale(220) > 0.63 && growthScale(440) > 0.81)
   assert.equal(growthScale(stop), 1)
   assert.equal(growthScale(Number.MAX_SAFE_INTEGER), 1)
   for (let height = start; height < stop; height += 10) {
     const delta = growthScale(height + 10) - growthScale(height)
-    assert.ok(delta > 0 && delta < 0.02)
+    assert.ok(delta > 0 && delta < 0.047)
   }
   for (const [i, stage] of stages.entries()) {
     if (!i) continue

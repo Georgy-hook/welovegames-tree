@@ -90,6 +90,7 @@ html[data-motion='off'] .game *::after {
   .falling-snow {
     display: block;
     contain: strict;
+    perspective: 145vmin;
   }
   .falling-snow img {
     position: absolute;

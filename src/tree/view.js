@@ -10,6 +10,7 @@ import { needlePass, usableSurface, visibleNeedles } from './needlePass'
 import { createFittings } from './fittings.js'
 import { createPresentStage, seatTrunk } from './presentStage.js'
 import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
+import { createTinsel } from './tinselStage.js'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
 // A module worker can reuse this exact, already cached engine graph.
@@ -296,8 +297,10 @@ export class WinterFir extends Tree {
           pineMap: { value: getLeafTexture()?.clone() },
           wave: { value: new THREE.Vector4(0, 0, 0, 0) },
           socket: { value: new THREE.Vector4() },
-          parcels: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },
+          parcels: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
           parcelRoll: { value: new THREE.Vector3() },
+          parcelSides: { value: new THREE.Vector2() },
+          tipColor: { value: new THREE.Vector4() },
           glint: { value: new THREE.Color() },
           touchPoint: { value: new THREE.Vector2() },
           depthSample: { value: false },
@@ -354,6 +357,12 @@ export class WinterFir extends Tree {
       this.prior = model
     }
     const { daylight, snow, shade, accumulation } = this.leavesMesh.material.uniforms
+    const tips = {
+      frost: [0.41, 0.88, 1, 0.87],
+      amber: [1, 0.54, 0.035, 0.88],
+      ruby: [1, 0.042, 0.19, 0.81],
+    }
+    this.leavesMesh.material.uniforms.tipColor.value.set(...(tips[model.tips] ?? [0, 0, 0, 0]))
     accumulation.value = snowAmount(amount)
     daylight.value = day ? 0.29 : 0
     snow.value.set(day ? '#e8f7ff' : '#aecfff')
@@ -523,6 +532,7 @@ export function createView(
       fir.branchesMesh.visible = false
       fittings.group.visible = false
       presents.group.visible = false
+      trim?.hide(true)
       renderer.render(scene, pickingCamera)
       renderer
         .readRenderTargetPixelsAsync(surfaceTarget, 0, 0, width, height, pixels)
@@ -540,6 +550,7 @@ export function createView(
           const bare = visible === false || (visible == null && usable === false)
           if (!bare) {
             retried = null
+            if (usable) trim?.measure(surface)
             onSurface(usable ? surface : null)
             return
           }
@@ -565,6 +576,7 @@ export function createView(
       fir.branchesMesh.visible = true
       fittings.group.visible = true
       presents.group.visible = true
+      trim?.hide(false)
       uniforms.depthSample.value = false
       uniforms.wave.value.copy(wave)
       uniforms.socket.value = socket
@@ -598,6 +610,7 @@ export function createView(
     host,
   )
   const presents = createPresentStage(scene, plant, schedule, onPresents, host)
+  const trim = host ? null : createTinsel(scene, canvas, schedule)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -705,7 +718,7 @@ export function createView(
             front,
             strength * effect.power,
             strength * effect.flex,
-            effect.cue ? 2 : effect.tap ? 1 : 0,
+            effect.cue ?? (effect.tap ? 1 : 0),
           )
           frame = requestAnimationFrame(step)
         }
@@ -715,7 +728,8 @@ export function createView(
       }
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
-      const rocking = presents.update(now, fir.prior.seed, dayMode, uniforms)
+      const rocking = presents.update(now, fir.prior, dayMode, uniforms)
+      trim?.update(fir.prior, dayMode)
       animating = fittings.update(now, uniforms, dayMode) || rocking
       if (
         presents.group.children.length &&
@@ -755,10 +769,12 @@ export function createView(
       schedule()
       return
     }
-    const impulse = { paw: 0.28, snow: 0.23, gust: 0.32, shine: 0.055 }
+    const impulse = { paw: 0.28, snow: 0.23, gust: 0.32, breeze: 0.21, shine: 0.055 }
     transition = {
       tap: true,
-      cue: true,
+      // Mode 3 bends the outer sprays. A bounded set of windward
+      // pendants receives its own physical impulses through fir-swing.
+      cue: kind === 'breeze' ? 3 : 2,
       signal,
       duration: kind === 'paw' ? 630 : 840,
       power: power * (kind === 'shine' ? 1.15 : 0.74),
@@ -852,6 +868,7 @@ export function createView(
       if (!host) document.removeEventListener('visibilitychange', visibility)
       plant?.removeEventListener('fir-cue', reactToScene)
       presents.dispose()
+      trim?.dispose()
       fittings.dispose()
       observer?.disconnect()
       clearTimeout(resizeTimer)

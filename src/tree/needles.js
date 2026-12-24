@@ -61,6 +61,7 @@ attribute vec4 bough;
 attribute vec4 tint;
 uniform float daylight;
 uniform vec3 shade;
+uniform vec4 tipColor;
 // Front position, light strength, flex angle and radius mode. All work
 // happens per vertex, before the overlapping transparent needle fragments.
 uniform vec4 wave;
@@ -68,8 +69,9 @@ uniform vec3 glint;
 uniform vec2 touchPoint;
 uniform bool depthSample;
 uniform vec4 socket;
-uniform vec4 parcels[3];
+uniform vec4 parcels[5];
 uniform vec3 parcelRoll;
+uniform vec2 parcelSides;
 uniform mat4 contactProjection;
 uniform float contactRange;
 varying vec3 contactPoint;
@@ -85,20 +87,28 @@ void main() {
   float sky = .72 + .28 * tint.w;
   float light = max(.035, reach * reach * .91 + above * .69 + .09);
   lightColor = tint.rgb * light * sun * sky + shade;
+  // A graft catches the ends of the sprays. Leave the underside, trunk,
+  // glass contact and the snow layer intact.
+  if (tipColor.w > 0.) {
+    float tuft = smoothstep(.73,1.,reach) * smoothstep(-.26,.34,above+.06);
+    lightColor = mix(lightColor,tipColor.rgb * (.38 + .62 * sun * sky),tipColor.w * tuft);
+  }
   surface = vec3(above * .75 + .38 * reach + .34 * tint.w, sun * sky, 0.);
   texcoord = uv;
   contactPoint = vec3(0.);
-  // The three lids support the tips just above their footprints. Let the
+  // Parcel lids support the tips just above their footprints. Let the
   // outer sprays droop in front of the bows instead of cutting a flat hem.
   if (!depthSample && parcels[0].w > 0. && p.y < 24.) {
     vec3 world = (modelMatrix * p).xyz;
     float lift = 0., drape = 0., shadeUnder = 0.;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 5; i++) {
       vec4 box = parcels[i];
+      if (box.w <= 0.) break;
       vec2 q = (world.xz - box.xz) / box.w;
       float across = 1. - smoothstep(.34, .82, abs(q.x));
       float contact = across * (1. - smoothstep(.42, .84, abs(q.y)));
-      float lid = box.y + parcelRoll[i] * q.x * box.w;
+      float roll = i < 3 ? parcelRoll[i] : parcelSides[i - 3];
+      float lid = box.y + roll * q.x * box.w;
       float lip = lid + .6 - .24 * (world.z - box.z);
       float press = max(0., lip - world.y);
       lift = max(lift, press * contact);
@@ -113,7 +123,7 @@ void main() {
   }
   // The depth pass has no wave and a settled socket. Sample the same
   // compressed tips the player sees beneath the collar.
-  if (wave.y > 0. || (wave.w == 2. && wave.z != 0.)) {
+  if (wave.y > 0. || (wave.w >= 2. && wave.z != 0.)) {
     vec3 root = shoot[3].xyz;
     vec2 offset = (modelMatrix * vec4(root,1.)).xy - touchPoint;
     // Successive tiers lead the tips, and snow catches the light on the
@@ -131,11 +141,16 @@ void main() {
     // plane of its bough. A smaller return stroke lets the tips settle.
     float angle = wave.z * (crest - .36 * echo);
     vec3 d = p.xyz - root;
-    if (wave.w == 2.) {
+    if (wave.w >= 2.) {
       // The centre yields into the tree; neighbouring tips fan out from
       // the contact in screen space. Both crossed cards turn as one rigid
       // shoot about their common base (Cayley rotation, half-angle vector).
-      vec3 push = normalize(vec3(offset, -3.));
+      // A gust bends the free tips downwind, with a little lift. Keep
+      // the attachment end and the branches beneath the tinsel steady.
+      bool gust = wave.w == 3.;
+      vec3 push = gust ? vec3(-sign(touchPoint.x) * .984, .16, -.08)
+                       : normalize(vec3(offset, -3.));
+      if (gust) angle *= smoothstep(.34, .94, reach);
       angle *= 1. - smoothstep(5., 35., distanceToFront);
       vec3 turn = .5 * angle * cross(normalize(shoot[1].xyz), push);
       p.xyz += 2. * cross(turn, d + cross(turn,d)) / (1. + dot(turn,turn));

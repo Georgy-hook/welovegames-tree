@@ -22,6 +22,7 @@ import './games/games.css'
 import Scene from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
+import { TinselEditor } from './tree/Tinsel'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
@@ -459,6 +460,7 @@ export default function App() {
           : t('Моя ёлка', 'My tree'),
       <TreeInfo ctx={ctx} />,
     ],
+    tinsel: [t('Мишура', 'Tinsel'), <TinselEditor ctx={ctx} />],
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     audio: [t('Звук', 'Sound'), <Mixer t={t} back={() => open('menu')} />],

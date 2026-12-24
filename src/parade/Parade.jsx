@@ -52,11 +52,18 @@ export default function Parade({ mode, blocked, request, notify, t }) {
       onTimeout: failed,
       picker: (deck.current ??= program()),
       mode,
-      ready: () => !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
+      ready: () =>
+        !document.hidden && !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
       showIndex: setIndex,
       prepare: (scene, signal, interval) =>
         stage.current?.prepareScene(scene, signal, layer, view, interval),
-      async render(scene, side, signal, prepared, { requested, keepAlive, onStage, following }) {
+      async render(
+        scene,
+        side,
+        signal,
+        prepared,
+        { requested, keepAlive, onStage, following, count, duo },
+      ) {
         const requestedAt = performance.now()
         let percent = -1
         let last = requestedAt
@@ -100,6 +107,8 @@ export default function Parade({ mode, blocked, request, notify, t }) {
           await stage.current.runScene(layer, view, scene, side, signal, prepared, requestedAt, {
             keepAlive,
             following,
+            duo,
+            count,
             onReady() {
               clear()
               onStage()

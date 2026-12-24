@@ -46,12 +46,6 @@ function strideFor(s, width, path, duration) {
   return Math.max(0.625 * width, Math.min(0.8 * width, path / (2.35 * seconds)))
 }
 
-// The tree hides visitors before they reach the trunk, especially on
-// portrait screens. Keep the extra distance for the visible steps.
-function cover({ w, treeWidth = 0 }, mark) {
-  return w / 2 - Math.min(treeWidth * 0.17, (w / 2 - mark) * 0.27)
-}
-
 // Vertical room above the lamp on each bank. Both props use the same
 // snow height as the fox, even on the way round the gramophone.
 function headroom(s, mark) {
@@ -89,15 +83,14 @@ export function star(s) {
     return
   }
   if (p > depart) {
-    // Let the fox follow the spark into the fir instead of sprinting
-    // through the whole opposite clearing in the last three seconds.
+    // Once the spark leaves the lamp, retrace the same short walk. A
+    // small fir cannot hide a visible fox or a departing lantern.
     const exit = beat(p, depart, 1)
-    const end = cover(s, mark)
-    const x = mix(mark, end, travel(exit, true, false))
+    const x = mix(mark, start, travel(exit, true, false))
     walk(s, x, mark, {
-      stride: strideFor(s, size, end - mark, 1 - depart),
-      lean: 3 * arc(exit / 0.19),
-      opacity: 1 - ease(beat(exit, 0.85, 1)),
+      face: -1,
+      stride: strideFor(s, size, mark - start, 1 - depart),
+      lean: -3 * arc(exit / 0.19),
     })
   } else {
     const drop = beat(p, 0.255, 0.452)
@@ -141,25 +134,26 @@ export function hide(s) {
   if (p < arrive || p > depart) {
     const entering = p < arrive
     const time = entering ? arrive : 1 - depart
-    const path = cover(s, stop) - stop
+    const path = stop + 0.56 * fox
     const t = entering ? (arrive - p) / time : (p - depart) / time
-    const x = stop + path * travel(t, true, false)
-    // On a very short landscape screen the hiding place can be outside
-    // the horn. Curve only the approach, keeping the peek on its mark.
+    const x = stop - path * travel(t, true, false)
+    // Return by the entrance. The turns happen under the snowman's
+    // silhouette. Follow the snow below the horn on both passes.
     let dip = 0
     const horn = s.gramophone
-    if (s.side === 'left' && horn && stop < horn.left) {
-      const near = ease(beat(x, stop, horn.left)) * ease(beat(x, horn.right + fox, horn.right))
+    if (s.side === 'left' && horn && stop > horn.right) {
+      const near = ease(beat(x, horn.left - fox, horn.left)) * ease(beat(x, stop, horn.right))
       const snow = ground + (s.top ?? 0) + (s.slope?.(x) ?? 0)
       const clearance = Math.min(horn.bottom + fox * 0.96, (s.growth?.top ?? Infinity) - 3)
       dip = near * Math.max(0, clearance - snow)
     }
     walk(s, x, stop, {
-      face: entering ? -1 : 1,
+      face: entering ? 1 : -1,
       width: fox,
       ground: ground + dip,
-      opacity: alpha,
-      stride: strideFor(s, fox, path, time),
+      // A returning fox walks to the near bank now. Keep the 200px
+      // heel-to-heel distance even in wide clearings, like the approach.
+      stride: fox * 0.625,
     })
   } else {
     const face = p < 0.5 ? 1 : -1

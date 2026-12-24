@@ -224,7 +224,7 @@ function recover(item, past, diameter) {
 // A server may already have the full projection. On a cold client, cache
 // only the parameters and matching rows, never the full tree per height.
 const oldBoughs = new Map()
-const projectionKey = (model, height) => [model.seed, model.species, height].join('/')
+const projectionKey = (model, height) => [model.seed, model.species, model.crown, height].join('/')
 
 function remember(key, projection) {
   oldBoughs.delete(key)
@@ -242,7 +242,10 @@ export function rememberPlacement(model) {
 function atHeight(model, height) {
   if (height === model.height) return boughs(model)
   const key = projectionKey(model, height)
-  return remember(key, oldBoughs.get(key) ?? { seed: model.seed, species: model.species, height })
+  return remember(
+    key,
+    oldBoughs.get(key) ?? { seed: model.seed, species: model.species, crown: model.crown, height },
+  )
 }
 
 export function growthTargets(items, model, diameter) {

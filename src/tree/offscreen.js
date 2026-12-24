@@ -220,8 +220,8 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
       }
       if (next !== model) {
         model = next
-        const { height, species, treeKey } = model
-        input = { height, seed, species, color, secondary, treeKey }
+        const { height, species, treeKey, crown, tips } = model
+        input = { height, seed, species, color, secondary, treeKey, crown, tips }
         revision++
       }
       // Only public anchor coordinates are needed. Never copy full profiles or

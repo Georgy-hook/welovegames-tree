@@ -330,7 +330,7 @@ try {
         }
         for (const scene of catalog)
           for (const label of [scene.ru, scene.en]) {
-            probe.querySelector('b').textContent = '28/28'
+            probe.querySelector('b').textContent = catalog.length + '/' + catalog.length
             title.textContent = label
             check(label)
           }

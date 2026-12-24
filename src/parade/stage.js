@@ -1,6 +1,8 @@
 import { plantedBounds } from '../tree/bounds.js'
 import { playFx } from '../music/effects.js'
 import { sceneFeedback } from './feedback.js'
+import { startWind } from './wind.js'
+import { companions, corridors, fitCorridors } from './pairing.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
@@ -9,7 +11,7 @@ import { framesFor, peekPose, smallPeek } from './sceneFrames.js'
 import { snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
-import { playVisitors, visitors } from './visitors.js'
+import { playVisitors, visitors, visitorTrip } from './visitors.js'
 import { cloudSheet } from './cloudFlight.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { clamp, ease } from './math.js'
@@ -232,6 +234,14 @@ function measure(game, view, side, id) {
     h,
     top,
     treeWidth,
+    plant: plant && {
+      top: plant.top - box.top,
+      bottom: plant.bottom - box.top,
+      left: plant.left - origin.left,
+      right: plant.right - origin.left,
+      width: plant.width,
+      height: plant.height,
+    },
     rail: controls,
     sideControls,
     ...clearing({
@@ -250,6 +260,8 @@ function measure(game, view, side, id) {
     },
   }
   if (!id) return layout
+  layout.pathFloor = layout.floor
+  layout.pathSize = layout.size
   const remote = game.querySelector(':scope > .parade-remote')
   const badge = remote?.hasAttribute('data-playlist') ? remote : game.querySelector(':scope > .growth')
   const bounds = badge?.getBoundingClientRect()
@@ -285,10 +297,12 @@ function measure(game, view, side, id) {
   return layout
 }
 
-function projection(layer, view, scene, side, player, decoded, play, signal) {
+function projection(layer, view, scene, side, player, decoded, play, signal, pair) {
   const game = layer.parentElement
   const canvas = layer.firstElementChild
-  const cast = layer.lastElementChild
+  const cast = document.createElement('div')
+  cast.dataset.act = scene.id
+  layer.lastElementChild.append(cast)
   const sign = side === 'left' ? 1 : -1
   const aerial = Object.hasOwn(sky, scene.id) || scene.actor === 'georgy'
   const screenX = (x) => (sign === 1 ? x : stage.w - x)
@@ -338,6 +352,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
     const layout = measure(game, view, side, scene.id)
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
+    if (pair) fitCorridors(layout, scene, pair)
     const changed =
       layout.mapWidth !== stage.mapWidth ||
       layout.mapHeight !== stage.mapHeight ||
@@ -345,6 +360,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
       layout.h !== stage.h ||
       layout.rail !== stage.rail ||
       layout.treeWidth !== stage.treeWidth ||
+      layout.plant?.top !== stage.plant?.top ||
       layout.skyRoom !== stage.skyRoom ||
       layout.gramophone?.left !== stage.gramophone?.left ||
       layout.gramophone?.bottom !== stage.gramophone?.bottom ||
@@ -357,7 +373,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
       layout.stop !== stage.stop ||
       layout.floor !== stage.floor
     Object.assign(stage, layout)
-    if (changed) tracks.clear()
+    if (changed) {
+      stage.trip = visitorTrip(stage)
+      tracks.clear()
+    }
     layer.style.clipPath = 'inset(0px ' + Math.max(0, game.clientWidth - stage.w) + 'px 0px 0px)'
     // ResizeObserver runs before paint. Project the same instant into the new
     // opening even if the scene clock skips this frame during rotation.
@@ -615,6 +634,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
   return {
+    get duration() {
+      return stage.trip?.duration ?? scene.duration
+    },
     get interrupted() {
       return player?.interrupted?.aborted
     },
@@ -622,16 +644,16 @@ function projection(layer, view, scene, side, player, decoded, play, signal) {
       delete canvas.dataset.model
       player = replacement
     },
-    render(ms) {
-      stage.p = clamp(ms / scene.duration)
+    render(ms, now) {
+      if (!serial && scene.actor === 'wind') startWind(side, signal, now - ms)
+      stage.p = clamp(ms / this.duration)
       stage.time = ms / 1000
       paint()
     },
     close() {
       observer.disconnect()
-      cast.replaceChildren()
+      cast.remove()
       foreground(false)
-      layer.style.removeProperty('clip-path')
     },
   }
 }
@@ -646,42 +668,50 @@ export async function runScene(
   signal,
   prepared,
   requestedAt = performance.now(),
-  { keepAlive, following, onReady, onProgress, onPause, onResume } = {},
+  { keepAlive, following, onReady, onProgress, onPause, onResume, count = 1, duo } = {},
 ) {
   signal.throwIfAborted()
   active.get(layer)?.()
   const canvas = layer.firstElementChild
-  const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
-  const local = new AbortController()
-  let projectionFrame
+  const primary = new AbortController()
+  const guests = duo ? [duo] : companions(scene, allowPreparation() ? count : 1)
+  const cast = [scene, ...guests].map((guest, index) => ({
+    scene: guest,
+    side: index === 1 ? (side === 'left' ? 'right' : 'left') : side,
+    controller: index ? new AbortController() : primary,
+  }))
+  let companionTimer
   const stop = () => {
-    if (local.signal.aborted) return
-    local.abort()
     if (active.get(layer) !== stop) return
+    clearTimeout(companionTimer)
     active.delete(layer)
-    projectionFrame?.close()
+    for (const guest of cast) guest.controller.abort()
+    layer.style.removeProperty('clip-path')
+    layer.lastElementChild.replaceChildren()
     delete layer.dataset.scene
     delete layer.dataset.side
     delete layer.dataset.touched
+    delete layer.dataset.companion
+    delete layer.dataset.wind
     delete canvas.dataset.model
   }
   active.set(layer, stop)
   signal.addEventListener('abort', stop, { once: true })
   async function resources(progress) {
     const warm = await prepared
-    local.signal.throwIfAborted()
+    primary.signal.throwIfAborted()
     if (warm) {
-      local.signal.addEventListener('abort', warm.cancel, { once: true })
+      primary.signal.addEventListener('abort', warm.cancel, { once: true })
       warm.progress = progress
       if (warm.portion != null) progress(warm.portion)
       const cast = await warm.ready
-      local.signal.throwIfAborted()
+      primary.signal.throwIfAborted()
       // The WebGL context can disappear after compilation, before the
       // entrance. Re-evaluate the live canvas and pick its fallback.
       if (cast && !cast[1]?.interrupted?.aborted) return cast
       warm.cancel()
     }
-    return loadCast(layer, view, scene, local.signal, side, progress)
+    return loadCast(layer, view, scene, primary.signal, side, progress)
   }
   try {
     // Ask for the first 3D context at a cut, never in the middle of
@@ -698,22 +728,95 @@ export async function runScene(
           actors = module
         })
         .catch(() => {})
-    const [{ variant, frames }, player] = await loadAct(local.signal, resources, keepAlive, onProgress)
-    local.signal.throwIfAborted()
-    onReady?.()
-    // Pick an entrance once. A docked chat can occupy the right-hand mark,
-    // but toggling it mid-walk must never flip a visitor or move the tree.
+
+    const ready = await Promise.all(
+      cast.map(async (guest, index) => {
+        const current = guest.controller.signal
+        const prepare = index
+          ? (progress) => loadCast(layer, view, guest.scene, current, guest.side, progress)
+          : resources
+        try {
+          const [{ variant, frames }, player] = await loadAct(
+            current,
+            prepare,
+            keepAlive,
+            index ? undefined : onProgress,
+          )
+          guest.ready = true
+          // A slow optional model must not hold back a ready visitor. Only
+          // the explicit duet waits for both members however long it takes.
+          if (!index && !duo && cast.length > 1) {
+            companionTimer = setTimeout(() => {
+              for (const extra of cast) if (!extra.ready) extra.controller.abort()
+            }, 1200)
+          }
+          return { ...guest, scene: variant, frames, player }
+        } catch (error) {
+          if (!index || duo) throw error
+          guest.controller.abort()
+        }
+      }),
+    )
+    clearTimeout(companionTimer)
+    primary.signal.throwIfAborted()
+    const actorsReady = ready.filter(Boolean)
+    const pair = corridors(actorsReady.map((guest) => guest.scene))
     const dock = layer.parentElement.querySelector(':scope > .chat-dock')
-    if (dock)
-      side = dockEntrance(scene.id, side, measure(layer.parentElement, view, side), dock.offsetLeft)
-    if (player?.pose) canvas.dataset.model = scene.actor
-    projectionFrame = projection(layer, view, variant, side, player, frames, play, local.signal)
-    layer.dataset.side = side
+    if (dock) {
+      const layout = measure(layer.parentElement, view, side)
+      for (const guest of actorsReady)
+        if (guest.scene.actor !== 'wind')
+          guest.side = dockEntrance(guest.scene.id, guest.side, layout, dock.offsetLeft)
+    }
+    layer.dataset.side = ready[0].side
     layer.dataset.scene = scene.id
+    if (actorsReady.length > 1)
+      layer.dataset.companion = actorsReady
+        .slice(1)
+        .map((guest) => guest.scene.id)
+        .join(' ')
+    onReady?.()
+    await Promise.all(
+      actorsReady.map((guest) =>
+        playAct(layer, view, guest, pair, requestedAt, { keepAlive, onPause, onResume }),
+      ),
+    )
+  } finally {
+    signal.removeEventListener('abort', stop)
+    stop()
+  }
+}
+
+// Each projection owns its cancellation signal and footprints. Never cut
+// off a slow departure just because a shorter companion already left.
+async function playAct(
+  layer,
+  view,
+  { scene, side, controller: local, player, frames },
+  pair,
+  requestedAt,
+  { keepAlive, onPause, onResume },
+) {
+  const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
+  const canvas = layer.firstElementChild
+  const projectionFrame = projection(layer, view, scene, side, player, frames, play, local.signal, pair)
+  keepAlive?.(projectionFrame.duration)
+  if (player?.pose) canvas.dataset.model = scene.actor
+  if (scene.actor === 'wind') layer.dataset.wind = side
+  local.signal.addEventListener(
+    'abort',
+    () => {
+      projectionFrame.close()
+      if (scene.kind === '3d') delete canvas.dataset.model
+      if (scene.actor === 'wind') delete layer.dataset.wind
+    },
+    { once: true },
+  )
+  try {
     await new Promise((resolve, reject) => {
       // Sample by elapsed time, not the last painted timestamp. A 75 Hz
       // display should not turn a 30 Hz walk into 25 uneven steps.
-      const rate = scene.kind === '2d' ? 60 : 30
+      const rate = scene.actor === 'wind' ? 15 : scene.kind === '2d' ? 60 : 30
       let start,
         previous = -1,
         raf
@@ -725,7 +828,7 @@ export async function runScene(
             ? Math.min(now, Math.max(requestedAt, now - scene.duration * pawEntrance))
             : now
         const elapsed = now - start
-        if (elapsed >= scene.duration) return resolve()
+        if (elapsed >= projectionFrame.duration) return resolve()
         if (projectionFrame.interrupted) {
           // Pause at this instant while the sheets decode. Keep the
           // entrance, cue and footprints. Retry WebGL on the next act.
@@ -748,7 +851,7 @@ export async function runScene(
         if (frame !== previous) {
           previous = frame
           try {
-            projectionFrame.render(elapsed)
+            projectionFrame.render(elapsed, now)
           } catch (error) {
             reject(error)
             return
@@ -767,7 +870,6 @@ export async function runScene(
       raf = requestAnimationFrame(draw)
     })
   } finally {
-    signal.removeEventListener('abort', stop)
-    stop()
+    local.abort()
   }
 }

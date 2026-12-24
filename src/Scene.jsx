@@ -21,6 +21,9 @@ import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
+import { dragTarget, holdDrag } from './tree/dragOrnament'
+import { useTinselDrag } from './tree/Tinsel'
+import './tree/dragOrnament.css'
 
 function styleFor(p, diameter) {
   return {
@@ -48,12 +51,28 @@ function Scene({ ctx }) {
     snow,
     lang,
   } = ctx
-  const { height, seed, species, color, secondary } = tree
+  const { height, seed, species, color, secondary, crown, tips, tinsel } = tree
   const key = guest?.id || (shared ? 'world' : 'my')
   const sharedHeight = useSharedGrowth(key, height, tree.items)
   const model = useMemo(
-    () => ({ ...growth({ height: sharedHeight, seed, species, color, secondary }), treeKey: key }),
-    [key, sharedHeight, seed, species, color, secondary],
+    () => ({
+      ...growth({ height: sharedHeight, seed, species, color, secondary, crown, tips, tinsel }),
+      treeKey: key,
+    }),
+    [
+      key,
+      sharedHeight,
+      seed,
+      species,
+      color,
+      secondary,
+      crown,
+      tips,
+      tinsel?.phase,
+      tinsel?.turns,
+      tinsel?.sag,
+      JSON.stringify(tinsel?.pins),
+    ],
   )
   const view = useRef(null)
   const ref = useRef()
@@ -100,17 +119,22 @@ function Scene({ ctx }) {
   )
   const { surface, capture } = useSurface(model)
   const layout = surface?.layout
+  const own = !guest && !shared
+  const [moving, setMoving] = useState(null)
+  const drag = own && !selected && moving?.model === model ? moving : null
+  const gesture = useRef(null)
+  const landed = useRef(null)
   const { positions, diameter, nearest, start, blocked, suggest, alternative } = useMemo(
     () =>
-      selected && !full
+      drag?.placement ??
+      (selected && !full
         ? arrange(tree.items, sharedHeight, selected, model)
-        : (layout ?? arrangeView(tree.items, model)),
-    [tree.items, sharedHeight, selected, full, model, layout],
+        : (layout ?? arrangeView(tree.items, model))),
+    [tree.items, sharedHeight, selected, full, model, layout, drag?.placement],
   )
   const onPage = (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge)
   const requested = visiblePosition(cursor, size, page, detail)
   const preview = selected && !full ? nearest(requested, onPage) : null
-  const own = !guest && !shared
   const community = !guest && shared
   const [lastCopy, rememberCopy] = useState(null)
   const star = useRef(null)
@@ -118,6 +142,16 @@ function Scene({ ctx }) {
   const choosing = own && !selected && !!topperChoice
   const topper = (choosing ? topperChoice : tree.topper) || 'gold'
   const { mounted, locate } = useCanopy(surface, positions, diameter)
+  const { start: pullTinsel, hints: tinselHints } = useTinselDrag({
+    ctx,
+    model,
+    tree,
+    ref,
+    own,
+    selected,
+    choosing,
+    busy,
+  })
   // A threaded tree supplies absolute WebGL poses each frame. Keep the
   // native button's layout box as its local coordinate space, even across
   // consecutive refits. It only needs a compositor transform to follow.
@@ -137,7 +171,7 @@ function Scene({ ctx }) {
   // A refit changes branch positions, not the identity or native layout of
   // the buttons. Keep their React nodes until the next gift. Hover and focus
   // follow the last frame actually drawn, even in the middle of a move.
-  const hanging = !selected && layout?.hanging
+  const hanging = !selected && !drag && layout?.hanging
   const handles = useMemo(
     () =>
       hanging &&
@@ -155,9 +189,18 @@ function Scene({ ctx }) {
   )
   const targets = handles || fitted
   const buttonSize = handles ? null : diameter
+  const ghostPoint = drag?.hook ?? preview
+  const ghostItem = drag?.item ?? selected
+  const ghostShape = drag ? drag.item.shape || 'classic' : shape
   const ghost = useMemo(
-    () => preview && { id: 'preview', point: locate(preview), shape, entry: lookup(selected) },
-    [preview?.x, preview?.y, preview?.scale, locate, shape, lookup, selected],
+    () =>
+      ghostPoint && {
+        id: 'preview',
+        point: locate(ghostPoint),
+        shape: ghostShape,
+        entry: lookup(ghostItem),
+      },
+    [ghostPoint?.x, ghostPoint?.y, ghostPoint?.scale, locate, ghostShape, lookup, ghostItem],
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
   const decorations = useMemo(
@@ -239,6 +282,11 @@ function Scene({ ctx }) {
       return variants.get(shape)
     }
   }, [dense, glass, backup])
+  const edit = useRef()
+  edit.current = (id) => {
+    const item = tree.items.find((item) => item.id === id)
+    if (item && own && !moving && !busy && !choosing) choose(item)
+  }
   const ornaments = useMemo(() => {
     // Keep the entire community collection at one Tab stop. Copy order stays
     // stable when the tree grows or other players send more ornaments.
@@ -261,7 +309,12 @@ function Scene({ ctx }) {
           'Стрелки влево и вправо выбирают игрушку. Enter покажет автора.',
           'Use Left and Right to select an ornament. Press Enter to see who hung it.',
         )
-      : undefined
+      : own
+        ? t(
+            'Потяните на другую ветку или нажмите F2. Enter откроет рюкзак.',
+            'Drag to another branch or press F2. Enter opens your bag.',
+          )
+        : undefined
     const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
     return targets.map(({ id, shape, point, entry, home }, index) => {
       const attrs = {
@@ -269,7 +322,7 @@ function Scene({ ctx }) {
         style: home?.style ?? styleFor(point, buttonSize),
         'data-shape': shape,
         'data-ornament': id,
-        title: entry.name,
+        title: own ? entry.name + ' · ' + t('Потяните, чтобы перевесить', 'Drag to move') : entry.name,
         onPointerEnter: (event) => {
           if (event.pointerType !== 'mouse') return
           const p = home ? hitPosition(event.currentTarget, point) : point
@@ -283,8 +336,16 @@ function Scene({ ctx }) {
           key={id}
           type="button"
           tabIndex={community && index !== Math.max(current, 0) ? -1 : 0}
-          onKeyDown={community ? (event) => browse(event, index) : undefined}
-          aria-keyshortcuts={community ? 'ArrowLeft ArrowRight Home End' : undefined}
+          onKeyDown={
+            community
+              ? (event) => browse(event, index)
+              : (event) => {
+                  if (event.key !== 'F2' || event.repeat) return
+                  event.preventDefault()
+                  edit.current(id)
+                }
+          }
+          aria-keyshortcuts={community ? 'ArrowLeft ArrowRight Home End' : 'F2'}
           aria-description={hint}
           onFocus={(event) => {
             if (community) rememberCopy(id)
@@ -393,10 +454,112 @@ function Scene({ ctx }) {
     const y = limit((e.clientY - r.top) / r.height, 0.17, 0.87)
     return { x: limit((e.clientX - r.left) / r.width, 0.5 - reach(y), 0.5 + reach(y)), y }
   }
+  // Keep the grab independent of the bag picker. A pending placement is the
+  // only network command in the gesture, and it keeps the original item id.
+  useLayoutEffect(() => {
+    return () => {
+      gesture.current?.()
+      gesture.current = null
+    }
+  }, [model, tree.items, own, selected, choosing, size, side, page])
+  useLayoutEffect(() => {
+    if (!landed.current || moving) return
+    const { id, owner } = landed.current
+    landed.current = null
+    if (!own || owner !== me.id || selected || ref.current.closest('[inert],[data-modal]')) return
+    const target = mounted.find((p) => p.item.id === id)
+    const button = Array.from(ref.current.querySelectorAll('button.hanging')).find(
+      (node) => node.dataset.ornament === id,
+    )
+    if (target && button) {
+      catchOrnament(button, target.point)
+      nudge(button, target.point.x < 0.5 ? -1.3 : 1.3)
+    }
+  }, [moving, mounted, own, me.id, selected])
+  async function drop(held, target) {
+    if (!target.valid || pending.current || ref.current?.closest('[inert],[data-modal]')) {
+      setMoving(null)
+      return
+    }
+    const { item } = held
+    const { x, y } = target.hook
+    pending.current = true
+    wait(true)
+    setMoving({ ...held, ...target })
+    try {
+      // Omitting shape preserves the original, even if another tab changed it.
+      await act({ type: 'place', id: item.id, x, y })
+      if (ref.current) landed.current = { id: item.id, owner: me.id }
+    } catch (error) {
+      if (error.message === 'BRANCH_BUSY') {
+        notify(
+          t('Эта ветка уже занята. Попробуйте соседнюю.', 'That branch is taken. Try a nearby one.'),
+        )
+      } else if (error.message === 'TREE_FULL') {
+        notify(
+          t('На ёлке нет свободных мест. Подкормите её.', 'The tree is full. Feed it to make room.'),
+        )
+      }
+    } finally {
+      pending.current = false
+      wait(false)
+      setMoving(null)
+    }
+  }
+  function grab(e) {
+    // Reset any stale click guard from an interrupted pan. Ownership then
+    // transfers to a drag only when a decoration actually claims the pointer.
+    touch.onPointerDown(e)
+    if (!own || selected || choosing || busy || moving || !e.isPrimary || e.button !== 0) return
+    const root = e.currentTarget
+    const button = e.target.closest('button.hanging')
+    if (!button && e.target !== root) return
+    const box = root.getBoundingClientRect()
+    if (!box.width || !box.height || root.querySelector('.winter-fir[data-waiting]')) return
+    // Mobile hit testing can retarget an exposed loop to a nearby button.
+    // Glass under the pointer wins, then visible foil, then the extra tap area.
+    if (tree.tinsel?.turns && pullTinsel(e, button)) {
+      touch.onPointerCancel(e)
+      return
+    }
+    const toys = root.querySelectorAll('button.hanging')
+    const id = button?.dataset.ornament ?? nearbyOrnament(toys, targets, box, e.clientX, e.clientY, 17)
+    if (id == null) return
+    const index = targets.findIndex((target) => target.id === id)
+    const item = tree.items.find((item) => item.id === id)
+    if (!item || index < 0 || !toys[index]) return
+    touch.onPointerCancel(e)
+    const origin = hitPosition(toys[index], targets[index].point)
+    let held
+    gesture.current = holdDrag(e, {
+      onPick(down) {
+        const placement = arrange(tree.items, height, item, model)
+        if (!placement.start) return false
+        held = { model, item, placement, origin, down, size, page, detail }
+        tapOrnament(toys[index], origin)
+      },
+      onMove(event) {
+        const target = dragTarget(held, event, root.getBoundingClientRect())
+        setMoving((prev) =>
+          prev?.hook === target.hook && prev.valid === target.valid && prev.outside === target.outside
+            ? prev
+            : { ...held, ...target },
+        )
+      },
+      onRelease(event) {
+        gesture.current = null
+        drop(held, dragTarget(held, event, root.getBoundingClientRect()))
+      },
+      onCancel() {
+        gesture.current = null
+        setMoving(null)
+      },
+    })
+  }
   // Expand small targets into empty space, never over a neighbouring toy.
   function pickNearby(e) {
     const root = e.currentTarget
-    if (selected || !e.detail || e.target !== root || root.hasAttribute('data-panning')) return
+    if (selected || moving || !e.detail || e.target !== root || root.hasAttribute('data-panning')) return
     if (root.querySelector('.winter-fir[data-waiting]')) return
     const box = root.getBoundingClientRect()
     if (!box.width || !box.height) return
@@ -487,8 +650,16 @@ function Scene({ ctx }) {
         data-detail={detail || undefined}
         data-page={detail ? page : undefined}
         data-placing={!!selected || undefined}
+        data-dragging={drag && (drag.valid ? 'ready' : drag.outside ? 'cancel' : 'held')}
       >
-        <div className="plant" {...touch} ref={ref} onClick={pickNearby} style={style}>
+        <div
+          className="plant"
+          {...touch}
+          onPointerDown={grab}
+          ref={ref}
+          onClick={pickNearby}
+          style={style}
+        >
           <div className="ground" />
           <Tree
             tree={tree}
@@ -512,7 +683,7 @@ function Scene({ ctx }) {
               toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
             />
             <Presents
-              seed={seed}
+              model={model}
               t={t}
               locked={!!selected || choosing}
               reveal={reveal}
@@ -520,6 +691,19 @@ function Scene({ ctx }) {
             />
             {ornaments}
           </React.Fragment>
+          {tinselHints}
+          {drag && (
+            <div
+              className="hanging preview"
+              aria-hidden="true"
+              data-ornament="preview"
+              data-shape={ghostShape}
+              data-offered={drag.valid || undefined}
+              style={styleFor(ghost.point, diameter)}
+            >
+              <Bauble entry={ghost.entry} shape={ghostShape} />
+            </div>
+          )}
           {preview && (
             <>
               <button

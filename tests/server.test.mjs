@@ -155,6 +155,55 @@ function databaseFile(t) {
   return path
 }
 
+test('legacy graft, active offer and personal tinsel survive the upgrade without changing the saved seed', (t) => {
+  const path = databaseFile(t)
+  let s = createStore(path)
+  const { id } = s.login().result
+  const donor = s.login().result.id
+  s.act(donor, { type: 'buy', key: 'syringe' })
+  s.act(donor, { type: 'offer', target: id, price: 8 })
+  const [offer] = s.me(id).offers
+  const { seed, items } = s.me(id)
+  s.close()
+  const db = new DatabaseSync(path)
+  // Reproduce a pre-upgrade player and an offer that stored no crown or tips.
+  db.prepare(
+    "UPDATE players SET data=json_set(json_remove(data,'$.crown','$.grafts'),'$.color','green','$.secondary','blue') WHERE id=?",
+  ).run(id)
+  db.prepare(
+    "UPDATE offers SET data=json_set(json_remove(data,'$.crown','$.tips'),'$.color','orange') WHERE id=?",
+  ).run(offer.id)
+  db.close()
+  s = createStore(path)
+  assert.equal(s.me(id).grafts, 1)
+  assert.equal(s.tree(id).grafts, 1)
+  assert.equal(s.tree(id).crown, undefined)
+  s.act(id, { type: 'accept', id: offer.id })
+  const trim = { turns: 3, phase: 137, sag: 40, pins: [{ slot: 170, x: 42, y: 70 }] }
+  s.act(id, { type: 'tinsel', ...trim })
+  s.close()
+  s = createStore(path, [], undefined, undefined, () => 0)
+  assert.equal(s.me(id).coins, 142)
+  assert.equal(s.me(id).grafts, 2)
+  assert.equal(s.me(id).secondary, 'orange')
+  assert.equal(s.tree(id).seed, seed)
+  assert.equal(s.tree(id).crown, undefined)
+  assert.equal(s.tree(id).tips, undefined)
+  assert.deepEqual(s.tree(id).tinsel, trim)
+  assert.deepEqual(s.me(id).items, items)
+  // Force both mutations on each feed. The transplanted species and tint remain.
+  for (let i = 0; i < 3; i++) {
+    const color = s.me(id).color
+    s.act(id, { type: 'feed' })
+    assert.notEqual(s.me(id).color, color)
+    assert.notEqual(s.me(id).color, 'orange')
+    assert.equal(s.me(id).secondary, 'orange')
+    assert.equal(s.me(id).species, offer.species)
+    assert.equal(s.me(id).grafts, 2)
+  }
+  s.close()
+})
+
 test('guest persistence and Twitch identity survive restart without saved OAuth credentials', (t) => {
   const path = databaseFile(t)
   let s = createStore(path)

@@ -1,4 +1,7 @@
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game .view .plant {
+    transform-origin: 50% 96%;
+  }
   :root:not([data-motion='off']) .game .fir-portrait > div {
     transform-origin: 50% 92%;
   }

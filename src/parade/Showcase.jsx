@@ -22,6 +22,7 @@ export default function Showcase({ ctx }) {
     keeper: t('Хранитель', 'Keeper'),
     georgy: t('Георгий', 'Georgy'),
     airmail: t('Авиапочта', 'Air mail'),
+    wind: t('Ветер', 'Wind'),
   }
   const modes = {
     off: t('Выкл.', 'Off'),
@@ -56,6 +57,16 @@ export default function Showcase({ ctx }) {
           >
             <Shuffle size={18} aria-hidden />
             {actor ? t('Случайная из всех', 'Random from all') : t('Случайная', 'Random')}
+          </button>
+          <button
+            type="button"
+            className="btn soft"
+            data-scene="duet"
+            disabled={reduced}
+            title={t('Самолёт и гость на поляне', 'A plane and a visitor in the clearing')}
+            onClick={() => playScene('duet')}
+          >
+            {t('Дуэт', 'Duet')}
           </button>
           <button
             type="button"

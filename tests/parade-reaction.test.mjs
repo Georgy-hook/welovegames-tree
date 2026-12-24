@@ -41,7 +41,8 @@ test('Each act emits one mirrored impulse on its own action clock, including the
     [cat, playCat],
     [visitors, playVisitors],
   ]
-  for (const scene of scenes) {
+  // Wind drives both channels directly via the shared windAt() clock.
+  for (const scene of scenes.filter((s) => s.actor !== 'wind')) {
     const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
     const playSide = (side) => {
       const controller = new AbortController()

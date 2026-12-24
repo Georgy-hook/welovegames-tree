@@ -2,6 +2,16 @@ import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
 import { createArcadeRanks } from './arcade-ranks.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
 import { shapes } from '../shared/baubles.mjs'
+import {
+  CROWN_IDS,
+  GRAFT_LIMIT,
+  TRAITS,
+  donorTraits,
+  graftCount,
+  graftPreview,
+  graftStatus,
+  hybrid,
+} from '../shared/genes.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeSpace } from '../shared/ornaments.mjs'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
@@ -16,7 +26,7 @@ import { dirname } from 'node:path'
 const colors = ['green', 'blue', 'orange', 'violet']
 const species = ['fir', 'spruce', 'pine']
 const pick = (arr) => arr[randomInt(arr.length)]
-const different = (arr, prev) => pick(arr.filter((v) => v !== prev))
+const different = (arr, prev, reserved) => pick(arr.filter((v) => v !== prev && v !== reserved))
 const hash = (token) => digest('sha256', token, 'hex')
 const uuid = randomUUID
 const topperPrices = new Map(toppers.map(({ key, price }) => [key, price]))
@@ -102,8 +112,48 @@ function drawKind(n) {
   return 'miss'
 }
 
+// Canonical route order gives equivalent edits the same receipt and tree revision.
+function readTinsel({ turns, phase, sag, pins }) {
+  check(Number.isInteger(turns) && turns >= 0 && turns <= 5)
+  check(Number.isInteger(phase) && phase >= 0 && phase <= 359)
+  check(Number.isInteger(sag) && sag >= 0 && sag <= 100)
+  const trim = { turns, phase, sag }
+  if (pins === undefined) return trim
+  check(Array.isArray(pins) && pins.length <= 15)
+  const hooks = []
+  const slots = new Set()
+  for (const pin of pins) {
+    check(pin && typeof pin === 'object' && !Array.isArray(pin) && Object.keys(pin).length === 3)
+    const { slot, x, y } = pin
+    // Turning the garland off may submit its last positions. Forget them.
+    check(Number.isInteger(slot) && slot >= 1 && slot < (turns || 5) * 72 && !slots.has(slot))
+    check(Number.isInteger(x) && x >= 5 && x <= 95)
+    check(Number.isInteger(y) && y >= 15 && y <= 88)
+    slots.add(slot)
+    hooks.push({ slot, x, y })
+  }
+  if (turns && hooks.length) trim.pins = hooks.sort((a, b) => a.slot - b.slot)
+  return trim
+}
+
+function copyTinsel(trim) {
+  return { ...trim, ...(trim.pins && { pins: trim.pins.map((pin) => ({ ...pin })) }) }
+}
+
+function sameTinsel(a, b) {
+  if (!a || !b || a.turns !== b.turns || a.phase !== b.phase || a.sag !== b.sag) return false
+  if (a.pins?.length !== b.pins?.length) return false
+  return (
+    !a.pins ||
+    a.pins.every(({ slot, x, y }, i) => {
+      const pin = b.pins[i]
+      return slot === pin.slot && x === pin.x && y === pin.y
+    })
+  )
+}
+
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
-function fingerprint(action) {
+function fingerprint(action, tinsel) {
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
@@ -111,12 +161,18 @@ function fingerprint(action) {
     id,
     key,
     name,
+    phase: type === 'tinsel' ? action.phase : undefined,
+    pins: tinsel?.pins,
+    preview: type === 'offer' || type === 'accept' ? action.preview : undefined,
     price: type === 'offer' ? action.price : undefined,
     purchase,
+    sag: type === 'tinsel' ? action.sag : undefined,
     shape: type === 'place' ? action.shape : undefined,
     style,
     target,
     text,
+    trait: type === 'accept' ? action.trait : undefined,
+    turns: type === 'tinsel' ? action.turns : undefined,
     type,
     x,
     y,
@@ -201,6 +257,10 @@ function publicData(p, online) {
     secondary,
     species,
     seed,
+    grafts: graftCount(p),
+    ...(p.crown && { crown: p.crown }),
+    ...(p.tips && { tips: p.tips }),
+    ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
     online,
   }
 }
@@ -280,7 +340,13 @@ export function createStore(
     return i
   }
   const read = (row) => row && JSON.parse(row.data)
-  const load = (id) => read(sql('SELECT data FROM players WHERE id=?').get(id))
+  function readPlayer(row) {
+    const p = read(row)
+    // Migrate on the next write, before a feed can erase the second colour.
+    if (p) p.grafts = graftCount(p)
+    return p
+  }
+  const load = (id) => readPlayer(sql('SELECT data FROM players WHERE id=?').get(id))
   const players = new Map()
   const seeds = new Map()
   const giftDeadlines = new Map()
@@ -308,7 +374,14 @@ export function createStore(
   }
   function player(id) {
     const p = players.get(id)
-    return p && { ...p, style: { ...p.style }, online: online(id) }
+    return (
+      p && {
+        ...p,
+        style: { ...p.style },
+        ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
+        online: online(id),
+      }
+    )
   }
   // Only cache public, flat ornaments. Invalidate local writes after commit and
   // detect independent SQLite writes before reading either cache.
@@ -405,6 +478,7 @@ export function createStore(
       const prev = players.get(p.id)
       const next = publicData(p, false)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
+      if (sameTinsel(next.tinsel, prev?.tinsel)) next.tinsel = prev.tinsel
       if (!prev || events.decor.has(p.id) || Object.keys(next).some((key) => next[key] !== prev[key])) {
         p.treeRevision = next.treeRevision = (prev?.treeRevision ?? 0) + 1
         publicChanges.set(p.id, next)
@@ -462,7 +536,8 @@ export function createStore(
   function login(oldToken, twitch) {
     return transact((save, events) => {
       const guestId = session(oldToken)
-      let p = twitch && read(sql('SELECT data FROM players WHERE twitchId=?').get(String(twitch.id)))
+      let p =
+        twitch && readPlayer(sql('SELECT data FROM players WHERE twitchId=?').get(String(twitch.id)))
       if (!p && guestId && !players.get(guestId)?.twitch) p = load(guestId)
       if (!p) {
         const id = uuid()
@@ -487,6 +562,8 @@ export function createStore(
           color: randomInt(10) < 7 ? 'green' : pick(colors.slice(1)),
           secondary: null,
           species: pick(species),
+          grafts: 0,
+          crown: pick(CROWN_IDS),
           seed: randomInt(1, 2147483647),
           coins: 150,
           food: 3,
@@ -594,6 +671,7 @@ export function createStore(
     if (due) onDeadline?.(due)
     return transact((save, events) => {
       const time = now()
+      const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
       if (a.requestId !== undefined) {
         check(typeof a.requestId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(a.requestId))
         const cached = sql('SELECT result FROM requests WHERE player=? AND id=? AND expires>?').get(
@@ -605,7 +683,7 @@ export function createStore(
           const record = JSON.parse(cached.result)
           // Receipts written by the previous version have no fingerprint.
           if (!record?.fingerprint) return record
-          check(record.fingerprint === fingerprint(a))
+          check(record.fingerprint === fingerprint(a, tinsel))
           return record.result
         }
       }
@@ -706,13 +784,17 @@ export function createStore(
           events.message = message
           break
         }
+        case 'tinsel':
+          p.tinsel = tinsel
+          break
         case 'feed':
           check(p.food > 0, 'FOOD')
           p.food--
           p.height += 10
-          if (percent() < 12) p.color = different(colors, p.color)
-          if (p.color === p.secondary) p.secondary = null
-          if (percent() < 4) p.species = different(species, p.species)
+          // A paid graft is permanent until the owner accepts a replacement.
+          // Keep the original two rolls, including on an already grafted tree.
+          if (percent() < 12) p.color = different(colors, p.color, p.secondary)
+          if (percent() < 4 && !p.grafts) p.species = different(species, p.species)
           contribute()
           break
         case 'hourly':
@@ -841,6 +923,9 @@ export function createStore(
         case 'offer': {
           const t = target()
           check(Number.isInteger(a.price) && a.price >= 0 && a.price <= 9999)
+          const blocked = graftStatus(t, p)
+          check(!blocked, blocked)
+          check(a.preview === undefined || a.preview === graftPreview(t, p), 'GRAFT_CHANGED')
           check(p.syringes > 0, 'SYRINGE')
           check(!sql('SELECT id FROM offers WHERE seller=? AND buyer=?').get(id, t.id), 'OFFER')
           const count = sql('SELECT count(*) AS n FROM offers WHERE seller=? OR buyer=?')
@@ -851,8 +936,7 @@ export function createStore(
             from: id,
             to: t.id,
             price: a.price,
-            color: p.color,
-            species: p.species,
+            ...donorTraits(p),
             expires: time + HOUR,
           }
           sql('INSERT INTO offers VALUES(?,?,?,?,?)').run(o.id, id, t.id, o.expires, JSON.stringify(o))
@@ -868,10 +952,29 @@ export function createStore(
           const seller = o.from === id ? p : load(o.from)
           if (a.type === 'accept') {
             check(o.to === id && o.expires > time, 'OFFER')
+            check(a.trait === undefined || TRAITS.includes(a.trait))
+            const blocked = graftStatus(p, o, a.trait)
+            check(!blocked, blocked)
+            check(a.preview === undefined || a.preview === graftPreview(p, o, a.trait), 'GRAFT_CHANGED')
             pay(o.price)
             seller.coins += o.price
-            p.secondary = o.color === p.color ? null : o.color
-            p.species = o.species
+            Object.assign(p, hybrid(p, o, a.trait))
+            events.soldTo = seller.id
+            // The final graft retires other offers to this tree immediately.
+            // Each sender gets their reserved syringe back in the same commit.
+            if (p.grafts === GRAFT_LIMIT) {
+              const refunds = sql('DELETE FROM offers WHERE buyer=? AND id<>? RETURNING seller').all(
+                id,
+                o.id,
+              )
+              events.refunds = []
+              for (const { seller: other } of refunds) {
+                const refunded = load(other)
+                refunded.syringes++
+                save(refunded)
+                events.refunds.push(other)
+              }
+            }
           } else seller.syringes++
           sql('DELETE FROM offers WHERE id=?').run(o.id)
           if (seller !== p) save(seller)
@@ -887,7 +990,7 @@ export function createStore(
           id,
           a.requestId,
           time + 60000,
-          JSON.stringify({ fingerprint: fingerprint(a), result }),
+          JSON.stringify({ fingerprint: fingerprint(a, tinsel), result }),
         )
       return result
     })
@@ -930,8 +1033,7 @@ export function createStore(
     settle,
     players() {
       const roster = []
-      for (const p of players.values())
-        roster.push({ ...p, style: { ...p.style }, online: online(p.id) })
+      for (const id of players.keys()) roster.push(player(id))
       return roster
     },
     avatar: (id) => sql('SELECT image FROM avatars WHERE id=?').get(id)?.image,

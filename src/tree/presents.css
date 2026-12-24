@@ -48,21 +48,31 @@
 /* A missing box must hide only its own snow, shadow and hit area.
    The same rule covers the two fallback layers on a working 3D tree. */
 .winter-fir .still-present > img:not([data-snow-ready]),
-.winter-fir[data-presents='still']:has(> [data-support='Cube'] > img:not([data-snow-ready]))
-  ~ [data-support='Cube'],
-.winter-fir[data-presents='still']:has(> [data-support='Cube'] > img:not([data-snow-ready]))
+.winter-fir[data-presents='still']:has(> [data-support='0'] > img:not([data-snow-ready]))
+  ~ [data-support='0'],
+.winter-fir[data-presents='still']:has(> [data-support='0'] > img:not([data-snow-ready]))
   ~ :is(.present-powder, .present-shadows)
-  > [data-support='Cube'],
-.winter-fir[data-presents='still']:has(> [data-support='Wide'] > img:not([data-snow-ready]))
-  ~ [data-support='Wide'],
-.winter-fir[data-presents='still']:has(> [data-support='Wide'] > img:not([data-snow-ready]))
+  > [data-support='0'],
+.winter-fir[data-presents='still']:has(> [data-support='1'] > img:not([data-snow-ready]))
+  ~ [data-support='1'],
+.winter-fir[data-presents='still']:has(> [data-support='1'] > img:not([data-snow-ready]))
   ~ :is(.present-powder, .present-shadows)
-  > [data-support='Wide'],
-.winter-fir[data-presents='still']:has(> [data-support='Round'] > img:not([data-snow-ready]))
-  ~ [data-support='Round'],
-.winter-fir[data-presents='still']:has(> [data-support='Round'] > img:not([data-snow-ready]))
+  > [data-support='1'],
+.winter-fir[data-presents='still']:has(> [data-support='2'] > img:not([data-snow-ready]))
+  ~ [data-support='2'],
+.winter-fir[data-presents='still']:has(> [data-support='2'] > img:not([data-snow-ready]))
   ~ :is(.present-powder, .present-shadows)
-  > [data-support='Round'] {
+  > [data-support='2'],
+.winter-fir[data-presents='still']:has(> [data-support='3'] > img:not([data-snow-ready]))
+  ~ [data-support='3'],
+.winter-fir[data-presents='still']:has(> [data-support='3'] > img:not([data-snow-ready]))
+  ~ :is(.present-powder, .present-shadows)
+  > [data-support='3'],
+.winter-fir[data-presents='still']:has(> [data-support='4'] > img:not([data-snow-ready]))
+  ~ [data-support='4'],
+.winter-fir[data-presents='still']:has(> [data-support='4'] > img:not([data-snow-ready]))
+  ~ :is(.present-powder, .present-shadows)
+  > [data-support='4'] {
   visibility: hidden;
 }
 .winter-fir[data-presents='still'] .winter-trunk {
@@ -115,17 +125,17 @@
     height: max(100%, 28px);
     translate: -50% -50%;
   }
-  .present-target[data-present='0']::before {
+  .present-target[data-edge='left']::before {
     left: auto;
     right: 0;
     translate: 0 -50%;
   }
   /* The front parcel is almost as wide as the gap between side centres.
      Its extended target must still leave both neighbours tappable. */
-  .present-target[data-present='1']::before {
+  .present-target:not([data-edge])::before {
     width: clamp(100%, 26px, 125%);
   }
-  .present-target[data-present='2']::before {
+  .present-target[data-edge='right']::before {
     left: 0;
     translate: 0 -50%;
   }

@@ -575,7 +575,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     moved.clear()
     let refit = false,
       castersChanged = false
-    const pulsing = !!(wave?.w && wave.z)
+    const pulsing = !!(wave?.w && wave.w !== 3 && wave.z)
     // Keep the exact same slots while only the star, gifts or a tier of
     // needles is moving. Include the settling frame after a local pulse.
     const all = changed || settling || pulsing || wasPulsing

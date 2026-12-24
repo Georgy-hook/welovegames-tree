@@ -2,9 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { Box3, Texture, Vector3 } from 'three'
+import { Box3, Scene, Texture, TextureLoader, Vector2, Vector3, Vector4 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { packages, pitch, presentLayout, snowLine } from '../src/tree/presentLayout.js'
+import {
+  packages,
+  pitch,
+  presentCount,
+  presentLayout,
+  presentSpread,
+  snowLine,
+} from '../src/tree/presentLayout.js'
+import { createPresentStage } from '../src/tree/presentStage.js'
 import { posePresent, presentLight, wrapPresent } from '../src/tree/presentModels.js'
 import { createRock } from '../src/tree/presentMotion.js'
 
@@ -57,6 +65,104 @@ test('Wrapping is stable per tree, varied across trees and registered to the pit
     }
   }
   assert.equal(combos.size, shapes.length * patterns.length * palettes.length)
+})
+
+test('New parcels retain the original wrapping, use different colours and fit the lower whorls', () => {
+  const limits = [110, 150, 220, 350, 540, 880]
+  const model = (length) => ({
+    height: 900,
+    branches: [-1, 1].map((side) => ({
+      i: 0,
+      yaw: (side * Math.PI) / 2,
+      pitch: Math.PI / 2,
+      length,
+      needles: 7,
+    })),
+  })
+  for (const [i, h] of limits.entries()) {
+    assert.equal(presentCount(h), i)
+    assert.equal(presentCount(h - 1), Math.max(0, i - 1))
+  }
+  assert.equal(presentCount(20000), 5)
+  for (let seed = 0; seed < 100; seed++) {
+    const wide = presentLayout(seed, 5, presentSpread(model(37)))
+    const narrow = presentLayout(seed, 5, presentSpread(model(17)))
+    for (let count = 0; count <= 5; count++) {
+      assert.deepEqual(presentLayout(seed, count), wide.slice(0, count))
+    }
+    assert.deepEqual(wide.slice(0, 3), narrow.slice(0, 3))
+    assert.equal(new Set(wide.map((p) => p.palette)).size, 5)
+    assert.equal(new Set(wide.map((p) => p.pattern)).size, 4)
+    for (const i of [3, 4]) {
+      assert.ok(narrow[i].width < wide[i].width)
+      assert.ok(Math.abs(narrow[i].x) < Math.abs(wide[i].x))
+      assert.equal(narrow[i].palette, wide[i].palette)
+      assert.notEqual(wide[i].shape, wide[i === 3 ? 0 : 2].shape)
+      near(wide[i].bottom, snowLine - Math.sin(pitch) * wide[i].z)
+    }
+  }
+})
+
+test('Only visible gifts load, grow and bend the needles. Switching to a bare sapling clears all supports', async (t) => {
+  const stage = new Scene()
+  const loader = t.mock.method(GLTFLoader.prototype, 'loadAsync', async () => ({ scene }))
+  const print = t.mock.method(TextureLoader.prototype, 'loadAsync', async () => new Texture())
+  const uniforms = {
+    parcels: { value: Array.from({ length: 5 }, () => new Vector4()) },
+    parcelRoll: { value: new Vector3() },
+    parcelSides: { value: new Vector2() },
+  }
+  const ready = []
+  const controller = createPresentStage(
+    stage,
+    null,
+    () => {},
+    (status) => ready.push(status),
+    { animate: () => true },
+  )
+  t.after(() => controller.dispose())
+  const update = (model, now = 0) => controller.update(now, model, false, uniforms)
+  const tree = (height, treeKey = 'own') => ({ seed: 77, height, treeKey, branches: [] })
+  update(tree(110))
+  assert.ok(uniforms.parcels.value.every((p) => p.w === 0))
+  assert.equal(loader.mock.callCount(), 0)
+  assert.equal(print.mock.callCount(), 0)
+  const young = tree(150)
+  update(young)
+  assert.equal(loader.mock.callCount(), 1)
+  assert.equal(print.mock.callCount(), 4)
+  // The pending response belongs to the stage, not to the previous player.
+  update(tree(110, 'guest'))
+  await new Promise((resolve) => setImmediate(resolve))
+  update(tree(110, 'guest'))
+  assert.equal(controller.group.children.length, 0)
+  update(young)
+  const gift = controller.group.children[0]
+  assert.equal(controller.group.children.length, 1)
+  assert.deepEqual(
+    uniforms.parcels.value.map((p) => p.w > 0),
+    [true, false, false, false, false],
+  )
+  const grown = tree(880)
+  assert.equal(update(grown), true)
+  update(grown, 80)
+  assert.equal(controller.group.children.length, 5)
+  assert.equal(controller.group.children[0], gift)
+  assert.ok(uniforms.parcelSides.value.length() > 0)
+  assert.equal(update(grown, 1200), false)
+  update(tree(220))
+  assert.equal(controller.group.children.length, 2)
+  assert.deepEqual(
+    uniforms.parcels.value.map((p) => p.w > 0),
+    [true, true, false, false, false],
+  )
+  update(tree(110))
+  assert.ok(uniforms.parcels.value.every((p) => p.w === 0))
+  assert.equal(uniforms.parcelSides.value.length(), 0)
+  assert.equal(uniforms.parcelRoll.value.length(), 0)
+  assert.equal(controller.group.children.length, 0)
+  assert.equal(loader.mock.callCount(), 1)
+  assert.deepEqual(ready, [true, undefined, true])
 })
 
 test('Day/night switches preserve the original tint and leave the shared template untouched', () => {
@@ -115,6 +221,21 @@ test('Parcels clear their neighbours at rest and when tipped towards each other'
         })
         assert.ok(gap, 'No separation for seed ' + seed + ', side ' + i + ', push ' + side)
       }
+    }
+  }
+})
+
+test('Outer parcels clear their rear neighbours even at the narrowest spacing', () => {
+  for (const seed of [0, 1, 17, 42, 99, 271]) {
+    const row = presentLayout(seed, 5, 0.76)
+    for (const side of [-1, 1]) {
+      const centre = vertices(row[1 + side], side)
+      const outer = vertices(row[side === -1 ? 3 : 4], -side)
+      const gap = [0, 0.25, 0.5, 0.75, 1].some((k) => {
+        const axis = (p) => p.z + side * k * p.x
+        return Math.max(...centre.map(axis)) < Math.min(...outer.map(axis))
+      })
+      assert.ok(gap, 'No separation for seed ' + seed + ', side ' + side)
     }
   }
 })

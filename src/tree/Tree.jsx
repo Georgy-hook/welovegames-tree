@@ -5,6 +5,7 @@ import pine from './pine.webp'
 import { growth, sameTree } from './growth'
 import { detailLibrary, motif } from './mounts'
 import { Wrapped } from './Presents'
+import { presentCount } from './presentLayout.js'
 import { snowAmount, snowExposure } from './needles'
 import './tree.css'
 
@@ -36,7 +37,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   return (
     <>
       <i className="winter-trunk" />
-      {gifts && <Wrapped key={model.treeKey} seed={model.seed} />}
+      {gifts && <Wrapped key={model.treeKey} model={model} />}
       {boughs.map(({ yaw, pitch, length, needles, origin, tint, id, exposure }) => {
         const x = Math.sin(yaw) * Math.sin(pitch),
           up = Math.cos(pitch)
@@ -122,7 +123,7 @@ function TreeView({
   threaded,
   retryLocal,
   upcoming,
-  tree: { seed, height, color, secondary, species, items },
+  tree: { seed, height, color, secondary, species, crown, tips, tinsel, items },
   day,
   model: supplied,
   snow = 0.62,
@@ -138,8 +139,8 @@ function TreeView({
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState(null)
   const model = useMemo(
-    () => supplied ?? growth({ seed, height, color, secondary, species }),
-    [supplied, seed, height, color, secondary, species],
+    () => supplied ?? growth({ seed, height, color, secondary, species, crown, tips, tinsel }),
+    [supplied, seed, height, color, secondary, species, crown, tips, tinsel],
   )
   // A persistent upload failure only affects this visit. A new model can
   // try 3D again, even if the previous canvas had to release its context.
@@ -194,8 +195,10 @@ function TreeView({
       for (const url of upcoming ?? new Set(decorations.items.map(({ entry }) => motif(entry)))) {
         if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
       }
-      preload('/tree/presents.glb', options)
-      for (let i = 0; i < 4; i++) preload('/tree/wrap/' + i + '.webp', { ...options, as: 'image' })
+      if (presentCount(currentModel.current.height)) {
+        preload('/tree/presents.glb', options)
+        for (let i = 0; i < 4; i++) preload('/tree/wrap/' + i + '.webp', { ...options, as: 'image' })
+      }
     }
     const fallbackTimer = setTimeout(() => setDelayed(true), 180)
     const lost = (reason) => {
@@ -292,11 +295,11 @@ function TreeView({
       aria-hidden="true"
     >
       {view && presents === false && (
-        <Wrapped key={'back:' + model.treeKey} layer="back" seed={model.seed} />
+        <Wrapped key={'back:' + model.treeKey} layer="back" model={model} />
       )}
       <canvas key={fallbackOnly ? 'still' : 'gpu'} ref={canvas} hidden={view === null} />
       {view && presents === false && (
-        <Wrapped key={'front:' + model.treeKey} layer="front" seed={model.seed} />
+        <Wrapped key={'front:' + model.treeKey} layer="front" model={model} />
       )}
       {(view === null || (!ready && delayed)) && (
         <Silhouette
@@ -312,7 +315,7 @@ function TreeView({
   )
 }
 
-const appearance = ['seed', 'height', 'color', 'secondary', 'species']
+const appearance = ['seed', 'height', 'color', 'secondary', 'species', 'crown', 'tips', 'tinsel']
 export default React.memo(
   Tree,
   (previous, next) =>

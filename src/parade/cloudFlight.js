@@ -70,5 +70,6 @@ export function cloudFlight(
   const drift = 0.065 * Math.sin(seconds * 1.02 - 1.9)
   const x = (mark + width * drift) * (1 - distance) - 0.52 * width * distance
   const y = altitude + width * (0.095 * entry - 0.251 * exit + 0.036 * Math.sin(2.42 * seconds - 0.5))
-  return { x, y, width, altitude, opacity: ease(p / 0.109) * ease((1 - p) / 0.127) }
+  // Both ends are beyond the clip. Stay solid while still in view.
+  return { x, y, width, altitude, opacity: 1 }
 }
