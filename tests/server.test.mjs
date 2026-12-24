@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
 import { DatabaseSync } from 'node:sqlite'
 import { treeLimit } from '../shared/ornaments.mjs'
+import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import { inside } from '../src/tree/perches.js'
 import { arrange } from '../src/tree/layout.js'
 import { growth } from '../src/tree/growth.js'
@@ -154,6 +155,44 @@ function databaseFile(t) {
   })
   return path
 }
+
+test('old tinsel layouts gain a free strand and keep private purchases and saved pins across restarts', (t) => {
+  const path = databaseFile(t)
+  let s = createStore(path)
+  const { id } = s.login().result
+  const shape = { turns: 3, phase: 130, sag: 56, pins: [{ slot: 56, x: 52, y: 37 }] }
+  s.act(id, { type: 'tinsel', ...shape })
+  const balance = s.me(id).coins
+  s.close()
+  const db = new DatabaseSync(path)
+  db.prepare(
+    "UPDATE players SET data=json_remove(data,'$.tinsels','$.tinselKey','$.tinselHidden') WHERE id=?",
+  ).run(id)
+  db.close()
+  s = createStore(path)
+  assert.equal(s.me(id).coins, balance)
+  assert.equal(s.me(id).tinselKey, DEFAULT_TINSEL)
+  assert.deepEqual(s.me(id).tinsels, [DEFAULT_TINSEL])
+  assert.deepEqual(s.tree(id).tinsel, shape)
+  assert.equal(s.tree(id).tinselKey, DEFAULT_TINSEL)
+  const { key, price } = tinsels.find((entry) => entry.price > 0)
+  s.reward(id, price)
+  s.act(id, { type: 'buyTinsel', key, price })
+  s.act(id, { type: 'equipTinsel', key })
+  s.act(id, { type: 'hideTinsel' })
+  s.close()
+  s = createStore(path)
+  assert.equal(s.me(id).coins, balance)
+  assert.equal(s.me(id).tinselKey, key)
+  assert.deepEqual(s.me(id).tinsels, [DEFAULT_TINSEL, key])
+  assert.equal(s.me(id).tinselHidden, true)
+  assert.equal(s.tree(id).tinsel, undefined)
+  assert.equal(s.tree(id).tinselKey, undefined)
+  s.act(id, { type: 'equipTinsel', key })
+  assert.deepEqual(s.tree(id).tinsel, shape)
+  assert.equal(s.tree(id).tinselKey, key)
+  s.close()
+})
 
 test('legacy graft, active offer and personal tinsel survive the upgrade without changing the saved seed', (t) => {
   const path = databaseFile(t)

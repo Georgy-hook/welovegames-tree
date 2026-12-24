@@ -1,0 +1,44 @@
+.tinsel-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  width: 100%;
+  min-width: 0;
+  height: var(--tinsel-height, clamp(54px, 7.5dvh, 68px));
+}
+
+/* The same two colour chips are also the fallback when WebGL is blocked. */
+.tinsel-swatch:not([data-ready])::before {
+  content: '';
+  border-radius: 100px;
+  width: min(58%, 82px);
+  height: 13px;
+  background: linear-gradient(90deg, var(--trim-a) 50%, var(--trim-b) 50%);
+  box-shadow: 0 0 0 1px #ffffff57;
+}
+
+.game .tinsel-swatch:not([data-ready]) > img {
+  visibility: hidden;
+}
+
+.game .tinsel-swatch > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px #00102ca8);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .tinsel-swatch[data-ready] > img {
+    animation: swatch-arrive 0.18s ease-out;
+  }
+}
+@keyframes swatch-arrive {
+  from {
+    opacity: 0.6;
+    transform: translateY(-2px);
+  }
+}

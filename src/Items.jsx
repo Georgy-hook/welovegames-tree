@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
-import { TinselButton } from './tree/Tinsel'
+import { TinselCollection } from './tree/TinselCollection'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
 import { HOURLY_COINS } from '../shared/draw.mjs'
@@ -94,9 +94,17 @@ function ShelfTabs({ t, tab, set, shop, busy }) {
         ...(shop ? [['supplies', 'chest', t('Товары', 'Supplies')]] : []),
         ['toys', 'face', t('Игрушки', 'Ornaments')],
         ['tops', 'bag-star', t('Верхушки', 'Toppers')],
+        ['tinsel', 'ribbon', t('Мишура', 'Tinsel')],
       ].map(([k, pic, label]) => (
-        <button key={k} disabled={busy} aria-pressed={tab === k} onClick={() => set(k)}>
-          <Pic name={pic} />
+        <button
+          key={k}
+          type="button"
+          data-shelf={k}
+          disabled={busy}
+          aria-pressed={tab === k}
+          onClick={() => set(k)}
+        >
+          {k === 'tinsel' ? <img src={art(pic)} alt="" /> : <Pic name={pic} />}
           {label}
         </button>
       ))}
@@ -399,13 +407,15 @@ export function Shop({ ctx, initial }) {
           }}
         />
       )}
-      {full && tab !== 'tops' && (
+      {full && tab !== 'tops' && tab !== 'tinsel' && (
         <button className="textbtn" onClick={() => open('bag')}>
           <Pic name="bag" />
           {t('Рюкзак полон. Освободить место', 'Bag full. Make room')}
         </button>
       )}
-      {tab === 'tops' ? (
+      {tab === 'tinsel' ? (
+        <TinselCollection shop ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />
+      ) : tab === 'tops' ? (
         <Wardrobe ctx={ctx} initial={initial?.topper} />
       ) : tab === 'supplies' ? (
         <>
@@ -530,8 +540,9 @@ export function Inventory({ ctx, initial }) {
   const ownSpace = treeSpace(me)
   const worldSpace = treeSpace(ctx.world)
   const current = shared ? worldSpace : ownSpace
-  const [tab, set] = useState(initial === 'tops' ? 'tops' : 'toys')
-  const [id, select] = useState(initial === 'tops' ? null : initial || null),
+  const section = initial?.tab ?? initial
+  const [tab, set] = useState(section === 'tops' || section === 'tinsel' ? section : 'toys')
+  const [id, select] = useState(tab === 'toys' ? initial || null : null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
   const item = id == null ? null : me.items.find((i) => i.id === id),
@@ -727,14 +738,19 @@ export function Inventory({ ctx, initial }) {
           <img alt={t('Шприцы', 'Syringes')} src={art('syringe')} />
           {me.syringes}
         </span>
-        <button className="textbtn" onClick={() => open('shop')}>
+        <button
+          className="textbtn"
+          data-tinsel-shop={tab === 'tinsel' || undefined}
+          onClick={() => open('shop', tab === 'tinsel' ? 'tinsel' : undefined)}
+        >
           <Pic name="shop" />
           {t('Магазин', 'Shop')}
         </button>
       </div>
-      <ShelfTabs {...{ tab, set, t }} />
-      {!ctx.guest && !ctx.shared && <TinselButton ctx={ctx} />}
-      {tab === 'tops' ? (
+      <ShelfTabs {...{ tab, set, t, busy }} />
+      {tab === 'tinsel' ? (
+        <TinselCollection ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />
+      ) : tab === 'tops' ? (
         <Wardrobe ctx={ctx} />
       ) : (
         <>

@@ -95,8 +95,9 @@ export function packRoster(players) {
     const count =
       rosterFields.length +
       1 +
-      ['twitchName', 'crown', 'tips', 'grafts', 'tinsel'].filter((key) => Object.hasOwn(player, key))
-        .length
+      ['twitchName', 'crown', 'tips', 'grafts', 'tinsel', 'tinselKey'].filter((key) =>
+        Object.hasOwn(player, key),
+      ).length
     if (
       Object.keys(player).length !== count ||
       !player.style ||
@@ -111,14 +112,14 @@ export function packRoster(players) {
     const crown = player.crown == null ? 0 : CROWN_IDS.indexOf(player.crown) + 1
     if ((!crown && player.crown != null) || (crown && player.grafts === undefined)) return players
     if (player.grafts !== undefined) row.push(crown)
-    if (player.grafts || player.tips || player.tinsel) {
+    if (player.grafts || player.tips || player.tinsel || player.tinselKey) {
       // Up to 4,500 pins at a 300-player join. Only the negotiated initial
       // roster packs coordinates. The normal profile and tree APIs stay identical.
       const trim = player.tinsel
       const tinsel = trim?.pins
         ? [trim.turns, trim.phase, trim.sag, ...trim.pins.flatMap(({ slot, x, y }) => [slot, x, y])]
         : trim
-      row.push({ grafts: player.grafts, tips: player.tips, tinsel })
+      row.push({ grafts: player.grafts, tips: player.tips, tinsel, tinselKey: player.tinselKey })
     }
     if (player.twitchName !== undefined) row.push(player.twitchName)
     rows.push(row)
@@ -139,7 +140,8 @@ export function unpackRoster(players) {
       player.grafts = 0
     }
     if (row[i] && typeof row[i] === 'object') {
-      const { grafts, tips, tinsel } = row[i++]
+      const { grafts, tips, tinsel, tinselKey } = row[i++]
+      if (tinselKey) player.tinselKey = tinselKey
       if (grafts !== undefined) player.grafts = grafts
       if (tips) player.tips = tips
       if (Array.isArray(tinsel)) {

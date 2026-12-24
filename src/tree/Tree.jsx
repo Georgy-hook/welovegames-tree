@@ -123,7 +123,7 @@ function TreeView({
   threaded,
   retryLocal,
   upcoming,
-  tree: { seed, height, color, secondary, species, crown, tips, tinsel, items },
+  tree: { seed, height, color, secondary, species, crown, tips, tinsel, tinselKey, tinselHidden, items },
   day,
   model: supplied,
   snow = 0.62,
@@ -139,8 +139,10 @@ function TreeView({
   const [ready, setReady] = useState(false)
   const [failure, setFailure] = useState(null)
   const model = useMemo(
-    () => supplied ?? growth({ seed, height, color, secondary, species, crown, tips, tinsel }),
-    [supplied, seed, height, color, secondary, species, crown, tips, tinsel],
+    () =>
+      supplied ??
+      growth({ seed, height, color, secondary, species, crown, tips, tinsel, tinselKey, tinselHidden }),
+    [supplied, seed, height, color, secondary, species, crown, tips, tinsel, tinselKey, tinselHidden],
   )
   // A persistent upload failure only affects this visit. A new model can
   // try 3D again, even if the previous canvas had to release its context.
@@ -315,7 +317,18 @@ function TreeView({
   )
 }
 
-const appearance = ['seed', 'height', 'color', 'secondary', 'species', 'crown', 'tips', 'tinsel']
+const appearance = [
+  'seed',
+  'height',
+  'color',
+  'secondary',
+  'species',
+  'crown',
+  'tips',
+  'tinsel',
+  'tinselKey',
+  'tinselHidden',
+]
 export default React.memo(
   Tree,
   (previous, next) =>

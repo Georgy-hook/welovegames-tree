@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn } from 'lucide-react'
+import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn, Spline } from 'lucide-react'
 import TapButton from './TapButton'
 import Tree from './tree/Tree'
 import { Presents } from './tree/Presents'
@@ -22,7 +22,7 @@ import { useSharedGrowth } from './tree/sharedGrowth'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
 import { dragTarget, holdDrag } from './tree/dragOrnament'
-import { useTinselDrag } from './tree/Tinsel'
+import { useTinselDrag, TinselEditor } from './tree/Tinsel'
 import './tree/dragOrnament.css'
 
 function styleFor(p, diameter) {
@@ -51,12 +51,24 @@ function Scene({ ctx }) {
     snow,
     lang,
   } = ctx
-  const { height, seed, species, color, secondary, crown, tips, tinsel } = tree
+  const { height, seed, species, color, secondary, crown, tips, tinsel, tinselKey, tinselHidden } = tree
+  const threading = ctx.threading && !shared && !guest
   const key = guest?.id || (shared ? 'world' : 'my')
   const sharedHeight = useSharedGrowth(key, height, tree.items)
   const model = useMemo(
     () => ({
-      ...growth({ height: sharedHeight, seed, species, color, secondary, crown, tips, tinsel }),
+      ...growth({
+        height: sharedHeight,
+        seed,
+        species,
+        color,
+        secondary,
+        crown,
+        tips,
+        tinsel,
+        tinselKey,
+        tinselHidden,
+      }),
       treeKey: key,
     }),
     [
@@ -68,6 +80,8 @@ function Scene({ ctx }) {
       secondary,
       crown,
       tips,
+      tinselHidden,
+      tinselKey,
       tinsel?.phase,
       tinsel?.turns,
       tinsel?.sag,
@@ -88,7 +102,7 @@ function Scene({ ctx }) {
     view,
     height,
     key,
-    ctx.screening,
+    threading ? 'tinsel' : ctx.screening,
   )
   useGrowthFrame(ref, key, height, size, detail)
   const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
@@ -330,7 +344,7 @@ function Scene({ ctx }) {
         },
       }
       const bauble = artFor(entry, shape)
-      return (own || community) && !selected ? (
+      return (own || community) && !selected && !threading ? (
         <button
           {...attrs}
           key={id}
@@ -369,7 +383,7 @@ function Scene({ ctx }) {
         </span>
       )
     })
-  }, [targets, artFor, buttonSize, own, community, !!selected, t, lastCopy])
+  }, [targets, artFor, buttonSize, own, community, !!selected, threading, t, lastCopy])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -510,7 +524,8 @@ function Scene({ ctx }) {
     // Reset any stale click guard from an interrupted pan. Ownership then
     // transfers to a drag only when a decoration actually claims the pointer.
     touch.onPointerDown(e)
-    if (!own || selected || choosing || busy || moving || !e.isPrimary || e.button !== 0) return
+    if (threading || !own || selected || choosing || busy || moving || !e.isPrimary || e.button !== 0)
+      return
     const root = e.currentTarget
     const button = e.target.closest('button.hanging')
     if (!button && e.target !== root) return
@@ -559,7 +574,15 @@ function Scene({ ctx }) {
   // Expand small targets into empty space, never over a neighbouring toy.
   function pickNearby(e) {
     const root = e.currentTarget
-    if (selected || moving || !e.detail || e.target !== root || root.hasAttribute('data-panning')) return
+    if (
+      threading ||
+      selected ||
+      moving ||
+      !e.detail ||
+      e.target !== root ||
+      root.hasAttribute('data-panning')
+    )
+      return
     if (root.querySelector('.winter-fir[data-waiting]')) return
     const box = root.getBoundingClientRect()
     if (!box.width || !box.height) return
@@ -654,6 +677,7 @@ function Scene({ ctx }) {
       >
         <div
           className="plant"
+          data-threading={threading || undefined}
           {...touch}
           onPointerDown={grab}
           ref={ref}
@@ -676,16 +700,20 @@ function Scene({ ctx }) {
               shared={shared && !guest}
               value={topper}
               anchor={star}
-              interactive={!selected}
+              interactive={!selected && !threading}
               t={t}
               expanded={choosing}
               reveal={() => reveal(0)}
-              toggle={own && !selected ? () => previewTopper(choosing ? null : topper) : undefined}
+              toggle={
+                own && !selected && !threading
+                  ? () => previewTopper(choosing ? null : topper)
+                  : undefined
+              }
             />
             <Presents
               model={model}
               t={t}
-              locked={!!selected || choosing}
+              locked={!!selected || choosing || threading}
               reveal={reveal}
               reduced={ctx.reduced}
             />
@@ -748,6 +776,7 @@ function Scene({ ctx }) {
           )}
         </div>
       </div>
+      {threading && <TinselEditor ctx={ctx} model={model} plant={ref} surface={surface} />}
       {choosing && (
         <TopperPicker
           ctx={ctx}
@@ -779,34 +808,48 @@ function Scene({ ctx }) {
           )}
         </>
       )}
-      <div className="camera" data-detail={detail || undefined}>
-        {detail && (
+      {!threading && (
+        <div className="camera" data-detail={detail || undefined}>
+          {own && !selected && !detail && !choosing && (
+            <TapButton
+              className="glass tinsel-quick"
+              aria-label={t('Мишура', 'Tinsel')}
+              title={t('Развесить мишуру', 'Hang tinsel')}
+              disabled={busy || !!moving}
+              onClick={() => open('tinsel')}
+            >
+              <Spline size={24} strokeWidth={2.25} />
+              <span>{t('Мишура', 'Tinsel')}</span>
+            </TapButton>
+          )}
+          {detail && (
+            <TapButton
+              className="glass"
+              disabled={busy}
+
+              onClick={() => changePage(1 - page)}
+              title={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
+              aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
+            >
+              {page ? <ArrowDown /> : <ArrowUp />}
+            </TapButton>
+          )}
+
           <TapButton
             className="glass"
             disabled={busy}
-
-            onClick={() => changePage(1 - page)}
-            title={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
-            aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
+            onClick={() => {
+              toggle(preview)
+              placing.current?.focus({ preventScroll: true })
+            }}
+            title={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
+            aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
           >
-            {page ? <ArrowDown /> : <ArrowUp />}
+            {!detail ? <ZoomIn /> : <Scan />}
           </TapButton>
-        )}
-
-        <TapButton
-          className="glass"
-          disabled={busy}
-          onClick={() => {
-            toggle(preview)
-            placing.current?.focus({ preventScroll: true })
-          }}
-          title={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
-          aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
-        >
-          {!detail ? <ZoomIn /> : <Scan />}
-        </TapButton>
-      </div>
-      {!selected ? (
+        </div>
+      )}
+      {threading ? null : !selected ? (
         <button
           type="button"
           onClick={() => open('tree')}
@@ -884,6 +927,8 @@ function Scene({ ctx }) {
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
+    a.threading === b.threading &&
+    a.threadKey === b.threadKey &&
     a.topperChoice === b.topperChoice &&
     a.screening === b.screening &&
     a.me === b.me &&

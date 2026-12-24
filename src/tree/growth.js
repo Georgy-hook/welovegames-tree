@@ -102,7 +102,11 @@ export function growth(tree, { lights = true } = {}) {
 
 // Seed and species fix the direction of each shoot. Capture it from the
 // original random stream for historical lookups, including future whorls.
-function build({ seed = 1, species, height, color, secondary, crown, tips, tinsel }, lights, rays) {
+function build(
+  { seed = 1, species, height, color, secondary, crown, tips, tinsel, tinselHidden, tinselKey },
+  lights,
+  rays,
+) {
   const profile = speciesProfiles[species] || speciesProfiles.fir
   const form = forms[crownFor({ seed, crown }).id]
   const levels = rays ? maxTiers : continuousTiers(height)
@@ -186,7 +190,18 @@ function build({ seed = 1, species, height, color, secondary, crown, tips, tinse
   }
   if (rays) return { profile, form }
   branches.push({ i: n, yaw: 0, pitch: 0, origin: 81, length: 7, needles: 6.5, tint: color })
-  return { branches, bulbs, profile, height, seed, species, crown, tips, tinsel }
+  return {
+    branches,
+    bulbs,
+    profile,
+    height,
+    seed,
+    species,
+    crown,
+    tips,
+    tinsel: tinselHidden ? undefined : tinsel,
+    tinselKey,
+  }
 }
 
 // Bound the template to one tree. Switching owners cannot retain geometry

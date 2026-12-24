@@ -69,6 +69,9 @@ const actions = {
   hourlyCoins: 'coins',
   sell: 'coins',
   buyTopper: 'chest',
+  buyTinsel: 'chest',
+  equipTinsel: 'hang',
+  hideTinsel: 'bag',
   share: 'hang',
   give: 'page',
   accept: 'growth',
@@ -91,6 +94,8 @@ export function confirmedFx(action, result) {
       : action.type === 'profile' && result?.spent
         ? 'chest'
         : actions[action.type]
-  const scope = ['share', 'remove', 'accept'].includes(action.type) ? 'tree' : 'reward'
+  const scope = ['share', 'remove', 'accept', 'equipTinsel', 'hideTinsel'].includes(action.type)
+    ? 'tree'
+    : 'reward'
   if (name) playFx(name, { scope, volume: name === 'tick' ? 0.45 : 1 })
 }

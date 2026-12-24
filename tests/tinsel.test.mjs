@@ -59,6 +59,19 @@ test('front and back coils stay inside the frame and grow on every silhouette', 
       }
     }
 })
+test('both ends stay tucked for all starting angles without hiding existing pins', () => {
+  const tree = growth(base)
+  for (const turns of [1, 2, 3, 4, 5]) {
+    for (let phase = 0; phase < 360; phase += 4) {
+      const path = tinselPath(tree, { ...style, turns, phase })
+      const handles = strandAnchors(path)
+      assert.ok(handles.length)
+      assert.ok(handles.every(({ slot }) => slot >= 10 && slot <= path.length - 11))
+      assert.ok(strandAnchors(path, [{ slot: 4 }]).some((h) => h.slot === 4 && h.pinned))
+    }
+  }
+})
+
 test('one pinned point survives a second attachment, redraw, growth, and individual undo', () => {
   const tree = growth({ ...base, crown: 'pagoda', height: 460 })
   const anchors = strandAnchors(tinselPath(tree, style))

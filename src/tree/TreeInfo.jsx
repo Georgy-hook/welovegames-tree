@@ -43,10 +43,22 @@ export default function TreeInfo({ ctx }) {
   const space = treeSpace(tree)
   const capacity = treeLimit(shown)
   const chooseStage = (i) => pick(i === index ? null : i)
-  const { seed, species, color, secondary, crown, tips, tinsel } = tree
+  const { seed, species, color, secondary, crown, tips, tinsel, tinselKey, tinselHidden } = tree
   const model = useMemo(
-    () => growth({ height: shown, seed, species, color, secondary, crown, tips, tinsel }),
-    [shown, seed, species, color, secondary, crown, tips, tinsel],
+    () =>
+      growth({
+        height: shown,
+        seed,
+        species,
+        color,
+        secondary,
+        crown,
+        tips,
+        tinsel,
+        tinselKey,
+        tinselHidden,
+      }),
+    [shown, seed, species, color, secondary, crown, tips, tinsel, tinselKey, tinselHidden],
   )
   const { positions, diameter } = useMemo(() => {
     // A preview of a younger tree shows only what would fit at that stage.

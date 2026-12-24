@@ -134,6 +134,13 @@ const errors = {
   FOOD: ['Подкормка закончилась', 'Out of plant food'],
   SYRINGE: ['Купите шприц в магазине', 'Buy a syringe at the shop'],
   ITEM: ['Игрушка уже не в рюкзаке', 'That ornament is no longer in your bag'],
+  TINSEL_MISSING: ['Такой мишуры больше нет в магазине', 'This tinsel is no longer available'],
+  TINSEL_OWNED: ['Эта мишура у вас уже есть', 'You already own this tinsel'],
+  TINSEL_LOCKED: ['Сначала купите эту мишуру в магазине', 'Buy this tinsel in the shop first'],
+  TINSEL_PRICE: [
+    'Цена изменилась. Обновите страницу перед покупкой.',
+    'The price changed. Refresh the page before buying.',
+  ],
   SHARED: ['Эта игрушка уже была на общей ёлке', 'Already added to the shared tree'],
   WORLD_FULL: [
     'На общей ёлке достигнут лимит игрушек. Копия не отправлена.',

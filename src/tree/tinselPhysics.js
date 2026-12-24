@@ -1,0 +1,196 @@
+// The fitted helix is the rest shape. Simulate only displacements from it:
+// gravity is already balanced by the sag of each span and by its branches.
+// Coordinates match the 80 x 100 orthographic projection and are never saved.
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+const stride = 3
+
+export function createStrand() {
+  let rest = [],
+    points = [],
+    offsets,
+    goals,
+    velocity,
+    pinned,
+    grip,
+    previous
+  let moving = false
+
+  function fit(path, pins = [], animate = true) {
+    const replace = rest.length !== path.length
+    if (replace) {
+      points = path.map((p) => ({ ...p }))
+      offsets = new Float32Array(stride * path.length)
+      goals = new Float32Array(offsets.length)
+      velocity = new Float32Array(offsets.length)
+      pinned = new Uint8Array(path.length)
+      previous = undefined
+      grip = undefined
+    }
+    pinned.fill(0)
+    pinned[0] = pinned[path.length - 1] = 1
+    for (const { slot } of pins) pinned[slot] = 1
+    for (let i = 0; i < path.length; i++) {
+      const p = path[i],
+        q = points[i],
+        j = stride * i
+      q.front = p.front
+      if (pinned[i] || !animate) {
+        offsets.fill(0, j, j + 3)
+        velocity.fill(0, j, j + 3)
+      } else if (replace) {
+        // Lay the strand over the branch tips. The middle of a loose span
+        // arrives last, then drops a little below equilibrium on its way back.
+        const arc = Math.max(0, Math.sin((Math.PI * i) / (path.length - 1)))
+        offsets[j + 1] = (1.45 + 0.7 * Math.sin(i * 0.15)) * arc
+        offsets[j + 2] = 0.65 * arc
+      } else {
+        // Equal topology: keep the current world pose and momentum through
+        // pointer release, reattachment, growth and a late depth readback.
+        offsets[j] = clamp(q.x - p.x, -14, 14)
+        offsets[j + 1] = clamp(q.y - p.y, -14, 14)
+        offsets[j + 2] = clamp(q.z - p.z, -3, 6)
+      }
+    }
+    rest = path
+    moving = true
+  }
+
+  function pull(point) {
+    const slot = point?.slot
+    const next =
+      Number.isInteger(slot) &&
+      slot > 0 &&
+      slot < rest.length - 1 &&
+      Number.isFinite(point.x) &&
+      Number.isFinite(point.y)
+        ? slot
+        : undefined
+    if (next == null && grip == null) return
+    const old = grip
+    if (pinned[old] && old !== next) {
+      offsets.fill(0, old * 3, old * 3 + 3)
+      velocity.fill(0, old * 3, old * 3 + 3)
+    }
+    grip = next
+    goals.fill(0)
+    moving = true
+    if (next == null) {
+      // The released knot can be pinned instantly. Carry the reaction as a
+      // travelling ripple on the two free lengths rather than moving its hook.
+      for (let i = Math.max(1, old - 8); i <= Math.min(old + 8, rest.length - 2); i++) {
+        if (pinned[i]) continue
+        if (pinned.subarray(Math.min(i, old) + 1, Math.max(i, old)).includes(1)) continue
+        const wave = Math.sin((Math.abs(i - old) * Math.PI) / 8)
+        velocity[i * 3 + 1] -= 9 * wave
+        velocity[i * 3 + 2] += 5 * wave
+      }
+      return
+    }
+    const p = rest[next]
+    const dx = (clamp(point.x, 3, 97) - 50) * 0.8 - p.x
+    const dy = 100 - clamp(point.y, 15, 88) - p.y
+    const length = Math.hypot(dx, dy)
+    const stretch = Math.min(1, 32 / Math.max(length, 0.001))
+    const lift = Math.min(3.1, length * 0.21)
+    let left = next - 1,
+      right = next + 1
+    while (!pinned[left] && next - left < 15) left--
+    while (!pinned[right] && right - next < 15) right++
+    for (let i = left + 1; i < right; i++) {
+      const j = stride * i
+      const t = (i - next) / (i < next ? next - left : right - next)
+      const w = 0.5 + 0.5 * Math.cos(Math.PI * t)
+      goals[j] = dx * stretch * w
+      goals[j + 1] = dy * stretch * w - Math.min(1.3, length * 0.06) * 4 * w * (1 - w)
+      goals[j + 2] = lift * w
+      // Keep the grab under the pointer even if a device coalesced a long
+      // move into one event. Leave the far span free to trail behind it.
+      const follow = w * w
+      for (let k = j; k < j + 3; k++) {
+        offsets[k] += (goals[k] - offsets[k]) * follow
+        if (i === next) velocity[k] = 0
+      }
+    }
+  }
+
+  function impulse({ x, y, kind, power }) {
+    if (!rest.length || !(power > 0) || !Number.isFinite(x + y)) return
+    const gust = kind === 'breeze' || kind === 'gust'
+    const range = gust ? 44 : 22
+    for (let i = 1; i < rest.length - 1; i++) {
+      if (pinned[i] || i === grip || !rest[i].front) continue
+      const dx = rest[i].x - (x - 0.5) * 80,
+        dy = rest[i].y - (1 - y) * 100
+      const falloff = 1 - (dx * dx + dy * dy) / (range * range)
+      if (falloff <= 0) continue
+      const force = Math.min(1, power) * falloff * falloff
+      velocity[3 * i] += force * (gust ? (x < 0.5 ? 23 : -23) : dx * 0.6)
+      velocity[3 * i + 1] += force * (gust ? 10 : kind === 'snow' ? -18 : 13)
+      velocity[3 * i + 2] += force * 6
+      moving = true
+    }
+    return moving
+  }
+
+  function step(now, animate = true) {
+    if (!moving) return false
+    const elapsed = previous == null ? 0 : Math.max(0, (now - previous) / 1000)
+    previous = now
+    // Fixed maximum substep keeps the spring stable on a 20 fps phone.
+    // Read all positions before integration so both sides propagate equally.
+    const ticks = Math.ceil(Math.min(elapsed, 0.13) * 120)
+    const dt = ticks ? Math.min(elapsed, 0.13) / ticks : 0
+    if (animate && elapsed < 0.4) {
+      for (let n = 0; n < ticks; n++) {
+        for (let i = 1; i < rest.length - 1; i++) {
+          const j = stride * i
+          if (i === grip || pinned[i]) continue
+          for (let k = j; k < j + 3; k++) {
+            const error = goals[k] - offsets[k]
+            const tension = offsets[k - 3] - goals[k - 3] + offsets[k + 3] - goals[k + 3] + 2 * error
+            velocity[k] = clamp(
+              velocity[k] + dt * (225 * error + 480 * tension - 14 * velocity[k]),
+              -95,
+              95,
+            )
+          }
+        }
+        for (let k = 3; k < offsets.length - 3; k++) offsets[k] += velocity[k] * dt
+      }
+    }
+    let energy = 0
+    if (animate && elapsed < 0.4) {
+      for (let k = 0; k < offsets.length; k++) {
+        energy = Math.max(energy, Math.abs(goals[k] - offsets[k]), Math.abs(velocity[k]) * 0.06)
+      }
+    }
+    if (energy < 0.009) {
+      offsets.set(goals)
+      velocity.fill(0)
+      previous = undefined
+      moving = false
+    }
+    for (let i = 0; i < points.length; i++) {
+      const j = stride * i,
+        p = points[i],
+        base = rest[i]
+      p.x = clamp(base.x + offsets[j], Math.min(-37.7, base.x), Math.max(37.7, base.x))
+      p.y = clamp(base.y + offsets[j + 1], Math.min(10.4, base.y), Math.max(86.5, base.y))
+      p.z = base.z + Math.max(-1.6, offsets[j + 2])
+    }
+    return moving
+  }
+
+  return {
+    fit,
+    pull,
+    impulse,
+    step,
+    get points() {
+      return points
+    },
+    get active() {
+      return moving
+    },
+  }
+}

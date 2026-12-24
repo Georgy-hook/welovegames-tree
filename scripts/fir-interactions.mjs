@@ -1,8 +1,9 @@
-// Run against dist. Set WLG_FIR_QA=1 to keep just four cropped review frames.
+// Run against dist. Set WLG_FIR_QA=1 to keep two review frames of the anchor editor on the field.
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
+import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 import { growthScale } from '../src/tree/stages.js'
@@ -16,12 +17,12 @@ const owner = () => store.me(id)
 const errors = []
 const captures = process.env.WLG_FIR_QA === '1'
 
-async function visit(url, cookie, mobile = false, path = '') {
+async function visit(url, cookie, mobile = false, path = '', reducedMotion = 'reduce') {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1152, height: 720 },
     hasTouch: mobile,
     isMobile: mobile,
-    reducedMotion: 'reduce',
+    reducedMotion,
   })
   page.setDefaultTimeout(7500)
   page.on('pageerror', (e) => errors.push(e.message))
@@ -38,17 +39,6 @@ async function visit(url, cookie, mobile = false, path = '') {
   await page.locator('.view .plant').waitFor()
   await page.locator('.offline').waitFor({ state: 'hidden' })
   return page
-}
-
-async function frame(page, name, selector = '.view .plant') {
-  if (!captures) return
-  const rect = await page.locator(selector).boundingBox()
-  const viewport = page.viewportSize()
-  const x = Math.max(0, Math.floor(rect.x) - 16)
-  const y = Math.max(0, Math.floor(rect.y) - 16)
-  const width = Math.min(viewport.width, Math.ceil(rect.x + rect.width) + 16) - x
-  const height = Math.min(viewport.height, Math.ceil(rect.y + rect.height) + 16) - y
-  await page.screenshot({ path: 'work/trees/' + name + '.png', clip: { x, y, width, height } })
 }
 
 async function stage(page, height, gifts) {
@@ -115,7 +105,7 @@ async function drag(page, mode) {
   } else await page.mouse.up()
   await expect(view.locator('.hanging.preview')).toHaveCount(0)
   await expect(toy).toHaveAttribute('data-solid', 'round')
-  await expect(page.locator('.modal-bag,.modal-ornament,.modal-tinsel')).toHaveCount(0)
+  await expect(page.locator('.modal-bag,.modal-ornament,.tinsel-editor')).toHaveCount(0)
   if (mode === 'cancel') {
     expect(mounted()).toEqual([before])
     return
@@ -175,10 +165,290 @@ async function pressRope(page, shift) {
 }
 
 const rope = '.view .winter-fir canvas[data-tinsel="3"]'
+const editing = '.game[data-threading] .tinsel-editor'
+const anchorButton = '.view .plant button.tinsel-anchor[data-slot]'
+const hookButton = '.view .plant button.tinsel-hook[data-x][data-y]'
+
 async function editor(page) {
   await page.locator('.growth').click()
   await page.locator('.modal-tree .tinsel-open').click()
-  return page.locator('.modal-tinsel')
+  await expect(page.locator(editing)).toBeVisible()
+  await expect(page.locator('.shade')).toHaveCount(0)
+  await page.waitForFunction(() => !!history.state?.wlgOverlay)
+  return page.locator(editing)
+}
+
+async function backToField(page) {
+  await expect(page.locator('[data-threading],.tinsel-editor,.shade')).toHaveCount(0)
+  await page.waitForFunction(() => !history.state?.wlgOverlay)
+  await expect(page.locator('.growth')).toBeVisible()
+}
+
+async function checkWidths(page, panel) {
+  const size = page.viewportSize()
+  for (const [width, height] of [
+    [280, 550],
+    [320, 568],
+    [568, 320],
+    [size.width, size.height],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect
+      .poll(
+        () =>
+          panel.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            return Math.max(el.scrollWidth - el.clientWidth, -box.left, box.right - innerWidth)
+          }),
+        { message: 'Editor width ' + width },
+      )
+      .toBeLessThan(3)
+  }
+}
+
+async function chooseAnchor(page, touch) {
+  const anchor = page.locator(anchorButton).first()
+  await expect(anchor).toBeInViewport()
+  const slot = Number(await anchor.getAttribute('data-slot'))
+  if (touch) await anchor.tap()
+  else {
+    const rect = await anchor.boundingBox()
+    const x = rect.x + rect.width / 2,
+      y = rect.y + rect.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 10, y, { steps: 2 })
+  }
+  const hook = page.locator(hookButton).first()
+  await expect(hook).toBeInViewport()
+  if (captures) await page.screenshot({ path: 'work/trees/' + (touch ? 'mobile' : 'desktop') + '.png' })
+  const pin = await hook.evaluate(({ dataset }) => ({ x: Number(dataset.x), y: Number(dataset.y) }))
+  if (touch) await hook.tap()
+  else {
+    const rect = await hook.boundingBox()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 5 })
+    await page.mouse.up()
+  }
+  await expect(page.locator(anchorButton + '[data-slot="' + slot + '"]')).toHaveAttribute('data-fixed')
+  return { slot, ...pin }
+}
+
+async function styleOnTree(page, key) {
+  const canvas = page.locator(rope)
+  await expect(canvas).toHaveAttribute('data-tinsel-key', key)
+}
+
+async function seeGuest(url, key) {
+  const guest = await visit(url, store.login().result.token, true, '/?tree=' + id)
+  await expect(guest.locator('.view')).toHaveAttribute('data-view', id)
+  await expect(guest.locator('.view .winter-star')).toHaveAttribute('data-solid', 'gold')
+  if (key) await styleOnTree(guest, key)
+  else await expect(guest.locator('.view canvas[data-tinsel]')).toHaveCount(0)
+  await expect(guest.locator('.view button.hanging')).toHaveCount(0)
+  await guest.locator('.growth').tap()
+  await expect(guest.locator('.modal-tree')).toBeVisible()
+  await expect(guest.locator('.tinsel-open')).toHaveCount(0)
+  await guest.close()
+}
+
+const choice = (key) => '[data-tinsel-choice="' + key + '"]'
+const shelf = '.shelves button[data-shelf="tinsel"]'
+async function openBag(page, key) {
+  await page.locator('.shortcut.bag').tap()
+  const bag = page.locator('.modal-bag')
+  await bag.locator(shelf).tap()
+  await bag.locator(choice(key)).tap()
+  return bag
+}
+
+async function equip(page, bag, key, pattern) {
+  const snapshot = owner()
+  const card = bag.locator(choice(key))
+  if ((await card.getAttribute('aria-pressed')) !== 'true') await card.tap()
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  // Browsing the wardrobe should neither charge the player nor equip an item.
+  expect(owner().tinselKey).toBe(snapshot.tinselKey)
+  expect(owner().tinselHidden).toBe(snapshot.tinselHidden)
+  await bag.locator('[data-tinsel-equip="' + key + '"]').tap()
+  await expect(card).toHaveAttribute('data-equipped')
+  expect(owner()).toMatchObject({ tinselKey: key, tinselHidden: false, coins: snapshot.coins })
+  expect(owner().tinsel).toEqual(pattern)
+}
+
+async function shop(page, pattern, style) {
+  const { key, price } = style
+  const snapshot = owner()
+  expect(snapshot.coins).toBeGreaterThanOrEqual(price)
+  await page.locator('.market').tap()
+  const market = page.locator('.modal-shop')
+  await market.locator(shelf).tap()
+  const card = market.locator(choice(key))
+  await card.tap()
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  await expect(card).not.toHaveAttribute('data-owned')
+  const buy = market.locator('[data-tinsel-buy="' + key + '"]')
+  await buy.tap()
+  const goToBag = market.locator('[data-tinsel-bag="' + key + '"]')
+  await expect(goToBag).toBeVisible()
+  expect(owner().coins).toBe(snapshot.coins - price)
+  expect(owner().tinsels.filter((k) => k === key)).toHaveLength(1)
+  expect(owner().tinselKey).toBe(snapshot.tinselKey)
+  expect(owner().tinsel).toEqual(pattern)
+  await expect(buy).toHaveCount(0)
+  await goToBag.tap()
+  const bag = page.locator('.modal-bag')
+  await expect(bag.locator(choice(key))).toHaveAttribute('aria-pressed', 'true')
+  await equip(page, bag, key, pattern)
+  await bag.locator('.close').click()
+  await backToField(page)
+  await styleOnTree(page, key)
+}
+
+async function hideAndRestore(page, key, pattern) {
+  const panel = await editor(page)
+  await panel.locator('.tinsel-remove').tap()
+  await backToField(page)
+  expect(owner().tinselHidden).toBe(true)
+  expect(owner().tinsel).toEqual(pattern)
+  await expect(page.locator('.view canvas[data-tinsel]')).toHaveCount(0)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await stage(page, 880, 5)
+  await expect(page.locator('.view canvas[data-tinsel]')).toHaveCount(0)
+  const bag = await openBag(page, key)
+  await equip(page, bag, key, pattern)
+  await bag.locator('.close').click()
+  await backToField(page)
+  await styleOnTree(page, key)
+}
+
+// Exercise the real GPU strand with motion enabled, separate from the reduced-motion flows.
+async function movingStrand(url) {
+  const { id, token } = store.login().result
+  store.reward(id, 5000)
+  store.act(id, { type: 'buyTinsel', key: 'peppermint' })
+  store.act(id, { type: 'buyTinsel', key: 'pearl' })
+  const style = { turns: 4, phase: 122, sag: 58 }
+  store.act(id, { type: 'tinsel', key: 'peppermint', ...style })
+  const page = await visit(url, token, true, '', 'no-preference')
+  const q = (s) => page.locator(s)
+  const one = (s) => q(s).first()
+  const click = async (s) => one(s).click({ timeout: 3000 })
+
+  const quick = one('.tinsel-quick')
+  const gl = one('.view canvas')
+  await expect(gl).toHaveAttribute('data-tinsel-key', 'peppermint')
+  const sizes = [
+    [280, 550],
+    [320, 568],
+    [360, 780],
+    [390, 844],
+    [480, 520],
+    [415, 278],
+    [568, 320],
+    [844, 390],
+    [650, 450],
+    [980, 490],
+    [1024, 600],
+    [1366, 768],
+    [1600, 900],
+  ]
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(100)
+    const fit = await quick.evaluate((el) => {
+      const buttons = [
+        el,
+        ...document.querySelectorAll('.camera button:last-child, .growth, .actions button'),
+      ]
+      return buttons.flatMap((node) => {
+        const b = node.getBoundingClientRect()
+        const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
+        return !b.width || !b.height || node.contains(hit) ? [] : [[node.className, hit?.className]]
+      })
+    })
+    expect(fit, 'Overlap with the tinsel button ' + width + '×' + height).toEqual([])
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await quick.tap()
+  await q('.tinsel-editor').waitFor()
+  const first = one(anchorButton)
+  await expect(first).toBeVisible()
+  await expect(gl).not.toHaveAttribute('data-tinsel-physics', '')
+  const baseline = await gl.evaluate((c) => c.tinselPath.map((p) => [p.x, p.y, p.z]))
+  const point = await first.boundingBox()
+  const slot = Number(await first.getAttribute('data-slot'))
+  const touch = await page.context().newCDPSession(page)
+  const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+  await send('touchStart', { x: point.x + point.width / 2, y: point.y + point.height / 2, id: 1 })
+  await expect(one('.tinsel-hook')).toBeVisible()
+  const goal = await one(hookButton).boundingBox()
+  const target = await one('.tinsel-hook').evaluate((e) => e.dataset)
+  await send('touchMove', { x: goal.x + goal.width / 2, y: goal.y + goal.height / 2, id: 1 })
+  await expect(one('.tinsel-hook[data-match]')).toBeVisible()
+  await expect
+    .poll(() =>
+      gl.evaluate(
+        (c, { baseline, slot }) => {
+          const p = c.tinselPath[slot]
+          return Math.hypot(p.x - baseline[slot][0], p.y - baseline[slot][1])
+        },
+        { baseline, slot },
+      ),
+    )
+    .toBeGreaterThan(5)
+  await send('touchEnd')
+  await expect(one('.tinsel-anchor[data-fixed]')).toBeVisible()
+  await touch.detach()
+  // A locked point must settle immediately, but the adjacent section keeps moving.
+  const result = await gl.evaluate(async (c, slot) => {
+    const readings = []
+    const start = performance.now()
+    do {
+      const p = c.tinselPath[slot],
+        neighbor = c.tinselPath[slot + 4]
+      readings.push([
+        p.x,
+        p.y,
+        p.z,
+        neighbor.x,
+        neighbor.y,
+        neighbor.z,
+        c.hasAttribute('data-tinsel-physics'),
+      ])
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    } while (performance.now() - start < 3200 && (readings.length < 5 || readings.at(-1)[6]))
+    return [
+      readings.filter((x) => x[6]).length,
+      readings.at(-1)[6],
+      new Set(readings.map((p) => p.slice(0, 2).join(','))).size,
+      new Set(readings.map((p) => p.slice(3, 6).join(','))).size,
+    ]
+  }, slot)
+  expect(result[0]).toBeGreaterThan(1)
+  expect(result[1]).toBe(false)
+  expect(result[2]).toBeLessThanOrEqual(2)
+  expect(result[3]).toBeGreaterThan(3)
+  const next = q('.thread-arrow').last()
+  await next.tap()
+  await expect(gl).toHaveAttribute('data-tinsel-key', 'pearl')
+  await expect(one('.tinsel-anchor[data-fixed]')).toHaveAttribute('data-slot', String(slot))
+  await click('.tinsel-save')
+  await q('.tinsel-editor').waitFor({ state: 'hidden' })
+  expect(store.me(id).tinsel.pins).toEqual([{ slot, x: Number(target.x), y: Number(target.y) }])
+  await page.getByRole('button', { name: 'Общая', exact: true }).tap()
+  await q('.view[data-view=world]').waitFor()
+  await click('.shortcut.bag')
+  await click('.modal-bag [data-shelf=tinsel]')
+  await click('[data-tinsel-choice=pearl]')
+  await click('[data-tinsel-edit=pearl]')
+  await expect(gl).toHaveAttribute('data-tinsel-key', 'pearl')
+  await expect(q('.view')).toHaveAttribute('data-view', 'my')
+  await expect(one('.tinsel-anchor[data-fixed]')).toHaveAttribute('data-slot', String(slot))
+  await click('.tinsel-cancel')
+  await page.waitForFunction(() => !history.state?.wlgOverlay)
+  await page.reload()
+  await expect(gl).toHaveAttribute('data-tinsel-key', 'pearl')
+  await page.close()
 }
 
 try {
@@ -198,7 +468,6 @@ try {
         .some((entry) => new URL(entry.name).pathname === '/tree/presents.glb'),
     ),
   ).toBe(false)
-  await frame(start, 'first')
   for (const h of [120, 130, 140, 150]) {
     await start.locator('.actions .emerald').click()
     await stage(start, h, h === 150 ? 1 : 0)
@@ -218,35 +487,29 @@ try {
   await drag(desktop, 'mouse')
   expect(store.world().items).toEqual([copy])
   const panel = await editor(desktop)
-  const initial = desktop.viewportSize()
-  for (const [width, height] of [
-    [280, 550],
-    [320, 568],
-    [568, 320],
-    [1152, 720],
-  ]) {
-    await desktop.setViewportSize({ width, height })
-    const dialog = panel.locator('.dialog')
-    await expect
-      .poll(
-        () =>
-          dialog.evaluate((el) =>
-            Math.max(el.scrollWidth - el.clientWidth, el.getBoundingClientRect().right - innerWidth),
-          ),
-        { message: 'Editor width ' + width },
-      )
-      .toBeLessThan(3)
-  }
-  await desktop.setViewportSize(initial)
+  await expect(panel.locator('.tinsel-settings')).toBeHidden()
+  await checkWidths(desktop, panel)
+  await panel.locator('.tinsel-pattern').click()
   await panel.locator('.tinsel-shuffle').click()
   const chosen = { turns: 3, sag: 45, phase: 110 }
   for (const [key, value] of Object.entries(chosen))
     await panel.locator('input[name="' + key + '"]').fill(String(value))
+  await desktop.keyboard.press('Escape')
+  await expect(panel.locator('.tinsel-settings')).toBeHidden()
   await panel.locator('.tinsel-save').click()
-  await expect(panel).toBeHidden()
-  await expect(desktop.locator(rope)).toHaveCount(1)
-  expect(owner().tinsel).toMatchObject(chosen)
-  await frame(desktop, 'adult')
+  await backToField(desktop)
+  await styleOnTree(desktop, DEFAULT_TINSEL)
+  expect(owner().tinsel).toEqual(chosen)
+
+  // A drag previews the edited strand on the tree. Browser Back must discard
+  // the change and restore the HUD without leaving the current page.
+  await editor(desktop)
+  await chooseAnchor(desktop, false)
+  expect(owner().tinsel).toEqual(chosen)
+  await desktop.goBack()
+  await backToField(desktop)
+  expect(owner().tinsel).toEqual(chosen)
+  await styleOnTree(desktop, DEFAULT_TINSEL)
   await desktop.getByRole('button', { name: 'Общая', exact: true }).click()
   await expect(desktop.locator('.view')).toHaveAttribute('data-view', 'world')
   await expect(desktop.locator('.view canvas[data-tinsel]')).toHaveCount(0)
@@ -272,72 +535,63 @@ try {
   await expect.poll(() => owner().tinsel.phase).not.toBe(chosen.phase)
   expect(owner().tinsel.turns).toBe(3)
   await pressRope(phone, false)
-  const mobilePanel = phone.locator('.modal-tinsel .dialog')
+  const mobilePanel = phone.locator(editing)
   await expect(mobilePanel).toBeVisible()
-  expect(await mobilePanel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(3)
+  await mobilePanel.locator('.tinsel-pattern').tap()
   await expect(mobilePanel.locator('input[name=turns]')).toHaveValue('3')
-  await frame(phone, 'panel', '.modal-tinsel .dialog')
+  await checkWidths(phone, mobilePanel)
   await phone.keyboard.press('Escape')
-  await expect(mobilePanel).toBeHidden()
+  await expect(mobilePanel.locator('.tinsel-settings')).toBeHidden()
+  await phone.keyboard.press('Escape')
+  await backToField(phone)
   const saved = owner().tinsel
-  await phone.waitForFunction(() => !history.state?.wlgOverlay)
   await phone.reload({ waitUntil: 'domcontentloaded' })
-  await expect(phone.locator(rope)).toHaveCount(1)
+  await styleOnTree(phone, DEFAULT_TINSEL)
   expect(owner().tinsel).toEqual(saved)
-  // Free branches depend on the crown and seed. Tap an actual suggested hook
-  // on the phone and verify that editing a draft does not publish it.
+
+  // Branches are seed-dependent. Select a real point on this tree rather
+  // than passing hand-written coordinates to the server.
   const pinPanel = await editor(phone)
-  await pinPanel.locator('.tinsel-pins').tap()
-  const anchor = pinPanel.locator('button.tinsel-anchor[data-slot]').first()
-  const slot = Number(await anchor.getAttribute('data-slot'))
-  await anchor.tap()
-  for (const [width, height] of [
-    [280, 550],
-    [320, 568],
-    [568, 320],
-    [390, 844],
-  ]) {
-    await phone.setViewportSize({ width, height })
-    await expect
-      .poll(() => mobilePanel.evaluate((el) => el.scrollWidth - el.clientWidth), {
-        message: 'Pins width ' + width,
-      })
-      .toBeLessThan(3)
-  }
-  const hook = pinPanel.locator('button.tinsel-hook[data-x][data-y]').first()
-  await expect(hook).toBeVisible()
-  await frame(phone, 'pins', '.modal-tinsel .dialog')
-  const pin = await hook.evaluate(({ dataset }) => ({ x: Number(dataset.x), y: Number(dataset.y) }))
-  await hook.tap()
+  const pin = await chooseAnchor(phone, true)
   expect(owner().tinsel).toEqual(saved)
   await pinPanel.locator('.tinsel-save').tap()
-  await expect(pinPanel).toBeHidden()
-  const pinned = { ...saved, pins: [{ slot, ...pin }] }
+  await backToField(phone)
+  const pinned = { ...saved, pins: [pin] }
   expect(owner().tinsel).toEqual(pinned)
-  await phone.waitForFunction(() => !history.state?.wlgOverlay)
   await phone.reload({ waitUntil: 'domcontentloaded' })
-  await expect(phone.locator(rope)).toHaveCount(1)
+  await styleOnTree(phone, DEFAULT_TINSEL)
   expect(owner().tinsel).toEqual(pinned)
-  const guest = await visit(url, store.login().result.token, true, '/?tree=' + id)
-  await expect(guest.locator('.view')).toHaveAttribute('data-view', id)
-  await expect(guest.locator(rope)).toHaveCount(1)
-  await expect(guest.locator('.view button.hanging')).toHaveCount(0)
-  await guest.locator('.growth').tap()
-  await expect(guest.locator('.modal-tree')).toBeVisible()
-  await expect(guest.locator('.tinsel-open')).toHaveCount(0)
-  await guest.close()
   await pressRope(phone, 'hook')
   await expect.poll(() => owner().tinsel.pins).not.toEqual(pinned.pins)
   expect(owner().tinsel.phase).toBe(pinned.phase)
   await expect(phone.locator('.view .tinsel-guide')).toHaveCount(0)
-  await (await editor(phone)).locator('.tinsel-remove').tap()
-  await expect(mobilePanel).toBeHidden()
-  await expect.poll(() => owner().tinsel.turns).toBe(0)
+
+  const pattern = owner().tinsel
+  expect(pattern.pins.length).toBeGreaterThan(0)
+  const initialCoins = owner().coins
+  // Exercise all three physical materials. A new look must reuse the hooks
+  // of the current player without affecting the shared copy.
+  const ribbon = tinsels.find((s) => s.kind === 'ribbon')
+  const beads = tinsels.find((s) => s.kind === 'beads')
+  await shop(phone, pattern, ribbon)
+  await shop(phone, pattern, beads)
+  const bag = await openBag(phone, DEFAULT_TINSEL)
+  await equip(phone, bag, DEFAULT_TINSEL, pattern)
+  await equip(phone, bag, ribbon.key, pattern)
+  await bag.locator('.close').tap()
+  await backToField(phone)
+  await styleOnTree(phone, ribbon.key)
+  await seeGuest(url, ribbon.key)
+  await hideAndRestore(phone, ribbon.key, pattern)
+  const collection = await openBag(phone, ribbon.key)
+  await collection.locator('[data-tinsel-hide]').tap()
+  await expect.poll(() => owner().tinselHidden).toBe(true)
+  await collection.locator('.close').tap()
+  await backToField(phone)
   await expect(phone.locator('.view canvas[data-tinsel]')).toHaveCount(0)
-  await phone.waitForFunction(() => !history.state?.wlgOverlay)
-  await phone.reload({ waitUntil: 'domcontentloaded' })
-  await stage(phone, 880, 5)
-  await expect(phone.locator('.view canvas[data-tinsel]')).toHaveCount(0)
+  await seeGuest(url, null)
+  expect(owner().tinsel).toEqual(pattern)
+  expect(owner().coins).toBe(initialCoins - ribbon.price - beads.price)
   expect(store.world().items).toEqual([copy])
   await phone.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext
@@ -347,14 +601,14 @@ try {
   })
   await phone.reload({ waitUntil: 'domcontentloaded' })
   const basic = await editor(phone)
-  await expect(basic.locator('.tinsel-preview [role=status]')).toBeVisible()
-  await expect(basic.locator('.tinsel-pins')).toBeDisabled()
-  await expect(basic.locator('.tinsel-anchor')).toHaveCount(0)
+  await expect(basic.locator('[role=status]')).toBeVisible()
+  await expect(phone.locator(anchorButton)).toHaveCount(0)
   await expect(basic.locator('.tinsel-save')).toBeEnabled()
   await phone.close()
+  await movingStrand(url)
   expect(errors).toEqual([])
   console.log(
-    'Growth, gifts, hold, cancel, touch drag, tinsel anchors, persistence, visitors and shared tree passed',
+    'Growth, gifts, hold, cancel, touch drag, strand inertia, anchor editor, shop, bag, guests, shared tree and fallback passed',
   )
 } finally {
   await browser.close()

@@ -17,6 +17,7 @@ import { treeSpace } from '../shared/ornaments.mjs'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
+import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
@@ -30,6 +31,7 @@ const different = (arr, prev, reserved) => pick(arr.filter((v) => v !== prev && 
 const hash = (token) => digest('sha256', token, 'hex')
 const uuid = randomUUID
 const topperPrices = new Map(toppers.map(({ key, price }) => [key, price]))
+const tinselPrices = new Map(tinsels.map(({ key, price }) => [key, price]))
 const rarityIndex = new Map(['common', 'rare', 'epic', 'legendary'].map((key, i) => [key, i]))
 const weights = [60, 28, 10, 2]
 
@@ -136,6 +138,13 @@ function readTinsel({ turns, phase, sag, pins }) {
   return trim
 }
 
+function equipTinsel(player, key) {
+  check(tinselPrices.has(key), 'TINSEL_MISSING')
+  check(player.tinsels.includes(key), 'TINSEL_LOCKED')
+  player.tinselKey = key
+  if (player.tinsel?.turns) player.tinselHidden = false
+}
+
 function copyTinsel(trim) {
   return { ...trim, ...(trim.pins && { pins: trim.pins.map((pin) => ({ ...pin })) }) }
 }
@@ -164,7 +173,7 @@ function fingerprint(action, tinsel) {
     phase: type === 'tinsel' ? action.phase : undefined,
     pins: tinsel?.pins,
     preview: type === 'offer' || type === 'accept' ? action.preview : undefined,
-    price: type === 'offer' ? action.price : undefined,
+    price: type === 'offer' || type === 'buyTinsel' ? action.price : undefined,
     purchase,
     sag: type === 'tinsel' ? action.sag : undefined,
     shape: type === 'place' ? action.shape : undefined,
@@ -260,7 +269,13 @@ function publicData(p, online) {
     grafts: graftCount(p),
     ...(p.crown && { crown: p.crown }),
     ...(p.tips && { tips: p.tips }),
-    ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
+    // Hidden patterns, pins and the collection stay with the owner.
+    // Older clients explicitly clear their layout with a zero-turn pattern.
+    ...(p.tinsel &&
+      !p.tinselHidden && {
+        tinsel: copyTinsel(p.tinsel),
+        ...(p.tinsel.turns && { tinselKey: p.tinselKey }),
+      }),
     online,
   }
 }
@@ -343,7 +358,14 @@ export function createStore(
   function readPlayer(row) {
     const p = read(row)
     // Migrate on the next write, before a feed can erase the second colour.
-    if (p) p.grafts = graftCount(p)
+    if (p) {
+      p.grafts = graftCount(p)
+      if (!Array.isArray(p.tinsels)) p.tinsels = [DEFAULT_TINSEL]
+      else if (!p.tinsels.includes(DEFAULT_TINSEL)) p.tinsels.unshift(DEFAULT_TINSEL)
+      if (!tinselPrices.has(p.tinselKey) || !p.tinsels.includes(p.tinselKey))
+        p.tinselKey = DEFAULT_TINSEL
+      p.tinselHidden = p.tinselHidden === true
+    }
     return p
   }
   const load = (id) => readPlayer(sql('SELECT data FROM players WHERE id=?').get(id))
@@ -361,7 +383,7 @@ export function createStore(
     } else giftDeadlines.delete(p.id)
   }
   for (const row of sql('SELECT data FROM players').iterate()) {
-    const p = read(row)
+    const p = readPlayer(row)
     arcadeRanks.seed(p.id, p.arcade)
     if (p.arcadePayments?.length) {
       const cutoff = now() - coinWindow
@@ -479,7 +501,13 @@ export function createStore(
       const next = publicData(p, false)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
       if (sameTinsel(next.tinsel, prev?.tinsel)) next.tinsel = prev.tinsel
-      if (!prev || events.decor.has(p.id) || Object.keys(next).some((key) => next[key] !== prev[key])) {
+      // Hiding tinsel removes fields, which a comparison of only the new keys misses.
+      if (
+        !prev ||
+        events.decor.has(p.id) ||
+        prev.tinsel !== next.tinsel ||
+        Object.keys(next).some((key) => next[key] !== prev[key])
+      ) {
         p.treeRevision = next.treeRevision = (prev?.treeRevision ?? 0) + 1
         publicChanges.set(p.id, next)
       }
@@ -570,6 +598,9 @@ export function createStore(
           syringes: 0,
           topper: 'gold',
           toppers: ['gold'],
+          tinsels: [DEFAULT_TINSEL],
+          tinselKey: DEFAULT_TINSEL,
+          tinselHidden: false,
           items: starter(),
           giftAt: 0,
           stealAt: 0,
@@ -784,8 +815,26 @@ export function createStore(
           events.message = message
           break
         }
+        case 'buyTinsel': {
+          const price = tinselPrices.get(a.key)
+          check(Number.isSafeInteger(price) && price >= 0, 'TINSEL_MISSING')
+          check(!p.tinsels.includes(a.key), 'TINSEL_OWNED')
+          check(a.price === undefined || a.price === price, 'TINSEL_PRICE')
+          pay(price)
+          p.tinsels.push(a.key)
+          result = { key: a.key, spent: price }
+          break
+        }
+        case 'equipTinsel':
+          equipTinsel(p, a.key)
+          break
+        case 'hideTinsel':
+          p.tinselHidden = true
+          break
         case 'tinsel':
+          if (a.key !== undefined) equipTinsel(p, a.key)
           p.tinsel = tinsel
+          p.tinselHidden = false
           break
         case 'feed':
           check(p.food > 0, 'FOOD')

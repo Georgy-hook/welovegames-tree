@@ -729,8 +729,8 @@ export function createView(
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
       const rocking = presents.update(now, fir.prior, dayMode, uniforms)
-      trim?.update(fir.prior, dayMode)
-      animating = fittings.update(now, uniforms, dayMode) || rocking
+      const draping = trim?.update(fir.prior, dayMode, now, animateHere())
+      animating = fittings.update(now, uniforms, dayMode) || rocking || draping
       if (
         presents.group.children.length &&
         (rocking || wasRocking || (shadowModel !== fir.prior && !effect?.grow))
@@ -763,6 +763,7 @@ export function createView(
       return
     const { x, y, power, kind, color, signal } = cue
     if (![x, y, power].every(Number.isFinite)) return
+    trim?.impulse(cue)
     fir.leavesMesh.material.uniforms.touchPoint.value.set((x - 0.5) * 80, (1 - y) * 100)
     if (kind === 'rustle') {
       transition = { tap: true, duration: 580, power, flex: -0.16, color }

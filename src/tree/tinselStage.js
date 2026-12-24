@@ -1,157 +1,351 @@
 import * as THREE from 'three'
-import { loadModel } from '../packedModel.js'
+import { DEFAULT_TINSEL, tinselByKey } from '../../shared/tinsels.mjs'
 import { foilScale, tinselPath } from './tinselPath.js'
+import { createStrand } from './tinselPhysics.js'
+import { tinselMaterial } from './tinselMaterials.js'
 
-let asset
-function strandGeometry() {
-  asset ??= loadModel('/tree/tinsel', undefined, false)
-    .then(({ scene }) => {
-      const mesh = scene.getObjectByProperty('isMesh', true)
-      if (!mesh?.geometry.attributes.color) throw Error('Tinsel asset: missing foil')
-      mesh.material.dispose()
-      return mesh.geometry
-    })
-    .catch((error) => {
-      asset = null
-      throw error
-    })
-  return asset
+const capacity = 1024
+function upload(attribute, count) {
+  attribute.clearUpdateRanges()
+  attribute.addUpdateRange(0, 16 * count)
+  attribute.needsUpdate = true
 }
 
-// One instanced draw for the entire 3D cord. Each two-unit repeat comes
-// from the folded Blender mesh. Touching sections overlap at the bends.
-function wrap(mesh, points, width) {
-  const x = new THREE.Vector3(1, 0, 0)
-  const position = new THREE.Vector3()
-  const direction = new THREE.Vector3()
-  const axis = new THREE.Quaternion()
-  const twist = new THREE.Quaternion()
-  const scale = new THREE.Vector3()
-  const matrix = new THREE.Matrix4()
-  let count = 0
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i]
-    direction.set(b.x - a.x, b.y - a.y, b.z - a.z)
-    const length = direction.length()
-    if (length < 0.001) continue
-    const parts = Math.ceil(length / 2.5)
-    if (count + parts > mesh.instanceMatrix.count) break
-    axis.setFromUnitVectors(x, direction.normalize())
-    scale.set(length / (2 * parts) + 0.115, width, width)
-    for (let j = 0; j < parts; j++) {
-      position.set(a.x, a.y, a.z).addScaledVector(direction, ((j + 0.5) * length) / parts)
-      twist.setFromAxisAngle(x, count * 2.4).premultiply(axis)
-      mesh.setMatrixAt(count++, matrix.compose(position, twist, scale))
-    }
+// Unlike the fluffy braid, a flat ribbon cannot hide a gap at a sharp bend.
+// Give successive Blender repeats the exact same cross-section at each seam.
+// The shader only skins the existing mesh; no per-vertex CPU work on a pull.
+function ribbon({ geometry, material }) {
+  const shape = new THREE.InstancedBufferGeometry()
+  shape.setIndex(geometry.index)
+  for (const [name, attr] of Object.entries(geometry.attributes)) shape.setAttribute(name, attr)
+  geometry.dispose()
+  const mesh = new THREE.Mesh(shape, material)
+  const section = (name) => {
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(16 * capacity), 16).setUsage(
+      THREE.DynamicDrawUsage,
+    )
+    shape.setAttribute(name, attr)
+    return attr
   }
-  mesh.count = count
-  mesh.instanceMatrix.clearUpdateRanges()
-  mesh.instanceMatrix.addUpdateRange(0, 16 * count)
-  mesh.instanceMatrix.needsUpdate = true
+  const start = section('ribbonStart'),
+    end = section('ribbonEnd')
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'attribute mat4 ribbonStart;\nattribute mat4 ribbonEnd;\n' +
+      shader.vertexShader
+        .replace(
+          '#include <beginnormal_vertex>',
+          `
+        float alongCord = clamp(.5 + position.x / 2.036, 0., 1.);
+        mat4 seam = ribbonStart * (1. - alongCord) + ribbonEnd * alongCord;
+        vec3 objectNormal = mat3(seam) * normal;
+      `,
+        )
+        .replace('#include <begin_vertex>', 'vec3 transformed = (seam * vec4(0.,position.yz,1.)).xyz;')
+  }
+  const axis = new THREE.Vector3(),
+    widthAxis = new THREE.Vector3(),
+    normal = new THREE.Vector3()
+  const prior = new THREE.Vector3(),
+    matrix = new THREE.Matrix4()
+  function wrap(points, width, stops) {
+    const count = points.length - 1
+    prior.set(0, 1, 0)
+    axis.set(1, 0, 0)
+    // Four samples per Blender repeat. Keep a seam on every real hook,
+    // distributing any remaining steps evenly across the adjoining span.
+    let section = 0,
+      span = 0,
+      from = 0,
+      steps = 0,
+      parts = 1,
+      next = 0
+    for (let i = 0; i <= count; i++) {
+      const a = points[Math.max(0, i - 1)],
+        b = points[Math.min(count, i + 1)]
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
+        dz = b.z - a.z
+      if (dx * dx + dy * dy + dz * dz > 1e-8) axis.set(dx, dy, dz).normalize()
+      // Transport the last upright axis, easing it back towards vertical
+      // along gentle stretches. Never flip a hem when the tangent goes up.
+      widthAxis.copy(prior).addScaledVector(axis, -prior.dot(axis))
+      if (widthAxis.lengthSq() < 1e-6) widthAxis.set(0, 0, 1)
+      widthAxis.y += 0.22
+      normal.crossVectors(axis, widthAxis).normalize()
+      prior.crossVectors(normal, axis).normalize()
+      if (i !== next) continue
+      if (i < count) {
+        if (i === 0 || i === stops[span]) {
+          if (i) span++
+          from = i
+          steps = 0
+          parts = Math.max(1, Math.round((stops[span] - i) / 4))
+        }
+        next = from + Math.round((++steps * (stops[span] - from)) / parts)
+      }
+      matrix
+        .makeBasis(axis, prior, normal)
+        .multiplyScalar(width)
+        .setPosition(points[i].x, points[i].y, points[i].z)
+      matrix.elements[15] = 1
+      if (i > 0) matrix.toArray(end.array, (section - 1) * 16)
+      if (i < count) matrix.toArray(start.array, section++ * 16)
+    }
+    shape.instanceCount = section
+    upload(start, section)
+    upload(end, section)
+  }
+  return { mesh, wrap }
+}
+
+// Equal arc spacing avoids squashing the pearls wherever a pin creates a
+// short edge. Keep one stable count and twist order throughout each gesture.
+function repeats({ geometry, material, length, kind }) {
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity)
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  const x = new THREE.Vector3(1, 0, 0)
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    direction = new THREE.Vector3()
+  const axis = new THREE.Quaternion(),
+    twist = new THREE.Quaternion()
+  const scale = new THREE.Vector3(),
+    matrix = new THREE.Matrix4()
+  const arc = new Float64Array(capacity + 1)
+  const repeatsBySpan = new Map()
+  const beads = kind === 'beads'
+  function wrap(points, width, stops) {
+    // Restart the arc measure at each hook. Pulling on one span cannot slide
+    // beads or shift the twist phase of foil beyond the neighbouring pins.
+    let count = 0,
+      from = 0
+    for (const end of stops) {
+      arc[from] = 0
+      for (let i = from + 1; i <= end; i++) {
+        const p = points[i - 1],
+          q = points[i]
+        arc[i] = arc[i - 1] + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)
+      }
+      const target = arc[end] / (beads ? 1.96 * width : 2.05)
+      let pieces = repeatsBySpan.get(end)
+      if (!pieces || target > pieces * 1.16 || target < pieces * 0.84) {
+        pieces = Math.max(1, Math.round(target))
+        repeatsBySpan.set(end, pieces)
+      }
+      pieces = Math.min(pieces, capacity - count)
+      const pitch = arc[end] / pieces
+      let j = from + 1
+      a.copy(points[from])
+      for (let i = 0; i < pieces; i++) {
+        const distance = Math.min(arc[end], (i + 1) * pitch)
+        while (j < end && arc[j] < distance) j++
+        const alpha = (distance - arc[j - 1]) / Math.max(1e-6, arc[j] - arc[j - 1])
+        b.copy(points[j - 1]).lerp(points[j], alpha)
+        direction.subVectors(b, a)
+        const span = direction.length()
+        if (span > 1e-6) axis.setFromUnitVectors(x, direction.normalize())
+        if (beads) {
+          scale.setScalar(pitch / length)
+          twist.copy(axis)
+        } else {
+          twist.setFromAxisAngle(x, (from + i) * 2.4).premultiply(axis)
+          scale.set(span / length + 0.115, width, width)
+        }
+        a.lerp(b, 0.5)
+        mesh.setMatrixAt(count++, matrix.compose(a, twist, scale))
+        a.copy(b)
+      }
+      from = end
+    }
+    mesh.count = count
+    upload(mesh.instanceMatrix, count)
+  }
+  return { mesh, wrap }
+}
+
+function discard(part) {
+  if (!part) return
+  const { mesh } = part
+  mesh.removeFromParent()
+  mesh.geometry.dispose()
+  mesh.material.dispose()
+  mesh.dispose?.()
+}
+
+function sameFit(a, b) {
+  if (a === b) return true
+  if (a?.turns !== b.turns || a.phase !== b.phase || a.sag !== b.sag) return false
+  const p = a.pins || [],
+    q = b.pins || []
+  return (
+    p === q ||
+    (p.length === q.length &&
+      p.every(({ slot, x, y }, i) => slot === q[i].slot && x === q[i].x && y === q[i].y))
+  )
 }
 
 export function createTinsel(scene, canvas, schedule) {
-  let mesh, model, surface, preview, drawing, settings
+  let part, model, surface, preview, settings, lastPull, strand, stops
   let disposed = false,
-    loading = false,
-    failed = false,
-    dirty = false
-  function request() {
-    if (loading || failed || mesh) return
-    loading = true
-    strandGeometry()
-      .then((geometry) => {
-        if (disposed) return
-        const foil = new THREE.MeshStandardMaterial({
-          side: THREE.DoubleSide,
-          vertexColors: true,
-          metalness: 0.23,
-          roughness: 0.31,
-          emissive: 0x543d24,
-        })
-        mesh = new THREE.InstancedMesh(geometry.clone(), foil, 1024)
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-        mesh.frustumCulled = false
-        mesh.visible = false
-        scene.add(mesh)
-        dirty = true
+    dirty = false,
+    drawing = false,
+    failed,
+    request
+  const data = canvas.dataset
+
+  function load(key) {
+    if (request?.key === key || failed === key) return
+    const ticket = (request = { key })
+    tinselMaterial(key)
+      .then((section) => {
+        if (disposed || request !== ticket) {
+          section.geometry.dispose()
+          section.material.dispose()
+          return
+        }
+        ticket.part = {
+          ...(section.kind === 'ribbon' ? ribbon(section) : repeats(section)),
+          key,
+          width: section.width,
+        }
         schedule()
       })
       .catch(() => {
-        failed = true
-        if (!disposed) canvas.dataset.tinselError = ''
-      })
-      .finally(() => {
-        loading = false
+        if (disposed || request !== ticket) return
+        request = undefined
+        failed = key
+        data.tinselError = key
       })
   }
   function retry() {
-    if (failed && model?.tinsel?.turns) {
-      failed = false
-      delete canvas.dataset.tinselError
-      request()
-    }
+    if (!failed) return
+    failed = undefined
+    delete data.tinselError
+    schedule()
   }
   function shift(e) {
-    if (e.detail && model?.treeKey !== 'my') return
+    if (e.detail && model && model.treeKey !== 'my') return
     if (preview === e.detail) return
     preview = e.detail
-    dirty = true
     schedule()
   }
   function clear() {
+    discard(request?.part)
+    strand = lastPull = settings = request = failed = undefined
     drawing = false
-    if (mesh) mesh.visible = false
+    if (part) part.mesh.visible = false
     delete canvas.tinselPath
-    delete canvas.dataset.tinsel
+    delete data.tinsel
+    delete data.tinselKey
+    delete data.tinselPhysics
+    delete data.tinselError
   }
   canvas.addEventListener('fir-thread', shift)
   window.addEventListener('online', retry)
   return {
     measure(map) {
-      if (map.model !== model || !model?.tinsel?.turns) return
+      if (map.model !== model) return
       surface = map
       dirty = true
-      schedule()
+      if (preview?.turns || model?.tinsel?.turns) schedule()
     },
-    update(next, day) {
+    impulse(cue) {
+      if (drawing && strand.impulse(cue)) schedule()
+    },
+    update(next, day, now, animate) {
       if (model !== next) {
-        if (model?.treeKey !== next.treeKey) preview = null
-        surface = null
+        const ownerChanged = model && (model.treeKey !== next.treeKey || model.seed !== next.seed)
+        if (ownerChanged || next.treeKey !== 'my') preview = null
+        if (ownerChanged) clear()
+        // The needle-only depth map is still valid after changing colour,
+        // winding or material. Avoid a one-frame jump through the foliage.
+        if (
+          ownerChanged ||
+          model?.height !== next.height ||
+          model?.species !== next.species ||
+          model?.crown !== next.crown
+        ) {
+          surface = null
+          dirty = true
+        }
         model = next
-        dirty = true
+        if (ownerChanged && model.treeKey === 'my')
+          canvas.dispatchEvent(new CustomEvent('fir-thread-ready'))
       }
       const style = preview || model.tinsel
       if (!style?.turns || model.treeKey === 'world') {
-        if (drawing) clear()
-        return
+        if (drawing || request || failed) clear()
+        return false
       }
-      if (!mesh) return request()
+      const name = style.key ?? model.tinselKey
+      const key = tinselByKey.has(name) ? name : DEFAULT_TINSEL
+      if (failed && failed !== key) {
+        failed = undefined
+        delete data.tinselError
+      }
+      if (request && request.key !== key) {
+        discard(request.part)
+        request = undefined
+      }
+      // Only a committed frame knows which owner and preview are still on
+      // screen. Do not mount an out-of-order network result in a promise.
+      if (request?.part) {
+        discard(part)
+        part = request.part
+        request = undefined
+        part.mesh.frustumCulled = false
+        part.mesh.visible = false
+        scene.add(part.mesh)
+      }
+      if (part?.key !== key) {
+        load(key)
+        if (!drawing) return false
+      }
+      const { mesh, wrap } = part
       mesh.material.emissiveIntensity = day ? 0.28 : 0.68
-      if (!dirty && settings === style) return
-      settings = style
-      dirty = false
-      const points = tinselPath(model, style, surface)
-      wrap(mesh, points, foilScale(model, style.turns))
+      if (!strand) strand = createStrand()
+      const fit = dirty || !sameFit(settings, style)
+      if (fit) {
+        const path = tinselPath(model, style, surface)
+        strand.fit(path, style.pins, animate)
+        stops = [
+          ...(style.pins || [])
+            .map((p) => p.slot)
+            .filter((n) => n > 0 && n < path.length - 1)
+            .sort((a, b) => a - b),
+          path.length - 1,
+        ]
+        dirty = false
+        settings = style
+      }
+      const pull = style.pull
+      if (pull !== lastPull || (pull && fit)) {
+        strand.pull(pull)
+        lastPull = pull
+      }
+      if (!strand.active && drawing && mesh.visible) return false
+      const moving = strand.step(now, animate)
+      wrap(strand.points, foilScale(model, style.turns) * part.width, stops)
       drawing = mesh.visible = true
-      canvas.tinselPath = points
-      if (canvas.dataset.tinsel !== String(style.turns)) canvas.dataset.tinsel = String(style.turns)
+      canvas.tinselPath = strand.points
+      if (data.tinsel !== String(style.turns)) data.tinsel = String(style.turns)
+      if (data.tinselKey !== part.key) data.tinselKey = part.key
+      if (moving) {
+        if (data.tinselPhysics == null) data.tinselPhysics = ''
+      } else if (data.tinselPhysics != null) delete data.tinselPhysics
+      return moving
     },
     hide(hidden) {
-      if (mesh) mesh.visible = !hidden && !!drawing
+      if (part) part.mesh.visible = !hidden && drawing
     },
     dispose() {
       disposed = true
       window.removeEventListener('online', retry)
       canvas.removeEventListener('fir-thread', shift)
       clear()
-      if (mesh) {
-        mesh.removeFromParent()
-        mesh.material.dispose()
-        mesh.geometry.dispose()
-        mesh.dispose()
-      }
+      discard(part)
+      part = surface = model = preview = undefined
     },
   }
 }

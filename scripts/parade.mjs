@@ -522,7 +522,7 @@ try {
   expect(requests.slice(before).some((url) => new URL(url).pathname.endsWith('.glb'))).toBe(false)
   // Leave the kitten's entrance clear in landscape. Switching between
   // overview and detail must keep the zoom button under the same thumb.
-  const camera = find('.camera button')
+  const camera = find('.camera button:not(.tinsel-quick)')
   for (const [width, height] of [
     [844, 390],
     [667, 375],

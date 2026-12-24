@@ -22,7 +22,6 @@ import './games/games.css'
 import Scene from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
-import { TinselEditor } from './tree/Tinsel'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
@@ -187,7 +186,8 @@ export default function App() {
     return () => clearTimeout(handle)
   }, [milestone])
   const [read, seen] = useState()
-  const kind = modal.kind,
+  const threading = modal.kind === 'tinsel'
+  const kind = threading ? null : modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
   // Read once per sleigh run. Chat activity must not rerender a live board.
@@ -208,6 +208,10 @@ export default function App() {
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
+    if (kind === 'tinsel') {
+      home()
+      group(false)
+    }
     if (kind === 'chat' && window.innerWidth > 1040) {
       toggleDock(true)
       show({})
@@ -318,7 +322,11 @@ export default function App() {
       notify(t('Этой игрушки больше нет в рюкзаке', 'This ornament is no longer in your bag'))
     }
   }, [selected, activeItem])
-  usePanelHistory(!!kind || !!activeItem || !!topperChoice, !kind && !!activeItem, () => select(null))
+  usePanelHistory(
+    !!kind || threading || !!activeItem || !!topperChoice,
+    threading || (!kind && !!activeItem),
+    () => (threading ? open(null) : select(null)),
+  )
   if (!data) {
     const message = {
       loading: t('Зажигаем гирлянды…', 'Turning on the lights…'),
@@ -460,7 +468,6 @@ export default function App() {
           : t('Моя ёлка', 'My tree'),
       <TreeInfo ctx={ctx} />,
     ],
-    tinsel: [t('Мишура', 'Tinsel'), <TinselEditor ctx={ctx} />],
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     audio: [t('Звук', 'Sound'), <Mixer t={t} back={() => open('menu')} />],
@@ -530,6 +537,7 @@ export default function App() {
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       data-modal={!!kind || undefined}
+      data-threading={threading || undefined}
       data-signin={!me.registered || undefined}
       onClickCapture={(e) => {
         festivities.capture(e)
@@ -541,17 +549,27 @@ export default function App() {
       {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">WELOVEYOLKI</h1>
-      <Scene ctx={{ ...ctx, screening, open, choose, selected: activeItem || null }} />
+      <Scene
+        ctx={{
+          ...ctx,
+          screening,
+          open,
+          choose,
+          selected: activeItem || null,
+          threading,
+          threadKey: threading ? extra : undefined,
+        }}
+      />
       <Gramophone player={music} t={t} day={day} reduced={reduced} />
       <Parade
         mode={paradeMode}
-        blocked={Boolean(kind || valid || topperChoice || visiting || reduced || reconnect)}
+        blocked={Boolean(kind || threading || valid || topperChoice || visiting || reduced || reconnect)}
         request={screening}
         notify={notify}
         t={t}
       />
       <PausedIcons value={kind === 'games'}>
-        <header className="top">
+        <header className="top" inert={threading}>
           <div className="identity row">
             <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
               <FlipIcon name="menu" src={hud('menu')} />
@@ -603,7 +621,7 @@ export default function App() {
             </button>
           </div>
         </header>
-        <nav aria-label={t('Действия', 'Actions')} className="rail">
+        <nav aria-label={t('Действия', 'Actions')} className="rail" inert={threading}>
           {[
             [t('Мини-игры', 'Mini-games'), 'games', 'games'],
             [t('Лидеры', 'Rankings'), 'cup', 'social'],
@@ -673,7 +691,7 @@ export default function App() {
             {unread && <b className="badge" />}
           </button>
         )}
-        {!valid && (
+        {!valid && !threading && (
           <div className="actions">
             {guest ? (
               <>

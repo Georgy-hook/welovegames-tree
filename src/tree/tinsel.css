@@ -25,266 +25,6 @@
 .game .tinsel-open:hover {
   border-color: var(--accent);
 }
-.game .modal-tinsel .dialog {
-  width: min(100%, 550px);
-}
-.tinsel-editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  align-items: stretch;
-  gap: 14px;
-}
-.tinsel-preview {
-  position: relative;
-  min-height: 230px;
-  isolation: isolate;
-}
-.tinsel-preview small {
-  position: absolute;
-  bottom: 4px;
-  padding: 6px 12px;
-  background: var(--panel);
-  border-radius: 14px;
-}
-.tinsel-preview > div {
-  width: min(99cqw, 78cqh);
-}
-.tinsel-range {
-  display: grid;
-  grid-template-columns: 1fr max-content;
-  align-items: center;
-  font-size: 15px;
-  font-weight: 700;
-  gap: 0 6px;
-}
-.tinsel-range b {
-  color: var(--gold);
-  font-variant-numeric: tabular-nums;
-}
-.tinsel-controls {
-  display: grid;
-  gap: 6px;
-}
-.game .tinsel-range input[type='range'] {
-  grid-column: 1/-1;
-  width: 100%;
-  height: 44px;
-  min-width: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-  touch-action: pan-y;
-}
-.tinsel-range input:focus-visible {
-  outline: 2px solid var(--accent);
-  border-radius: 8px;
-}
-.game .tinsel-editor p {
-  grid-column: 1/-1;
-  font-size: 14px;
-  line-height: 1.35;
-  margin: 0;
-}
-.tinsel-actions {
-  display: flex;
-  gap: 10px;
-  grid-column: 1/-1;
-  flex-wrap: wrap;
-}
-.tinsel-actions button {
-  flex: 1;
-}
-.game .tinsel-editor .btn {
-  padding: 8px 10px;
-  font-size: 15px;
-  min-height: 44px;
-  white-space: normal;
-}
-.game .tinsel-shuffle svg {
-  flex: none;
-}
-.game .view[data-view='my'] .plant:has(canvas[data-tinsel]) {
-  touch-action: pinch-zoom;
-}
-@media (max-width: 460px) {
-  .tinsel-editor {
-    grid-template-columns: 1fr;
-    gap: 9px;
-  }
-  .tinsel-preview {
-    min-height: clamp(142px, 31dvh, 270px);
-  }
-  .tinsel-controls {
-    gap: 0;
-  }
-  .tinsel-range {
-    font-size: 14px;
-  }
-}
-@media (max-height: 440px) and (min-width: 461px) {
-  .tinsel-editor {
-    gap: 9px 14px;
-  }
-  .tinsel-preview {
-    min-height: 202px;
-  }
-  .tinsel-controls {
-    gap: 0;
-  }
-  .fir-info .tinsel-open {
-    grid-column: 1/-1;
-    grid-row: 3;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .tinsel-open img {
-    transition:
-      rotate 0.2s,
-      scale 0.2s;
-  }
-  :root:not([data-motion='off']) .tinsel-open:is(:hover, :focus-visible) img {
-    rotate: -10deg;
-    scale: 1.12;
-  }
-}
-
-.game .tinsel-pins {
-  background: #153d61;
-  color: #fff1b7;
-  border: 1px solid #dfb55d;
-}
-.tinsel-editor[data-pins] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.tinsel-editor[data-pins] .tinsel-preview {
-  min-height: clamp(308px, 54dvh, 490px);
-}
-.tinsel-editor[data-pins] .tinsel-controls {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.game .tinsel-editor[data-pins] .btn {
-  padding: 7px 9px;
-}
-.tinsel-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex: 1 1 auto;
-}
-.tinsel-tools button {
-  flex: 1 0 auto;
-}
-.game .tinsel-preview :is(.tinsel-anchor, .tinsel-hook) {
-  position: absolute;
-  z-index: 5;
-  display: grid;
-  place-content: center;
-  translate: -50% -50%;
-  border-radius: 50%;
-  width: clamp(27px, min(10cqw, 9.5cqh), 39px);
-  height: auto;
-  aspect-ratio: 1;
-  padding: 0;
-  touch-action: manipulation;
-  border: 0;
-  background: transparent;
-}
-.game .tinsel-preview :is(.tinsel-anchor, .tinsel-hook) span {
-  width: clamp(17px, min(7.7cqw, 7cqh), 23px);
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 2px solid #ffe2a1;
-  background: #112950;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  text-shadow: none;
-  box-shadow: 0 2px 6px #000b;
-}
-.game .tinsel-preview .tinsel-anchor[data-fixed] span {
-  background: #025b4c;
-  border-color: #8cfbd6;
-}
-.game .tinsel-preview .tinsel-anchor[aria-pressed='true'] span {
-  color: #102750;
-  background: #ffdf80;
-  outline: 2px solid #0d254e;
-}
-.game .tinsel-preview .tinsel-hook {
-  z-index: 6;
-}
-.game .tinsel-preview .tinsel-hook span {
-  background: #e9fffc;
-  color: #00304e;
-  border-color: #61f3ff;
-  font-size: 19px;
-  box-shadow:
-    0 0 0 2px #122849,
-    0 1px 9px #67faee;
-}
-.game .tinsel-preview button:is(:hover, :focus-visible) span {
-  outline: 2px solid white;
-  outline-offset: 3px;
-}
-@media (max-width: 460px) {
-  .game .tinsel-editor[data-pins] .btn {
-    font-size: 14px;
-    padding-inline: 6px;
-  }
-  .game .tinsel-editor[data-pins] .tinsel-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.22fr);
-    gap: 4px;
-  }
-  .game .tinsel-editor[data-pins] .tinsel-tools {
-    display: contents;
-  }
-  .game .tinsel-editor[data-pins] .tinsel-controls .btn {
-    min-width: 0;
-    padding-inline: 2px;
-    font-size: clamp(12px, 3.55vw, 14px);
-    overflow-wrap: anywhere;
-  }
-  .game .tinsel-editor[data-pins] .tinsel-controls svg {
-    display: none;
-  }
-}
-@media (max-height: 430px) and (min-width: 461px) {
-  .tinsel-editor[data-pins] {
-    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.8fr);
-  }
-  .tinsel-editor[data-pins] .tinsel-preview {
-    grid-row: 1/4;
-    min-height: 290px;
-  }
-  .tinsel-editor[data-pins] .tinsel-controls {
-    display: grid;
-  }
-  .tinsel-editor[data-pins] :is(p, .tinsel-actions) {
-    grid-column: 2;
-  }
-}
-
-@media (max-width: 350px) {
-  .game .tinsel-editor[data-pins] .tinsel-controls {
-    grid-template-columns: 1fr 1fr;
-  }
-  .game .tinsel-editor[data-pins] .tinsel-pins {
-    grid-column: 1/-1;
-  }
-}
 .tinsel-guide {
   position: absolute;
   z-index: 4;
@@ -309,5 +49,595 @@
     transition:
       scale 0.12s,
       box-shadow 0.12s;
+  }
+}
+/* Editing lives on the same camera as the tree. Other controls yield their
+   slots to the tools. No extra tree, dimmer or separate WebGL context. */
+.game[data-threading]
+  > :is(
+    .camera,
+    .rail,
+    .chat-button,
+    .hourly,
+    .gramophone-place,
+    .chat-dock,
+    .date,
+    .top,
+    .tree-pan,
+    .growth,
+    .actions
+  ) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.game[data-threading] {
+  --thread-top: calc(var(--safe-top, 0px) + 10px);
+  --thread-foot: calc(var(--safe-bottom, 0px) + 11px);
+  --thread-side: max(8px, var(--safe-left, 0px), var(--safe-right, 0px));
+}
+.game[data-threading] > .view[data-view='my'] {
+  inset: calc(var(--thread-top) + 89px) var(--thread-side) calc(var(--thread-foot) + 102px);
+  mask-image: none;
+  container-type: size;
+}
+.game[data-threading] .view .plant[data-threading] {
+  --tree-h: min(97cqh, 123cqw);
+  width: calc(var(--tree-h) * 0.8);
+  height: var(--tree-h);
+  bottom: calc((100cqh - var(--tree-h)) / 2);
+  translate: -50% 0;
+  touch-action: none;
+  container-type: size;
+  transition: none;
+}
+.game[data-threading] .plant :is(.hanging, .winter-star, .gifts) {
+  pointer-events: none;
+}
+.game[data-threading] .plant :is(.tinsel-anchor, .tinsel-hook) {
+  position: absolute;
+  touch-action: none;
+  z-index: 8;
+  translate: -50% -50%;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  width: clamp(24px, 8.9cqh, 46px);
+  aspect-ratio: 1;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+.game .plant :is(.tinsel-anchor, .tinsel-hook) span {
+  width: clamp(17px, 7cqh, 30px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+  border-radius: 50%;
+  border: 2px solid #ffdb85;
+  color: #fffbee;
+  background: linear-gradient(160deg, #2c5689, #0d2347 80%);
+  line-height: 1;
+  font-size: clamp(11px, 3.8cqh, 16px);
+  font-weight: 900;
+  box-shadow:
+    0 2px 4px #00132ccc,
+    0 0 0 1px #59300a,
+    inset 0 1px 3px #f4fbff4f;
+  pointer-events: none;
+}
+.game .plant .tinsel-anchor[data-fixed] span {
+  background: #016559;
+  border-color: #a1ffdb;
+}
+.game .plant .tinsel-anchor[aria-pressed='true'] span {
+  color: #351a17;
+  background: #ffe595;
+  outline: 2px solid #412818;
+}
+.game .plant .tinsel-anchor[data-pulling] {
+  cursor: grabbing;
+  z-index: 9;
+}
+.game .plant .tinsel-anchor[data-pulling] span {
+  opacity: 0.72;
+}
+.game .plant button.tinsel-hook {
+  z-index: 10;
+  cursor: pointer;
+}
+.game .plant .tinsel-hook span {
+  color: #072947;
+  background: #dfffff;
+  border-color: #60f6ff;
+  font-size: clamp(14px, 5.5cqh, 23px);
+  box-shadow:
+    0 0 0 2px #092f4f,
+    0 0 12px #80f3ff;
+}
+.game .plant .tinsel-hook[data-match] span {
+  color: #082e2f;
+  background: #60ffc6;
+  border-color: #fff;
+  box-shadow:
+    0 0 0 2px #09485c,
+    0 0 15px 3px #58ffdc;
+  scale: 1.13;
+}
+.game .plant :is(.tinsel-anchor, .tinsel-hook):focus-visible span {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+
+.game .tinsel-editor {
+  font-size: 15px;
+  position: absolute;
+  width: min(452px, calc(100% - var(--thread-side) * 2));
+  min-width: 0;
+  z-index: 12;
+  bottom: var(--thread-foot);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 5px;
+  text-shadow: 0 2px 3px #03153588;
+  color: #fff9dd;
+  font-weight: 800;
+  pointer-events: none;
+}
+.tinsel-editor > * {
+  pointer-events: auto;
+}
+.tinsel-intro {
+  position: fixed;
+  bottom: calc(100dvh - var(--thread-foot) - var(--thread-top) - 87px);
+  width: min(440px, 100%);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-align: center;
+}
+.tinsel-label,
+.thread-tools,
+.tinsel-actions,
+.thread-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tinsel-label {
+  min-height: 49px;
+  padding: 3px 6px;
+  background: #102f54f5;
+  border: 1.5px solid #e8c180;
+  box-shadow:
+    0 3px 0 #031737a1,
+    inset 0 1px 5px #84a1eb66;
+  border-radius: 36px 29px 35px 28px;
+}
+.thread-title {
+  gap: 7px;
+  min-width: 0;
+  padding: 0 13px 0 5px;
+  text-align: left;
+  line-height: 1.12;
+  outline: none;
+}
+.thread-title img {
+  object-fit: contain;
+  filter: drop-shadow(0 3px 4px #09193a);
+}
+.thread-title small {
+  color: #bce9ff;
+  display: block;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.thread-title b {
+  font-size: clamp(14px, 4.2vw, 18px);
+  font-weight: 900;
+}
+.tinsel-intro p {
+  margin: 0;
+  min-height: 24px;
+  align-content: center;
+  border-radius: 15px;
+  padding: 4px 12px;
+  background: #071e42e6;
+  font-size: clamp(12px, 3.45vw, 14px);
+  color: #f2fbff;
+  line-height: 1.21;
+  font-weight: 750;
+  text-wrap: balance;
+}
+.tinsel-editor button {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-weight: 850;
+  color: inherit;
+  text-shadow: inherit;
+  background: transparent;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 10px;
+  touch-action: manipulation;
+}
+.tinsel-editor .thread-arrow {
+  width: 40px;
+  border-radius: 50%;
+  background: #365c83;
+  color: #ffe49e;
+  padding: 0;
+}
+.tinsel-editor button svg {
+  flex: none;
+  stroke-width: 2.5;
+}
+.tinsel-editor button:disabled {
+  opacity: 0.53;
+}
+.tinsel-editor .thread-tools {
+  justify-self: center;
+  max-width: 100%;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 28px;
+  border: 1px solid #b5d7eb8c;
+  box-shadow: 0 3px 5px #06183e55;
+  background: #0f2c52f5;
+}
+.thread-tools button {
+  border-radius: 24px;
+}
+.thread-tools button[aria-expanded='true'] {
+  color: #123158;
+  background: #b9f1fb;
+  text-shadow: none;
+}
+.thread-tools .tinsel-undo {
+  color: #8ceaea;
+  width: 40px;
+}
+.thread-tools .tinsel-remove {
+  color: #ffdcbb;
+}
+.tinsel-editor .tinsel-actions {
+  gap: 4px;
+}
+.tinsel-editor .tinsel-actions button {
+  width: min(44%, 160px);
+  min-height: 54px;
+  background: url(/hud/blue.webp) center / 100% 100% no-repeat;
+  padding: 4px 6px 0;
+  line-height: 1;
+  color: white;
+  font-size: clamp(13px, 3.75vw, 16px);
+}
+.tinsel-editor .tinsel-actions .tinsel-save {
+  width: min(54%, 186px);
+  background-image: url(/hud/green.webp);
+}
+.tinsel-settings {
+  display: grid;
+  gap: 3px;
+  width: min(360px, 100%);
+  justify-self: center;
+  align-content: start;
+  padding: 10px 14px;
+  border-radius: 23px 23px 15px 15px;
+  border: 1px solid #d5bd85;
+  background: #122f55f7;
+  box-shadow:
+    0 0 0 3px #091d39a1,
+    0 5px 16px #0e143670;
+  max-height: calc(100dvh - 219px - var(--thread-foot) - var(--thread-top));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tinsel-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(64px, 1.3fr) 40px;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+.tinsel-range b {
+  text-align: right;
+  font-size: 13px;
+  color: #a0f4e3;
+  font-variant-numeric: tabular-nums;
+}
+.game .tinsel-range input[type='range'] {
+  grid-column: 2;
+  grid-row: 1;
+  border: 0;
+  width: 100%;
+  height: 36px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: #87f1d7;
+  touch-action: pan-y;
+  background: transparent;
+}
+.tinsel-settings button {
+  font-size: 14px;
+  min-height: 36px;
+  border-radius: 20px;
+  background: #244b73;
+}
+.tinsel-editor :is(input, button):focus-visible {
+  outline: 3px solid #fff4bb;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .tinsel-editor button:enabled:hover {
+    filter: brightness(1.2);
+  }
+  .thread-tools button:enabled:hover {
+    background: #315379;
+    color: white;
+  }
+  .game .plant :is(.tinsel-anchor, .tinsel-hook):hover span {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
+}
+@media (min-width: 960px) and (min-height: 500px) {
+  .game[data-threading] > .view[data-view='my'] {
+    inset-block: calc(var(--thread-top) + 88px) calc(var(--thread-foot) + 106px);
+  }
+  .tinsel-settings {
+    position: absolute;
+    left: calc(50% + min(23vw, 36dvh));
+    bottom: calc(50dvh - var(--thread-foot));
+    translate: 0 50%;
+    width: clamp(236px, 25vw, 340px);
+    max-height: 74dvh;
+  }
+  .tinsel-range {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+  .game .tinsel-range input[type='range'] {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 370px) {
+  .game .tinsel-editor {
+    font-size: 13px;
+  }
+  .tinsel-editor button {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .tinsel-editor .thread-arrow {
+    width: 34px;
+  }
+  .thread-title {
+    gap: 4px;
+    padding-inline: 2px 7px;
+  }
+  .thread-title img {
+    width: 36px;
+  }
+  .tinsel-range {
+    font-size: 12px;
+    gap: 3px;
+    grid-template-columns: minmax(81px, 1fr) minmax(58px, 1.2fr) 34px;
+  }
+  .tinsel-settings {
+    padding: 8px;
+  }
+}
+@media (max-height: 500px) and (min-width: 460px), (max-height: 370px) and (min-width: 384px) {
+  .game[data-threading] > .view[data-view='my'] {
+    inset: var(--thread-top) calc(var(--thread-side) + clamp(208px, 39vw, 300px)) var(--thread-foot)
+      var(--thread-side);
+  }
+  .game .tinsel-editor {
+    left: auto;
+    right: var(--thread-side);
+    translate: none;
+    top: var(--thread-top);
+    width: clamp(200px, 38vw, 290px);
+    align-content: safe center;
+    font-size: 13px;
+    gap: 4px;
+    max-height: calc(100dvh - var(--thread-top) - var(--thread-foot));
+    overflow: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+  }
+  .game .tinsel-editor[data-pattern] {
+    align-content: start;
+  }
+  .tinsel-intro {
+    position: static;
+    translate: none;
+  }
+  .tinsel-settings {
+    max-height: none;
+    padding: 6px 8px;
+    gap: 0;
+  }
+  .tinsel-range {
+    grid-template-columns: 80px minmax(30px, 1fr) 31px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .game .tinsel-range input[type='range'] {
+    height: 30px;
+  }
+  .thread-tools button {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  .game .tinsel-editor .tinsel-actions button {
+    font-size: 12px;
+    min-height: 43px;
+    gap: 2px;
+  }
+  .thread-title img {
+    width: 30px;
+  }
+  .tinsel-editor .thread-arrow {
+    width: 32px;
+  }
+  .tinsel-editor .thread-arrow svg {
+    width: 18px;
+  }
+  .thread-title {
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  .thread-title b {
+    font-size: 13px;
+  }
+  .tinsel-intro p {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .game .tinsel-editor[data-pattern] .tinsel-intro {
+    display: none;
+  }
+}
+@media (max-height: 410px) and (max-width: 383px), (371px <= height <= 410px) and (max-width: 459px) {
+  .game[data-threading] > .view[data-view='my'] {
+    inset-block-start: calc(var(--thread-top) + 36px);
+  }
+  .game .tinsel-editor {
+    gap: 0;
+  }
+  .game .tinsel-editor .tinsel-actions button {
+    min-height: 39px;
+  }
+  .tinsel-intro {
+    bottom: calc(100dvh - var(--thread-foot) - var(--thread-top) - 54px);
+  }
+  .tinsel-intro p {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game .plant .tinsel-hook span {
+    animation: branch-suggestion 0.18s ease-out;
+  }
+  :root:not([data-motion='off']) .game .plant .tinsel-anchor span {
+    transition:
+      scale 0.12s,
+      background 0.13s;
+  }
+}
+@keyframes branch-suggestion {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+/* In the pattern view the camera keeps the whole braid above the sliders. */
+@media (max-width: 959px) and (min-height: 501px),
+  (min-height: 371px) and (max-width: 459px),
+  (max-width: 383px) {
+  .game[data-threading]:has(.tinsel-editor[data-pattern]) > .view[data-view='my'] {
+    bottom: calc(var(--thread-foot) + 291px);
+    top: calc(var(--thread-top) + 60px);
+  }
+  .tinsel-editor[data-pattern] .tinsel-intro p {
+    display: none;
+  }
+  .tinsel-editor[data-pattern] .tinsel-intro {
+    bottom: calc(100dvh - var(--thread-foot) - var(--thread-top) - 53px);
+  }
+}
+@media (min-width: 960px) and (min-height: 501px) {
+  .tinsel-editor .tinsel-settings {
+    left: calc(50% + 50vw - var(--thread-side));
+    translate: -100% 50%;
+  }
+  .game[data-threading]:has(.tinsel-editor[data-pattern]) > .view[data-view='my'] {
+    right: calc(var(--thread-side) + clamp(236px, 25vw, 340px));
+    left: calc(var(--thread-side) + clamp(236px, 25vw, 340px));
+  }
+}
+@media (max-height: 500px) and (min-width: 460px), (max-height: 370px) and (min-width: 384px) {
+  .game .tinsel-editor[data-pattern] .tinsel-settings {
+    overflow: visible;
+  }
+  .game .tinsel-editor .thread-tools button svg {
+    display: none;
+  }
+  .game .tinsel-editor .thread-tools .tinsel-undo svg {
+    display: block;
+  }
+}
+@media (max-height: 500px) and (max-width: 383px), (371px <= height <= 500px) and (max-width: 459px) {
+  .game[data-threading]:has(.tinsel-editor[data-pattern]) > .view[data-view='my'] {
+    top: var(--thread-top);
+    bottom: calc(var(--thread-foot) + 205px);
+  }
+  .game .tinsel-editor[data-pattern] .tinsel-intro {
+    display: none;
+  }
+  .tinsel-editor[data-pattern] .tinsel-settings {
+    max-height: 105px;
+  }
+}
+
+.game .thread-title .tinsel-swatch {
+  width: clamp(54px, 7vw, 85px);
+  --tinsel-height: 38px;
+  flex: 0 0 auto;
+}
+.game .camera .tinsel-quick {
+  position: relative;
+  border: 1px solid #d5bc84;
+  color: #ffe19b;
+  background: linear-gradient(150deg, #244b71, #162b53);
+}
+.game .camera .tinsel-quick span {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 12px;
+  border-radius: 12px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: #10274ee8;
+  color: #fff9e3;
+  top: calc(100% - 1px);
+}
+@media (max-width: 1040px), (max-height: 559px) {
+  .game .camera .tinsel-quick span {
+    display: none;
+  }
+}
+@media (max-width: 540px) and (min-height: 456px) {
+  .game .camera button.tinsel-quick {
+    margin-left: 0;
+  }
+}
+@media (max-height: 500px) and (min-width: 460px), (max-height: 370px) and (min-width: 384px) {
+  .game .thread-title .tinsel-swatch {
+    width: 40px;
+  }
+}
+@media (max-width: 350px) {
+  .game .thread-title .tinsel-swatch {
+    width: 38px;
+  }
+  .game .thread-title b {
+    font-size: 13px;
   }
 }

@@ -5,6 +5,7 @@ import { hash } from 'node:crypto'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { createStore } from '../server/store.mjs'
+import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import {
   growthRowsVersion,
   packRoster,
@@ -169,6 +170,7 @@ test('v2 roster preserves the public profile and falls back for older or extende
   rows[0].grafts = 2
   rows[0].tips = 'amber'
   rows[0].tinsel = { turns: 3, phase: 219, sag: 11 }
+  rows[0].tinselKey = DEFAULT_TINSEL
   delete rows[1].crown
   rows[1].online = true
   const packed = packRoster(rows)
@@ -283,6 +285,79 @@ test(
     assert.equal(guestTree.grafts, 1)
     assert.equal(guestTree.coins, undefined)
     assert.equal(store.world().tinsel, undefined)
+  },
+)
+
+test(
+  'two tabs racing for one style pay once and receive the same private collection',
+  { timeout: 7000 },
+  async (t) => {
+    const { store, join, snapshot } = await fixture(t)
+    const owner = store.login().result
+    const { key, price } = tinsels.find((entry) => entry.price > 0)
+    store.reward(owner.id, price)
+    const initial = await snapshot(owner)
+    const tabs = await Promise.all([join(owner, initial), join(owner, initial)])
+    const states = tabs.map(({ socket }) => once(socket, 'state'))
+    const results = await Promise.all(
+      tabs.map(({ socket }, i) =>
+        socket.emitWithAck('act', { type: 'buyTinsel', key, price, requestId: 'tab-' + i }),
+      ),
+    )
+    assert.deepEqual(results.find((r) => r.ok)?.result, { key, spent: price })
+    assert.equal(results.find((r) => !r.ok)?.error, 'TINSEL_OWNED')
+    for (const [{ me }] of await Promise.all(states)) {
+      assert.equal(me.coins, initial.me.coins - price)
+      assert.deepEqual(me.tinsels, [DEFAULT_TINSEL, key])
+      assert.equal(me.tinselKey, DEFAULT_TINSEL)
+      assert.equal(me.treeRevision, initial.me.treeRevision)
+    }
+    assert.equal(store.me(owner.id).coins, initial.me.coins - price)
+  },
+)
+
+test(
+  'a guest sees only visible styles and refreshes a hidden tree without stale pins',
+  { timeout: 7000 },
+  async (t) => {
+    const { store, join, snapshot, url } = await fixture(t)
+    const guest = store.login().result
+    const owner = store.login().result
+    const { id } = owner
+    const { key, price } = tinsels.find((entry) => entry.price > 0)
+    const shape = { turns: 3, phase: 56, sag: 31, pins: [{ slot: 145, x: 22, y: 67 }] }
+    store.reward(id, price)
+    store.act(id, { type: 'tinsel', ...shape })
+    const editing = await join(owner, await snapshot(owner))
+    const watching = await join(guest, await snapshot(guest))
+    const send = async (action) => {
+      const ack = await editing.socket.emitWithAck('act', action)
+      assert.equal(ack.ok, true)
+      const expected = json(store.player(id))
+      while (watching.players.get(id).treeRevision !== expected.treeRevision)
+        await once(watching.socket, 'updates')
+      assert.deepEqual(watching.players.get(id), expected)
+      const publicTree = await (await fetch(url + '/api/tree/' + id)).json()
+      assert.deepEqual(publicTree, { ...expected, items: [] })
+      for (const field of ['tinsels', 'coins', 'tinselHidden'])
+        assert.equal(Object.hasOwn(publicTree, field), false)
+      return publicTree
+    }
+    const initial = watching.players.get(id)
+    const bought = await send({ type: 'buyTinsel', key, price })
+    assert.equal(bought.treeRevision, initial.treeRevision)
+    assert.equal(bought.tinselKey, DEFAULT_TINSEL)
+    const wearing = await send({ type: 'equipTinsel', key })
+    assert.equal(wearing.tinselKey, key)
+    assert.deepEqual(wearing.tinsel, shape)
+    const hidden = await send({ type: 'hideTinsel' })
+    assert.equal(hidden.tinselKey, undefined)
+    assert.equal(hidden.tinsel, undefined)
+    const own = await snapshot(owner)
+    assert.equal(own.me.tinselHidden, true)
+    assert.deepEqual(own.me.tinsel, shape)
+    assert.deepEqual(own.me.tinsels, [DEFAULT_TINSEL, key])
+    assert.deepEqual((await send({ type: 'equipTinsel', key })).tinsel, shape)
   },
 )
 

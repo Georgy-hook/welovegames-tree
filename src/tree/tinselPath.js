@@ -188,9 +188,13 @@ export function strandAnchors(path, pins = []) {
     if (!path[i].front || (path[i - 1].front && i > 1)) continue
     let end = i
     while (path[end + 1]?.front) end++
-    const mid = Math.round((i + end) / 2)
+    // Leave room for the curve to relax before it tucks into the tree.
+    // A turn can straddle the seam, so keep its midpoint inside the free span.
+    const start = Math.max(i + 1, 10)
+    const stop = Math.min(end - 1, path.length - 11)
+    const mid = clamp(Math.round((i + end) / 2), start, stop)
     for (const k of [mid - 11, mid + 11, mid]) {
-      if (k < Math.max(i + 1, 4) || k > Math.min(end - 1, path.length - 5)) continue
+      if (k < start || k > stop) continue
       const p = project(path[k])
       if ([...handles.values()].some((h) => Math.abs(k - h.slot) < 8 || dist(h, p) < 9)) continue
       if (handles.size < 15) handles.set(k, { slot: k, ...p, pinned: false })
@@ -204,8 +208,13 @@ export function branchHooks(model, selected, handles) {
   if (!selected) return []
   const hooks = []
   const candidates = branches(model)
-    .map((p) => ({ ...p, d: dist(p, selected) }))
-    .sort((a, b) => a.d - b.d)
+    .map((p) => {
+      const d = dist(p, selected)
+      // Prefer a nearby twig on this turn over pulling straight down through the next.
+      const cost = d + Math.max(0, Math.abs(p.y - selected.y) - 6)
+      return { ...p, d, cost }
+    })
+    .sort((a, b) => a.cost - b.cost)
   for (const p of candidates) {
     if (p.d < 9 || p.d > 23) continue
     if (
