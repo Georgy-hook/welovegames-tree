@@ -41,7 +41,9 @@ export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expa
   const height = Math.min(base.y - 0.002, topperHeight(name) / 100)
   const solidHeight = topperHeight(name)
   const size = height * 125
-  const Root = interactive ? 'button' : 'span'
+  // Keep the mounted glass target when placement or strand editing starts.
+  // Only the static portrait omits interactive and never needs a button.
+  const Root = interactive === undefined ? 'span' : 'button'
   const label = toggle
     ? t('Сменить верхушку', 'Change topper')
     : shared
@@ -64,7 +66,9 @@ export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expa
           toggle?.()
         },
       }
-    : {}
+    : interactive === false
+      ? { inert: true, type: 'button' }
+      : {}
   return (
     <Root
       {...controls}

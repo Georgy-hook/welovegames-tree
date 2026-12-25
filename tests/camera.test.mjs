@@ -1,0 +1,204 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { projection, reframe, visibleBand, wheelScale } from '../src/tree/cameraMath.js'
+import { cameraInput } from '../src/tree/cameraInput.js'
+import { visiblePosition } from '../src/tree/layout.js'
+
+const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-8, x + ' != ' + y)
+const centre = { x: 0.5, y: 0.5 }
+
+test('a zoom with a moving midpoint keeps the same twig under the fingers', () => {
+  const before = projection(0.7, 1760, { size: 1.25, side: -0.02, page: 0.5 })
+  const from = { x: 0.7, y: 0.32 }
+  const to = { x: 0.6, y: 0.4 }
+  const after = reframe(before, 1.56, from, to)
+  const back = reframe(after, before.size, to, from)
+  close(back.side, before.side)
+  close(back.page, before.page)
+  close((from.y - before.top) / before.size, (to.y - after.top) / after.size)
+  assert.ok(after.page > before.page)
+  assert.ok(after.side > before.side)
+})
+
+test('camera cannot pan past the tree, and zooming out fits the current stage', () => {
+  for (const ratio of [0.35, 0.78, 1, 3]) {
+    for (const height of [110, 150, 500, 1760]) {
+      const initial = projection(ratio, height)
+      for (const direction of [-10, 10]) {
+        const far = reframe(initial, 10, centre, { x: direction, y: direction })
+        assert.equal(far.size, 1.68)
+        close(far.side, direction < 0 ? far.travel : -far.travel)
+        assert.equal(far.page, direction < 0 ? 0 : 1)
+        const fit = reframe(far, 0, centre)
+        assert.equal(fit.detail, false)
+        close(fit.size, initial.size)
+        close(fit.side, 0)
+        close(fit.page, 0)
+        close(fit.top + fit.size * 0.96, 0.9444)
+      }
+    }
+  }
+})
+
+test('intermediate floors constrain the preview on both sides, inside the camera mask', () => {
+  for (const size of [0.8, 1.01, 1.35, 1.68]) {
+    for (const page of [0, 0.1, 0.5, 0.77, 1]) {
+      const camera = projection(1, 110, { size, page })
+      const [top, bottom] = visibleBand(size, page, true)
+      assert.ok(top <= 0.5 && bottom >= 0.5)
+      for (const y of [0, 0.17, 0.3, 0.6, 0.89, 1]) {
+        const p = visiblePosition({ x: 0.5, y }, size, page, true)
+        const at = camera.top + camera.size * p.y
+        assert.ok(at >= 0.06 && at <= 0.94)
+        assert.ok(p.y >= top && p.y <= bottom)
+      }
+    }
+  }
+})
+
+test('wheel units are normalized, with native browser shortcuts left alone', () => {
+  const wheel = { deltaY: -96 }
+  close(wheelScale(wheel), wheelScale({ deltaY: -3, deltaMode: 1 }))
+  close(wheelScale({ deltaY: 1, deltaMode: 2 }), wheelScale({ deltaY: 1200 }))
+  assert.ok(wheelScale(wheel) > 1)
+  for (const modifier of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey'])
+    assert.equal(wheelScale({ ...wheel, [modifier]: true }), 1)
+})
+
+function controls(t, selected = false) {
+  globalThis.window = new EventTarget()
+  globalThis.document = Object.assign(new EventTarget(), {
+    documentElement: { dataset: { motion: 'off' } },
+  })
+  globalThis.cancelAnimationFrame = clearTimeout
+  const view = Object.assign(new EventTarget(), {
+    dataset: {},
+    closest: () => null,
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 0, left: 0, width: 400, height: 600 }),
+    setPointerCapture(id) {
+      this.captured = id
+    },
+  })
+  let pose = projection(2 / 3, 1760, { size: 1.2, page: 0.5 })
+  const input = cameraInput(
+    view,
+    selected,
+    () => pose,
+    (next) => (pose = next),
+  )
+  t.after(() => {
+    input.dispose()
+    for (const key of ['window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame'])
+      delete globalThis[key]
+  })
+  const fire = (type, options = {}) => {
+    const e = Object.assign(
+      new Event(type, { cancelable: true }),
+      {
+        pointerId: 7,
+        isPrimary: true,
+        clientX: 120,
+        clientY: 250,
+        pointerType: 'touch',
+        button: 0,
+      },
+      options,
+    )
+    const target = ['pointermove', 'pointerup', 'pointercancel'].includes(type) ? window : view
+    target.dispatchEvent(e)
+    return e
+  }
+  return { view, input, fire, read: () => pose }
+}
+
+test('a second finger takes over from an ornament without a stray tap or pan', (t) => {
+  const { fire, read, input } = controls(t)
+  const original = read()
+  input.claim(fire('pointerdown'))
+  fire('pointermove', { clientX: 100 })
+  assert.equal(read(), original)
+  assert.equal(fire('wheel', { deltaY: -90 }).defaultPrevented, false)
+  const second = { pointerId: 9, isPrimary: false }
+  fire('pointerdown', { ...second, clientX: 220 })
+  fire('pointermove', { ...second, clientX: 250 })
+  const zoomed = read()
+  close(zoomed.size, 1.5)
+  fire('pointerup', second)
+  fire('pointermove', { clientX: 130 })
+  fire('pointerup')
+  assert.equal(read(), zoomed)
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+  assert.equal(fire('click', { detail: 0 }).defaultPrevented, false)
+  fire('pointerdown')
+  fire('pointerup')
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, false)
+})
+
+test('placement keeps one finger, and normal wheel zoom resets with 0', (t) => {
+  const { fire, read, input, view } = controls(t, true)
+  const original = read()
+  fire('pointerdown')
+  fire('pointermove', { clientX: 195 })
+  fire('pointerup')
+  assert.equal(read(), original)
+  assert.equal(fire('wheel', { deltaY: -90, ctrlKey: true }).defaultPrevented, false)
+  assert.equal(read(), original)
+  assert.equal(fire('wheel', { deltaY: -90 }).defaultPrevented, true)
+  assert.ok(read().size > original.size)
+  input.keys({ key: '0', target: view, preventDefault() {} })
+  assert.equal(read().detail, false)
+})
+
+test('wheel bursts converge in a single animation and mouse down interrupts it', (t) => {
+  const { fire, read } = controls(t)
+  document.documentElement.dataset.motion = 'on'
+  window.matchMedia = () => ({ matches: false })
+  let pending
+  globalThis.requestAnimationFrame = (f) => {
+    assert.equal(pending, undefined)
+    pending = f
+    return 1
+  }
+  globalThis.cancelAnimationFrame = () => {
+    pending = undefined
+  }
+  const start = read()
+  fire('wheel', { deltaY: -120 })
+  fire('wheel', { deltaY: -120 })
+  assert.equal(read(), start)
+  let time = performance.now()
+  for (let i = 0; i < 50 && pending; i++) {
+    const step = pending
+    pending = undefined
+    const before = read().size
+    step((time += 16))
+    assert.ok(read().size > before)
+  }
+  assert.equal(pending, undefined)
+  assert.equal(read().size, 1.68)
+  fire('wheel', { deltaY: 120 })
+  assert.ok(pending)
+  fire('pointerdown', { pointerType: 'mouse' })
+  assert.equal(pending, undefined)
+})
+
+test('dragging empty space pans on both axes, with slop and a clean cancel', (t) => {
+  const { fire, view, read, input } = controls(t)
+  const original = read()
+  fire('pointerdown')
+  fire('pointermove', { clientX: 123 })
+  assert.equal(view.captured, undefined)
+  fire('pointermove', { clientX: 79, clientY: 290 })
+  assert.equal(view.captured, 7)
+  const moved = read()
+  assert.ok(moved.side > original.side && moved.page > original.page)
+  fire('pointercancel')
+  fire('pointermove', { clientX: 140 })
+  assert.equal(read(), moved)
+  input.keys({ key: 'PageUp', target: view, preventDefault() {} })
+  assert.equal(read().page, 1)
+  assert.equal(read().side, 0)
+  input.keys({ key: 'PageDown', target: view, preventDefault() {} })
+  assert.equal(read().page, 0)
+})

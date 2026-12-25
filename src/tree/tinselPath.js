@@ -67,7 +67,7 @@ export function tinselPath(model, style, surface) {
       74 -
       54 * s -
       (2 + 5.2 / turns) * loop * scallop +
-      Math.sin(angle * 1.3 + (seed % 11) + drift) * loop * 0.87
+      Math.sin(angle + 0.3 * Math.sin(angle) + (seed % 11) + drift) * loop * 0.87
     const row = Math.floor(y)
     let r = radiiByHeight[row] + (radiiByHeight[row + 1] - radiiByHeight[row]) * (y - row)
     const side = Math.sin(angle)
@@ -82,7 +82,7 @@ export function tinselPath(model, style, surface) {
     const z = front * (r + width * 0.23) * tuck
     points.push({ x, y, z, front: front > 0.12 && i > 1 && i < samples - 1 })
   }
-  if (style.pins?.length) bindToBranches(points, model, style.pins, surface)
+  if (style.pins?.length) bindToBranches(points, model, style.pins, surface, sag)
   if (surface) {
     drape(points, surface, width, style.pins && new Set(style.pins.map((p) => p.slot)))
     return points
@@ -323,7 +323,7 @@ export function withPin(style, slot, point) {
   return { ...style, pins }
 }
 
-function bindToBranches(path, model, pins, surface) {
+function bindToBranches(path, model, pins, surface, sag) {
   const knots = []
   for (const { pin, target } of fitPins(model, pins, surface)) {
     const p = path[pin.slot]
@@ -333,8 +333,9 @@ function bindToBranches(path, model, pins, surface) {
     const z = target.z ?? p.z
     knots.push({ slot: pin.slot, x, y, dx: x - p.x, dy: y - p.y, dz: z - p.z })
   }
-  // Fade each adjustment to zero at the next hook, so moving a single
-  // attachment cannot pull its neighbours off their selected branches.
+  // A cord takes the shortest hanging arc between hooks on the same
+  // face. Overlapping pulls used to double back, particularly on vertical
+  // runs. Only the two free ends of a run return to the original helix.
   for (let k = 0; k < knots.length; k++) {
     const { slot, x, y, dx, dy, dz } = knots[k]
     const left = Math.min(15, slot - (knots[k - 1]?.slot ?? 0))
@@ -351,6 +352,22 @@ function bindToBranches(path, model, pins, surface) {
         p.y = y
         p.front = true
       }
+    }
+  }
+  for (let k = 1; k < knots.length; k++) {
+    const a = knots[k - 1],
+      b = knots[k]
+    const steps = b.slot - a.slot
+    if (steps > 34) continue
+    let visible = true
+    for (let i = a.slot + 1; i < b.slot && visible; i++) visible = path[i].front
+    if (!visible) continue
+    const fall = Math.min(5.5, Math.abs(b.x - a.x) * (0.045 + (0.19 * sag) / 100))
+    for (let j = 1; j < steps; j++) {
+      const p = path[a.slot + j]
+      const t = j / steps
+      p.x = a.x + (b.x - a.x) * t
+      p.y = a.y + (b.y - a.y) * t - 4 * t * (1 - t) * fall
     }
   }
 }

@@ -146,8 +146,7 @@
   bottom: var(--bottom);
 }
 .game .rail,
-.game .shortcut.hourly,
-.game .camera {
+.game .shortcut.hourly {
   scale: 1;
   translate: none;
 }
@@ -162,16 +161,11 @@
 .game .shortcut {
   width: var(--lane);
 }
-.game .shortcut.hourly,
-.game .camera {
+.game .shortcut.hourly {
   right: var(--right-zone);
   width: var(--lane);
   justify-items: center;
   top: var(--sky);
-}
-.game .camera {
-  top: calc(var(--sky) + (100% - var(--sky) - var(--floor)) * 0.56);
-  translate: 0 -50%;
 }
 /* The lifted bow needs clearance below the account and its sign-in label.
    The whole button stays in place during the animation. */
@@ -188,15 +182,7 @@
     --gift-gap: clamp(18px, 2.8dvh, 30px);
   }
 }
-/* Above the dock the camera stays beside the gift, including before opening.
-   Short windows instead leave a vertical strip for these controls. */
 @media (min-width: 1041px) and (min-height: 560px) {
-  .game .camera {
-    top: calc(var(--sky) + clamp(32px, 5dvh, 55px));
-    right: calc(var(--right-edge) + var(--lane) + 10px);
-    width: auto;
-    grid-auto-flow: column;
-  }
   .game.with-chat {
     /* Leave room for the label, its shadow and the dock's raised corners. */
     --chat-top: calc(var(--sky) + var(--gift-gap) + clamp(63px, 9dvh, 94px) + 47px);
@@ -209,9 +195,6 @@
   .game.with-chat {
     --chat-bottom: calc(var(--bottom) + var(--action-h) + 20px);
   }
-}
-.game.with-chat > .tree-pan ~ .chat-dock {
-  --chat-bottom: calc(var(--floor) + 10px);
 }
 /* On a nearly square desktop the lower boughs extend past the left edge
    of the chat. Keep its bottom above them and let the history scroll. */
@@ -364,13 +347,6 @@
     min-width: 58px;
     padding: 3px 5px;
   }
-  .game .camera {
-    gap: 7px;
-  }
-  .game .camera button {
-    width: 42px;
-    height: 42px;
-  }
 }
 @media (max-width: 740px), (max-height: 560px) {
   .game:not(.loading) {
@@ -474,18 +450,6 @@
     font-size: 11px;
     padding: 2px 4px;
   }
-  .game .camera {
-    top: auto;
-    /* Keep zoom above the snow path. Reserve space below the gift for
-       the second button so the zoom target stays put in detail mode. */
-    bottom: max(var(--floor), min(46dvh, calc(100% - var(--sky) - 164px)));
-    translate: none;
-    gap: 5px;
-  }
-  .game .camera button {
-    width: 40px;
-    height: 40px;
-  }
   .game .actions .gamebtn {
     font-size: 14px;
   }
@@ -563,23 +527,6 @@
   }
   .game .shortcut .badge {
     right: 10%;
-  }
-  .game .camera {
-    top: auto;
-    bottom: calc(var(--bottom) + var(--action-h) + 6px);
-    left: var(--left-edge);
-    right: var(--right-edge);
-    width: auto;
-    display: flex;
-    justify-content: space-between;
-    translate: none;
-    pointer-events: none;
-  }
-  .game .camera button {
-    pointer-events: auto;
-  }
-  .game .camera button:last-child {
-    margin-left: auto;
   }
   .game .growth {
     bottom: calc(var(--bottom) + var(--action-h) + 10px);
@@ -751,28 +698,6 @@
   .game .shortcut span {
     font-size: 10px;
   }
-  .game .camera {
-    gap: 3px;
-  }
-  .game .camera button {
-    width: 37px;
-    height: 37px;
-  }
-  /* At full zoom the sideways arrows must clear both ends of the meter. */
-  .game > button.tree-pan {
-    bottom: calc(var(--bottom) + var(--action-h) + 1px);
-    width: 40px;
-    height: 37px;
-  }
-  .game > .tree-pan.left {
-    left: var(--left-edge);
-  }
-  .game > .tree-pan.right {
-    right: var(--right-edge);
-  }
-  .game > .tree-pan ~ .growth {
-    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 90px);
-  }
   .game .growth .world-full {
     display: none;
   }
@@ -784,11 +709,9 @@
   }
 }
 
-/* In a very short window, use the empty space beside the height meter
-   for the camera controls and the last shortcut. */
+/* Leave room for the last shortcut beside the height meter. */
 @container compact-hud (max-width: 475px) and (max-height: 319px) {
-  .game .rail,
-  .game .camera {
+  .game .rail {
     bottom: calc(var(--bottom) + var(--action-h) + 2px);
   }
   .game .growth {
@@ -798,13 +721,6 @@
   }
   .game .growth i {
     margin-inline: 1px;
-  }
-  .game .camera[data-detail] {
-    grid-auto-flow: column;
-    gap: 1px;
-  }
-  .game .camera[data-detail] button {
-    width: 33px;
   }
 }
 @container compact-hud (max-width: 475px) and (max-height: 283px) {

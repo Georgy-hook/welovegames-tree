@@ -36,19 +36,7 @@
 /* Editing lives on the same camera as the tree. Other controls yield their
    slots to the tools. No extra tree, dimmer or separate WebGL context. */
 .game[data-threading]
-  > :is(
-    .camera,
-    .rail,
-    .chat-button,
-    .hourly,
-    .gramophone-place,
-    .chat-dock,
-    .date,
-    .top,
-    .tree-pan,
-    .growth,
-    .actions
-  ) {
+  > :is(.rail, .chat-button, .hourly, .gramophone-place, .chat-dock, .date, .top, .growth, .actions) {
   visibility: hidden;
   pointer-events: none;
 }
@@ -600,33 +588,6 @@
   width: clamp(54px, 7vw, 85px);
   --tinsel-height: 38px;
   flex: 0 0 auto;
-}
-.game .camera .tinsel-quick {
-  position: relative;
-  border: 1px solid #d5bc84;
-  color: #ffe19b;
-  background: linear-gradient(150deg, #244b71, #162b53);
-}
-.game .camera .tinsel-quick span {
-  position: absolute;
-  white-space: nowrap;
-  font-size: 12px;
-  border-radius: 12px;
-  font-weight: 800;
-  padding: 2px 6px;
-  background: #10274ee8;
-  color: #fff9e3;
-  top: calc(100% - 1px);
-}
-@media (max-width: 1040px), (max-height: 559px) {
-  .game .camera .tinsel-quick span {
-    display: none;
-  }
-}
-@media (max-width: 540px) and (min-height: 456px) {
-  .game .camera button.tinsel-quick {
-    margin-left: 0;
-  }
 }
 @media (max-height: 500px) and (min-width: 460px), (max-height: 370px) and (min-width: 384px) {
   .game .thread-title .tinsel-swatch {

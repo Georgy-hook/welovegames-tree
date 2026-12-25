@@ -7,6 +7,8 @@ import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 import { clips } from '../src/music/fxClips.js'
+import { growth } from '../src/tree/growth.js'
+import { arrange } from '../src/tree/layout.js'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false, percent: () => 99 })
 const { store } = app
@@ -38,6 +40,15 @@ async function visit(url, mobile, flat = false) {
   })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  const placements = []
+  page.on('websocket', (socket) =>
+    socket.on('framesent', ({ payload }) => {
+      // Socket.IO adds an acknowledgement id before the event array.
+      if (typeof payload !== 'string' || !/^42\d*\["act",/.test(payload)) return
+      const [, action] = JSON.parse(payload.slice(payload.indexOf('[')))
+      if (action.type === 'place') placements.push(action)
+    }),
+  )
   page.setDefaultTimeout(7500)
   await page.context().addCookies([{ name: 'wlgtree', value: token, url, httpOnly: true }])
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === url ? r.continue() : r.abort()))
@@ -116,16 +127,146 @@ async function visit(url, mobile, flat = false) {
     }
   }
   const saved = items()
-  const finish = async () => {
+  const settled = async () => {
     await expect(balls).toHaveCount(3)
-    await expect(plant.locator('.preview')).toHaveCount(0)
+    await expect(page.locator('.view .preview,.drag-float,.view[data-dragging]')).toHaveCount(0)
     await expect(plant).not.toHaveAttribute('data-holding')
-    await expect(page.locator('.modal-bag,.modal-ornament')).toHaveCount(0)
-    expect(items()).toEqual(saved)
+    await expect(page.locator('.game[data-modal]')).toHaveCount(0)
     expect(errors).toEqual([])
+  }
+  const finish = async () => {
+    await settled()
+    expect(items()).toEqual(saved)
     await page.close()
   }
-  return { page, plant, centre, check, log, notes, finish }
+  return { page, plant, centre, check, log, notes, settled, finish, placements }
+}
+
+// Exercise the real capture path across the clipped tree and the HUD. A
+// floating outline by itself is insufficient: both images must be visible.
+async function outside(url, mobile) {
+  const { page, plant, centre, settled, placements } = await visit(url, mobile)
+  const touch = mobile && (await page.context().newCDPSession(page))
+  const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const move = (x, y) => (touch ? send('touchMove', { id: 1, x, y }) : page.mouse.move(x, y))
+  const release = () => (touch ? send('touchEnd') : page.mouse.up())
+  const source = plant.locator('button[data-ornament="' + held + '"]')
+  const image = await source.locator('.bauble-face').getAttribute('src')
+  const start = await centre(held)
+  const grip = Math.floor(start.size * 0.32)
+  const before = items()
+  const begin = async () => {
+    const x = start.x + grip,
+      y = start.y
+    if (touch) await send('touchStart', { x, y, id: 1 })
+    else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+    }
+    await expect(plant).toHaveAttribute('data-holding', '')
+  }
+  const layer = page.locator('.game > .drag-float[data-visible][data-cancel]')
+  const floating = async (x, y) => {
+    await move(x, y)
+    await expect(layer).toHaveCSS('opacity', '1')
+    await expect(layer).toHaveCSS('pointer-events', 'none')
+    await expect(layer.locator('.bauble-face')).toHaveAttribute('src', image)
+    await expect
+      .poll(() =>
+        layer.evaluate((node) => {
+          const art = node.querySelectorAll('.bauble-glass,.bauble-face')
+          return (
+            art.length === 2 &&
+            [...art].every(
+              (img) =>
+                img.complete &&
+                img.naturalWidth &&
+                img.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            )
+          )
+        }),
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        layer.evaluate(
+          (node, { x, y, grip }) => {
+            const r = node.getBoundingClientRect()
+            const cx = r.x + r.width / 2,
+              cy = r.y + r.height / 2
+            const clamp = (n, side, max) => Math.max(side / 2 + 6, Math.min(max - side / 2 - 6, n))
+            return Math.hypot(
+              cx - clamp(x - grip, r.width, innerWidth),
+              cy - clamp(y, r.height, innerHeight),
+            )
+          },
+          { x, y, grip },
+        ),
+      )
+      .toBeLessThan(2)
+    // Temporarily include the non-interactive preview in paint-order hit
+    // testing. Restore it before sending any further input.
+    expect(
+      await layer.evaluate((node) => {
+        const r = node.getBoundingClientRect()
+        node.style.pointerEvents = 'auto'
+        try {
+          return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === node
+        } finally {
+          node.style.removeProperty('pointer-events')
+        }
+      }),
+    ).toBe(true)
+  }
+  await page.evaluate(() => {
+    window.dragClicks = 0
+    document.addEventListener('click', () => window.dragClicks++, true)
+  })
+  const menu = await page.locator('.top .identity > button').first().boundingBox()
+  const gift = await plant.locator('button[data-present="1"]').boundingBox()
+  const { width, height } = page.viewportSize()
+  await begin()
+  await floating(width - 1, height - 1)
+  if (touch) await send('touchCancel')
+  else {
+    await page.keyboard.press('Escape')
+    await release()
+  }
+  await settled()
+  expect(items()).toEqual(before)
+  for (const control of [menu, gift]) {
+    await begin()
+    await floating(control.x + control.width / 2, control.y + control.height / 2)
+    await release()
+    await settled()
+    expect(items()).toEqual(before)
+  }
+  expect(placements).toEqual([])
+  // Return from outside and rehang in the same gesture. Target a real
+  // free hook with the original rim offset, including on the mobile path.
+  await begin()
+  await floating(1, 1)
+  const tree = store.me(id)
+  const item = before.find((i) => i.id === held)
+  const goal = arrange(before, tree.height, item, growth(tree)).nearest({ x: 0.5, y: 0.33 })
+  const field = await plant.boundingBox()
+  await move(field.x + field.width * goal.x + grip, field.y + field.height * goal.y)
+  await expect(
+    plant.locator('.preview[data-offered]:not([data-floating])[data-solid="round"]'),
+  ).toBeVisible()
+  await expect(page.locator('.drag-float')).toHaveCSS('opacity', '0')
+  await release()
+  await settled()
+  const saved = items().find((i) => i.id === held)
+  expect(placements).toEqual([expect.objectContaining({ id: held, x: saved.x, y: saved.y })])
+  expect(saved.shape).toBe('round')
+  expect(Math.hypot(saved.x - goal.x, saved.y - goal.y)).toBeLessThan(0.02)
+  const rest = (list) => list.filter((i) => i.id !== held)
+  expect(rest(items())).toEqual(rest(before))
+  expect(await page.evaluate(() => window.dragClicks)).toBe(0)
+  if (touch) await touch.detach()
+  await page.close()
+  place(held, item.x, item.y)
 }
 
 async function drag(url, mobile, flat = false) {
@@ -226,11 +367,13 @@ try {
   await drag(url, false)
   await drag(url, true)
   await drag(url, true, true)
+  await outside(url, false)
+  await outside(url, true)
   // Two real shoots separated by 0.886 glass diameters, including depth.
   place(held, 0.40144, 0.57251)
   await wind(url)
   console.log(
-    'Glass contact passed: mouse, fast touch, 2D fallback, cancellation, wind, settling, Web Audio levels and tree mute',
+    'Glass contact passed: mouse, fast touch, 2D fallback, floating glass, HUD cancellation, rehang, wind, settling, Web Audio levels and tree mute',
   )
 } finally {
   await browser.close()

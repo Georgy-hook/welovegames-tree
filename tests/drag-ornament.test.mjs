@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { holdDrag, dragTarget, gripOffset } from '../src/tree/dragOrnament.js'
+import { carriedTarget, holdDrag, dragTarget, gripOffset } from '../src/tree/dragOrnament.js'
 import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 import { branchPoint } from '../server/placement.mjs'
@@ -204,6 +204,79 @@ test('a rim grab follows the contact through camera motion, including gaps and c
   box.left -= 12
   box.right -= 12
   assert.equal(at(353, 265).point.x, hook.x)
+})
+
+function floatingTree() {
+  const box = { left: 80, top: 100, width: 400, height: 500, right: 480, bottom: 600 }
+  const view = { left: 50, top: 80, width: 460, height: 540, right: 510, bottom: 620 }
+  const screen = { offsetLeft: 0, offsetTop: 0, width: 560, height: 720 }
+  const start = { x: 0.5, y: 0.3 }
+  const hook = { x: 0.6, y: 0.6 }
+  const down = { clientX: 298, clientY: 250, pointerType: 'touch' }
+  const placement = { start, positions: [], diameter: 10, nearest: () => hook }
+  const held = { placement, grip: { x: 18, y: 0 }, down, size: 0.92, page: 0, detail: false }
+  const root = {
+    getBoundingClientRect: () => box,
+    contains: (node) => node?.inside === true,
+    ownerDocument: { defaultView: { visualViewport: screen }, elementFromPoint: () => root },
+  }
+  const at = (clientX, clientY) => carriedTarget(root, held, { clientX, clientY }, view)
+  return { root, screen, held, at, hook, start }
+}
+
+test('the floating image clamps to all four screen edges, preserving the original grip on return', () => {
+  const { screen, at, hook } = floatingTree()
+  assert.equal(at(338, 400).floating, false)
+  for (const [x, y, left, top] of [
+    [-31, -5, 26, 26],
+    [590, -12, 534, 26],
+    [600, 730, 534, 694],
+    [-40, 730, 26, 694],
+  ]) {
+    const target = at(x, y)
+    assert.ok(target.floating && target.outside && !target.valid)
+    assert.deepEqual(target.frame, { left, top, width: 40 })
+    assert.equal(target.point.x, (x - 18 - 80) / 400)
+  }
+  Object.assign(screen, { offsetLeft: 100, offsetTop: 200, width: 280, height: 360 })
+  assert.deepEqual(at(400, 660).frame, { left: 354, top: 534, width: 40 })
+  screen.width = 230
+  assert.equal(at(338, 400).valid, false, 'the raw finger is outside the visible viewport')
+  screen.width = 280
+  const back = at(338, 400)
+  assert.deepEqual(back.frame, { left: 320, top: 400, width: 40 })
+  assert.ok(back.valid && !back.floating)
+  assert.equal(back.hook, hook)
+})
+
+test('a control under the finger, a gift under the glass or a covered hook vetoes the drop', () => {
+  const { root, at, start } = floatingTree()
+  const hud = { inside: false }
+  const gift = { inside: true, closest: () => null }
+  const other = { inside: true, closest: () => other }
+  // With the cursor at 348, the centre is at 330 and the landing hook at 320.
+  for (const [x, node] of [
+    [348, hud],
+    [330, gift],
+    [320, hud],
+  ]) {
+    root.ownerDocument.elementFromPoint = (u) => (u === x ? node : root)
+    const target = at(348, 400)
+    assert.ok(target.floating && target.outside && !target.valid)
+    assert.equal(target.hook, start)
+  }
+  root.ownerDocument.elementFromPoint = (u) => (u === 350 ? hud : root)
+  assert.ok(at(348, 400).floating && at(348, 400).valid, 'rim alone passes above the HUD')
+  root.ownerDocument.elementFromPoint = (u) => (u === 348 ? other : root)
+  assert.ok(!at(348, 400).floating && at(348, 400).valid)
+})
+
+test('a partial camera pan can place a toy between the top and bottom page stops', () => {
+  const { held, at } = floatingTree()
+  Object.assign(held, { size: 1.68, detail: true, page: 0.5 })
+  assert.equal(at(338, 400).valid, true)
+  held.page = 1
+  assert.equal(at(338, 400).valid, false)
 })
 
 test('an occupied centre cancels without blocking the nearest legal neighbour', () => {

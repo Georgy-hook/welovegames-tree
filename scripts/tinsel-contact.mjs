@@ -179,7 +179,8 @@ try {
     }
     // Check the production CSS after bundling. Both the blurred light and
     // its hit target must share the projected centre, also on touch.
-    await page.locator('.tinsel-quick').click()
+    await page.locator('.growth').click()
+    await page.locator('.modal-tree .tinsel-open').click()
     await plant.locator('.tinsel-anchor').first().press('Enter')
     await expect(plant.locator('.tinsel-hook').first()).toBeVisible()
     const marks = await plant.evaluate((root) => {

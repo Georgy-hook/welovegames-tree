@@ -5,6 +5,7 @@ import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { branchPoint } from '../server/placement.mjs'
 import { scenes } from '../src/parade/catalog.js'
+import { pinchTree } from './camera-gestures.mjs'
 import { probeTree } from './tree-probe.mjs'
 
 const browser = await launchGraphics({ args: ['--mute-audio'] })
@@ -87,8 +88,7 @@ try {
   await expect(parade).toHaveAttribute('data-scene', /.+/, { timeout: 12500 })
   const autoScene = await parade.getAttribute('data-scene')
   expect(scenes.map((s) => s.id)).toContain(autoScene)
-  await find('.camera button').last().tap()
-  await expect(find('.view[data-detail]')).toBeVisible()
+  await pinchTree(page)
   await idle()
   // An old tab may open Winter scenes for the first time after deployment.
   // The dialog, including its styles, must be available without another chunk.
@@ -110,8 +110,7 @@ try {
     await expect(mode(key)).toHaveAttribute('aria-pressed', 'true')
   }
   await page.reload()
-  await find('.camera button').last().tap()
-  await expect(find('.view[data-detail]')).toBeVisible()
+  await pinchTree(page)
   await open()
   await expect(mode('off')).toHaveAttribute('aria-pressed', 'true')
   // Keep the 3x face on a small phone. Lose one optional fox pose:
@@ -520,25 +519,23 @@ try {
   await page.keyboard.press('Escape')
   await idle()
   expect(requests.slice(before).some((url) => new URL(url).pathname.endsWith('.glb'))).toBe(false)
-  // Leave the kitten's entrance clear in landscape. Switching between
-  // overview and detail must keep the zoom button under the same thumb.
-  const camera = find('.camera button:not(.tinsel-quick)')
+  // Keep the gift accessible while pinching in either direction on short screens.
+  const view = find('.view')
+  const gift = find('.shortcut.hourly')
   for (const [width, height] of [
     [844, 390],
     [667, 375],
     [568, 320],
   ]) {
     await page.setViewportSize({ width, height })
-    const zoom = await camera.last().boundingBox()
-    expect(zoom.y + zoom.height).toBeLessThan(height * 0.7)
-    await camera.last().tap()
-    await expect(camera).toHaveCount(2)
-    const gift = await find('.shortcut.hourly').boundingBox()
-    expect((await camera.first().boundingBox()).y).toBeGreaterThan(gift.y + gift.height)
-    expect((await camera.last().boundingBox()).y).toBeCloseTo(zoom.y, 0)
-    await camera.first().tap()
-    await camera.last().tap()
-    await expect(camera).toHaveCount(1)
+    await expect(find('.camera, .tree-pan, .tinsel-quick')).toHaveCount(0)
+    await gift.tap({ trial: true })
+    await pinchTree(page)
+    await gift.tap({ trial: true })
+    await view.press('PageUp')
+    await expect(view).toHaveAttribute('data-page', '1')
+    await pinchTree(page, false)
+    await expect(view.locator('.plant')).toBeInViewport({ ratio: 0.99 })
   }
   expect(issues).toEqual([])
   console.log(

@@ -14,8 +14,8 @@ export function glassBody(m, shape, tilt = 0) {
   }
 }
 
-// Width is foilScale before applying the material's multiplier. Rounded
-// bead counts can stretch one pearl to 1.5 times its nominal pitch.
+// Use the full foil scale before the material multiplier. The bead envelope
+// includes both rigid glass and the gold links at the tightest bends.
 export function threadRadius(kind, width) {
   if (kind === 'beads') return 1.1 * width
   if (kind === 'ribbon') return 1.08 * width

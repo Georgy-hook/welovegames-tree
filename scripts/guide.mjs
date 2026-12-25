@@ -1,22 +1,28 @@
 // Run after npm run build. Default: all RU lessons. --en: all EN lessons.
+// --check: exercise the walkthrough without taking screenshots or writing GIFs.
 // --games: only lesson 3 in both languages, captured from the live UI.
+// --tree: only lessons 1–2 in both languages, including the zoom gesture.
 import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import sharp from 'sharp'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createGameServer } from '../server/app.mjs'
 
+const checkOnly = process.argv.includes('--check')
 const gamesOnly = process.argv.includes('--games')
+const treeOnly = process.argv.includes('--tree')
 const recordings = []
 // Public recordings must always pass the same hardware check, even on a
 // runner configured to allow software rendering for other scripts.
 const browser = await launchGraphics({ args: ['--mute-audio'], software: false })
 try {
-  for (const english of gamesOnly ? [false, true] : [process.argv.includes('--en')])
+  for (const english of gamesOnly || treeOnly ? [false, true] : [process.argv.includes('--en')])
     await record(english)
   // Don't mix old and new lessons if a selector or an asset was missing.
-  await mkdir('public/guide', { recursive: true })
-  for (const { path, gif } of recordings) await writeFile(path, gif)
+  if (!checkOnly) {
+    await mkdir('public/guide', { recursive: true })
+    for (const { path, gif } of recordings) await writeFile(path, gif)
+  }
 } finally {
   await browser.close()
 }
@@ -83,6 +89,7 @@ async function record(english) {
         )
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       })
+      if (checkOnly) return
       frames.push(await page.screenshot())
       delay.push(ms)
     }
@@ -94,6 +101,7 @@ async function record(english) {
     }
     async function save(n) {
       const path = 'public/guide/' + (english ? 'en-' : '') + n + '.gif'
+      if (checkOnly) return console.log('Walkthrough passed', path)
       const gif = await sharp(frames, { join: { animated: true } })
         .gif({ loop: 0, delay, dither: 0.2, effort: 8, interFrameMaxError: 8, interPaletteMaxError: 6 })
         .toBuffer()
@@ -137,7 +145,10 @@ async function record(english) {
       await press(find('.product-card').first())
       await press(button(english ? 'Hang on tree' : 'Повесить на ёлку'))
       await find('.place').waitFor()
-      await press(button(english ? 'Zoom in' : 'Приблизить'), 850)
+      await frame(850)
+      const branch = await find('.preview').boundingBox()
+      await page.mouse.move(branch.x + branch.width / 2, branch.y + branch.height / 2)
+      await page.mouse.wheel(0, -240)
       await find('.view[data-detail]').waitFor()
       await press('.shape-toggle', 780)
       await press('.shape-picker [data-shape=drop]', 1080)
@@ -151,7 +162,9 @@ async function record(english) {
       await find('.view button.hanging[data-solid=drop]').waitFor()
       await frame(1600)
       await save(2)
-      await button(english ? 'Fit tree' : 'Вся ёлка').press('Enter')
+      if (treeOnly) return
+      await find('.view').press('0')
+      await expect(find('.view')).not.toHaveAttribute('data-detail')
       await find('.toast').waitFor({ state: 'hidden' })
     }
 

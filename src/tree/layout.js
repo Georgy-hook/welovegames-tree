@@ -1,5 +1,6 @@
 import { anchor, reach } from './attachments.js'
 import { growth } from './growth.js'
+import { visibleBand } from './cameraMath.js'
 import {
   distance2,
   growthTargets,
@@ -279,7 +280,7 @@ function layout(items, height, selected, model, viewOnly = false) {
 }
 
 export function visiblePosition(pos, size, page, detail) {
-  const edge = detail ? 0.965 / size - 0.06 : 1
-  const y = Math.min(0.87, page ? edge : 1, Math.max(0.17, page ? 0 : 1 - edge, pos.y))
+  const [top, bottom] = visibleBand(size, page, detail)
+  const y = Math.min(0.87, bottom, Math.max(0.17, top, pos.y))
   return { x: Math.min(0.5 + reach(y), Math.max(0.5 - reach(y), pos.x)), y }
 }

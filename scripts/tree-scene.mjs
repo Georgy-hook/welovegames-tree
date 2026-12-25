@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import { once } from 'node:events'
 import { createGameServer } from '../server/app.mjs'
+import { pinchTree } from './camera-gestures.mjs'
 import { probeTree } from './tree-probe.mjs'
 import { seatY } from '../src/tree/mounts.js'
 
@@ -62,7 +63,9 @@ try {
   }
   async function fullTree(key) {
     await expect(view).toHaveAttribute('data-view', key)
-    await expect(button('Приблизить')).toBeVisible()
+    await expect(view).not.toHaveAttribute('data-detail')
+    await expect(view).not.toHaveAttribute('data-page')
+    await expect(find('.camera, .tree-pan, .tinsel-quick')).toHaveCount(0)
     await expect(plant).toBeInViewport({ ratio: 0.99 })
   }
 
@@ -132,7 +135,10 @@ try {
   await find('.shape-toggle').tap()
   await find('.shape-picker [data-shape=round]').tap()
   await expect(toy).toHaveAttribute('data-solid', 'round')
-  await button('Приблизить').tap()
+  const beforePinch = await position()
+  await pinchTree(page)
+  await expectPoint(beforePinch)
+  expect(placed()).toHaveLength(0)
   await expect(branch).toBeFocused()
   await expect.poll(async () => (await plant.boundingBox()).height).toBeGreaterThan(initial.height)
   await press('Home')
@@ -187,9 +193,11 @@ try {
 
   const center = await plant.boundingBox()
   expect(center.width / center.height).toBeCloseTo(0.8, 2)
-  await find('.tree-pan.right').tap()
+  await view.focus()
+  await expect(view).toBeFocused()
+  await press('ArrowRight')
   await expect.poll(async () => (await plant.boundingBox()).x).toBeLessThan(center.x - 10)
-  await find('.tree-pan.left').tap()
+  await press('ArrowLeft')
   await expect.poll(async () => (await plant.boundingBox()).x).toBeCloseTo(center.x, 0)
   // Bare needles pan the close-up. Dragging a personal ornament now
   // moves it instead (covered by fir-interactions.mjs).
@@ -234,18 +242,36 @@ try {
   await expect(find('.modal-bag')).toHaveCount(0)
   await expectPoint(preview)
 
-  await button('К макушке').tap()
-  await expect(find('.winter-star')).toBeInViewport()
-  await button('К стволу').press('Enter')
-  await expect(view).toHaveAttribute('data-page', '0')
-  await button('К макушке').press('Enter')
+  const beforeDrag = await plant.boundingBox()
+  await page.mouse.move(target.x + 76, target.y)
+  await page.mouse.down()
+  await page.mouse.move(target.x, target.y, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await plant.boundingBox()).x).toBeLessThan(beforeDrag.x - 10)
+  await expectPoint(preview)
+  expect(placed()).toEqual([saved])
+
+  await view.press('PageUp')
   await expect(view).toHaveAttribute('data-page', '1')
-  await button('Вся ёлка').tap()
+  await expect(find('.winter-star')).toBeInViewport()
+  await press('ArrowDown')
+  const intermediate = Number(await view.getAttribute('data-page'))
+  expect(intermediate).toBeGreaterThan(0)
+  expect(intermediate).toBeLessThan(1)
+  await press('PageDown')
+  await expect(view).toHaveAttribute('data-page', '0')
+  await press('PageUp')
+  await expect(view).toHaveAttribute('data-page', '1')
+  await press('-')
+  await expect.poll(async () => (await plant.boundingBox()).height).toBeLessThan(center.height)
+  await expect(view).toHaveAttribute('data-detail')
+  await view.press('0')
   await fullTree('my')
   await toy.tap()
   await button('Перевесить').tap()
   await page.setViewportSize({ width: 320, height: 990 })
-  await button('Приблизить').tap()
+  for (let i = 0; i < 9; i++) await branch.press('+')
+  await expect(view).toHaveAttribute('data-detail')
   await expect(branch).toBeFocused()
   // Auto-pan can move the tree underneath a stationary pointer. Releasing
   // must commit the preview, not re-project the screen point after the pan.
@@ -256,7 +282,7 @@ try {
   await page.mouse.up()
   await expect(branch).toHaveCount(0)
   await expectPoint(edge)
-  await button('Вся ёлка').tap()
+  await view.press('0')
   await fullTree('my')
   await toy.tap()
   await button('Перевесить').tap()
@@ -279,7 +305,8 @@ try {
   await button('Копия для общей ёлки').tap()
   await expect.poll(() => store.world().items.length).toBe(1)
   await press('Escape')
-  await button('Приблизить').tap()
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
   await button('Общая').tap()
   await fullTree('world')
   await expect(cap.locator('img.topper-art')).toHaveAttribute('src', '/art/top-community.webp')
@@ -294,7 +321,8 @@ try {
   await expect(find('.modal-ornament .look-name')).toContainText(store.me(id).name)
   await press('Escape')
   await expect(toy).toBeFocused()
-  await button('Приблизить').tap()
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
   await button('Моя ёлка').tap()
   await fullTree('my')
   await expectPoint(moved)
@@ -347,9 +375,10 @@ try {
   await expect(presents).toHaveCount(5)
   await expect(toy).toBeInViewport()
   await expect(find('button.hanging, button.replace-star')).toHaveCount(0)
-  await button('Приблизить').tap()
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
   await page.setViewportSize({ width: 320, height: 480 })
-  await button('Вся ёлка').tap()
+  await view.press('0')
   await fullTree(guest)
   await find('.growth').tap()
   await expect(find('.fir-stats h3')).toHaveText('До небес')
@@ -358,7 +387,8 @@ try {
   await find('.fir-snow button').tap()
   await expect(snow).toHaveValue('62')
   await press('Escape')
-  await button('Приблизить').tap()
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
   await button('К себе').tap()
   await fullTree('my')
   await expectPoint(grown)

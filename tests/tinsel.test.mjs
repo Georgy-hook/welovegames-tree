@@ -131,3 +131,54 @@ test('growth and grafts preserve distinct pins on every pair of silhouettes', ()
     }
   }
 })
+
+test('crossing the phase slider seam leaves the same drape after one turn', () => {
+  const tree = growth(base)
+  const before = tinselPath(tree, { ...style, phase: 0 })
+  const after = tinselPath(tree, { ...style, phase: 360 })
+  for (const [i, p] of before.entries()) {
+    const q = after[i]
+    assert.equal(p.front, q.front)
+    assert.ok(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 1e-8)
+  }
+})
+
+test('steep front spans do not double back between fastenings or hang past the shoulder', () => {
+  const model = growth({ ...base, species: 'pine', height: 140 })
+  // An orthographic picking pass with a wide lower tier and a narrower shoulder.
+  const width = 400,
+    height = 500
+  const pixels = new Uint8Array(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    const radius = y < 280 ? 76 : 109
+    for (let x = width / 2 - radius; x <= width / 2 + radius; x++) pixels[(x + y * width) * 4 + 3] = 155
+  }
+  const map = { width, height, pixels, model }
+  const pins = [
+    { slot: 25, x: 51, y: 32 },
+    { slot: 36, x: 53, y: 50 },
+    { slot: 47, x: 53, y: 66 },
+    { slot: 97, x: 32, y: 81 },
+    { slot: 108, x: 40, y: 48 },
+    { slot: 119, x: 66, y: 39 },
+  ]
+  const path = tinselPath(model, { turns: 2, phase: 0, sag: 47, pins }, map)
+  for (const { slot, x, y } of pins) {
+    assert.ok(path[slot].front)
+    assert.ok(Math.abs(path[slot].x - (x - 50) * 0.8) < 1e-7)
+    assert.equal(path[slot].y, 100 - y)
+  }
+  for (const [a, b] of [
+    [25, 36],
+    [36, 47],
+    [97, 108],
+    [108, 119],
+  ]) {
+    for (let j = a + 1; j <= b; j++) {
+      assert.ok(path[j].front)
+      assert.ok(path[j].x >= path[j - 1].x - 1e-7)
+    }
+  }
+  assert.ok(path.every((p) => Math.abs(p.x) < 22))
+  assert.ok(path.every((p) => p.y < 45 || Math.abs(p.x) < 15.25))
+})

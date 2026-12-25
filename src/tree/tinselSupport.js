@@ -74,24 +74,46 @@ export function flank(map, side, y) {
   return ((a + 2 * b + 4 * c + 2 * d + e) * (1 - t) + (b + 2 * c + 4 * d + 2 * e + f) * t) * 0.1
 }
 
-// Keep the outside of an arc on the nearest visible spray. A displaced
-// hook can carry an adjacent span past the side of a much narrower graft.
-function shoulder(map, p) {
-  const col = u(map, p.x),
-    row = v(map, p.y)
-  const step = p.x < 0 ? 1 : -1
-  const to = Math.abs(col - map.width * 0.5)
-  for (let d = 0; d <= to; d++) {
-    const x = col + d * step
-    if (depthAt(map, x, row) < 128) continue
-    if (
-      depthAt(map, x + step, row) < 128 &&
-      depthAt(map, x, row + 1) < 128 &&
-      depthAt(map, x, row - 1) < 128
-    )
-      continue
-    if (d > 0) p.x = 80 * ((x + 0.5) / map.width - 0.5)
-    return
+// A pin may drag the outgoing tail beyond the tree. Guide that tail
+// back under the needles as it turns away, and let the visible cord
+// span narrow gaps rather than following every jagged cutout in a row.
+function shoulders(path, map, slots, width) {
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i]
+    if (slots?.has(i)) continue
+    const radius = flank(map, p.x, p.y)
+    const inset = p.front ? width * 0.29 : width * 0.83
+    if (radius) p.x = Math.sign(p.x) * Math.min(Math.abs(p.x), Math.max(1, radius - inset))
+    if (!p.front) continue
+    const col = u(map, p.x),
+      row = v(map, p.y)
+    const step = p.x < 0 ? 1 : -1
+    const to = Math.abs(col - map.width * 0.5)
+    for (let d = 0; d <= to; d++) {
+      const x = col + d * step
+      if (depthAt(map, x, row) < 128) continue
+      if (
+        depthAt(map, x + step, row) < 128 &&
+        depthAt(map, x, row + 1) < 128 &&
+        depthAt(map, x, row - 1) < 128
+      )
+        continue
+      if (d > 0) {
+        const snap = 80 * ((x + 0.5) / map.width - 0.5)
+        const gap = Math.abs(snap - p.x)
+        // The cord itself provides support through tiny holes.
+        if (gap > width * 0.5) p.x = snap - Math.sign(snap - p.x) * width * 0.36
+      }
+      break
+    }
+  }
+  // Sample the original neighbours on both sides. A forward-only filter
+  // would tilt a mirrored curve towards the start of the strand.
+  const close = path.map((p) => p.x)
+  for (let i = 1; i < path.length - 1; i++) {
+    if (slots?.has(i) || !path[i].front || !path[i - 1].front || !path[i + 1].front) continue
+    const x = (close[i - 1] + close[i + 1]) * 0.5
+    path[i].x += Math.max(-width * 0.3, Math.min(width * 0.3, (x - close[i]) * 0.62))
   }
 }
 
@@ -126,19 +148,19 @@ function contact(map, p, width, hook) {
   if (tip < 128) return null
   if (hook && center < 128) return null
   const support = world(Math.max(center, c, 128))
-  const low = support + width * 0.28
+  const low = Math.max(support + width * 0.28, world(tip) - width * 0.12)
   const high = world(Math.max(tip, center)) + width * 0.68
-  const target = hook ? world(center) + width * 0.28 : support + width * 0.46
+  const target = hook ? world(center) + width * 0.28 : Math.max(low, support + width * 0.46)
   return { low, high, target }
 }
 
 // Work from the final pinned XY positions. Limit smoothing at a supported
 // spray; otherwise the filter itself buries a hook under the adjacent layer.
 export function drape(path, map, width, slots) {
+  shoulders(path, map, slots, width)
   const bounds = path.map((p, i) => {
     if (!p.front) return null
     const hook = slots?.has(i)
-    if (!hook) shoulder(map, p)
     const span = contact(map, p, width, hook)
     if (span) p.z = span.target
     return span

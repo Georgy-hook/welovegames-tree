@@ -422,6 +422,38 @@ async function check(origin, phone) {
     await page.locator('.game').evaluate((game) => getComputedStyle(game).backgroundImage),
   )
   expect(await rims.last().evaluate((el) => getComputedStyle(el).backgroundSize)).not.toBe('auto')
+  // The model's two front soles are at different heights. A transparent
+  // margin occupies the first third of each hollow, so measure where
+  // opaque snow starts, not just the presence of the mask.
+  const originalViewport = page.viewportSize()
+  for (const viewport of [{ width: 1054, height: 901 }, { width: 390, height: 844 }, originalViewport]) {
+    const previousWidth = await body.evaluate((el) => getComputedStyle(el).width)
+    await page.setViewportSize(viewport)
+    await expect(body).not.toHaveCSS('width', previousWidth)
+    // The camera's drag surface can overlap the instrument on a narrow field.
+    const accessible = await horn.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return [0.2, 0.5, 0.8].every((u) =>
+        button.contains(document.elementFromPoint(x + width * u, y + height / 2)),
+      )
+    })
+    expect(accessible, 'Gramophone button at ' + viewport.width).toBe(true)
+    const depths = await body.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const soles = el.dataset.render === '3d' ? [0.965, 0.929] : [0.964, 0.964]
+      const front = [...el.querySelectorAll('.snow-rim')].filter((r) => r.style.zIndex === '2')
+      return front.map((r, i) => {
+        const rim = r.getBoundingClientRect()
+        const overlap = box.top + soles[i] * box.height - rim.top - rim.height * 0.35
+        return overlap / box.height
+      })
+    })
+    expect(depths).toHaveLength(2)
+    for (const depth of depths) {
+      expect(depth, 'Gramophone foot at ' + viewport.width).toBeGreaterThan(0.035)
+      expect(depth).toBeLessThan(0.07)
+    }
+  }
   expect([...models]).toEqual(
     phone
       ? ['/music/gramophone.meshopt.glb', '/music/gramophone.glb']

@@ -222,7 +222,8 @@ async function checkStage(label, home, visitor, previous) {
   const height = state().height + ' см'
   for (const page of pair) await expect(page.locator('.growth')).toContainText(height)
   const path = await compare(label, pair, previous)
-  await home.locator('.tinsel-quick').click()
+  await home.locator('.growth').click()
+  await home.locator('.modal-tree .tinsel-open').click()
   await expect(home.locator('.tinsel-editor')).toBeVisible()
   await compare(label + ' editor', pair, previous, true)
   await home.keyboard.press('Escape')
@@ -236,14 +237,30 @@ async function checkStage(label, home, visitor, previous) {
 async function rehang(home, visitor, previous) {
   const pattern = state().tinsel
   const { slot } = pattern.pins[0]
-  await home.locator('.tinsel-quick').click()
+  await home.locator('.growth').click()
+  await home.locator('.modal-tree .tinsel-open').click()
   const anchor = home.locator('.view .tinsel-anchor[data-fixed][data-slot="' + slot + '"]')
-  await anchor.press('Enter')
+  const start = await anchor.boundingBox()
+  await home.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await home.mouse.down()
   const { x, y } = pattern.pins[0]
   const hook = home.locator('.view .tinsel-hook:not([data-x="' + x + '"][data-y="' + y + '"])').last()
-  await hook.press('Enter')
+  await expect(hook).toBeVisible()
+  const rect = await hook.boundingBox()
+  await home.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await expect(home.locator('.tinsel-hook[data-match]')).toHaveCount(1)
+  await expect
+    .poll(async () => {
+      const draft = await snapshot(home)
+      return draft && deviation(draft.path, previous) > 1
+    })
+    .toBe(true)
+  const shown = await snapshot(home)
+  await home.mouse.up()
   await expect(home.locator('.view .tinsel-hook')).toHaveCount(0)
   expect(state().tinsel).toEqual(pattern)
+  const released = await snapshot(home)
+  expect(deviation(shown.path, released.path), 'the preview is the released drape').toBeLessThan(0.001)
   const guestDraft = await snapshot(visitor)
   expect(deviation(guestDraft.path, previous)).toBeLessThan(0.1)
   await home.locator('.tinsel-save').click()
@@ -253,7 +270,9 @@ async function rehang(home, visitor, previous) {
   expect(pins).toHaveLength(pattern.pins.length)
   expect(pins[0]).not.toEqual(pattern.pins[0])
   expect(pins[1]).toEqual(pattern.pins[1])
-  return checkStage('one changed pin', home, visitor, previous)
+  const saved = await checkStage('one changed pin', home, visitor, previous)
+  expect(deviation(shown.path, saved), 'no change of orientation after saving').toBeLessThan(0.001)
+  return saved
 }
 
 try {

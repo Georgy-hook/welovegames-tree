@@ -20,9 +20,6 @@
 .parade[data-front] {
   z-index: auto;
 }
-.game[data-parade-front] > .camera {
-  z-index: 1;
-}
 .parade canvas,
 .parade .parade-cast .sprite-track,
 .parade .parade-cast .snowman,

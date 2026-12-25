@@ -10,7 +10,7 @@ import { glassBody } from '../src/tree/tinselShapes.js'
 // an edge may cut a corner even when its endpoints clear the ornament.
 function clearance(mesh, body) {
   const { index, attributes, instanceCount } = mesh.geometry
-  const { position, ribbonStart, ribbonEnd, bendA, bendB, bendC } = attributes
+  const { position, ribbonStart, ribbonEnd, bendA, bendB, bendC, leftLink, rightLink } = attributes
   const start = new Matrix4(),
     end = new Matrix4()
   const center = new Vector3(body.x, body.y, body.z + body.lift)
@@ -31,6 +31,13 @@ function clearance(mesh, body) {
     for (let j = 0; j < points.length; j++) {
       const p = points[j].fromBufferAttribute(position, j)
       if (!ribbonStart) {
+        if (leftLink) {
+          const t = Math.max(0, Math.min(1, (Math.abs(p.x) - 0.76) / 0.229))
+          p.addScaledVector(
+            tmp.fromBufferAttribute(p.x < 0 ? leftLink : rightLink, i),
+            t * t * (3 - 2 * t),
+          )
+        }
         p.applyMatrix4(start)
         continue
       }

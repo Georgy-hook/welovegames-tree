@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Scan, ZoomIn, Spline } from 'lucide-react'
-import TapButton from './TapButton'
+import { ChevronRight } from 'lucide-react'
 import Tree from './tree/Tree'
 import { Presents } from './tree/Presents'
 import { reach } from './tree/attachments'
@@ -12,7 +11,7 @@ import TopperPicker from './tree/TopperPicker'
 import { Topper, useCanopy, useSurface } from './tree/Canopy'
 import { growth } from './tree/growth'
 import { stageFor, stages } from './tree/stages'
-import { useCamera, usePanGesture, limit } from './tree/camera'
+import { useCamera, limit } from './tree/camera'
 import { useTreeMotion, catchOrnament, tapOrnament, tapBough } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
 import { carryGlass } from './tree/glassContacts.js'
@@ -22,7 +21,7 @@ import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
-import { dragTarget, gripOffset, holdDrag } from './tree/dragOrnament'
+import { carriedTarget, gripOffset, holdDrag } from './tree/dragOrnament'
 import { useTinselDrag, TinselEditor } from './tree/Tinsel'
 import './tree/dragOrnament.css'
 
@@ -97,16 +96,35 @@ function Scene({ ctx }) {
     offer(false)
     setCursor(point)
   }
+  function aimAtBranch(e) {
+    if (busy || e.defaultPrevented || !e.isPrimary) return
+    const p = point(e)
+    // A second tap confirms the offered hook even when the wire snapped to a real needle.
+    if (offered && distance2(p, ghost.point) < (diameter * 0.004) ** 2) return
+    aim(p)
+  }
   const [shape, reshape] = useState('classic')
   const [busy, wait] = useState(false)
-  const { detail, page, move, size, edge, reveal, side, travel, toggle, panTo, style } = useCamera(
-    view,
-    height,
-    key,
-    threading ? 'tinsel' : ctx.screening,
-  )
+  const {
+    detail,
+    page,
+    move,
+    size,
+    edge,
+    reveal,
+    side,
+    travel,
+    claim,
+    onPage,
+    zoomKeys,
+    panTo,
+    style,
+    clipTop,
+  } = useCamera(view, height, key, threading ? 'tinsel' : ctx.screening, {
+    selected: !!selected,
+    disabled: busy || !!ctx.topperChoice,
+  })
   useGrowthFrame(ref, key, height, size, detail)
-  const touch = usePanGesture(detail && !selected, side, travel, panTo, move)
   const showSpot = useRef(reveal)
   showSpot.current = reveal
   const openPanel = useRef(open)
@@ -147,7 +165,6 @@ function Scene({ ctx }) {
         : (layout ?? arrangeView(tree.items, model))),
     [tree.items, sharedHeight, selected, full, model, layout, drag?.placement],
   )
-  const onPage = (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge)
   const requested = visiblePosition(cursor, size, page, detail)
   const preview = selected && !full ? nearest(requested, onPage) : null
   const community = !guest && shared
@@ -241,16 +258,17 @@ function Scene({ ctx }) {
     [seat, drag?.point, drag?.item.id, ghostShape, lookup, ghostItem],
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
+  const sceneGhost = drag?.floating ? null : ghost
   const decorations = useMemo(
     () => ({
       treeKey: key,
       crowded,
       topper: shared && !guest ? 'community' : topper,
-      items: ghost ? [...fitted, ghost] : fitted,
+      items: sceneGhost ? [...fitted, sceneGhost] : fitted,
       diameter,
       surface,
     }),
-    [key, shared, guest, topper, fitted, ghost, diameter, surface, crowded],
+    [key, shared, guest, topper, fitted, sceneGhost, diameter, surface, crowded],
   )
   // Do not wait for a placement round trip to start downloading local
   // artwork. Hover previews, remote emotes and the warm-up queue stay separate.
@@ -401,6 +419,10 @@ function Scene({ ctx }) {
         >
           {bauble}
         </button>
+      ) : own || community ? (
+        <button {...attrs} key={id} type="button" inert>
+          {bauble}
+        </button>
       ) : (
         <span {...attrs} key={id}>
           {bauble}
@@ -483,7 +505,7 @@ function Scene({ ctx }) {
       return
     }
     if (Math.abs(preview.x - 0.5 - side) > 0.44 - travel) panTo(preview.x)
-  }, [preview?.x, preview?.y, travel, edge, detail, page])
+  }, [preview?.x, preview?.y, travel, edge, detail, page, side])
   const { index, from, next } = stageFor(height)
   const stage = stages[index][lang]
   const progress = next ? Math.round((100 * (height - from)) / (next - from)) : 100
@@ -552,7 +574,6 @@ function Scene({ ctx }) {
   function grab(e) {
     // Reset any stale click guard from an interrupted pan. Ownership then
     // transfers to a drag only when a decoration actually claims the pointer.
-    touch.onPointerDown(e)
     if (
       threading ||
       !own ||
@@ -580,21 +601,16 @@ function Scene({ ctx }) {
     const grip = rect && gripOffset(e, rect)
     const onGlass = grip && Math.hypot(grip.x, grip.y) <= rect.width / 2
     if (!onGlass && tree.tinsel?.turns && pullTinsel(e, button)) {
-      touch.onPointerCancel(e)
+      claim(e)
       return
     }
     const item = tree.items.find((item) => item.id === id)
     if (!item || !toy || !rect.width || !rect.height) return
-    touch.onPointerCancel(e)
+    claim(e)
     let held
     let brush
     const targetAt = (event) => {
-      const target = dragTarget(
-        held,
-        event,
-        root.getBoundingClientRect(),
-        view.current.getBoundingClientRect(),
-      )
+      const target = carriedTarget(root, held, event, view.current.getBoundingClientRect())
       // The final pointerup can include the entire swipe on a slow phone.
       if (target.point) brush?.(target.point, event.timeStamp)
       return target
@@ -723,16 +739,25 @@ function Scene({ ctx }) {
       <div
         className="view"
         ref={view}
+        role="group"
+        tabIndex={threading ? -1 : 0}
+        aria-label={t('Поляна', 'Clearing')}
+        aria-description={t(
+          'Колесо мыши или два пальца меняют масштаб. С клавиатуры используйте плюс и минус, стрелки для перемещения и 0 для сброса.',
+          'Zoom with the mouse wheel, pinch or use plus and minus. Move with the arrow keys and press 0 to reset.',
+        )}
+        aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown"
+        onKeyDown={zoomKeys}
         data-view={key}
         data-detail={detail || undefined}
         data-page={detail ? page : undefined}
+        data-clip-top={clipTop || undefined}
         data-placing={!!selected || undefined}
         data-dragging={drag && (drag.valid ? 'ready' : drag.outside ? 'cancel' : 'held')}
       >
         <div
           className="plant"
           data-threading={threading || undefined}
-          {...touch}
           onPointerDown={grab}
           ref={ref}
           onClick={pickNearby}
@@ -787,6 +812,7 @@ function Scene({ ctx }) {
               aria-hidden="true"
               data-ornament="preview"
               data-shape={ghostShape}
+              data-floating={drag.floating || undefined}
               data-snap={showSeat || undefined}
               data-offered={drag.valid || undefined}
               style={styleFor(ghost.point, diameter)}
@@ -808,12 +834,12 @@ function Scene({ ctx }) {
                 className="place"
                 onKeyDown={steer}
                 onPointerDown={(e) => {
-                  if (busy) return
-                  const p = point(e)
-                  // A second tap on the illuminated ornament confirms that
-                  // exact hook, even after its wire snapped to a real needle.
-                  if (offered && distance2(p, ghost.point) < (diameter * 0.004) ** 2) return
-                  aim(p)
+                  // Wait for a tap or actual drag. The first finger of a pinch
+                  // must not pull the preview away from the selected branch.
+                  if (e.pointerType !== 'touch') aimAtBranch(e)
+                }}
+                onPointerUp={(e) => {
+                  if (e.pointerType === 'touch') aimAtBranch(e)
                 }}
                 onPointerMove={(e) => {
                   if (
@@ -838,6 +864,17 @@ function Scene({ ctx }) {
           )}
         </div>
       </div>
+      {drag?.frame && (
+        <div
+          aria-hidden="true"
+          className="drag-float fir-sample"
+          data-visible={drag.floating || undefined}
+          data-cancel={drag.outside || undefined}
+          style={drag.frame}
+        >
+          <Bauble entry={ghost.entry} shape={ghostShape} />
+        </div>
+      )}
       {threading && (
         <TinselEditor ctx={ctx} model={model} plant={ref} surface={surface} occupied={occupied} />
       )}
@@ -849,69 +886,6 @@ function Scene({ ctx }) {
           close={() => previewTopper(null)}
           anchor={star}
         />
-      )}
-      {!!travel && detail && !selected && (
-        <>
-          {side > -travel + 0.002 && (
-            <TapButton
-              className="tree-pan left glass"
-              aria-label={t('Влево', 'Pan left')}
-              onClick={() => panTo(0.5 + side - Math.min(0.28, travel))}
-            >
-              <ChevronLeft />
-            </TapButton>
-          )}
-          {side < travel - 0.002 && (
-            <TapButton
-              className="tree-pan right glass"
-              aria-label={t('Вправо', 'Pan right')}
-              onClick={() => panTo(0.5 + side + Math.min(0.28, travel))}
-            >
-              <ChevronRight />
-            </TapButton>
-          )}
-        </>
-      )}
-      {!threading && (
-        <div className="camera" data-detail={detail || undefined}>
-          {own && !selected && !detail && !choosing && (
-            <TapButton
-              className="glass tinsel-quick"
-              aria-label={t('Мишура', 'Tinsel')}
-              title={t('Развесить мишуру', 'Hang tinsel')}
-              disabled={busy || !!moving}
-              onClick={() => open('tinsel')}
-            >
-              <Spline size={24} strokeWidth={2.25} />
-              <span>{t('Мишура', 'Tinsel')}</span>
-            </TapButton>
-          )}
-          {detail && (
-            <TapButton
-              className="glass"
-              disabled={busy}
-
-              onClick={() => changePage(1 - page)}
-              title={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
-              aria-label={page ? t('К стволу', 'See base') : t('К макушке', 'See top')}
-            >
-              {page ? <ArrowDown /> : <ArrowUp />}
-            </TapButton>
-          )}
-
-          <TapButton
-            className="glass"
-            disabled={busy}
-            onClick={() => {
-              toggle(preview)
-              placing.current?.focus({ preventScroll: true })
-            }}
-            title={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
-            aria-label={!detail ? t('Приблизить', 'Zoom in') : t('Вся ёлка', 'Fit tree')}
-          >
-            {!detail ? <ZoomIn /> : <Scan />}
-          </TapButton>
-        </div>
       )}
       {threading ? null : !selected ? (
         <button

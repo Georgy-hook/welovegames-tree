@@ -25,8 +25,8 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        'Нажмите «Нарядить» и выберите игрушку. Коснитесь ветки или нажмите «Сюда», если тесно. Чтобы сменить звезду, нажмите на неё.',
-        'Tap Decorate, pick an ornament and tap a branch. If it’s crowded, tap Here to use the highlighted spot or pick another branch. Tap the topper to change it.',
+        '«Нарядить» → игрушка → ветка. Тесно? Нажмите «Сюда». Приближайте колёсиком или двумя пальцами. Нажмите на звезду, чтобы сменить её.',
+        'Tap Decorate, pick a toy, then tap a branch or Here. Zoom with the wheel or two fingers. Tap the star to change it.',
       ),
       'bag',
     ],

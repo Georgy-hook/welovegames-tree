@@ -161,6 +161,18 @@
 .gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::after {
   rotate: -4.4deg;
 }
-.gramophone-body[data-render='3d'] .snow-rim[data-support='foot'] {
-  filter: brightness(0.73);
+.gramophone-snow .snow-contact[data-support='foot']::before {
+  opacity: 0.6;
+}
+.gramophone-snow .snow-rim[data-support='foot'] {
+  /* Let the raised snow carry the local light. The darker contact is
+     already underneath, and should not cover the front of the ridge. */
+  filter: brightness(0.96);
+}
+@media (max-aspect-ratio: 3/2) {
+  /* On the open bank the 3D silhouette sits against the soft middle
+     distance. Keep the notes, ground and illustrated fallback untouched. */
+  .gramophone-body[data-render='3d'] canvas {
+    filter: blur(0.45px);
+  }
 }

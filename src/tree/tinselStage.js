@@ -5,6 +5,7 @@ import { createStrand } from './tinselPhysics.js'
 import { createThreadContact } from './tinselContact.js'
 import { nudge } from './sway.js'
 import { tinselMaterial } from './tinselMaterials.js'
+import { beadChain } from './beadChain.js'
 
 const capacity = 1024
 function upload(attribute, count) {
@@ -140,11 +141,10 @@ function ribbon({ geometry, material }) {
   return { mesh, wrap }
 }
 
-// Equal arc spacing avoids squashing the pearls wherever a pin creates a
-// short edge. Keep one stable count and twist order throughout each gesture.
 function repeats({ geometry, material, length, kind }) {
   const mesh = new THREE.InstancedMesh(geometry, material, capacity)
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  if (kind === 'beads') return { mesh, wrap: beadChain(mesh, capacity, upload) }
   const x = new THREE.Vector3(1, 0, 0)
   const a = new THREE.Vector3(),
     b = new THREE.Vector3(),
@@ -154,14 +154,9 @@ function repeats({ geometry, material, length, kind }) {
   const scale = new THREE.Vector3(),
     matrix = new THREE.Matrix4()
   const arc = new Float64Array(capacity + 1)
-  const repeatsBySpan = new Map()
-  const beads = kind === 'beads'
-  function wrap(points, width, stops, transient) {
-    // Hysteresis is useful during a pull, but the final spacing must depend
-    // only on the current span. A late viewer has no previous wrap history.
-    if (!transient) repeatsBySpan.clear()
+  function wrap(points, width, stops) {
     // Restart the arc measure at each hook. Pulling on one span cannot slide
-    // beads or shift the twist phase of foil beyond the neighbouring pins.
+    // or shift the twist phase of foil beyond the neighbouring pins.
     let count = 0,
       from = 0
     for (const end of stops) {
@@ -171,13 +166,9 @@ function repeats({ geometry, material, length, kind }) {
           q = points[i]
         arc[i] = arc[i - 1] + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)
       }
-      const target = arc[end] / (beads ? 1.96 * width : 2.05)
-      let pieces = repeatsBySpan.get(end)
-      if (!pieces || target > pieces * 1.16 || target < pieces * 0.84) {
-        pieces = Math.max(1, Math.round(target))
-        repeatsBySpan.set(end, pieces)
-      }
-      pieces = Math.min(pieces, capacity - count)
+      // The final spring tick must not re-index every foil repeat and
+      // twist the entire strand when switching from preview to saved.
+      const pieces = Math.min(Math.max(1, Math.round(arc[end] / 2.05)), capacity - count)
       const pitch = arc[end] / pieces
       let j = from + 1
       a.copy(points[from])
@@ -189,13 +180,8 @@ function repeats({ geometry, material, length, kind }) {
         direction.subVectors(b, a)
         const span = direction.length()
         if (span > 1e-6) axis.setFromUnitVectors(x, direction.normalize())
-        if (beads) {
-          scale.setScalar(pitch / length)
-          twist.copy(axis)
-        } else {
-          twist.setFromAxisAngle(x, (from + i) * 2.4).premultiply(axis)
-          scale.set(span / length + 0.115, width, width)
-        }
+        twist.setFromAxisAngle(x, (from + i) * 2.4).premultiply(axis)
+        scale.set(span / length + 0.115, width, width)
         a.lerp(b, 0.5)
         mesh.setMatrixAt(count++, matrix.compose(a, twist, scale))
         a.copy(b)
@@ -433,7 +419,7 @@ export function createTinsel(scene, canvas, schedule, pendants) {
       )
       lastBodies = bodies
       const moving = strand.active
-      wrap(fitted, width * part.width, stops, moving || !!pull || !!oldPath)
+      wrap(fitted, width * part.width, stops, style.phase, model.seed, bodies)
       drawing = mesh.visible = true
       canvas.tinselPath = fitted
       if (data.tinsel !== String(style.turns)) data.tinsel = String(style.turns)

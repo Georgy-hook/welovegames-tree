@@ -1,3 +1,5 @@
+import { visibleBand } from './cameraMath.js'
+
 // Keep the normal button click until the press becomes a lift. Capture on the
 // stable plant, not on the temporary ornament button replaced by the preview.
 const holding = new WeakMap()
@@ -160,13 +162,65 @@ export function gripOffset(event, rect) {
   }
 }
 
-function contains(rect, x, y, inset = 0) {
+function contains(rect, x, y, inset = 0, vertical = inset) {
   return (
     x >= rect.left + inset &&
     x <= rect.right - inset &&
-    y >= rect.top + inset &&
-    y <= rect.bottom - inset
+    y >= rect.top + vertical &&
+    y <= rect.bottom - vertical
   )
+}
+
+// Pointer capture keeps event.target on the plant even above a control.
+// Check the actual surface under the finger and the centre of the glass.
+// A masked edge or a gift touching only the rim needs the upper layer too,
+// but does not disqualify an otherwise visible branch.
+export function carriedTarget(root, held, event, view) {
+  const box = root.getBoundingClientRect()
+  const target = dragTarget(held, event, box, view)
+  if (!target.point) return target
+  const doc = root.ownerDocument
+  const screen = doc.defaultView.visualViewport
+  const width = screen?.width ?? doc.documentElement.clientWidth
+  const height = screen?.height ?? doc.documentElement.clientHeight
+  const left = screen?.offsetLeft ?? 0
+  const top = screen?.offsetTop ?? 0
+  const x = event.clientX - held.grip.x
+  const y = event.clientY - held.grip.y
+  const size = box.width * held.placement.diameter * (target.point.scale ?? 1) * 0.01
+  const radius = Math.max(0, Math.min(size, width - 12, height - 12)) / 2
+  const pad = radius + 6
+  // Clamp only the artwork. Never turn a release past the edge of the
+  // screen into a drop on the last branch by clamping the input itself.
+  const frame = {
+    left: Math.max(left + pad, Math.min(left + width - pad, x)),
+    top: Math.max(top + pad, Math.min(top + height - pad, y)),
+    width: radius * 2,
+  }
+  function onTree(u, v) {
+    if (u < left || v < top || u >= left + width || v >= top + height) return false
+    const node = doc.elementFromPoint(u, v)
+    return node === root || (!!node && root.contains(node) && !!node.closest('button.hanging'))
+  }
+  const blocked =
+    !onTree(event.clientX, event.clientY) ||
+    ((held.grip.x || held.grip.y) && !onTree(x, y)) ||
+    (target.valid && !onTree(box.left + target.hook.x * box.width, box.top + target.hook.y * box.height))
+  const fadeX = held.detail ? Math.min(20, view.width * 0.06) : 0
+  const fadeY = held.detail ? view.height * 0.05 : 0
+  const floating =
+    blocked ||
+    frame.left !== x ||
+    frame.top !== y ||
+    !contains(view, x, y, radius + fadeX, radius + fadeY) ||
+    !contains(box, x, y, radius) ||
+    !onTree(x - radius, y) ||
+    !onTree(x + radius, y) ||
+    !onTree(x, y - radius) ||
+    !onTree(x, y + radius)
+  return blocked
+    ? { point: target.point, hook: held.placement.start, valid: false, outside: true, floating, frame }
+    : { ...target, floating, frame }
 }
 
 // The loose glass follows the pointer even between boughs. Only a separate
@@ -204,9 +258,10 @@ export function dragTarget(
     )
   )
     return { ...invalid, outside: true }
-  const edge = 0.965 / size - 0.06
+  const [top, bottom] = visibleBand(size, page, detail)
   const inView = (p) =>
-    (!detail || (page ? p.y <= edge : p.y >= 1 - edge)) &&
+    p.y >= top &&
+    p.y <= bottom &&
     (!view ||
       contains(
         view,

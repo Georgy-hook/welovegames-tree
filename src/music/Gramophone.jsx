@@ -51,8 +51,8 @@ const supports = {
     ['phonograph', 0.508, 0.901, 0.717],
     ['foot', 0.24, 0.822, 0.078, 0],
     ['foot', 0.708, 0.786, 0.078, 0],
-    ['foot', 0.303, 0.954, 0.078, 2],
-    ['foot', 0.771, 0.918, 0.078, 2],
+    ['foot', 0.303, 0.954, 0.13, 2],
+    ['foot', 0.771, 0.918, 0.13, 2],
   ],
   art: [
     ['phonograph', 0.51, 0.957, 0.752],
@@ -91,7 +91,9 @@ function useGround(ref, ready) {
           y: py,
           width: size * support.width,
           order: support.order,
-          depth: ready ? Math.max(0.85, size * 0.015) : undefined,
+          // The hollow mask has transparent margins. Keep a visible crest
+          // in front of the brass even at the 45px minimum instrument size.
+          depth: support.order === 2 ? Math.max(2, size * (ready ? 0.03 : 0.04)) : undefined,
           mapX: left + px,
           mapY: top + py,
           mapWidth,

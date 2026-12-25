@@ -99,26 +99,15 @@ export function useTinselDrag({
     if (!onStrand(canvas?.tinselPath, box, clientX, clientY)) return false
     const pinned = !!active.pins?.length
     const handles = pinned ? strandAnchors(canvas.tinselPath, active.pins, occupied) : []
-    const nearest = (points, x, y) =>
-      points.reduce((best, p) => {
-        const d = Math.hypot(
-          box.left + (p.x / 100) * box.width - x,
-          box.top + (p.y / 100) * box.height - y,
-        )
-        return !best || d < best.d ? { d, point: p } : best
-      }, null)
-    const handle = nearest(handles, clientX, clientY)?.point
+    const handle = choiceAt(handles, box, e)
     const hooks = branchHooks(model, handle, handles, surface, occupied)
-    let match
+    let match, shown, lastPoint
     const style = (p, show = false) => {
       if (!pinned)
         return pullStyle(active, (p.clientX - clientX) / box.width, (p.clientY - clientY) / box.height)
-      const target = nearest(hooks, p.clientX, p.clientY)
       const next =
-        target &&
-        target.d <= Math.max(26, box.height * 0.12) &&
         Math.hypot(p.clientX - clientX, p.clientY - clientY) >= 6
-          ? target.point
+          ? snapAt(hooks, occupied, box, p)
           : null
       if (show && match !== next) {
         match = next
@@ -136,7 +125,11 @@ export function useTinselDrag({
       },
       onMove(p) {
         const next = style(p, true)
-        if (!pinned || !handle) preview(next)
+        shown = next
+        lastPoint = p
+        // Preview the exact pinned drape as soon as the branch lights up.
+        // Free pulls stretch the cord but have no saved pose yet.
+        if (!pinned || !handle || match) preview(next)
         else thread(canvas, { ...plain, pull: pullTo(handle, box, p) })
       },
       onCancel() {
@@ -166,7 +159,7 @@ export function useTinselDrag({
           else requestAnimationFrame(show)
           return
         }
-        const update = style(p)
+        const update = quietLift(lastPoint, p) ? shown : style(p)
         if (update === active) return reset()
         const commit = (revision.current = { style: update })
         preview(update)
@@ -226,6 +219,21 @@ function choiceAt(list, box, p, radius = Infinity) {
     }
   }
   return nearest
+}
+
+// Let the strand follow the pointer across glass. A nearby hook must
+// not steal the gesture from a ball the player is trying to brush.
+function snapAt(hooks, occupied, box, p) {
+  const x = ((p.clientX - box.left) / box.width) * 80
+  const y = ((p.clientY - box.top) / box.height) * 100
+  if (occupied?.some((q) => Math.hypot(x - q.x * 0.8, y - q.y) < q.radius)) return null
+  return choiceAt(hooks, box, p, clamp(box.height * 0.067, 22, 44))
+}
+
+// A fractional difference on pointerup can round the angle to another
+// degree or select the next hook. Commit the last visible pose on a quiet lift.
+function quietLift(a, b) {
+  return a && Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) <= 1.5
 }
 
 function useLiveStrand(plant, style) {
@@ -314,16 +322,17 @@ function Knots({
       : onStrand(node.current?.tinselPath, box, e.clientX, e.clientY) && choiceAt(handles, box, e)
     if (!source) return
     const options = branchHooks(model, source, handles, surface, occupied)
-    let target, ghost
+    let target, ghost, lastPoint
     function drag(p) {
+      lastPoint = p
       const distance = Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY)
-      const next = distance > 5 ? choiceAt(options, box, p, clamp(box.height * 0.067, 22, 44)) : null
+      const next = distance > 5 ? snapAt(options, occupied, box, p) : null
       if (target !== next) {
         target = next
         match(next)
       }
-      const pull = next ? { slot: source.slot, ...next } : pullTo(source, box, p)
-      thread(node.current, { ...value, pull })
+      const pull = next || pullTo(source, box, p)
+      thread(node.current, next ? withPin(value, source.slot, next) : { ...value, pull })
       if (ghost) {
         ghost.style.left = pull.x + '%'
         ghost.style.top = pull.y + '%'
@@ -352,7 +361,7 @@ function Knots({
         thread(node.current, value)
       },
       onRelease(p) {
-        drag(p)
+        if (!quietLift(lastPoint, p)) drag(p)
         finish()
         if (target) attach(source.slot, target)
         else thread(node.current, value)

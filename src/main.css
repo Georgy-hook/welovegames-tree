@@ -186,7 +186,6 @@ small {
 .growth,
 .place-help,
 .toast,
-.camera,
 .offline {
   position: absolute;
 }
@@ -557,8 +556,7 @@ small {
   padding: 10px 10px 10px 20px;
   font-size: 17px;
 }
-.place-help button,
-.camera button {
+.place-help button {
   display: grid;
   place-items: center;
   width: 40px;
@@ -568,17 +566,6 @@ small {
 }
 .place-help button:first-of-type {
   background: #148762;
-}
-.camera {
-  right: clamp(128px, 24vw, 480px);
-  top: 51%;
-  display: grid;
-  gap: 12px;
-}
-.camera button {
-  background: #112857e8;
-  width: 46px;
-  height: 46px;
 }
 .toast,
 .offline {
@@ -801,14 +788,6 @@ small {
     min-height: 32px;
     padding: 5px 13px;
   }
-  .camera {
-    right: 12px;
-    top: 50%;
-  }
-  .camera button {
-    width: 39px;
-    height: 39px;
-  }
   .plant {
     width: min(calc(80cqh * var(--size)), 95vw);
   }
@@ -935,9 +914,6 @@ small {
   .chat-button {
     bottom: 18px;
   }
-  .camera {
-    right: 14px;
-  }
 }
 @media (max-height: 650px) and (max-width: 490px) {
   .tree-tabs {
@@ -965,14 +941,6 @@ small {
   }
   .shortcut.hourly {
     top: 62px;
-  }
-  .camera {
-    top: 45%;
-    gap: 5px;
-  }
-  .camera button {
-    width: 32px;
-    height: 32px;
   }
 }
 @media (max-width: 375px) {

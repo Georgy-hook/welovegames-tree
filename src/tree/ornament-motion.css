@@ -18,13 +18,10 @@
   :root:not([data-motion='off']) .game .shape-toggle svg {
     transition: rotate 200ms ease;
   }
-  :root:not([data-motion='off'])
-    .game
-    :is(.camera button, .tree-pan, .fir-steps button):not(:disabled):active
-    svg {
+  :root:not([data-motion='off']) .game .fir-steps button:not(:disabled):active svg {
     scale: 0.82;
   }
-  :root:not([data-motion='off']) .game :is(.camera button, .tree-pan, .fir-steps button) svg {
+  :root:not([data-motion='off']) .game .fir-steps button svg {
     transition: scale 160ms ease-out;
   }
   :root:not([data-motion='off']) .game .growth:is(:hover, :focus-visible) .stage-more {

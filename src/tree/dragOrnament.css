@@ -1,5 +1,5 @@
 .game .view[data-view='my']:not([data-placing]) .plant {
-  touch-action: pinch-zoom;
+  touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
@@ -38,4 +38,37 @@
 }
 .game .view[data-dragging='cancel'] .plant[data-holding] {
   cursor: not-allowed;
+}
+
+/* Keep the native artwork decoded throughout a lift. Outside the 3D
+   viewport this sibling can cross the camera mask, parcels and HUD. */
+.game .view .hanging.preview[data-floating] {
+  opacity: 0;
+}
+.game > .drag-float {
+  position: fixed;
+  z-index: 31;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  line-height: 0;
+  border-radius: 50%;
+  filter: drop-shadow(0 2px 3px #142952a6);
+  box-shadow: 0 0 9px 3px #e8faff96;
+  opacity: 0;
+}
+.game > .drag-float[data-cancel] {
+  outline: 2px dashed #fff8cc;
+  outline-offset: 3px;
+  box-shadow: 0 0 10px 6px #a3263dbd;
+}
+.game > .drag-float[data-visible] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game > .drag-float:not([data-visible]) {
+    transition: opacity 70ms ease-out;
+  }
 }

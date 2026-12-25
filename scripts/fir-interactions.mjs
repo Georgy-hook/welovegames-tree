@@ -334,7 +334,8 @@ async function movingStrand(url) {
   const one = (s) => q(s).first()
   const click = async (s) => one(s).click({ timeout: 3000 })
 
-  const quick = one('.tinsel-quick')
+  const meter = one('.growth')
+  await expect(q('.camera,.tree-pan,.tinsel-quick')).toHaveCount(0)
   const gl = one('.view canvas')
   await expect(gl).toHaveAttribute('data-tinsel-key', 'peppermint')
   const sizes = [
@@ -355,21 +356,19 @@ async function movingStrand(url) {
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(100)
-    const fit = await quick.evaluate((el) => {
-      const buttons = [
-        el,
-        ...document.querySelectorAll('.camera button:last-child, .growth, .actions button'),
-      ]
+    const fit = await meter.evaluate((el) => {
+      const buttons = [el, ...document.querySelectorAll('.actions button')]
       return buttons.flatMap((node) => {
         const b = node.getBoundingClientRect()
         const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
         return !b.width || !b.height || node.contains(hit) ? [] : [[node.className, hit?.className]]
       })
     })
-    expect(fit, 'Overlap with the tinsel button ' + width + '×' + height).toEqual([])
+    expect(fit, 'Overlap with the growth meter ' + width + '×' + height).toEqual([])
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await quick.tap()
+  await meter.tap()
+  await one('.modal-tree .tinsel-open').tap()
   await q('.tinsel-editor').waitFor()
   const first = one(anchorButton)
   await expect(first).toBeVisible()
@@ -432,8 +431,12 @@ async function movingStrand(url) {
   await next.tap()
   await expect(gl).toHaveAttribute('data-tinsel-key', 'pearl')
   await expect(one('.tinsel-anchor[data-fixed]')).toHaveAttribute('data-slot', String(slot))
+  const pearl = () => gl.evaluate((c) => c.tinselPath.map(({ x, y, z, front }) => [x, y, z, front]))
+  const previewPearls = await pearl()
   await click('.tinsel-save')
   await q('.tinsel-editor').waitFor({ state: 'hidden' })
+  await expect(gl).not.toHaveAttribute('data-tinsel-physics', '')
+  expect(await pearl()).toEqual(previewPearls)
   expect(store.me(id).tinsel.pins).toEqual([{ slot, x: Number(target.x), y: Number(target.y) }])
   await page.getByRole('button', { name: 'Общая', exact: true }).tap()
   await q('.view[data-view=world]').waitFor()
@@ -448,6 +451,9 @@ async function movingStrand(url) {
   await page.waitForFunction(() => !history.state?.wlgOverlay)
   await page.reload()
   await expect(gl).toHaveAttribute('data-tinsel-key', 'pearl')
+  await expect(gl).toHaveAttribute('data-tinsel-fitted', String(store.me(id).height))
+  await expect(gl).not.toHaveAttribute('data-tinsel-physics', '')
+  expect(await pearl()).toEqual(previewPearls)
   await page.close()
 }
 
@@ -486,9 +492,22 @@ try {
   await drag(desktop, 'cancel')
   await drag(desktop, 'mouse')
   expect(store.world().items).toEqual([copy])
+  // Editing changes hit testing without changing the 3D mounts. A replaced
+  // button would paint the flat fallback over the already rendered glass.
+  async function checkGlass(inert) {
+    const star = desktop.locator('.view .winter-star')
+    const ball = desktop.locator('.view .hanging')
+    await expect(star).toHaveAttribute('data-solid', 'gold')
+    await expect(ball).toHaveAttribute('data-solid', 'round')
+    await expect(star.locator('.topper-art')).toBeHidden()
+    await expect(ball.locator('.bauble-glass')).toBeHidden()
+    for (const target of [star, ball]) await expect(target).toHaveJSProperty('inert', inert)
+  }
   const panel = await editor(desktop)
+  await checkGlass(true)
   await expect(panel.locator('.tinsel-settings')).toBeHidden()
   await checkWidths(desktop, panel)
+  await checkGlass(true)
   await panel.locator('.tinsel-pattern').click()
   await panel.locator('.tinsel-shuffle').click()
   const chosen = { turns: 3, sag: 45, phase: 110 }
@@ -498,6 +517,7 @@ try {
   await expect(panel.locator('.tinsel-settings')).toBeHidden()
   await panel.locator('.tinsel-save').click()
   await backToField(desktop)
+  await checkGlass(false)
   await styleOnTree(desktop, DEFAULT_TINSEL)
   expect(owner().tinsel).toEqual(chosen)
 
@@ -508,6 +528,7 @@ try {
   expect(owner().tinsel).toEqual(chosen)
   await desktop.goBack()
   await backToField(desktop)
+  await checkGlass(false)
   expect(owner().tinsel).toEqual(chosen)
   await styleOnTree(desktop, DEFAULT_TINSEL)
   await desktop.getByRole('button', { name: 'Общая', exact: true }).click()
