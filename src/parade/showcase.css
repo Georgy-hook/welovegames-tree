@@ -12,9 +12,20 @@
 }
 .scene-actions {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1.15fr);
-  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto minmax(0, 1.15fr);
+  gap: 7px;
   padding-bottom: 6px;
+}
+.scene-actions .btn {
+  min-width: 0;
+  white-space: normal;
+  padding-inline: 10px;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.scene-group-note {
+  color: var(--muted);
+  font-size: 14px;
 }
 .scene-paused {
   background: var(--tile);
@@ -125,9 +136,9 @@
   }
 }
 
-@container (max-width: 548px) {
+@container (max-width: 584px) {
   .scene-actions {
-    grid-template-columns: 44px minmax(0, 1fr) auto minmax(0, 1.1fr);
+    grid-template-columns: 42px minmax(0, 1fr) auto auto minmax(0, 1.1fr);
     gap: 5px;
   }
   .scene-actions .btn {
@@ -140,12 +151,16 @@
     display: none;
   }
 }
-@container (max-width: 316px) {
+@container (max-width: 365px) {
   .scene-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 42px repeat(2, minmax(0, 1fr));
   }
-  .scene-actions span {
-    display: inline;
+  .scene-actions .btn:first-child {
+    grid-row: span 2;
+  }
+  .scene-actions .btn[data-scene='trio'] {
+    grid-column: 3;
+    grid-row: 2;
   }
 }
 @media (min-width: 600px) and (max-height: 480px) {

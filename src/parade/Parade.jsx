@@ -153,7 +153,7 @@ export default function Parade({ mode, blocked, request, notify, t }) {
     window.addEventListener('pagehide', player.cancel)
     window.addEventListener('pageshow', restore)
     window.addEventListener('keydown', key)
-    player.start(manual)
+    player.start(manual, request?.actor)
     return () => {
       player.cancel()
       commands.current = null

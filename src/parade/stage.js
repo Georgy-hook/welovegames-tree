@@ -3,13 +3,14 @@ import { playFx } from '../music/effects.js'
 import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
 import { startWind } from './wind.js'
-import { companions, corridors, fitCorridors } from './pairing.js'
+import { parcelBand, passParcels } from './giftLane.js'
+import { supportsCast, companions, corridors, fitCorridors } from './pairing.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
 import { loadAct } from './loading.js'
 import { framesFor, peekPose, smallPeek } from './sceneFrames.js'
-import { snowFriend, snowEyes } from './catalog.js'
+import { scenes, snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
 import { playVisitors, visitors, visitorTrip, keeperFooting } from './visitors.js'
@@ -217,7 +218,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
 
 // Coordinates are measured once per layout change. All paths run from
 // near to far, so a right-hand entrance mirrors props and timing together.
-function measure(game, view, side, id) {
+function measure(game, view, side, id, grouped) {
   const box = view.getBoundingClientRect()
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
@@ -296,8 +297,8 @@ function measure(game, view, side, id) {
       top: horn.top - origin.top,
       bottom: horn.bottom - origin.top,
     }
-    if ((side === 'left' && id.startsWith('georgy-')) || id === 'flamingo-santa')
-      layout.skyRoom = Math.max(h * 0.28, horn.top - box.top - Math.min(14, h * 0.028))
+    if (id.startsWith('georgy-') || id === 'flamingo-santa')
+      layout.skyRoom = Math.max(1, horn.top - box.top - Math.min(14, h * 0.028))
   }
   if (sideControls && id.startsWith('keeper-') && side === 'left') {
     const button = game.querySelector(':scope > .rail > :last-child')
@@ -321,6 +322,10 @@ function measure(game, view, side, id) {
         space: standingSpace(id, side, layout, field, box, origin, rail, dock),
       }),
     )
+    if (grouped && supportsCast({ id })) {
+      const row = view.querySelector('.present-powder')?.parcels
+      passParcels(layout, id, side, parcelBand(row, field, box, origin, rail))
+    }
   }
   return layout
 }
@@ -378,7 +383,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   }
   function resize() {
     if (signal.aborted) return
-    const layout = measure(game, view, side, scene.id)
+    const layout = measure(game, view, side, scene.id, layer.hasAttribute('data-companion'))
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
     if (pair) fitCorridors(layout, scene, pair)
@@ -736,6 +741,7 @@ export async function runScene(
   const canvas = layer.firstElementChild
   const primary = new AbortController()
   const guests = duo ? [duo] : companions(scene, allowPreparation() ? count : 1)
+  if (duo && count === 3 && duo.actor !== 'wind') guests.push(scenes.find((s) => s.actor === 'wind'))
   const cast = [scene, ...guests].map((guest, index) => ({
     scene: guest,
     side: index === 1 ? (side === 'left' ? 'right' : 'left') : side,
@@ -790,6 +796,14 @@ export async function runScene(
         })
         .catch(() => {})
 
+    // Do not announce a complete download while a requested partner is
+    // still fetching its frames. Autoplay may drop a slow optional guest.
+    const portions = duo && onProgress ? cast.map(() => 0) : null
+    function loaded(index, fraction) {
+      if (!portions) return
+      portions[index] = Math.max(portions[index], fraction)
+      onProgress(portions.reduce((a, b) => a + b, 0) / portions.length)
+    }
     const ready = await Promise.all(
       cast.map(async (guest, index) => {
         const current = guest.controller.signal
@@ -801,11 +815,12 @@ export async function runScene(
             current,
             prepare,
             keepAlive,
-            index ? undefined : onProgress,
+            portions ? (fraction) => loaded(index, fraction) : index ? undefined : onProgress,
           )
+          loaded(index, 1)
           guest.ready = true
           // A slow optional model must not hold back a ready visitor. Only
-          // the explicit duet waits for both members however long it takes.
+          // requested groups wait until every member is ready.
           if (!index && !duo && cast.length > 1) {
             companionTimer = setTimeout(() => {
               for (const extra of cast) if (!extra.ready) extra.controller.abort()

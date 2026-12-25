@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { scenes } from '../src/parade/catalog.js'
-import { program, screening } from '../src/parade/program.js'
+import { program, screening, previewCast } from '../src/parade/program.js'
+import { compatible } from '../src/parade/pairing.js'
 
 function setup(t, mode = 'off') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -21,6 +22,37 @@ function setup(t, mode = 'off') {
   })
   return { player, runs, state, tick: (ms) => t.mock.timers.tick(ms) }
 }
+
+test('Filtered groups include the requested visitor once and release the entire cast on switch', (t) => {
+  const { player, runs } = setup(t)
+  for (const actor of new Set(scenes.map((s) => s.actor))) {
+    for (const mode of ['duet', 'trio']) {
+      if (actor === 'georgy' && mode === 'trio') {
+        assert.equal(previewCast(mode, actor), undefined)
+        const before = runs.length
+        player.start(mode, actor)
+        assert.equal(runs.length, before)
+        assert.equal(runs.at(-1).signal.aborted, false)
+        continue
+      }
+      const previous = runs.at(-1)
+      player.start(mode, actor)
+      if (previous) assert.ok(previous.signal.aborted)
+      const { scene, duo, count } = runs.at(-1)
+      assert.equal(count, mode === 'trio' ? 3 : 2)
+      const cast = [scene, duo]
+      if (count === 3) cast.push(scenes.find((s) => s.actor === 'wind'))
+      assert.equal(new Set(cast.map((s) => s.actor)).size, count)
+      assert.ok(cast.some((s) => s.actor === actor))
+      if (duo.actor !== 'wind') assert.ok(compatible(scene, duo))
+    }
+  }
+  player.start('playlist')
+  assert.ok(runs.at(-2).signal.aborted)
+  assert.equal(runs.at(-1).count, 1)
+  assert.equal(runs.at(-1).duo, undefined)
+  player.cancel()
+})
 
 test('Rapid skips cancel immediately, and stale loads cannot advance the new scene', async (t) => {
   const { player, runs, state, tick } = setup(t)

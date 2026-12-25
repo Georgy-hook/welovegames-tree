@@ -18,6 +18,11 @@ export function projection(ratio, height, position, editing = position?.editing 
   const fit = editing
     ? Math.min(fitHeight, ratio * 1.23)
     : Math.min(fitHeight, (ratio * 0.99) / 0.8) * growthScale(height)
+  return { ratio, height, editing, ...frameAtFit(ratio, fit, position, editing) }
+}
+
+// Reuse the measured fit when planning a route in the village.
+export function frameAtFit(ratio, fit, position, editing = false) {
   const size = limit(position?.size ?? fit, fit, maxSize)
   const detail = size > fit
   const travel = Math.max(0, 0.5 - ratio / (1.6 * size))
@@ -27,7 +32,7 @@ export function projection(ratio, height, position, editing = position?.editing 
   const raised =
     editing && size <= fitHeight ? (1 - size) / 2 : 0.017 + Math.max(0, fitHeight - size) * 0.04
   const top = 1 - raised - size + span * page
-  return { ratio, height, editing, fit, size, detail, travel, side, span, page, raised, top }
+  return { fit, size, detail, travel, side, span, page, raised, top }
 }
 
 // Keep the branch under "from" at "to" until an edge of the frame is reached.

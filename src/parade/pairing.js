@@ -45,7 +45,9 @@ export function companions(scene, count, random = Math.random) {
     return [guest, ...companions(guest, count - 1, random)]
   }
   const choices = scenes.filter((s) => compatible(scene, s))
-  if (!choices.length) return [wind]
+  // Acts that cross between layers (e.g. the paw on the bauble) need
+  // the field to themselves, even at the end of the shuffled deck.
+  if (!choices.length) return []
   const guest = choices[Math.floor(random() * choices.length)]
   return count === 3 ? [guest, wind] : [guest]
 }
@@ -62,7 +64,11 @@ export function fitCorridors(layout, scene, pair) {
     Math.max(pair.minimum * h, base - layout.pathSize * pair.reach - gap),
   )
   if (path.has(scene.id)) {
-    layout.size = Math.min(size, Math.max(0, Math.min(base, floor) - divide - gap) / pair.reach)
+    // The flight clears the horn on either pass. A visitor routed below
+    // the cabinet can also use the extra depth without shrinking twice.
+    const horn = layout.gramophone
+    const limit = horn ? Math.min(divide, horn.top - layout.top) : divide
+    layout.size = Math.min(size, Math.max(0, floor - limit - gap) / pair.reach)
   } else if (sky.has(scene.id)) {
     layout.h = Math.min(h, divide / sky.get(scene.id))
     layout.size = Math.min(size, layout.h * 0.255)

@@ -414,9 +414,9 @@ export default function App() {
     status,
     paradeMode,
     setParadeMode,
-    playScene(id) {
+    playScene(id, actor) {
       open(null)
-      requestScene({ id })
+      requestScene({ id, actor })
     },
     tree: guest || (shared ? { ...world, ...WORLD_TREE } : me),
     reduced,

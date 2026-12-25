@@ -46,7 +46,7 @@ function sleigh(s, x, y, width, tilt, gaze) {
 // parcel still falls all the way to the snow at its original elevation.
 function skyHeight(s, reach = 1) {
   if (!s.gramophone) return s.h
-  const room = Math.max(0.26 * s.h, s.gramophone.top - s.top - 4)
+  const room = Math.max(1, s.gramophone.top - s.top - 4)
   return Math.min(s.h, room / reach)
 }
 
@@ -54,27 +54,33 @@ function landing(s, paper) {
   const { w, h, sideControls, gramophone } = s
   const stop = sideControls ? s.stop : Math.min(s.stop, Math.max(0.073 * w, 0.5 * w - 0.43 * h))
   const width = Math.min((s.groundSize ?? s.size) * (paper ? 0.4 : 0.46), stop * 1.04)
-  // Keep the entire tumbling box in an opening. On a tall phone the
-  // crown can touch the bell, leaving only the strip along the screen edge.
-  if (
-    s.side === 'left' &&
-    gramophone &&
-    stop - width * 0.56 < gramophone.right &&
-    stop + width * 0.56 > (gramophone.left ?? 0)
-  ) {
-    const outside = (gramophone.left ?? 0) - (s.rail || 0)
-    const inside = 0.5 * w - 0.32 * s.treeWidth - gramophone.right
-    const before = outside > inside && outside > 0.58 * width
-    if (before) {
-      // The box rotates as it leaves the sack. Allow for the diagonal
-      // and the small initial travel even at the edge of a narrow phone.
-      const d = Math.min(width, outside * (paper ? 0.72 : 0.8))
-      return { stop: gramophone.left - outside / 2, width: d, gap: outside - 0.82 * d }
-    }
-    const gap = Math.max(inside, width * 0.91)
-    return { stop: gramophone.right + gap / 2, width: Math.min(width, gap * 0.72), gap }
+  if (!gramophone) return { stop, width, travel: Infinity }
+
+  // Reserve the entire fall, not just the landing. The box leaves the
+  // sleigh to the left of the mark; the letter rocks to both sides.
+  const pad = 3
+  const radius = 0.71 * width
+  if (s.side === 'right') {
+    // Pinned chat can put the far side of the horn near mid-stage.
+    const edge = w - gramophone.right - radius - pad
+    const mark = Math.min(stop, edge)
+    return { stop: mark, width, travel: edge - mark }
   }
-  return { stop, width, gap: Infinity }
+  const rail = s.rail || 0
+  const outside = (gramophone.left ?? 0) - rail
+  const inside = 0.5 * w - 0.32 * s.treeWidth - gramophone.right
+  const near = stop < gramophone.right + radius + pad
+  if (near && outside > width + 2 * pad && (outside > inside || stop < gramophone.left)) {
+    const d = Math.min(width, (outside - 2 * pad) * 0.6)
+    return { stop: rail + outside / 2, width: d, travel: outside / 2 - 0.71 * d - pad }
+  }
+  // Prefer a slightly smaller parcel over moving it behind the tree
+  // when the crown reaches the bell on a portrait screen.
+  const d = Math.min(width, Math.max(0.7 * width, (inside - pad) * 0.6))
+  const edge = gramophone.right + 0.71 * d + pad
+  const drift = Math.min(d * 0.18, Math.max(0, inside - 1.42 * d - pad) / 2)
+  const mark = Math.max(stop, edge + drift)
+  return { stop: mark, width: d, travel: mark - edge }
 }
 
 // Support points measured at the visible corners, lid and bow. The
@@ -188,7 +194,7 @@ export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = 
 const giftFall = 0.165
 function delivery(s, release, x, y, paper, zone) {
   const { p, size, floor } = s
-  const { stop, width, gap } = zone
+  const { stop, width, travel } = zone
   const drop = paper ? 0.385 : giftFall
   const t = clamp((p - release) / drop)
   const after = p - release - drop
@@ -199,7 +205,7 @@ function delivery(s, release, x, y, paper, zone) {
   if (paper) {
     // Air drag bends the flight into two decreasing swings. The bottom
     // corner touches first, then the paper settles flat on the snow.
-    const sway = Math.min(0.38 * size, 0.32 * stop, 0.12 * gap)
+    const sway = Math.min(0.38 * size, 0.32 * stop, travel - Math.abs(x - stop))
     center = mix(x, stop, ease(t)) + sway * Math.sin(2 * tau * t) * (1 - t * t)
     angle = 6 + 33 * Math.cos(2 * tau * t) * (1 - ease((t - 0.75) / 0.25))
     lift = (floor - y - 0.4 * width) * (1 - t + 0.36 * t * (1 - t))
@@ -233,8 +239,8 @@ function delivery(s, release, x, y, paper, zone) {
 
 function flight(s) {
   const { p, id, prop, cue, w, h, size, time } = s
-  const gap = s.gramophone ? Math.max(h * 0.18, s.gramophone.top - s.top - 2) : h
-  const width = Math.min(size * 2.08, w * 0.34, h * 0.44, gap / 0.56)
+  const room = skyHeight(s)
+  const width = Math.min(size * 2.08, w * 0.34, h * 0.44, room / 0.64)
   const run = w + width * 1.1
   const at = (t) => run * t - width * 0.55
   const bells = id === 'santa-bells'
@@ -247,8 +253,8 @@ function flight(s) {
   }
   // The gramophone can reach into the flight path in a short portrait
   // view. Compress the vertical excursion, keeping room for the antlers.
-  const room = Math.min(skyHeight(s), gap)
-  const margin = 0.31 * width
+  // The runner dips below the centreline during the bank after a crest.
+  const margin = Math.min(0.35 * width, room / 2)
   const fit = clamp((room - 2 * margin) / (0.355 * h - margin))
   const height = (t) => mix(margin, path(t), fit)
   const bank = (u) => {
@@ -264,7 +270,7 @@ function flight(s) {
     const zone = landing(s, false)
     // On a narrow phone the snow line may start only 28 px from the
     // edge. Let the present come from the sack, keeping Santa in frame.
-    const start = zone.stop - Math.min(0.82 * size, zone.stop * 0.32, 0.1 * zone.gap)
+    const start = zone.stop - Math.min(0.82 * size, zone.stop * 0.32, zone.travel)
     const seat = Math.max(start + 0.16 * width, 0.45 * width)
     const release = (seat + 0.55 * width) / run
     const delta = p - release
@@ -407,13 +413,13 @@ function dive(s, width, h) {
 
 function bird(s) {
   const { p, w, time, id, size } = s
-  const h = id === 'flamingo-santa' ? s.h : skyHeight(s, id === 'flamingo-dive' ? 0.7 : 0.53)
+  const h = id === 'flamingo-santa' ? s.h : skyHeight(s, id === 'flamingo-dive' ? 0.701 : 0.53)
   const width = Math.min(size * 1.34, w * 0.246, h * 0.345)
   if (id === 'flamingo-dive') return dive(s, width, h)
   if (id === 'flamingo-santa') {
     // On a very short screen fly side by side, with the scout further
     // ahead. Keep both the low runner and the wing tips in clear sky.
-    const room = s.skyRoom ?? h
+    const room = Math.min(s.skyRoom ?? h, skyHeight(s))
     const train = Math.min(size * 2.1, w * 0.335, h * 0.45, room)
     const tight = ease((1.3 - room / train) / 0.3)
     const scout = train * 0.44
@@ -461,7 +467,8 @@ function bird(s) {
   const turn = tau * (1.48 * u - 0.16)
   const bank = Math.sin(turn)
   const span = width * (0.76 + 0.24 * arc(p))
-  const amplitude = Math.min(0.11 * h, 0.093 * w)
+  // Flatten the wave before reducing the wingspan.
+  const amplitude = Math.min(0.11 * h, 0.093 * w, skyHeight(s) - 0.27 * h - width / 2)
   // Match the projected slope even when a short screen flattens the wave.
   const frequency = (tau * 1.48) / (w + 1.12 * width)
   const ahead = turn + frequency * 0.92 * span
@@ -479,15 +486,22 @@ function bird(s) {
 
 function plane(s) {
   const { id, w, p, time, size, model } = s
-  const h = skyHeight(s, id === 'airmail-letter' ? 0.49 : 0.73)
+  const h = skyHeight(s, id === 'airmail-letter' ? 0.49 : 0.734)
   const width = Math.min(size * 1.54, w * 0.274, h * 0.37)
   if (id === 'airmail-letter') {
     const run = w + 1.12 * width
     const zone = landing(s, true)
-    const hatch = Number.isFinite(zone.gap) ? zone.stop : Math.max(0.14 * w, s.stop - 0.08 * width)
+    const launch = Math.max(0.14 * w, s.stop - 0.08 * width)
+    const drift = zone.travel / 2
+    const hatch = Math.min(zone.stop + drift, Math.max(zone.stop - drift, launch))
     const release = (hatch + 0.56 * width) / run
     const phase = (t) => tau * (t - release)
-    const y = (t) => h * (0.256 + 0.086 * Math.cos(phase(t)))
+    // Keep the fuselage at full size and use a shallower descent in a
+    // narrow opening. Release from the hatch on this same fitted wave.
+    const room = skyHeight(s)
+    const level = Math.min(0.256 * h, room / 2)
+    const amplitude = Math.min(0.086 * h, room - level - width / 2)
+    const y = (t) => level + amplitude * Math.cos(phase(t))
     const x = p * run - 0.56 * width
     flyBy(s, x)
     delivery(s, release, hatch, y(release) + 0.104 * width, true, zone)
@@ -498,7 +512,7 @@ function plane(s) {
       time * 0.76,
       0,
       0.2 * Math.sin(11 * p),
-      Math.atan2(0.086 * h * tau * Math.sin(phase(p)), run),
+      Math.atan2(amplitude * tau * Math.sin(phase(p)), run),
     )
     return
   }

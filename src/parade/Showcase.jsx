@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { ArrowLeft, Play, Shuffle } from 'lucide-react'
 import { sceneCover, scenes, smallCover } from './catalog.js'
+import { previewCast } from './program.js'
 import './showcase.css'
 
 const actors = [...new Set(scenes.map((scene) => scene.actor))]
@@ -24,6 +25,32 @@ export default function Showcase({ ctx }) {
     airmail: t('Авиапочта', 'Air mail'),
     wind: t('Ветер', 'Wind'),
   }
+  const groupButtons = ['duet', 'trio'].map((mode) => {
+    const cast = previewCast(mode, actor)
+    const label = mode === 'duet' ? t('Дуэт', 'Duet') : t('Трио', 'Trio')
+    const tip = !cast
+      ? t(
+          'Георгию на облаке нужно больше места. Подойдёт дуэт с ветром.',
+          'Georgy needs more room on his cloud. Try a duet with the wind.',
+        )
+      : !actor && mode === 'duet'
+        ? t('Самолёт и гость на поляне', 'A plane and a visitor in the clearing')
+        : cast.map((id) => names[scenes.find((s) => s.id === id).actor]).join(' + ')
+    return (
+      <button
+        key={mode}
+        type="button"
+        className="btn soft"
+        data-scene={mode}
+        disabled={reduced || !cast}
+        title={tip}
+        aria-label={label + ' · ' + tip}
+        onClick={() => playScene(mode, actor)}
+      >
+        {label}
+      </button>
+    )
+  })
   const modes = {
     off: t('Выкл.', 'Off'),
     rare: t('Редко', 'Rarely'),
@@ -58,16 +85,7 @@ export default function Showcase({ ctx }) {
             <Shuffle size={18} aria-hidden />
             {actor ? t('Случайная из всех', 'Random from all') : t('Случайная', 'Random')}
           </button>
-          <button
-            type="button"
-            className="btn soft"
-            data-scene="duet"
-            disabled={reduced}
-            title={t('Самолёт и гость на поляне', 'A plane and a visitor in the clearing')}
-            onClick={() => playScene('duet')}
-          >
-            {t('Дуэт', 'Duet')}
-          </button>
+          {groupButtons}
           <button
             type="button"
             className="btn"
@@ -80,6 +98,14 @@ export default function Showcase({ ctx }) {
           </button>
         </div>
 
+        {actor === 'georgy' && !reduced && (
+          <small className="scene-group-note">
+            {t(
+              'Георгий летит на облаке. В дуэте ему помогает ветер.',
+              'Georgy rides a cloud. The wind joins him for a duet.',
+            )}
+          </small>
+        )}
         {reduced && (
           <p className="scene-paused" role="status">
             {ctx.systemReduced

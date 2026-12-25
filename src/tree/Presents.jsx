@@ -59,6 +59,7 @@ function Powder({ row }) {
     const host = ref.current
     const game = host.closest('.game')
     const plant = host.closest('.plant')
+    host.parcels = row
     // Expose the same village snow under the front edge of each parcel.
     // The rear pockets stop at the silhouette of the parcel in front.
     const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
@@ -115,6 +116,7 @@ function Powder({ row }) {
       observer.disconnect()
       game.removeEventListener('field-camera', place)
       plant.removeEventListener('transitionend', pan)
+      delete host.parcels
       for (const rim of rims) rim.el.remove()
     }
   }, [row])

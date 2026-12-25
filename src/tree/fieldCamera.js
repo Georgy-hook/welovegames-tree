@@ -29,7 +29,10 @@ function onSnow({ left, width, height }, controls, treeWidth) {
   } else {
     const start = Math.max(bank + 5, lampEdge)
     size = Math.min(size, Math.max(46, branches - start))
-    x = Math.max(start + size * 0.46, (start + branches) / 2)
+    // In a low landscape window the bows reach almost as far back as
+    // the cabinet. Keep a passage on its right, clear of the lamp.
+    const inset = Math.min((branches - start) / 2, Math.max(0, height - 350) + size * 0.46)
+    x = start + Math.max(size * 0.46, inset)
     depth = 83
   }
   size = Math.max(45, size)

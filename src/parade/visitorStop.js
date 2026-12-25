@@ -83,6 +83,7 @@ const crossings = {
   'keeper-hello': [1.45, 0],
   'keeper-tea': [1.45, 0],
   'keeper-window': [1.45, 1.45],
+  'fox-hide': [0.74, 0],
   'fox-star': [0.97, 0],
   'fox-lantern': [0.98, 0.98],
   'cat-paw': [0.96, 0.4],
@@ -98,37 +99,38 @@ const crossings = {
   'elf-gifts': [1.45, 0.98],
 }
 
+export function hornClearance(id, side) {
+  return crossings[id]?.[side === 'left' ? 0 : 1] ?? 0
+}
+
 function snowLane(id, side, layout, gramophone) {
   const { h, top, size, floor, slope, stop, rail } = layout
-  const heights = crossings[id]
-  if (!heights || !gramophone?.right || !size) return
+  if (!crossings[id] || !gramophone?.right || !size) return
   const bottom = gramophone.bottom - top + (layout.buttonClearance ?? 0)
   // In landscape the main action often clears the horn horizontally.
   // Don't change the scale to make room for a leap on the other side.
-  const clearance = heights[side === 'left' ? 0 : 1]
+  const clearance = hornClearance(id, side)
   const outside = stop - size * 0.84 > gramophone.right
   // When the whole stack is before the horn only the running elf has to
   // pass underneath. Bringing the tower forward too hides his boots.
-  const before = id === 'elf-gifts' && stop + size * 0.56 < gramophone.left ? 1.08 : 1.58
-  const pass = id.startsWith('keeper-')
-    ? clearance
-    : outside
-      ? 1.29
-      : stop < gramophone.left
-        ? before
-        : clearance
-  const tall = Math.min(pass, clearance)
+  const before = stop + size * 0.56 < gramophone.left
+  let tall = clearance
+  if (!id.startsWith('keeper-')) {
+    if (outside) tall = Math.min(clearance, 1.29)
+    else if (before) tall = Math.min(clearance, id === 'elf-gifts' ? 1.08 : 1.58)
+  }
   if (!tall || floor >= bottom + size * tall + 4) return
   // The central play area stops above the action buttons. There's still a
   // strip of unobstructed snow beside them, also in low desktop windows.
-  const apron =
-    rail && layout.mapHeight ? Math.min(size * 0.91, Math.max(0, layout.mapHeight - top - h - 24)) : 0
+  const apron = rail && layout.mapHeight ? Math.max(0, layout.mapHeight - top - h - 16) : 0
   const limit = Math.min(h - Math.max(6, size * 0.075) + apron, layout.bankLimit ?? Infinity)
-  const gap =
-    layout.growth && layout.growth.left < gramophone.right + size * 0.48
-      ? (layout.growth.top - gramophone.bottom - 4) / tall
-      : size
-  const width = Math.max(size * (rail ? 0.69 : 0.78), Math.min(gap, size, (limit - bottom - 4) / tall))
+  const narrow = layout.growth?.left < gramophone.right + size * 0.48
+  const gap = narrow ? (layout.growth.top - gramophone.bottom - 4) / tall : size
+  // Fit the whole trip once. A keeper canvas is 1.65 times the base size.
+  // Leave the tower full enough for the parcels to meet the elf's hands.
+  let minimum = rail ? 0.69 : 0.78
+  if (rail && narrow && id !== 'elf-gifts') minimum = id.startsWith('keeper-') ? 0.4 : 0.5
+  const width = Math.max(size * minimum, Math.min(gap, size, (limit - bottom - 4) / tall))
   const shift = Math.min(limit, bottom + width * tall + 4) - floor
   if (shift <= 0) return
   // On a phone the whole path can move forward. The ball, the paw and
@@ -166,14 +168,25 @@ export function visitorStop(id, side, layout, obstacles) {
   const room = Math.max(0, badge.top - layout.top - place.floor - 3)
   // The unhooked bauble shares the kitten's contact plane until it
   // springs away from the paw. Leave room for it in front of the runner.
-  // On low displays spend the extra margin on headroom first. The
-  // return still finishes at the edge of the controls at the latest.
+  // On low displays spend the extra margin on headroom first.
   const gap = badge.left - (obstacles.gramophone?.right ?? 0)
   const padding =
     id === 'cat-paw'
       ? Math.max(0.18 * width, Math.min(0.65 * width, gap - 0.95 * width))
       : Math.min(0.18 * width, Math.max(0, gap - 0.8 * width))
-  const end = badge.left - padding
+  let end = badge.left - padding
+  // Hold a level stretch until the shoulders pass the cabinet. When the
+  // controls cover this strip entirely, let the feet pass behind the HUD
+  // instead of climbing back through the cabinet.
+  let maxSpan = Infinity
+  if (lane && id !== 'cat-paw') {
+    const clear = obstacles.gramophone.right + width * 0.25
+    const headroom = badge.top - obstacles.gramophone.bottom
+    const near = Math.abs(place.stop - obstacles.gramophone.left) < width
+    const height = near ? hornClearance(id, side) : id.startsWith('keeper-') ? 1.45 : 0.96
+    if (id !== 'elf-gifts' && headroom < width * height) end = Math.max(end, clear + width)
+    if (end - clear >= width * 0.8) maxSpan = end - clear
+  }
   // Keep the longer, gentler return wherever one runner has to clear
   // another. A solo glide or the approach to a pass needs less runway.
   const solo =
@@ -183,7 +196,7 @@ export function visitorStop(id, side, layout, obstacles) {
     const height = path(x)
     if (height <= room) return height
     const distance = Math.max(end - x, x - badge.right - padding)
-    const span = Math.max(width, roll * (height - room))
+    const span = Math.min(x < end ? maxSpan : Infinity, Math.max(width, roll * (height - room)))
     return room + (height - room) * ease(distance / span)
   }
   return place
@@ -210,7 +223,7 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
   // On tablets and very short landscape displays the badge can stand
   // immediately under the horn. Only move outside it if that opening
   // can fit an actor. A narrow gap would trap them against the rail.
-  const leap = crossings[id]?.[side === 'left' ? 0 : 1]
+  const leap = hornClearance(id, side)
   if (
     rail &&
     leap > 1.4 &&

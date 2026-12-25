@@ -1,6 +1,36 @@
 import { scenes } from './catalog.js'
 import { castSize, supportsCast } from './pairing.js'
 
+// Explicit previews pin one flight, one path, and optionally the same
+// gust used by autoplay. Ducking behind the tree never requires a second
+// WebGL renderer. Georgy already brings a cloud and needs both lanes.
+const previewGroups = {
+  cat: ['cat-chase', 'airmail-loop'],
+  elf: ['elf-juggle', 'flamingo-glide'],
+  fox: ['fox-hide', 'santa-star'],
+  keeper: ['keeper-hello', 'santa-bells'],
+  penguin: ['penguin-bells', 'airmail-loop'],
+  rabbit: ['rabbit-hurdles', 'santa-star'],
+  santa: ['santa-bells', 'rabbit-hurdles'],
+  airmail: ['airmail-loop', 'cat-chase'],
+  flamingo: ['flamingo-glide', 'elf-juggle'],
+  georgy: ['georgy-look', 'wind-gust'],
+}
+
+export function previewCast(mode, actor) {
+  if (mode !== 'duet' && mode !== 'trio') return
+  const windy = mode === 'trio'
+  if (actor === 'wind')
+    return windy ? [...previewGroups.santa, 'wind-gust'] : ['santa-bells', 'wind-gust']
+  const choice = Object.hasOwn(previewGroups, actor)
+    ? previewGroups[actor]
+    : windy
+      ? previewGroups.santa
+      : previewGroups.airmail
+  if (windy && choice.includes('wind-gust')) return
+  return windy ? [...choice, 'wind-gust'] : choice
+}
+
 const gaps = { normal: [24, 46], often: [8, 17], rare: [60, 110] }
 export function delay(mode, first, random = Math.random) {
   if (!Object.hasOwn(gaps, mode)) return null
@@ -106,17 +136,16 @@ export function screening({ picker, mode, ready, render, prepare, showIndex, onT
     // Keep the previous title during the gap. Next still means the upcoming scene.
     timer = setTimeout(() => select(cursor + 1, 0), 900)
   }
-  async function play(id) {
+  async function play(id, actor) {
     if (!ready()) return stop()
     controller = upcoming?.controller ?? new AbortController()
     const { signal } = controller
-    const duet = id === 'duet'
-    // An explicit choice and the sequential playlist always play solo.
-    const count = !id || id === 'random' ? castSize(Math.random()) : 1
-    const { scene, side } = picker.next(duet ? 'airmail-loop' : id, count)
-    const duo = duet
-      ? scenes.find((s) => s.id === (side === 'left' ? 'cat-chase' : 'elf-juggle'))
-      : undefined
+    const group = previewCast(id, actor)
+    // An explicit single act and the sequential playlist still play solo.
+    const count = group?.length ?? (!id || id === 'random' ? castSize(Math.random()) : 1)
+    const { scene, side } = picker.next(group?.[0] ?? id, count)
+    const partner = !actor && id === 'duet' && side === 'right' ? 'elf-juggle' : group?.[1]
+    const duo = partner && scenes.find((s) => s.id === partner)
     let staged = false
     const following = cursor >= 0 ? scenes[cursor + 1] : undefined
     // Keep an outer guard for the module import or a stalled animation.
@@ -162,13 +191,14 @@ export function screening({ picker, mode, ready, render, prepare, showIndex, onT
     if (!signal.aborted) finish()
   }
   return {
-    start(id) {
+    start(id, actor) {
+      if ((id === 'trio' || id === 'duet') && !previewCast(id, actor)) return
       if (!id) return stop()
       if (id === 'playlist') return select(0, 0)
       cancel()
       cursor = -1
       showIndex(cursor)
-      play(id)
+      play(id, actor)
     },
     next() {
       // Update the remote immediately, coalesce rapid taps before loading models.
