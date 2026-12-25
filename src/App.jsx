@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { WORLD_TREE } from '../shared/ornaments.mjs'
+import { mutationFor } from '../shared/world-lab.mjs'
 import { Plus, WifiOff } from 'lucide-react'
 import { hud, useSession, catalogForLang } from './session'
 import { Menu, Modal, About } from './Panels'
@@ -22,6 +23,7 @@ import './games/games.css'
 import Scene from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
+import { useLab, labReady } from './tree/LabShortcut'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
@@ -58,6 +60,7 @@ function warmGames() {
 }
 const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
+const WorldLab = deferred(() => import('./tree/WorldLab'))
 const Social = deferred(() => import('./social/Social'))
 const Studio = deferred(() => import('./profile/Studio'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
@@ -190,6 +193,7 @@ export default function App() {
   const kind = threading ? null : modal.kind,
     extra = modal.extra
   const { me, world, chat } = data || {}
+  const lab = useLab(world, data?.clockOffset)
   // Read once per sleigh run. Chat activity must not rerender a live board.
   const gameChat = useRef([])
   useLayoutEffect(() => {
@@ -208,9 +212,9 @@ export default function App() {
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
-    if (kind === 'tinsel') {
+    if (kind === 'tinsel' || kind === 'worldLab') {
       home()
-      group(false)
+      group(kind === 'worldLab')
     }
     if (kind === 'chat' && window.innerWidth > 1040) {
       toggleDock(true)
@@ -315,6 +319,28 @@ export default function App() {
     }
     if (location.href !== url.href) history.replaceState(history.state, '', url)
   }, [me?.id])
+  // Announce a phase change just once, without interrupting an open
+  // dialog, joining a round mid-stream or replaying it on reconnect.
+  const lastPoll = useRef()
+  useEffect(() => {
+    const before = lastPoll.current
+    lastPoll.current = status === 'online' ? lab : undefined
+    if (
+      !before ||
+      !lab ||
+      kind ||
+      status !== 'online' ||
+      lab.phase === before.phase ||
+      lab.round !== before.round
+    )
+      return
+    if (lab.phase === 'vote')
+      notify(t('Общая ёлка · Выберите мутацию!', 'Shared tree · Vote for a mutation!'))
+    if (lab.outcome === 'won') {
+      const winner = mutationFor(lab.winner)
+      if (winner) notify(t('Общая ёлка · ', 'Shared tree · ') + winner[lang])
+    }
+  }, [lab?.phase, lab?.round, status])
   const activeItem = selected && me?.items.find((i) => i.id === selected.id)
   useEffect(() => {
     if (selected && !activeItem) {
@@ -372,9 +398,11 @@ export default function App() {
         // A mutation can also trigger a notification on the very same feed.
         if (stage) celebrate({ stage, screen })
         notify(
-          stage
-            ? t('Новая стадия · ', 'New stage · ') + stage[lang]
-            : t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'),
+          item?.mutagen
+            ? t('Нашли мутаген! Внесите его на общей ёлке.', 'Mutagen found! Add it to the shared tree.')
+            : stage
+              ? t('Новая стадия · ', 'New stage · ') + stage[lang]
+              : t('Обе ёлки выросли на 10 см!', 'Both trees grew 10 cm!'),
           'feed',
         )
       }
@@ -406,6 +434,7 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    lab,
     giftSounds,
     rewardSoundOn,
     prepareGift,
@@ -418,7 +447,7 @@ export default function App() {
       open(null)
       requestScene({ id, actor })
     },
-    tree: guest || (shared ? { ...world, ...WORLD_TREE } : me),
+    tree: guest || (shared ? { ...world, ...WORLD_TREE, ...world.genome } : me),
     reduced,
     systemReduced,
     toggleMotion: () => setMotion(reduced ? 'on' : 'off'),
@@ -460,6 +489,7 @@ export default function App() {
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = kind && {
+    worldLab: [t('Мутация общей ёлки', 'Shared tree mutation'), <WorldLab ctx={ctx} />],
     tree: [
       guest
         ? t('В гостях', 'Visiting')
@@ -589,7 +619,11 @@ export default function App() {
               <FlipIcon name="my-tree" src={hud('my-tree')} />
               {t('Моя ёлка', 'My tree')}
             </button>
-            <button aria-pressed={shared} onClick={() => showTree(true)}>
+            <button
+              aria-pressed={shared}
+              onClick={() => showTree(true)}
+              data-lab-ready={(!shared && labReady(lab, me)) || undefined}
+            >
               <FlipIcon name="forest" src={hud('forest')} />
               {t('Общая', 'Shared')}
             </button>

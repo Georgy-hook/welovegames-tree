@@ -11,7 +11,11 @@ const extras = await Promise.race([
     timer = setTimeout(() => resolve(fallback()), 3000)
   }),
 ]).finally(() => clearTimeout(timer))
-const game = createGameServer({ dbPath: process.env.DB_PATH, extras })
+const game = createGameServer({
+  dbPath: process.env.DB_PATH,
+  extras,
+  labTwitchOnly: process.env.WORLD_LAB_TWITCH_ONLY === '1',
+})
 game.server.listen(port, process.env.HOST || '127.0.0.1', () =>
   console.log('WELOVEYOLKI http://localhost:' + game.server.address().port),
 )

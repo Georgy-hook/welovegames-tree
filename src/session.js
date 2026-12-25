@@ -2,6 +2,7 @@ import { startTransition, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import {
   applyWorldDelta,
+  applyWorldStats,
   rosterVersion,
   growthRowsVersion,
   listenPlayers,
@@ -121,7 +122,11 @@ export function listenWorld(socket, initial, render) {
     socket.emit('syncWorld')
   })
   // Servers predating worldDelta can still answer this client.
-  socket.on('worldStats', (stats) => show({ ...current, ...stats }))
+  socket.on('worldStats', (stats) => {
+    if (syncing) return
+    const next = applyWorldStats(current, { ...current, ...stats })
+    if (next) show(next)
+  })
 }
 
 const errors = {
@@ -150,6 +155,28 @@ const errors = {
   COOLDOWN: ['Ещё рано. Проверьте таймер.', 'Check the timer and try again later.'],
   TARGET: ['Не удалось найти игрока', 'Player not found'],
   EMPTY: ['У игрока нет игрушек', 'This player has no ornaments'],
+  LAB_TWITCH: ['Для участия войдите через Twitch.', 'Sign in with Twitch to participate.'],
+  LAB_ENTRY: [
+    'Войдите по нику или через Twitch и подкормите ёлку.',
+    'Sign in with a nickname or Twitch and feed your tree.',
+  ],
+  LAB_ROUND: [
+    'Раунд сменился. Проверьте условия нового сбора.',
+    'The round changed. Check the new collection.',
+  ],
+  LAB_REST: [
+    'Раунд завершён. Скоро начнётся новый сбор.',
+    'This round is over. A new collection opens soon.',
+  ],
+  LAB_PHASE: ['Голосование откроется после сбора доз.', 'Voting opens once all doses are in.'],
+  LAB_FULL: ['Все дозы уже собраны. Ваша осталась у вас.', 'All doses are in. You kept yours.'],
+  LAB_DONATED: ['Вы уже внесли дозу в этом раунде.', 'You already contributed this round.'],
+  LAB_VOTED: ['Ваш голос уже учтён.', 'Your vote is already counted.'],
+  LAB_OPTION: ['Выберите вариант из текущего раунда.', 'Pick one of this round’s choices.'],
+  LAB_DOSE: [
+    'Нет мутагена. Его можно найти при подкормке.',
+    'Out of mutagen. Feed your tree for a chance to find some.',
+  ],
   GRAFT_FULL: ['У этой ёлки уже три прививки', 'This tree already has three grafts'],
   GRAFT_SAME: ['У ёлки уже есть эти признаки', 'This tree already has those traits'],
   GRAFT_CHANGED: [
@@ -202,6 +229,10 @@ export function useSession(t, notify) {
       steal: ['Сосед стащил одну игрушку.', 'A neighbor stole an ornament.'],
       offer: ['Вам предложили гены. Загляните в обмены.', 'A gene offer is waiting for you.'],
       vote: ['За вашу ёлку проголосовали!', 'Your tree got a vote!'],
+      labRefund: [
+        'Общая ёлка осталась прежней. Мутаген вернулся в рюкзак.',
+        'The shared tree stayed the same. Your dose is back in your bag.',
+      ],
       graftRefund: [
         'У соседа уже три прививки. Шприц вернулся в рюкзак.',
         'Their tree has three grafts. Your syringe is back in your bag.',
@@ -366,7 +397,7 @@ export function useSession(t, notify) {
     }
   }, [])
   async function act(payload) {
-    const affectsWorld = payload.type === 'feed' || payload.type === 'share'
+    const affectsWorld = ['feed', 'share', 'labDonate', 'labVote'].includes(payload.type)
     if (affectsWorld) pendingWorldActions.current++
     try {
       const connection = socket.current

@@ -105,6 +105,9 @@ export function createGameServer({
   extras = [],
   twitch = setupTwitch,
   percent,
+  now = Date.now,
+  mutagenRoll,
+  labTwitchOnly = false,
 } = {}) {
   const app = express()
   app.disable('x-powered-by')
@@ -127,7 +130,11 @@ export function createGameServer({
   const connected = new Map()
   // Keep profile commits in arrival order across tabs, including asynchronous photo uploads.
   const profileQueue = new Map()
-  const store = createStore(dbPath, extras, (id) => connected.has(id), undefined, percent)
+  const store = createStore(dbPath, extras, (id) => connected.has(id), now, percent, {
+    population: () => connected.size,
+    mutagenRoll,
+    labTwitchOnly,
+  })
   const allow = limiter()
   // A complete profile (grafts, tinsel, presence) wins over any shorter
   // growth or ornament revision in the same 500 ms batch.
@@ -186,6 +193,7 @@ export function createGameServer({
     if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
     if (events.message) io.emit('chat', events.message)
+    for (const id of events.labRefunds ?? []) io.to(id).emit('notice', 'labRefund')
     for (const id of events.ids) {
       if (!connected.has(id)) continue
       const me = store.me(id, events)
@@ -342,7 +350,7 @@ export function createGameServer({
     const { items, height, contribution } = snapshot
     const snapshotJson = JSON.stringify({
       me: store.me(id),
-      serverTime: Date.now(),
+      serverTime: now(),
       world: snapshot,
       worldCursor: itemsTag ? { from: items.length, height, contribution, tag: itemsTag } : undefined,
       players: compact ? [store.player(id)] : store.players(),
@@ -558,7 +566,7 @@ export function createGameServer({
         s.emit('players', store.players(), rosterSequence)
       })
     } else s.emit('players', players)
-    s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: Date.now() })
+    s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: now() })
     s.on('disconnect', () => {
       const count = connected.get(id) - 1
       if (count) connected.set(id, count)
@@ -608,7 +616,7 @@ export function createGameServer({
         // A stale picker needs the winning layout before it can suggest another hook.
         if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY' || e.message.startsWith('GRAFT_'))
           s.emit('state', { me: store.me(id) })
-        if (e.message === 'WORLD_FULL') sendWorld(s, world())
+        if (e.message === 'WORLD_FULL' || e.message.startsWith('LAB_')) sendWorld(s, world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
       } finally {
         if (turn) {

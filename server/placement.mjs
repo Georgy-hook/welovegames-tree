@@ -15,18 +15,26 @@ export function branchPoint(tree, item, point) {
   return { x, y, repairs: layout.start ? layout.repairs : [] }
 }
 
-// Reuse geometry and its WeakMap projections only at the exact same height.
-// Packing still runs against the live items on every share.
+// Only height, species and crown move the hooks of the fixed world seed.
+// Changes to color, secondary and tips can reuse the geometry and its
+// WeakMap projections. Always repack against the live decorations.
 let worldModel
+const incoming = { id: Symbol('copy') }
 
 // Copies use the least crowded real hook, regardless of the contributor's
 // private tree height, species or saved coordinates. Never retire a neighbour.
-export function findRoom({ items, height }) {
-  if (!worldModel || worldModel.height !== height) {
-    // The next feed turns these exact hooks into historical ones.
-    if (worldModel) rememberPlacement(worldModel)
-    worldModel = growth({ ...WORLD_TREE, height }, { lights: false })
+export function findRoom({ items, height, genome }) {
+  const species = genome?.species ?? WORLD_TREE.species
+  const crown = genome?.crown
+  if (
+    !worldModel ||
+    worldModel.height !== height ||
+    worldModel.species !== species ||
+    worldModel.crown !== crown
+  ) {
+    if (worldModel && worldModel.height !== height) rememberPlacement(worldModel)
+    worldModel = growth({ ...WORLD_TREE, height, species, crown }, { lights: false })
   }
-  const { x, y } = arrange(items, height, { id: 'copy' }, worldModel).suggest()
+  const { x, y } = arrange(items, height, incoming, worldModel).suggest()
   return { x, y }
 }

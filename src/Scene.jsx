@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import Tree from './tree/Tree'
+import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
 import { reach } from './tree/attachments'
 import { arrange, arrangeView, visiblePosition } from './tree/layout'
@@ -169,6 +170,8 @@ function Scene({ ctx }) {
   const requested = visiblePosition(cursor, size, page, detail)
   const preview = selected && !full ? nearest(requested, onPage) : null
   const community = !guest && shared
+  const MeterContainer = community ? 'div' : 'button'
+  const Readout = community ? 'button' : React.Fragment
   const [lastCopy, rememberCopy] = useState(null)
   const star = useRef(null)
   const { topperChoice, previewTopper } = ctx
@@ -438,6 +441,7 @@ function Scene({ ctx }) {
     const earlier = previous.current
     if (
       earlier.id === me.id &&
+      !(me.mutagen && !earlier.mutagen) &&
       (earlier.color !== me.color ||
         earlier.species !== me.species ||
         earlier.secondary !== me.secondary)
@@ -464,7 +468,7 @@ function Scene({ ctx }) {
       return () => clearTimeout(timer)
     }
     previous.current = me
-  }, [me.id, me.color, me.species, me.secondary, me.height])
+  }, [me.id, me.color, me.species, me.secondary, me.height, me.mutagen])
   const returning = useRef(null)
   // A second tab may take the last place while this picker is open.
   // Reopen the same item with its updated capacity and no competing hint.
@@ -754,6 +758,9 @@ function Scene({ ctx }) {
         onKeyDown={zoomKeys}
         data-view={key}
         data-tree-seed={seed}
+        data-tree-species={species}
+        data-tree-color={color}
+        data-tree-crown={crown}
         data-detail={detail || undefined}
         data-page={detail ? page : undefined}
         data-clip-top={clipTop || undefined}
@@ -900,10 +907,9 @@ function Scene({ ctx }) {
         />
       )}
       {threading ? null : !selected ? (
-        <button
-          type="button"
-          onClick={() => open('tree')}
-          className="growth glass"
+        <MeterContainer
+          {...(community ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
+          className={community ? 'growth glass has-lab' : 'growth glass'}
           title={t('Стадии роста и снег', 'Growth stages and snow')}
           aria-label={
             (guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))) +
@@ -919,46 +925,58 @@ function Scene({ ctx }) {
             t('Подробнее', 'Details')
           }
         >
-          {shared ? (
-            <>
-              <span className="world-full">WELOVEGAMES</span>
-              <span className="world-short">{t('Общая', 'Shared')}</span>
-            </>
-          ) : (
-            <span title={guest?.name}>{guest ? guest.name : stage}</span>
-          )}
-          <i />
-          <img src={hud('ruler')} alt={t('Высота', 'Height')} />
-          {meter(height, t)}
-          <i className="vote-separator" />
-          <span className="tree-votes">
-            {ctx.feedback && !guest ? (
-              <strong key={height} className="tree-credit" aria-hidden="true">
-                {ctx.feedback === 'feed' ? '+10' : <img alt="" src={hud('heart-toy')} />}
-              </strong>
-            ) : shared ? (
+          <Readout
+            {...(community
+              ? {
+                  type: 'button',
+                  className: 'growth-read',
+                  onClick: () => open('tree'),
+                  'aria-label': t('Стадии роста и снег', 'Growth stages and snow'),
+                }
+              : {})}
+          >
+            {shared ? (
               <>
-                <img src={hud('friend')} alt={t('Общий вклад', 'Total contribution')} />
-                {world.contribution}
+                <span className="world-full">WELOVEGAMES</span>
+                <span className="world-short">{t('Общая', 'Shared')}</span>
               </>
             ) : (
-              <>
-                <img src={hud('love')} alt={t('Голоса', 'Votes')} />
-                {tree.votes}
-              </>
+              <span title={guest?.name}>{guest ? guest.name : stage}</span>
             )}
-          </span>
-          <ChevronRight className="stage-more" size={15} />
-          {next && (
-            <progress
-              aria-hidden="true"
-              tabIndex={-1}
-              className="growth-progress"
-              value={progress}
-              max="100"
-            />
-          )}
-        </button>
+            <i />
+            <img src={hud('ruler')} alt={t('Высота', 'Height')} />
+            {meter(height, t)}
+            <i className="vote-separator" />
+            <span className="tree-votes">
+              {ctx.feedback && !guest ? (
+                <strong key={height} className="tree-credit" aria-hidden="true">
+                  {ctx.feedback === 'feed' ? '+10' : <img alt="" src={hud('heart-toy')} />}
+                </strong>
+              ) : shared ? (
+                <>
+                  <img src={hud('friend')} alt={t('Общий вклад', 'Total contribution')} />
+                  {world.contribution}
+                </>
+              ) : (
+                <>
+                  <img src={hud('love')} alt={t('Голоса', 'Votes')} />
+                  {tree.votes}
+                </>
+              )}
+            </span>
+            <ChevronRight className="stage-more" size={15} />
+            {next && (
+              <progress
+                aria-hidden="true"
+                tabIndex={-1}
+                className="growth-progress"
+                value={progress}
+                max="100"
+              />
+            )}
+          </Readout>
+          {community && <LabShortcut ctx={ctx} />}
+        </MeterContainer>
       ) : (
         <Shapes
           {...{ shape, t, busy, offered }}
@@ -984,9 +1002,13 @@ export default React.memo(
     a.me === b.me &&
     a.shared === b.shared &&
     (!a.shared ||
-      a.world === b.world ||
       (a.world.items === b.world.items &&
         a.world.height === b.world.height &&
+        a.world.genome === b.world.genome &&
+        a.lab.round === b.lab.round &&
+        a.lab.phase === b.lab.phase &&
+        a.lab.goal === b.lab.goal &&
+        a.lab.donated === b.lab.donated &&
         a.world.contribution === b.world.contribution &&
         a.world.topper === b.world.topper &&
         a.world.online >= 60 === b.world.online >= 60)) &&

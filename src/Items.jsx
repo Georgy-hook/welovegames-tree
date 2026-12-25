@@ -747,6 +747,12 @@ export function Inventory({ ctx, initial }) {
           {t('Магазин', 'Shop')}
         </button>
       </div>
+      {me.mutagen && (
+        <button className="textbtn center" data-lab-bag disabled={busy} onClick={() => open('worldLab')}>
+          <img alt="" width={28} height={28} src={art('syringe')} />
+          {t('Мутаген для общей ёлки · 1', 'Shared tree mutagen · 1')}
+        </button>
+      )}
       <ShelfTabs {...{ tab, set, t, busy }} />
       {tab === 'tinsel' ? (
         <TinselCollection ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />

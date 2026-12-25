@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { GRAFT_LIMIT, graftCount } from '../../shared/genes.mjs'
 import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
 import { art } from '../session'
+import { LabShortcut } from './LabShortcut'
 import { TinselButton } from './Tinsel'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
@@ -180,6 +181,7 @@ export default function TreeInfo({ ctx }) {
         </div>
       </div>
       {!ctx.guest && !ctx.shared && <TinselButton ctx={ctx} />}
+      {!ctx.guest && ctx.shared && <LabShortcut ctx={ctx} full />}
       {next ? (
         <div className="fir-goal">
           <div>

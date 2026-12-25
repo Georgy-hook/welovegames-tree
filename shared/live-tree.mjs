@@ -28,6 +28,47 @@ function unpackItem(row) {
   return item
 }
 
+// A vote changes only the public round. A mutation can also be the
+// first packet with a genome, including on an otherwise empty tree.
+function sameGenome(a, b) {
+  return (
+    a === b ||
+    (a != null &&
+      b != null &&
+      a.species === b.species &&
+      a.color === b.color &&
+      a.secondary === b.secondary &&
+      a.crown === b.crown &&
+      a.tips === b.tips)
+  )
+}
+
+// Round summaries are complete, so a batched update may skip revisions.
+// Only a fresh snapshot can move a client back to an earlier round.
+export function applyWorldStats(world, stats, items = world.items) {
+  const revision = stats.lab?.revision
+  if (
+    (stats.lab != null && (!Number.isSafeInteger(revision) || revision < 1)) ||
+    (revision ?? 0) < (world.lab?.revision ?? 0) ||
+    stats.contribution < world.contribution ||
+    stats.height < world.height
+  )
+    return null
+  const unchanged = sameGenome(world.genome, stats.genome)
+  if (
+    items === world.items &&
+    unchanged &&
+    revision === world.lab?.revision &&
+    stats.contribution === world.contribution &&
+    stats.online === world.online &&
+    stats.height === world.height
+  )
+    return world
+  const next = { ...stats, items }
+  if (unchanged && world.genome) next.genome = world.genome
+  return next
+}
+
 // null means a missing or conflicting prefix. Wait for a fresh snapshot
 // instead of showing the new counters alongside an incomplete tree.
 export function applyWorldDelta(world, delta) {
@@ -38,8 +79,6 @@ export function applyWorldDelta(world, delta) {
     from < 0 ||
     from > previous.length ||
     (previous[from - 1]?.id ?? null) !== after ||
-    stats.contribution < world.contribution ||
-    stats.height < world.height ||
     from + items.length < previous.length
   )
     return null
@@ -50,16 +89,9 @@ export function applyWorldDelta(world, delta) {
   for (let i = 0; i < overlap; i++) {
     if (previous[from + i].id !== (rows ? items[i][0] : items[i].id)) return null
   }
-  if (
-    overlap === items.length &&
-    stats.contribution === world.contribution &&
-    stats.online === world.online &&
-    stats.height === world.height
-  )
-    return world
-  if (overlap === items.length) return { ...stats, items: previous }
+  if (overlap === items.length) return applyWorldStats(world, stats)
   const suffix = items.slice(overlap)
-  return { ...stats, items: previous.concat(rows ? suffix.map(unpackItem) : suffix) }
+  return applyWorldStats(world, stats, previous.concat(rows ? suffix.map(unpackItem) : suffix))
 }
 
 // In a rush every player changes on every board. Omit repeated field names

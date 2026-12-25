@@ -21,6 +21,8 @@ const own = [
   '.ticket-view',
   '[data-hourly-coins]',
   '[data-buy]',
+  '[data-lab-vote]',
+  '[data-lab-donate]',
   '.hourly',
   '.actions .emerald',
   '.chat-form',
@@ -73,6 +75,8 @@ const actions = {
   equipTinsel: 'hang',
   hideTinsel: 'bag',
   share: 'hang',
+  labDonate: 'sparkle',
+  labVote: 'pop',
   give: 'page',
   accept: 'growth',
   offer: 'page',
@@ -94,7 +98,15 @@ export function confirmedFx(action, result) {
       : action.type === 'profile' && result?.spent
         ? 'chest'
         : actions[action.type]
-  const scope = ['share', 'remove', 'accept', 'equipTinsel', 'hideTinsel'].includes(action.type)
+  const scope = [
+    'share',
+    'labDonate',
+    'labVote',
+    'remove',
+    'accept',
+    'equipTinsel',
+    'hideTinsel',
+  ].includes(action.type)
     ? 'tree'
     : 'reward'
   if (name) playFx(name, { scope, volume: name === 'tick' ? 0.45 : 1 })

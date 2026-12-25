@@ -1,6 +1,14 @@
 import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
 import { createArcadeRanks } from './arcade-ranks.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
+import {
+  MUTAGEN_CHANCE,
+  COLLECT_MS,
+  POLL_MS,
+  labView,
+  mutationFor,
+  settleLab,
+} from '../shared/world-lab.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import {
   CROWN_IDS,
@@ -175,6 +183,7 @@ function fingerprint(action, tinsel) {
     preview: type === 'offer' || type === 'accept' ? action.preview : undefined,
     price: type === 'offer' || type === 'buyTinsel' ? action.price : undefined,
     purchase,
+    round: type === 'labDonate' || type === 'labVote' ? action.round : undefined,
     sag: type === 'tinsel' ? action.sag : undefined,
     shape: type === 'place' ? action.shape : undefined,
     style,
@@ -286,6 +295,7 @@ export function createStore(
   online = () => false,
   now = Date.now,
   percent = () => randomInt(100),
+  { population = () => 0, mutagenRoll = () => randomInt(100), labTwitchOnly = false } = {},
 ) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
@@ -442,8 +452,10 @@ export function createStore(
     const view = {
       coinsAt: 0,
       lotteryAt: 0,
+      mutagen: false,
       lastDraw: null,
       ...p,
+      labTwitchOnly,
       online: online(id),
       offers: pending.filter((o) => o.expires > time),
     }
@@ -457,6 +469,17 @@ export function createStore(
     }
     return view
   }
+  // Public views reuse these objects for every spectator. A caller may
+  // retain a previous revision but must never edit the next one in place.
+  function freezeStats(stats) {
+    if (stats.lab && !Object.isFrozen(stats.lab)) {
+      Object.freeze(stats.lab.options)
+      Object.freeze(stats.lab.votes)
+      Object.freeze(stats.lab)
+    }
+    if (stats.genome) Object.freeze(stats.genome)
+    return Object.freeze(stats)
+  }
   function currentWorld() {
     refreshCaches()
     if (!sharedTree) {
@@ -464,11 +487,37 @@ export function createStore(
       // Cache the contents between the array brackets so feeds never rejoin the list.
       for (const item of items) Object.freeze(item)
       Object.freeze(items)
-      sharedTree = { stats, items, encoded: JSON.stringify(items).slice(1, -1) }
+      sharedTree = { stats: freezeStats(stats), items, encoded: JSON.stringify(items).slice(1, -1) }
     }
     return sharedTree
   }
-  const snapshot = ({ stats, items }) => ({ ...stats, items: copyItems(items) })
+  function copyStats(stats) {
+    return stats.lab || stats.genome ? structuredClone(stats) : { ...stats }
+  }
+  const snapshot = ({ stats, items }) => ({ ...copyStats(stats), items: copyItems(items) })
+  // Use one transaction for the tree, reservations, vote and private
+  // receipts. Never publish donor identities or the individual ballots.
+  function commitWorld(events, stats, items, encoded) {
+    const prefix = JSON.stringify(stats).slice(0, -1)
+    setJSON('world', prefix + ',"items":[' + encoded + ']}')
+    events.world = true
+    events.nextWorld = { stats: freezeStats(stats), items, encoded }
+    // Network delivery shares the frozen append-only list. Store callers
+    // can still edit their private snapshot without touching that list.
+    const committed = events.nextWorld
+    events.worldView = { ...stats, items }
+    Object.defineProperty(events, 'worldSnapshot', {
+      enumerable: true,
+      get: () => snapshot(committed),
+    })
+    const lab = stats.lab
+    if (lab && lab.phase !== 'done') events.deadline = Math.min(events.deadline ?? Infinity, lab.endsAt)
+  }
+  function changeLab(events, current, lab) {
+    const stats = { ...current.stats, lab }
+    if (lab.outcome === 'won') stats.genome = mutationFor(lab.winner).genome
+    commitWorld(events, stats, current.items, current.encoded)
+  }
   // Feeding only replaces the stats. Reuse the digest until another share
   // or an independent database write replaces the immutable item array.
   const worldTags = new WeakMap()
@@ -484,7 +533,8 @@ export function createStore(
   }
   function world(tagged = false) {
     const view = worldView(tagged)
-    return { ...view, items: copyItems(view.items) }
+    const { items, ...stats } = view
+    return { ...copyStats(stats), items: copyItems(items) }
   }
   let history = get('chat', [])
   let encodedHistory = history.map((message) => JSON.stringify(message))
@@ -688,11 +738,25 @@ export function createStore(
           p.giftsLeft = 3
           p.giftsReset = 0
         }
+      const current = currentWorld()
+      const lab = current.stats.lab
+      if (lab && lab.phase !== 'done' && lab.endsAt <= time) {
+        const done = settleLab(lab)
+        const donors = get('labDonors', [])
+        if (done.outcome !== 'won') {
+          events.labRefunds = donors
+          for (const who of donors) edit(who).mutagen = true
+        }
+        setJSON('labDonors', '[]')
+        changeLab(events, current, done)
+      }
       for (const p of updates.values()) save(p)
       return expired.map((o) => o.buyer)
     })
     nextDeadline = sql('SELECT min(expires) AS due FROM offers').get().due ?? Infinity
     for (const deadline of giftDeadlines.values()) nextDeadline = Math.min(nextDeadline, deadline)
+    const lab = currentWorld().stats.lab
+    if (lab && lab.phase !== 'done') nextDeadline = Math.min(nextDeadline, lab.endsAt)
     return result
   }
   function settle() {
@@ -762,18 +826,7 @@ export function createStore(
         } else stats.height += 10
         stats.contribution++
         p.contribution++
-        const prefix = JSON.stringify(stats).slice(0, -1)
-        setJSON('world', prefix + ',"items":[' + encoded + ']}')
-        events.world = true
-        events.nextWorld = { stats, items, encoded }
-        // Network delivery shares the frozen append-only list. Store callers
-        // can still edit their private snapshot without touching that list.
-        const committed = events.nextWorld
-        events.worldView = { ...stats, items }
-        Object.defineProperty(events, 'worldSnapshot', {
-          enumerable: true,
-          get: () => snapshot(committed),
-        })
+        commitWorld(events, stats, items, encoded)
       }
       let result
       switch (a.type) {
@@ -837,7 +890,45 @@ export function createStore(
           p.tinsel = tinsel
           p.tinselHidden = false
           break
-        case 'feed':
+        case 'labDonate':
+        case 'labVote': {
+          const current = currentWorld()
+          const { stats } = current
+          const lab = labView({ ...stats, online: population() }, time)
+          check(a.round === lab.round, 'LAB_ROUND')
+          check(!labTwitchOnly || p.twitch, 'LAB_TWITCH')
+          check(p.registered && p.height >= 120, 'LAB_ENTRY')
+          check(lab.phase !== 'done', 'LAB_REST')
+          check(!lab.endsAt || time < lab.endsAt, 'LAB_ROUND')
+          const next = { ...lab, revision: lab.revision + 1 }
+          if (a.type === 'labDonate') {
+            check(p.donatedRound !== lab.round, 'LAB_DONATED')
+            check(lab.phase === 'collect', 'LAB_FULL')
+            check(p.mutagen === true, 'LAB_DOSE')
+            const donors = get('labDonors', [])
+            check(!donors.includes(id), 'LAB_DONATED')
+            check(donors.length === lab.donated && lab.donated < lab.goal)
+            setJSON('labDonors', JSON.stringify([...donors, id]))
+            p.donatedRound = lab.round
+            p.mutagen = false
+            next.donated++
+            if (!next.endsAt) next.endsAt = time + COLLECT_MS
+            if (next.donated === lab.goal) {
+              next.phase = 'vote'
+              next.endsAt = time + POLL_MS
+            }
+          } else {
+            check(lab.phase === 'vote', 'LAB_PHASE')
+            check(p.ballot?.round !== lab.round, 'LAB_VOTED')
+            check(a.key === 'keep' || lab.options.includes(a.key), 'LAB_OPTION')
+            p.ballot = { round: lab.round, key: a.key }
+            next.votes = { ...lab.votes, [a.key]: lab.votes[a.key] + 1 }
+          }
+          changeLab(events, current, next)
+          result = { round: lab.round }
+          break
+        }
+        case 'feed': {
           check(p.food > 0, 'FOOD')
           p.food--
           p.height += 10
@@ -846,7 +937,20 @@ export function createStore(
           if (percent() < 12) p.color = different(colors, p.color, p.secondary)
           if (percent() < 4 && !p.grafts) p.species = different(species, p.species)
           contribute()
+          // Exactly one personal slot, including a dose held in escrow.
+          const lab = events.nextWorld.stats.lab
+          const reserved = lab && lab.phase !== 'done' && p.donatedRound === lab.round
+          if (
+            (!labTwitchOnly || p.twitch) &&
+            !reserved &&
+            !p.mutagen &&
+            mutagenRoll() < MUTAGEN_CHANCE
+          ) {
+            p.mutagen = true
+            result = { mutagen: true }
+          }
           break
+        }
         case 'hourly':
           check(p.giftAt <= time, 'COOLDOWN')
           p.giftAt = time + HOUR
