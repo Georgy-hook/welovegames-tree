@@ -341,14 +341,28 @@ try {
   } finally {
     unblock()
   }
-  await compare('slow guest catches up', trio, grown)
+  const bare = await compare('slow guest catches up', trio, grown)
+  // Place the widest glass directly on a visible turn, then lift it off.
+  // Never send fitted depths over the socket. Each camera solves its own.
+  const [x, y] = bare
+    .filter(([x, y, , front]) => front && Math.abs(x) < 9 && y > 26 && y < 62)
+    .sort((a, b) => b[2] - a[2])[0]
+  const { id } = state().items[0]
+  const glass = '.view .hanging[data-ornament="' + id + '"][data-solid="heart"]'
+  await act({ type: 'place', id, x: 0.5 + x / 80, y: 1 - y / 100, shape: 'heart' })
+  await Promise.all(trio.map((page) => expect(page.locator(glass)).toHaveCount(1)))
+  const dressed = await compare('glass contact at three viewports', trio, bare)
+  await act({ type: 'remove', id })
+  await Promise.all(trio.map((page) => expect(page.locator(glass)).toHaveCount(0)))
+  const restored = await compare('glass removed', trio, dressed)
+  expect(deviation(restored, bare)).toBeLessThan(0.1)
   expect(state().tinsel).toEqual(saved)
   await visitor.close()
   await late.close()
   await checkCanopies(browser, url, home)
   expect(errors).toEqual([])
   console.log(
-    'Tinsel visits passed: mutation, graft, delayed and late visits, successive feeds, physical anchors and depth',
+    'Tinsel visits passed: mutation, graft, delayed and late visits, successive feeds, physical anchors, glass contact, removal and depth',
   )
 } finally {
   for (const client of sockets) client.disconnect()

@@ -33,7 +33,18 @@ function thread(canvas, detail) {
 
 const chime = () => playFx('glass', { scope: 'tree', volume: 0.8, rate: 1.13 })
 
-export function useTinselDrag({ ctx, model, surface, tree, ref, own, selected, choosing, busy }) {
+export function useTinselDrag({
+  ctx,
+  model,
+  surface,
+  occupied,
+  tree,
+  ref,
+  own,
+  selected,
+  choosing,
+  busy,
+}) {
   const grip = useRef()
   const revision = useRef(null)
   const pulling = useRef(false)
@@ -62,6 +73,7 @@ export function useTinselDrag({ ctx, model, surface, tree, ref, own, selected, c
     <span
       key={p.x + '/' + p.y}
       className="tinsel-guide"
+      data-covered={p.covered || undefined}
       aria-hidden="true"
       data-match={p === guides.match || undefined}
       style={{ left: p.x + '%', top: p.y + '%' }}
@@ -86,7 +98,7 @@ export function useTinselDrag({ ctx, model, surface, tree, ref, own, selected, c
     }
     if (!onStrand(canvas?.tinselPath, box, clientX, clientY)) return false
     const pinned = !!active.pins?.length
-    const handles = pinned ? strandAnchors(canvas.tinselPath, active.pins) : []
+    const handles = pinned ? strandAnchors(canvas.tinselPath, active.pins, occupied) : []
     const nearest = (points, x, y) =>
       points.reduce((best, p) => {
         const d = Math.hypot(
@@ -96,7 +108,7 @@ export function useTinselDrag({ ctx, model, surface, tree, ref, own, selected, c
         return !best || d < best.d ? { d, point: p } : best
       }, null)
     const handle = nearest(handles, clientX, clientY)?.point
-    const hooks = branchHooks(model, handle, handles, surface)
+    const hooks = branchHooks(model, handle, handles, surface, occupied)
     let match
     const style = (p, show = false) => {
       if (!pinned)
@@ -254,18 +266,31 @@ function useLiveStrand(plant, style) {
   return { node, unavailable }
 }
 
-function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, node, collapse }) {
+function Knots({
+  ctx,
+  plant,
+  value,
+  model,
+  surface,
+  occupied,
+  slot,
+  select,
+  update,
+  busy,
+  node,
+  collapse,
+}) {
   const { t } = ctx
   const stop = useRef()
   const [matched, match] = useState(null)
   const handles = useMemo(
-    () => strandAnchors(tinselPath(model, value, surface), value.pins),
-    [model, value, surface],
+    () => strandAnchors(tinselPath(model, value, surface), value.pins, occupied),
+    [model, value, surface, occupied],
   )
   const picked = handles.find((h) => h.slot === slot)
   const hooks = useMemo(
-    () => branchHooks(model, picked, handles, surface),
-    [model, picked, handles, surface],
+    () => branchHooks(model, picked, handles, surface, occupied),
+    [model, picked, handles, surface, occupied],
   )
   const callback = useRef()
   function focus(slot) {
@@ -288,7 +313,7 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
       ? handles.find((h) => h.slot === Number(anchor.dataset.slot))
       : onStrand(node.current?.tinselPath, box, e.clientX, e.clientY) && choiceAt(handles, box, e)
     if (!source) return
-    const options = branchHooks(model, source, handles, surface)
+    const options = branchHooks(model, source, handles, surface, occupied)
     let target, ghost
     function drag(p) {
       const distance = Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY)
@@ -367,6 +392,7 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
           data-slot={h.slot}
           disabled={busy}
           data-fixed={h.pinned || undefined}
+          data-covered={h.covered || undefined}
           aria-label={
             t('Крепление ', 'Anchor ') + (i + 1) + (h.pinned ? t(', закреплено', ', pinned') : '')
           }
@@ -381,9 +407,7 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
                 plant.current?.querySelector('.tinsel-hook')?.focus({ preventScroll: true }),
               )
           }}
-        >
-          <span aria-hidden="true">{i + 1}</span>
-        </button>
+        />
       ))}
       {hooks.map((p, i) => (
         <button
@@ -394,19 +418,18 @@ function Knots({ ctx, plant, value, model, surface, slot, select, update, busy, 
           disabled={busy}
           data-match={(p.x === matched?.x && p.y === matched?.y) || undefined}
           className="tinsel-hook"
+          data-covered={p.covered || undefined}
           aria-label={t('Закрепить на ветке ', 'Attach on branch ') + (i + 1)}
           style={{ left: p.x + '%', top: p.y + '%' }}
           onKeyDown={moveFocus}
           onClick={() => attach(slot, p)}
-        >
-          <span aria-hidden="true">+</span>
-        </button>
+        />
       ))}
     </>,
     plant.current,
   )
 }
-export function TinselEditor({ ctx, model, surface, plant }) {
+export function TinselEditor({ ctx, model, surface, plant, occupied }) {
   const { me, t, lang, threadKey, act, open } = ctx
   const owned = useMemo(
     () => tinsels.filter((s) => s.key === DEFAULT_TINSEL || me.tinsels?.includes(s.key)),
@@ -465,8 +488,13 @@ export function TinselEditor({ ctx, model, surface, plant }) {
       if (e.key === 'Escape') {
         e.preventDefault()
         if (pattern) expand(false)
-        else if (slot !== null) select(null)
-        else open(null)
+        else if (slot !== null) {
+          if (e.target.closest?.('.tinsel-hook'))
+            plant.current
+              ?.querySelector('.tinsel-anchor[aria-pressed="true"]')
+              ?.focus({ preventScroll: true })
+          select(null)
+        } else open(null)
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         back()
@@ -532,20 +560,17 @@ export function TinselEditor({ ctx, model, surface, plant }) {
         '3D is unavailable. You can still save the pattern.',
       )
     : slot !== null
-      ? t('Выберите ветку с плюсом', 'Choose a branch marked +')
+      ? t('Выберите подсвеченную ветку', 'Choose a glowing branch')
       : pattern && pinned
         ? t('Снимите крепления для нового узора', 'Clear the anchors to change the pattern')
         : pattern
           ? t('Выберите число витков и провисание', 'Set the number of loops and the drape')
-          : t(
-              'Тяните номер к плюсу или нажимайте по очереди',
-              'Drag a number to a + or tap them in order',
-            )
+          : t('Потяните за огонёк или нажмите на него', 'Drag or tap a light on the tinsel')
   return (
     <>
       {!pattern && !unavailable && plant.current && (
         <Knots
-          {...{ ctx, model, plant, value, surface, slot, select, update, busy, node }}
+          {...{ ctx, model, plant, value, surface, occupied, slot, select, update, busy, node }}
           collapse={() => expand(false)}
         />
       )}

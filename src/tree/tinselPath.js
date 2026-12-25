@@ -217,12 +217,19 @@ function fitPins(model, pins, surface) {
 }
 const project = (p) => ({ x: 50 + p.x / 0.8, y: 100 - p.y })
 
-// Keep the anchors on the front half of the helix. Hide the two ends of the
-// winding inside the foliage instead of offering detached handles.
-export function strandAnchors(path, pins = []) {
+function coversFace(point, occupied) {
+  return occupied?.some((q) => dist(point, q) < q.radius + 1.65)
+}
+
+// Offer the front part of each turn and keep every saved knot accessible.
+// If an ornament has since been placed on a knot, outline it at the rim.
+export function strandAnchors(path, pins = [], occupied) {
   const handles = new Map()
   for (const { slot } of pins) {
-    if (path[slot]) handles.set(slot, { slot, ...project(path[slot]), pinned: true })
+    if (!path[slot]) continue
+    const handle = { slot, ...project(path[slot]), pinned: true }
+    if (coversFace(handle, occupied)) handle.covered = true
+    handles.set(slot, handle)
   }
   for (let i = 1; i < path.length - 1; i++) {
     if (!path[i].front || (path[i - 1].front && i > 1)) continue
@@ -233,24 +240,39 @@ export function strandAnchors(path, pins = []) {
     const start = Math.max(i + 1, 10)
     const stop = Math.min(end - 1, path.length - 11)
     const mid = clamp(Math.round((i + end) / 2), start, stop)
-    for (const k of [mid - 11, mid + 11, mid]) {
+    const focus = [mid - 11, mid + 11, mid]
+    // Offer another exposed part of this turn if a usual grip sits on a print.
+    if (
+      occupied?.length &&
+      focus.some((k) => k >= start && k <= stop && coversFace(project(path[k]), occupied))
+    ) {
+      for (let d = 1; d <= 6; d++) focus.push(mid - d, mid + d, mid - 11 + d, mid + 11 - d)
+    }
+    const before = handles.size
+    for (const k of focus) {
+      if (handles.size - before >= 3 || handles.size >= 15) break
       if (k < start || k > stop) continue
       const p = project(path[k])
+      if (coversFace(p, occupied)) continue
       if ([...handles.values()].some((h) => Math.abs(k - h.slot) < 8 || dist(h, p) < 9)) continue
-      if (handles.size < 15) handles.set(k, { slot: k, ...p, pinned: false })
+      handles.set(k, { slot: k, ...p, pinned: false })
     }
     i = end
   }
+  // A fully dressed sapling must still be editable. Fall back to an
+  // unlit rim only if no unobstructed grip exists on the entire strand.
+  if (!handles.size && occupied?.length)
+    return strandAnchors(path, pins).map((point) => ({ ...point, covered: true }))
   return [...handles.values()].sort((a, b) => a.slot - b.slot)
 }
 
-export function branchHooks(model, selected, handles, surface) {
+export function branchHooks(model, selected, handles, surface, occupied) {
   if (!selected) return []
   const hooks = []
   const candidates = []
   for (const p of branches(model, surface)) {
     const d = dist(p, selected)
-    if (d < 9 || d > 32) continue
+    if (d < 9 || d > 32 || coversFace(p, occupied)) continue
     // Prefer a nearby twig on this turn over pulling straight down through the next.
     const cost = d + Math.max(0, Math.abs(p.y - selected.y) - 6)
     candidates.push({ ...p, d, cost })
@@ -278,6 +300,13 @@ export function branchHooks(model, selected, handles, surface) {
         handles.every((h) => h.slot === selected.slot || dist(p, h) >= gap),
       )
       if (best) return [{ x: best.x, y: best.y }]
+    }
+    if (occupied?.length) {
+      // Only offer the least obstructed fallback, with a transparent centre.
+      const options = branchHooks(model, selected, handles, surface)
+      const clearance = (p) => Math.min(...occupied.map((q) => dist(p, q) - q.radius))
+      options.sort((a, b) => clearance(b) - clearance(a))
+      if (options.length) return [{ ...options[0], covered: true }]
     }
   }
   return hooks

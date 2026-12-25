@@ -1,15 +1,14 @@
-import { visiblePosition } from './layout.js'
-
 // Keep the normal button click until the press becomes a lift. Capture on the
 // stable plant, not on the temporary ornament button replaced by the preview.
 const holding = new WeakMap()
+const dragSlop = (event) => (event.pointerType === 'mouse' ? 5 : 9)
 
 export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
   const root = event.currentTarget
   const down = event.nativeEvent || event
   if (!down.isPrimary || down.button !== 0 || holding.has(root)) return null
   const id = down.pointerId
-  const slop = down.pointerType === 'mouse' ? 5 : 9
+  const slop = dragSlop(down)
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
   let lifted = false
@@ -25,6 +24,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     lifted = true
     try {
       root.setPointerCapture(id)
+      if (root.hasPointerCapture && !root.hasPointerCapture(id)) return cancel()
     } catch {
       return cancel()
     }
@@ -38,6 +38,8 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
   }
   function move(e) {
     if (e.pointerId !== id) return
+    // A mouse can return from outside the window after an unobserved up.
+    if (down.pointerType === 'mouse' && e.buttons != null && !(e.buttons & 1)) return cancel()
     latest = e
     if (!lifted) {
       if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < slop) return
@@ -46,6 +48,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
   }
   function end(e) {
     if (e.pointerId !== id) return
+    if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
     // Fast flicks may have no intermediate move event.
     if (!lifted && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop) {
       // The pointer is already up, so requesting capture would throw.
@@ -57,7 +60,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
   function cancel() {
     finish(null)
   }
-  function finish(e) {
+  function finish(e, replaced = false) {
     if (events.signal.aborted) return
     events.abort()
     clearTimeout(timer)
@@ -65,7 +68,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     holding.delete(root)
     delete root.dataset.holding
     if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id)
-    if (lifted || !e) swallowClick(id, !e)
+    if (!replaced && (lifted || !e)) swallowClick(id, !e)
     if (!e) onCancel()
     else if (lifted) onRelease(e)
   }
@@ -78,7 +81,9 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     },
     listen,
   )
-  window.addEventListener('pointerdown', cancel, listen)
+  // Reusing a mouse id means the previous press is over. Don't install a
+  // click guard in the middle of the fresh press that would consume its tap.
+  window.addEventListener('pointerdown', (e) => finish(null, e.pointerId === id), listen)
   // Transferring implicit touch capture from the original button is normal.
   root.addEventListener(
     'lostpointercapture',
@@ -146,20 +151,70 @@ function swallowClick(id, canceled) {
   )
 }
 
-// Aim relative to the original centre. A finger catching the rim (or a small
-// near miss) must not yank the ornament sideways on pickup. Never let the
-// camera's clamp turn an off-tree release into a placement on the last bough.
-export function dragTarget({ placement, origin, down, size, page, detail }, point, box) {
+// The rendered centre can be in flight between two mounts. Keep the contact
+// in screen pixels so a camera transition cannot pull the rim out of the hand.
+export function gripOffset(event, rect) {
+  return {
+    x: event.clientX - rect.left - rect.width / 2,
+    y: event.clientY - rect.top - rect.height / 2,
+  }
+}
+
+function contains(rect, x, y, inset = 0) {
+  return (
+    x >= rect.left + inset &&
+    x <= rect.right - inset &&
+    y >= rect.top + inset &&
+    y <= rect.bottom - inset
+  )
+}
+
+// The loose glass follows the pointer even between boughs. Only a separate
+// legal hook can make it into a place command, never this transient point.
+export function dragTarget(
+  { placement, neighbours, origin, grip, down, size, page, detail },
+  event,
+  box,
+  view,
+) {
   const { start, nearest, diameter } = placement
-  const dx = point.clientX - down.clientX
-  const dy = point.clientY - down.clientY
-  if (!box.width || !box.height || Math.hypot(dx, dy) < 4) return { hook: start, valid: false }
-  const x = origin.x + dx / box.width
-  const y = origin.y + dy / box.height
-  const requested = visiblePosition({ x, y }, size, page, detail)
+  if (!box.width || !box.height) return { hook: start, valid: false, outside: true }
+  const { clientX, clientY } = event
+  const dx = clientX - down.clientX
+  const dy = clientY - down.clientY
+  const x = grip ? (clientX - grip.x - box.left) / box.width : origin.x + dx / box.width
+  const y = grip ? (clientY - grip.y - box.top) / box.height : origin.y + dy / box.height
+  const point = { ...start, x, y }
+  const invalid = { point, hook: start, valid: false }
+  if (Math.hypot(dx, dy) < dragSlop(down)) return invalid
+  if (
+    view &&
+    (!contains(view, clientX, clientY) ||
+      !contains(box, clientX, clientY) ||
+      !contains(view, box.left + x * box.width, box.top + y * box.height))
+  )
+    return { ...invalid, outside: true }
+  // A release over another glass shouldn't bounce to a neighbouring branch.
+  // Its radius is smaller than the minimum spacing of legal hook centres.
+  if (
+    (neighbours ?? placement.positions).some(
+      ({ point: p }) =>
+        Math.hypot((p.x - x) * box.width, (p.y - y) * box.height) <=
+        diameter * box.width * (p.scale ?? 1) * 0.005,
+    )
+  )
+    return { ...invalid, outside: true }
   const edge = 0.965 / size - 0.06
-  const inView = (p) => !detail || (page ? p.y <= edge : p.y >= 1 - edge)
-  const hook = nearest(requested, inView)
+  const inView = (p) =>
+    (!detail || (page ? p.y <= edge : p.y >= 1 - edge)) &&
+    (!view ||
+      contains(
+        view,
+        box.left + p.x * box.width,
+        box.top + p.y * box.height,
+        box.width * diameter * (p.scale ?? 1) * 0.005,
+      ))
+  const hook = nearest(point, inView)
   const within = Math.min(box.height * 0.13, Math.max(19, diameter * box.width * 0.009))
   const valid =
     !!hook &&
@@ -167,5 +222,5 @@ export function dragTarget({ placement, origin, down, size, page, detail }, poin
     inView(hook) &&
     Math.hypot((hook.x - x) * box.width, (hook.y - y) * box.height) <= within &&
     Math.hypot((hook.x - start.x) * box.width, (hook.y - start.y) * box.height) >= 3
-  return { hook: valid ? hook : start, valid, outside: !valid && Math.hypot(dx, dy) > within }
+  return valid ? { point, hook, valid } : { ...invalid, outside: Math.hypot(dx, dy) > within }
 }

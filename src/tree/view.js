@@ -630,7 +630,7 @@ export function createView(
     host,
   )
   const presents = createPresentStage(scene, plant, schedule, onPresents, host)
-  const trim = host ? null : createTinsel(scene, canvas, schedule)
+  const trim = host ? null : createTinsel(scene, canvas, schedule, fittings.pendants)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -765,15 +765,16 @@ export function createView(
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
       const rocking = presents.update(now, fir.prior, dayMode, uniforms)
-      const draping = trim?.update(
-        fir.prior,
-        dayMode,
-        now,
-        animateHere(),
-        growthFraction,
-        fitting?.surface,
-      )
-      animating = fittings.update(now, uniforms, dayMode) || rocking || draping
+      // Resolve contact against the same swinging glass the player sees this frame.
+      animating =
+        fittings.update(
+          now,
+          uniforms,
+          dayMode,
+          trim &&
+            (() =>
+              trim.update(fir.prior, dayMode, now, animateHere(), growthFraction, fitting?.surface)),
+        ) || rocking
       if (
         presents.group.children.length &&
         (rocking || wasRocking || (shadowModel !== fir.prior && !effect?.grow))

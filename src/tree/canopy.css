@@ -120,11 +120,6 @@
 .game :is(.view, .fir-portrait) .winter-star[data-solid] .topper-art {
   animation: none;
 }
-.game .view .hanging.preview[data-solid] {
-  outline: 2px dashed #fff8cc;
-  outline-offset: 3px;
-  border-radius: 50%;
-}
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='off']) .winter-star .topper-art {
     animation:

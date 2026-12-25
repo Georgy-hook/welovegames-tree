@@ -18,6 +18,7 @@ import { createReflections } from './reflections.js'
 import { createPrints, printBatch, uploadMatrices } from './prints.js'
 import { coverLights, glassLayer } from './glassLayer.js'
 import { treeModel } from './treeImages.js'
+import { glassBody } from './tinselShapes.js'
 
 // Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
@@ -307,6 +308,21 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     } else schedule()
   })
   let toys = new Map()
+  // Only personal trees with tinsel ask for these. Cache the measured pose
+  // until a mount, a pendulum or the roster of ornaments actually changes.
+  let bodies
+  function pendants() {
+    if (!toys.size) return
+    if (!bodies) {
+      bodies = []
+      for (const [id, toy] of toys) {
+        const m = toy.lastMount ?? toy.mount
+        const body = glassBody(m, toy.shape, toy.tilt)
+        bodies.push({ ...body, id, node: toy.node, mount: m, source: toy.source })
+      }
+    }
+    return bodies
+  }
   let selectedTop,
     selectedLOD,
     cssHeight,
@@ -446,7 +462,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     const ease = animateHere()
     const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
     if (surface && library) {
-      for (const { id, shape, point, entry } of config.items) {
+      for (const { id, shape, point, entry, carried, source } of config.items) {
         const key = String(id)
         const node = nodes.get(key)
         const template = library.getObjectByName('Orb_' + shape)
@@ -465,6 +481,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           toy = { shape, template, decal, url, still }
         }
         toy.node = node
+        toy.source = source
         toy.tint =
           shape !== 'classic'
             ? null
@@ -479,9 +496,17 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           toy.point.y !== point.y ||
           toy.point.scale !== point.scale ||
           toy.surface !== surface ||
-          toy.diameter !== config.diameter
+          toy.diameter !== config.diameter ||
+          toy.carried !== carried
         ) {
           const nextMount = mounting(surface, point, config.diameter)
+          toy.carried = carried
+          // The loose ornament lifts clear of its hook. Keep its loop with
+          // the body until the actual branch takes its weight again.
+          if (carried) {
+            nextMount.z += 0.22 * nextMount.size
+            nextMount.pin = nextMount.z
+          }
           if (
             toy.mount &&
             key !== 'preview' &&
@@ -535,7 +560,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   let wasPulsing = false,
     settling = false,
     transientShadow = false
-  function update(now, uniforms, day) {
+  function update(now, uniforms, day, drape) {
     const changed = dirty
     if (changed) sync(now)
     if (toys.size) reflections.select(day)
@@ -600,7 +625,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
             : 0
         const tilt = (angle ?? 0) + (pulse ? pulse * Math.sign(m.x - origin.x) * 0.58 : 0)
         const pose = decal.object
-        const reposition = toy.lastMount !== m || toy.tilt !== tilt
+        const reposition =
+          toy.lastMount !== m || toy.tilt !== tilt || (changed && pose.position.z !== m.z)
         if (reposition || changed) layer.position(toy, m)
         if (reposition) {
           toy.lastMount = m
@@ -614,6 +640,25 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         if (changed || reposition)
           batches.get(shape).write(toy.slot, pose, m.pin - m.z - 0.05 * m.size, toy.tint, reposition)
       }
+    }
+    if (changed || moved.size) bodies = undefined
+    // Solve the cord after evaluating the pendulums, before committing
+    // the same matrices to the shell, wire and print in this frame.
+    const threading = drape?.()
+    if (bodies) {
+      for (const { id, lift = 0, mount } of bodies) {
+        const toy = toys.get(id)
+        const pose = toy.decal.object
+        if (pose.position.z === mount.z + lift) continue
+        pose.position.z = mount.z + lift
+        pose.updateMatrix()
+        moved.add(pose)
+        batches
+          .get(toy.shape)
+          .write(toy.slot, pose, mount.pin - pose.position.z - 0.05 * mount.size, toy.tint, true)
+      }
+    }
+    if (all || moved.size) {
       for (const batch of batches.values()) if (batch.commit()) castersChanged = true
     }
     wasPulsing = pulsing
@@ -628,21 +673,27 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     newPrints = false
     // A snapshot can arrive mid-swing. If the new casters were sampled
     // in that pose, refresh their shadows once the last toy comes to rest.
-    const transient = pulsing || swings.size > 0
+    // The preview moves every pointer event. Sample the contact shadow
+    // once the ornament is on its new branch (or back on cancellation).
+    const carrying = config?.items.at(-1)?.carried
+    const transient = pulsing || swings.size > 0 || !!threading || carrying
     if (
-      (changed && (castersChanged || !uniforms.contactDepth)) ||
+      (changed && !carrying && (castersChanged || !uniforms.contactDepth)) ||
+      (bodies && castersChanged && !transient && !refit) ||
       (settling && !refit) ||
       (transientShadow && !transient)
     ) {
       contact.update(toys.size ? solids : null)
       transientShadow = transient && toys.size > 0
     }
+    if (transient && (bodies || carrying) && castersChanged) transientShadow = true
     settling = refit
-    return moving
+    return moving || !!threading
   }
   return {
     group,
     restingSocket,
+    pendants,
     hasGlass(shape) {
       const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
       return !disposed && !!library?.getObjectByName('Orb_' + shape)

@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { DEFAULT_TINSEL, tinselByKey } from '../../shared/tinsels.mjs'
 import { foilScale, tinselPath } from './tinselPath.js'
 import { createStrand } from './tinselPhysics.js'
+import { createThreadContact } from './tinselContact.js'
+import { nudge } from './sway.js'
 import { tinselMaterial } from './tinselMaterials.js'
 
 const capacity = 1024
@@ -227,7 +229,13 @@ function sameFit(a, b) {
   )
 }
 
-export function createTinsel(scene, canvas, schedule) {
+export function createTinsel(scene, canvas, schedule, pendants) {
+  const contact = createThreadContact()
+  let lastBodies, stroke, impulseUntil
+  function brush(body, hit) {
+    if (!hit.held) nudge(body.node, -hit.side * (0.68 + hit.force * 0.67))
+    strand.brush(hit)
+  }
   let part, model, surface, preview, settings, lastPull, strand, stops
   let oldPath, target, rest, oldWidth, width
   let disposed = false,
@@ -251,6 +259,7 @@ export function createTinsel(scene, canvas, schedule) {
           ...(section.kind === 'ribbon' ? ribbon(section) : repeats(section)),
           key,
           width: section.width,
+          kind: section.kind,
         }
         schedule()
       })
@@ -270,6 +279,7 @@ export function createTinsel(scene, canvas, schedule) {
   function shift(e) {
     if (e.detail && model && model.treeKey !== 'my') return
     if (preview === e.detail) return
+    stroke = !!(e.detail?.pull || preview?.pull || (preview && e.detail && !sameFit(preview, e.detail)))
     preview = e.detail
     schedule()
   }
@@ -277,6 +287,8 @@ export function createTinsel(scene, canvas, schedule) {
     discard(request?.part)
     strand = lastPull = settings = request = failed = undefined
     drawing = false
+    lastBodies = stroke = impulseUntil = undefined
+    contact.reset()
     oldPath = target = rest = oldWidth = width = undefined
     delete data.tinselFitted
     if (part) part.mesh.visible = false
@@ -403,11 +415,27 @@ export function createTinsel(scene, canvas, schedule) {
         strand.pull(pull)
         lastPull = pull
       }
-      if (!strand.active && drawing && mesh.visible) return false
-      const moving = strand.step(now, animate)
-      wrap(strand.points, width * part.width, stops, moving || !!pull || !!oldPath)
+      const bodies = pendants?.()
+      // Allow the short trailing wave to make contact after release. A
+      // pointer resting on the branch does not keep exciting the pendulum.
+      if (stroke || (edited && preview && drawing)) impulseUntil = now + 180
+      stroke = false
+      if (!strand.active && drawing && mesh.visible && bodies === lastBodies) return false
+      strand.step(now, animate)
+      const fitted = contact.fit(
+        strand.points,
+        bodies,
+        part.kind,
+        width,
+        now,
+        now <= impulseUntil,
+        animate && model.treeKey === 'my' && !oldPath ? brush : null,
+      )
+      lastBodies = bodies
+      const moving = strand.active
+      wrap(fitted, width * part.width, stops, moving || !!pull || !!oldPath)
       drawing = mesh.visible = true
-      canvas.tinselPath = strand.points
+      canvas.tinselPath = fitted
       if (data.tinsel !== String(style.turns)) data.tinsel = String(style.turns)
       if (data.tinselKey !== part.key) data.tinselKey = part.key
       if (moving) {

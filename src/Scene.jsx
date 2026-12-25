@@ -21,7 +21,7 @@ import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
-import { dragTarget, holdDrag } from './tree/dragOrnament'
+import { dragTarget, gripOffset, holdDrag } from './tree/dragOrnament'
 import { useTinselDrag, TinselEditor } from './tree/Tinsel'
 import './tree/dragOrnament.css'
 
@@ -156,10 +156,24 @@ function Scene({ ctx }) {
   const choosing = own && !selected && !!topperChoice
   const topper = (choosing ? topperChoice : tree.topper) || 'gold'
   const { mounted, locate } = useCanopy(surface, positions, diameter)
+  // Hook hints live in camera space. Keep the centre of every face free,
+  // even when a loaded print shifts a little to follow its real twig.
+  const occupied = useMemo(
+    () =>
+      own && (threading || tree.tinsel?.turns)
+        ? mounted.map(({ point }) => ({
+            x: point.x * 100,
+            y: point.y * 100 + 0.06 * diameter * (point.scale ?? 1),
+            radius: 0.4 * diameter * (point.scale ?? 1),
+          }))
+        : undefined,
+    [own, threading, tree.tinsel?.turns, mounted, diameter],
+  )
   const { start: pullTinsel, hints: tinselHints } = useTinselDrag({
     ctx,
     model,
     surface,
+    occupied,
     tree,
     ref,
     own,
@@ -207,15 +221,23 @@ function Scene({ ctx }) {
   const ghostPoint = drag?.hook ?? preview
   const ghostItem = drag?.item ?? selected
   const ghostShape = drag ? drag.item.shape || 'classic' : shape
+  const seat = useMemo(
+    () => ghostPoint && locate(ghostPoint),
+    [ghostPoint?.x, ghostPoint?.y, ghostPoint?.scale, locate],
+  )
+  const showSeat =
+    drag?.valid && drag.point && seat && distance2(drag.point, seat) > (diameter * 0.002) ** 2
   const ghost = useMemo(
     () =>
       ghostPoint && {
         id: 'preview',
-        point: locate(ghostPoint),
+        point: drag?.point ?? seat,
+        carried: !!drag?.point,
+        source: drag?.item.id,
         shape: ghostShape,
         entry: lookup(ghostItem),
       },
-    [ghostPoint?.x, ghostPoint?.y, ghostPoint?.scale, locate, ghostShape, lookup, ghostItem],
+    [seat, drag?.point, drag?.item.id, ghostShape, lookup, ghostItem],
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
   const decorations = useMemo(
@@ -476,7 +498,7 @@ function Scene({ ctx }) {
       gesture.current?.()
       gesture.current = null
     }
-  }, [model, tree.items, own, selected, choosing, size, side, page])
+  }, [model, tree.items, own, selected, choosing, threading, size, side, page, detail])
   useLayoutEffect(() => {
     if (!landed.current || moving) return
     const { id, owner } = landed.current
@@ -492,7 +514,12 @@ function Scene({ ctx }) {
     }
   }, [moving, mounted, own, me.id, selected])
   async function drop(held, target) {
-    if (!target.valid || pending.current || ref.current?.closest('[inert],[data-modal]')) {
+    if (
+      !target.valid ||
+      pending.current ||
+      !ref.current ||
+      ref.current.closest('[inert],[data-modal]')
+    ) {
       setMoving(null)
       return
     }
@@ -500,7 +527,7 @@ function Scene({ ctx }) {
     const { x, y } = target.hook
     pending.current = true
     wait(true)
-    setMoving({ ...held, ...target })
+    setMoving({ ...held, hook: target.hook, valid: true })
     try {
       // Omitting shape preserves the original, even if another tab changed it.
       await act({ type: 'place', id: item.id, x, y })
@@ -525,7 +552,17 @@ function Scene({ ctx }) {
     // Reset any stale click guard from an interrupted pan. Ownership then
     // transfers to a drag only when a decoration actually claims the pointer.
     touch.onPointerDown(e)
-    if (threading || !own || selected || choosing || busy || moving || !e.isPrimary || e.button !== 0)
+    if (
+      threading ||
+      !own ||
+      selected ||
+      choosing ||
+      busy ||
+      pending.current ||
+      moving ||
+      !e.isPrimary ||
+      e.button !== 0
+    )
       return
     const root = e.currentTarget
     const button = e.target.closest('button.hanging')
@@ -534,37 +571,41 @@ function Scene({ ctx }) {
     if (!box.width || !box.height || root.querySelector('.winter-fir[data-waiting]')) return
     // Mobile hit testing can retarget an exposed loop to a nearby button.
     // Glass under the pointer wins, then visible foil, then the extra tap area.
-    if (tree.tinsel?.turns && pullTinsel(e, button)) {
+    const toys = root.querySelectorAll('button.hanging')
+    const id = button?.dataset.ornament ?? nearbyOrnament(toys, targets, box, e.clientX, e.clientY, 17)
+    const index = targets.findIndex((target) => target.id === id)
+    const toy = toys[index]
+    const rect = toy?.getBoundingClientRect()
+    const grip = rect && gripOffset(e, rect)
+    const onGlass = grip && Math.hypot(grip.x, grip.y) <= rect.width / 2
+    if (!onGlass && tree.tinsel?.turns && pullTinsel(e, button)) {
       touch.onPointerCancel(e)
       return
     }
-    const toys = root.querySelectorAll('button.hanging')
-    const id = button?.dataset.ornament ?? nearbyOrnament(toys, targets, box, e.clientX, e.clientY, 17)
-    if (id == null) return
-    const index = targets.findIndex((target) => target.id === id)
     const item = tree.items.find((item) => item.id === id)
-    if (!item || index < 0 || !toys[index]) return
+    if (!item || !toy || !rect.width || !rect.height) return
     touch.onPointerCancel(e)
-    const origin = hitPosition(toys[index], targets[index].point)
     let held
+    const targetAt = (event) =>
+      dragTarget(held, event, root.getBoundingClientRect(), view.current.getBoundingClientRect())
     gesture.current = holdDrag(e, {
       onPick(down) {
         const placement = arrange(tree.items, height, item, model)
         if (!placement.start) return false
-        held = { model, item, placement, origin, down, size, page, detail }
-        tapOrnament(toys[index], origin)
+        // A hook can move a few pixels when it seats on real needles.
+        // Test a drop against the neighbours the player actually sees.
+        const neighbours = targets.flatMap((other, i) =>
+          other.id === id ? [] : [{ point: hitPosition(toys[i], other.point) }],
+        )
+        held = { model, item, placement, neighbours, grip, down, size, page, detail }
+        tapOrnament(toy, targets[index].point)
       },
       onMove(event) {
-        const target = dragTarget(held, event, root.getBoundingClientRect())
-        setMoving((prev) =>
-          prev?.hook === target.hook && prev.valid === target.valid && prev.outside === target.outside
-            ? prev
-            : { ...held, ...target },
-        )
+        setMoving({ ...held, ...targetAt(event) })
       },
       onRelease(event) {
         gesture.current = null
-        drop(held, dragTarget(held, event, root.getBoundingClientRect()))
+        drop(held, targetAt(event))
       },
       onCancel() {
         gesture.current = null
@@ -721,12 +762,20 @@ function Scene({ ctx }) {
             {ornaments}
           </React.Fragment>
           {tinselHints}
+          {showSeat && (
+            <span
+              className="drag-seat"
+              aria-hidden="true"
+              style={{ left: seat.x * 100 + '%', top: seat.y * 100 + '%' }}
+            />
+          )}
           {drag && (
             <div
               className="hanging preview"
               aria-hidden="true"
               data-ornament="preview"
               data-shape={ghostShape}
+              data-snap={showSeat || undefined}
               data-offered={drag.valid || undefined}
               style={styleFor(ghost.point, diameter)}
             >
@@ -777,7 +826,9 @@ function Scene({ ctx }) {
           )}
         </div>
       </div>
-      {threading && <TinselEditor ctx={ctx} model={model} plant={ref} surface={surface} />}
+      {threading && (
+        <TinselEditor ctx={ctx} model={model} plant={ref} surface={surface} occupied={occupied} />
+      )}
       {choosing && (
         <TopperPicker
           ctx={ctx}

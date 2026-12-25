@@ -139,6 +139,23 @@ export function createStrand() {
     }
   }
 
+  // A glass crossing the thread pushes only the free part of this span.
+  // Never transmit an impulse through a fastened knot, or disturb a grip.
+  function brush({ i, dx, dy, force }) {
+    if (!rest[i]?.front || !force) return
+    for (const dir of [-1, 1]) {
+      for (let distance = dir < 0 ? 0 : 1; distance <= 6; distance++) {
+        const n = i + dir * distance
+        if (!rest[n]?.front || n === grip || pinned[n]) break
+        const speed = (0.65 + force * 0.35) * 21 * (1 - distance / 7) ** 2
+        velocity[n * 3] -= dx * speed
+        velocity[n * 3 + 1] -= dy * speed
+        velocity[n * 3 + 2] += speed * 0.32
+        moving = true
+      }
+    }
+  }
+
   function impulse({ x, y, kind, power }) {
     if (!rest.length || !(power > 0) || !Number.isFinite(x + y)) return
     const gust = kind === 'breeze' || kind === 'gust'
@@ -218,6 +235,7 @@ export function createStrand() {
   return {
     fit,
     pull,
+    brush,
     impulse,
     step,
     get points() {

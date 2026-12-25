@@ -30,26 +30,8 @@
   z-index: 4;
   width: 13px;
   aspect-ratio: 1;
-  border: 2px solid #bcf6ff;
-  background: #103655;
-  border-radius: 50%;
-  box-shadow: 0 1px 5px #003852;
   translate: -50% -50%;
   pointer-events: none;
-}
-.tinsel-guide[data-match] {
-  background: #fff3a7;
-  border-color: #132d53;
-  outline: 2px solid #fff;
-  box-shadow: 0 0 15px 6px #ffc756;
-  scale: 1.3;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .tinsel-guide {
-    transition:
-      scale 0.12s,
-      box-shadow 0.12s;
-  }
 }
 /* Editing lives on the same camera as the tree. Other controls yield their
    slots to the tools. No extra tree, dimmer or separate WebGL context. */
@@ -97,10 +79,9 @@
   position: absolute;
   touch-action: none;
   z-index: 8;
-  translate: -50% -50%;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
-  display: grid;
-  place-content: center;
+  filter: none;
   width: clamp(24px, 8.9cqh, 46px);
   aspect-ratio: 1;
   background: none;
@@ -110,66 +91,85 @@
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
 }
-.game .plant :is(.tinsel-anchor, .tinsel-hook) span {
-  width: clamp(17px, 7cqh, 30px);
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  font-variant-numeric: tabular-nums;
-  border-radius: 50%;
-  border: 2px solid #ffdb85;
-  color: #fffbee;
-  background: linear-gradient(160deg, #2c5689, #0d2347 80%);
-  line-height: 1;
-  font-size: clamp(11px, 3.8cqh, 16px);
-  font-weight: 900;
-  box-shadow:
-    0 2px 4px #00132ccc,
-    0 0 0 1px #59300a,
-    inset 0 1px 3px #f4fbff4f;
-  pointer-events: none;
-}
-.game .plant .tinsel-anchor[data-fixed] span {
-  background: #016559;
-  border-color: #a1ffdb;
-}
-.game .plant .tinsel-anchor[aria-pressed='true'] span {
-  color: #351a17;
-  background: #ffe595;
-  outline: 2px solid #412818;
-}
 .game .plant .tinsel-anchor[data-pulling] {
+  opacity: 0.55;
   cursor: grabbing;
   z-index: 9;
-}
-.game .plant .tinsel-anchor[data-pulling] span {
-  opacity: 0.72;
 }
 .game .plant button.tinsel-hook {
   z-index: 10;
   cursor: pointer;
 }
-.game .plant .tinsel-hook span {
-  color: #072947;
-  background: #dfffff;
-  border-color: #60f6ff;
-  font-size: clamp(14px, 5.5cqh, 23px);
-  box-shadow:
-    0 0 0 2px #092f4f,
-    0 0 12px #80f3ff;
+/* Keep the touch area stable and blur only the light, never the focus ring. */
+.plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)::before,
+.plant .tinsel-anchor:is([data-fixed], [aria-pressed='true'])::after,
+.plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)[data-covered]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
 }
-.game .plant .tinsel-hook[data-match] span {
-  color: #082e2f;
-  background: #60ffc6;
-  border-color: #fff;
+.plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)::before {
+  width: clamp(7px, 2cqh, 11px);
+  background: #b4ffbf;
   box-shadow:
-    0 0 0 2px #09485c,
-    0 0 15px 3px #58ffdc;
-  scale: 1.13;
+    0 0 5px 3px #61ff8cc4,
+    0 0 12px 5px #15ed6380;
+  filter: blur(2.4px);
 }
-.game .plant :is(.tinsel-anchor, .tinsel-hook):focus-visible span {
-  outline: 3px solid white;
-  outline-offset: 3px;
+.plant .tinsel-anchor::before {
+  scale: 0.78;
+  background: #f0ffe6;
+  box-shadow:
+    0 0 4px 2px #81ffac,
+    0 0 10px 4px #0fbc5bab;
+  filter: blur(1px);
+}
+.plant:has(.tinsel-hook) .tinsel-anchor[aria-pressed='false']:not(:focus-visible)::before {
+  opacity: 0.45;
+}
+.plant .tinsel-anchor:is([data-fixed], [aria-pressed='true'])::after {
+  width: clamp(12px, 3cqh, 17px);
+  border: 1px solid #d5ffe2;
+  box-shadow: 0 0 4px #005d32;
+}
+.plant .tinsel-anchor[aria-pressed='true']::after {
+  scale: 1.25;
+  border-width: 2px;
+}
+.plant :is(.tinsel-hook, .tinsel-guide)[data-match]::before,
+.plant :is(.tinsel-hook, .tinsel-anchor):focus-visible::before {
+  background: #ddffde;
+  scale: 1.17;
+  box-shadow:
+    0 0 4px 3px #a5ffad,
+    0 0 10px 5px #25ff75bc;
+}
+.plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)[data-covered]:not([data-pulling])::before {
+  opacity: 0;
+}
+.plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)[data-covered]:not([data-pulling])::after {
+  width: clamp(20px, 7.5cqh, 39px);
+  border: 1px dashed #b6ffbdc4;
+  box-shadow: 0 0 3px #005d32;
+  scale: 1;
+}
+.plant
+  :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)[data-covered]:is(
+    [data-match],
+    [aria-pressed='true']
+  )::after {
+  border-style: solid;
+  border-color: #dcffe2;
+}
+.game .plant :is(.tinsel-anchor, .tinsel-hook):focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+  box-shadow: 0 0 4px #04392e;
 }
 
 .game .tinsel-editor {
@@ -389,9 +389,9 @@
     background: #315379;
     color: white;
   }
-  .game .plant :is(.tinsel-anchor, .tinsel-hook):hover span {
-    outline: 2px solid white;
-    outline-offset: 2px;
+  .plant:not([data-holding]) :is(.tinsel-anchor, .tinsel-hook):enabled:hover::before {
+    scale: 1.2;
+    opacity: 1;
   }
 }
 @media (min-width: 960px) and (min-height: 500px) {
@@ -531,13 +531,13 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .game .plant .tinsel-hook span {
+  :root:not([data-motion='off']) .game .plant .tinsel-hook::before {
     animation: branch-suggestion 0.18s ease-out;
   }
-  :root:not([data-motion='off']) .game .plant .tinsel-anchor span {
+  :root:not([data-motion='off']) .plant :is(.tinsel-anchor, .tinsel-hook, .tinsel-guide)::before {
     transition:
       scale 0.12s,
-      background 0.13s;
+      opacity 0.12s;
   }
 }
 @keyframes branch-suggestion {
