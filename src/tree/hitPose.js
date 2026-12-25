@@ -35,6 +35,26 @@ export function hitsNeedles(surface, model, x, y) {
 // restarting two CSS layout transitions per button on every world update.
 const tracking = new WeakMap()
 
+// Keep the contact point in world units. The wind and pointer paths can
+// read a moving glass without measuring or invalidating the DOM.
+const physical = new WeakMap()
+
+export function glassMount(node) {
+  const seat = physical.get(node)
+  if (seat) return seat
+  // The flattened tree has no readback. Its glass still swings in the
+  // same 80 x 100 space and percentages are independent of zoom.
+  const size = parseFloat(node.style.width) * 0.8
+  const x = parseFloat(node.style.left) * 0.8 - 40
+  const y = 100 - parseFloat(node.style.top) + size / 2
+  if (size > 0 && Number.isFinite(x + y)) return { x, y, z: 0, size }
+}
+
+export function setGlassMount(node, seat) {
+  if (seat) physical.set(node, seat)
+  else physical.delete(node)
+}
+
 export function hitPosition(node, target) {
   const pose = tracking.get(node)
   return pose ? { x: 0.5 + pose.x / 80, y: 1 - (pose.y - pose.size / 2) / 100 } : target

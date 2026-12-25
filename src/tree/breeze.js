@@ -57,7 +57,6 @@ export function watchBreeze(root, windAt) {
     const elapsed = Math.max(0, performance.now() - startedAt)
     if (elapsed >= duration) return
     const timers = []
-    const swings = []
     const passage = new AbortController()
     const listen = { signal: passage.signal }
     settle?.cancel()
@@ -83,8 +82,12 @@ export function watchBreeze(root, windAt) {
           )
           for (const toy of exposedToys(root, direction)) {
             // Positive rotation carries a hanging weight to the left.
-            const motion = nudge(toy.node, -direction * power * (2.1 - toy.y))
-            if (motion) swings.push(motion)
+            // First gust takes up the slack, the second is a lighter echo.
+            // Cap the displacement at eight degrees, even on a long drop.
+            nudge(toy.node, -direction * power * (2.1 - toy.y) * 2.4, {
+              kind: 'wind',
+              signal: passage.signal,
+            })
           }
         }, delay),
       )
@@ -94,7 +97,6 @@ export function watchBreeze(root, windAt) {
       clear = undefined
       passage.abort()
       for (const timer of timers) clearTimeout(timer)
-      for (const motion of swings) motion.cancel()
       lean.cancel()
     }
     clear = stop

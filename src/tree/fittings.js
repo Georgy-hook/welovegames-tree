@@ -19,6 +19,8 @@ import { createPrints, printBatch, uploadMatrices } from './prints.js'
 import { coverLights, glassLayer } from './glassLayer.js'
 import { treeModel } from './treeImages.js'
 import { glassBody } from './tinselShapes.js'
+import { carriedDepth } from './glassImpact.js'
+import { pendulumAngle } from './sway.js'
 
 // Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
@@ -169,14 +171,6 @@ function batchFor(parent, template, capacity, reflections) {
       }
     },
   }
-}
-
-function swingAt({ motion, angles, start }, now) {
-  if (motion?.playState === 'finished' || motion?.playState === 'idle') return null
-  const i = (motion ? (motion.currentTime ?? 0) : Math.max(0, now - start)) * 0.03
-  if (i < 0 || i >= angles.length - 1) return null
-  const lower = Math.floor(i)
-  return THREE.MathUtils.lerp(angles[lower], angles[lower + 1], i - lower)
 }
 
 const red = new THREE.Color(0xff2354)
@@ -615,7 +609,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const m = followMount(toy, now)
         if (toy.from) moving = refit = true
         const swing = swings.get(id)
-        const angle = swing && motion ? swingAt(swing, now) : null
+        const angle = swing && motion ? pendulumAngle(swing, now) : null
         if (angle == null) swings.delete(id)
         else if (swing.motion?.playState !== 'paused') moving = true
         const distance = pulsing ? Math.hypot(m.x - origin.x, m.y - origin.y) : Infinity
@@ -645,17 +639,29 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     // Solve the cord after evaluating the pendulums, before committing
     // the same matrices to the shell, wire and print in this frame.
     const threading = drape?.()
+    const carrying = config?.items.at(-1)?.carried
+    if (carrying) pendants()
     if (bodies) {
+      // The preview is always the last item in the personal layout.
+      const hand = bodies.at(-1)
+      if (carrying && hand?.id === 'preview') hand.lift = carriedDepth(hand, bodies)
       for (const { id, lift = 0, mount } of bodies) {
         const toy = toys.get(id)
         const pose = toy.decal.object
         if (pose.position.z === mount.z + lift) continue
         pose.position.z = mount.z + lift
+        layer.depth?.(toy.node, mount, pose.position.z)
         pose.updateMatrix()
         moved.add(pose)
         batches
           .get(toy.shape)
-          .write(toy.slot, pose, mount.pin - pose.position.z - 0.05 * mount.size, toy.tint, true)
+          .write(
+            toy.slot,
+            pose,
+            (toy.carried ? 0 : mount.pin - pose.position.z) - 0.05 * mount.size,
+            toy.tint,
+            true,
+          )
       }
     }
     if (all || moved.size) {
@@ -675,7 +681,6 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     // in that pose, refresh their shadows once the last toy comes to rest.
     // The preview moves every pointer event. Sample the contact shadow
     // once the ornament is on its new branch (or back on cancellation).
-    const carrying = config?.items.at(-1)?.carried
     const transient = pulsing || swings.size > 0 || !!threading || carrying
     if (
       (changed && !carrying && (castersChanged || !uniforms.contactDepth)) ||

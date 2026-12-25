@@ -12,8 +12,21 @@ export function deflection(seconds, length, speed, drag = 2.65, initial = 0) {
 }
 
 const active = new WeakMap()
-export function nudge(element, velocity = 1.35) {
-  if (!element || !motionAllowed()) return
+export function pendulumAngle({ motion, angles, start }, now) {
+  if (motion?.playState === 'finished' || motion?.playState === 'idle') return null
+  const i = (motion ? (motion.currentTime ?? 0) : Math.max(0, now - start)) * 0.03
+  if (i < 0 || i >= angles.length - 1) return null
+  const lower = Math.floor(i)
+  return angles[lower] + (angles[lower + 1] - angles[lower]) * (i - lower)
+}
+
+export function currentAngle(element) {
+  const prior = active.get(element.querySelector('.bauble'))
+  return prior ? (pendulumAngle(prior) ?? 0) : 0
+}
+
+export function nudge(element, velocity = 1.35, cause) {
+  if (!element || !motionAllowed() || cause?.signal?.aborted) return
   const target = element.querySelector('.bauble')
   if (!target || !target.animate) return
   const shape = element.dataset.shape
@@ -24,7 +37,7 @@ export function nudge(element, velocity = 1.35) {
   let initial = 0
   if (prior) {
     const index = (prior.motion.currentTime ?? 0) * 0.03
-    if (index >= 0 && index < 54) {
+    if (prior.motion.playState !== 'idle' && index >= 0 && index < 54) {
       const i = Math.floor(index)
       const delta = prior.angles[i + 1] - prior.angles[i]
       initial = prior.angles[i] + delta * (index - i)
@@ -32,7 +45,8 @@ export function nudge(element, velocity = 1.35) {
     }
     prior.motion.cancel()
   }
-  const speed = Math.max(-1.35, Math.min(1.35, velocity))
+  const limit = cause?.kind === 'wind' ? 1.78 : 1.35
+  const speed = Math.max(-limit, Math.min(limit, velocity))
   const angles = []
   // A projected print moves with the GLB. A plain timeline keeps the
   // same cancellable clock without parsing 55 invisible CSS transforms.
@@ -55,10 +69,14 @@ export function nudge(element, velocity = 1.35) {
   element.dispatchEvent?.(
     new CustomEvent('fir-swing', {
       bubbles: true,
-      detail: { id: element.dataset.ornament, motion, angles },
+      detail: { id: element.dataset.ornament, motion, angles, cause },
     }),
   )
+  const cancel = () => motion.cancel()
+  const signal = cause?.signal
+  signal?.addEventListener('abort', cancel, { once: true })
   motion.onfinish = motion.oncancel = () => {
+    signal?.removeEventListener('abort', cancel)
     if (active.get(target)?.motion === motion) active.delete(target)
   }
   return motion

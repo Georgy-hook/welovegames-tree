@@ -15,6 +15,7 @@ import { stageFor, stages } from './tree/stages'
 import { useCamera, usePanGesture, limit } from './tree/camera'
 import { useTreeMotion, catchOrnament, tapOrnament, tapBough } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
+import { carryGlass } from './tree/glassContacts.js'
 import { Bauble } from './tree/Bauble'
 import { motif } from './tree/mounts'
 import { useGrowthFrame } from './tree/growthFrame'
@@ -586,8 +587,18 @@ function Scene({ ctx }) {
     if (!item || !toy || !rect.width || !rect.height) return
     touch.onPointerCancel(e)
     let held
-    const targetAt = (event) =>
-      dragTarget(held, event, root.getBoundingClientRect(), view.current.getBoundingClientRect())
+    let brush
+    const targetAt = (event) => {
+      const target = dragTarget(
+        held,
+        event,
+        root.getBoundingClientRect(),
+        view.current.getBoundingClientRect(),
+      )
+      // The final pointerup can include the entire swipe on a slow phone.
+      if (target.point) brush?.(target.point, event.timeStamp)
+      return target
+    }
     gesture.current = holdDrag(e, {
       onPick(down) {
         const placement = arrange(tree.items, height, item, model)
@@ -598,6 +609,7 @@ function Scene({ ctx }) {
           other.id === id ? [] : [{ point: hitPosition(toys[i], other.point) }],
         )
         held = { model, item, placement, neighbours, grip, down, size, page, detail }
+        brush = carryGlass(root, toy, toys, down.timeStamp)
         tapOrnament(toy, targets[index].point)
       },
       onMove(event) {

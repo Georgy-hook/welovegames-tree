@@ -78,14 +78,19 @@ export function stopFx(scope) {
   for (const key of last.keys()) if (!scope || key.startsWith(scope + ':')) last.delete(key)
 }
 
-export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, signal } = {}) {
+export function playFx(
+  name,
+  { scope = 'ui', rate = 1, volume = 1, pan = 0, signal, incidental = false } = {},
+) {
   if (!Object.hasOwn(clips, name) || !allowed(scope) || signal?.aborted || volume <= 0) return
-  const key = scope + ':' + name
+  // A contact can immediately follow a tap on the same glass. Share the
+  // sample and mixer controls, but let direct input take priority over it.
+  const key = scope + ':' + name + (incidental ? ':incidental' : '')
   const at = performance.now()
   if (at - (last.get(key) ?? -Infinity) < (delays[name] ?? 85)) return
   const priority = accents[name]
     ? 3
-    : scope === 'scene'
+    : scope === 'scene' || incidental
       ? 0
       : ['tap', 'pad', 'tick'].includes(name)
         ? 1
@@ -102,7 +107,7 @@ export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, sign
   let node, gain, stereo
   const item = { scope, priority, stop }
   active.add(item)
-  const maxDelay = scope === 'scene' ? 115 : priority === 3 ? 350 : 165
+  const maxDelay = scope === 'scene' || incidental ? 115 : priority === 3 ? 350 : 165
   const deadline = setTimeout(stop, maxDelay)
   signal?.addEventListener('abort', stop, { once: true })
 
@@ -172,6 +177,7 @@ export function playFx(name, { scope = 'ui', rate = 1, volume = 1, pan = 0, sign
       if (accents[name]) makeRoom(accents[name], scope)
     })
     .catch(clean)
+  return true
 }
 
 // A browser may unlock only on release (touch) or on keydown. Warm the one

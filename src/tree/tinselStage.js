@@ -233,7 +233,7 @@ export function createTinsel(scene, canvas, schedule, pendants) {
   const contact = createThreadContact()
   let lastBodies, stroke, impulseUntil
   function brush(body, hit) {
-    if (!hit.held) nudge(body.node, -hit.side * (0.68 + hit.force * 0.67))
+    if (!hit.held) nudge(body.node, -hit.side * (0.68 + hit.force * 0.67), { kind: 'swing' })
     strand.brush(hit)
   }
   let part, model, surface, preview, settings, lastPull, strand, stops

@@ -3,6 +3,8 @@ import { motionAllowed } from '../motion'
 import { playFx } from '../music/effects.js'
 import { nudge } from './sway'
 import { watchBreeze } from './breeze.js'
+import { watchGlassChime } from './glassChime.js'
+import { watchGlassContacts } from './glassContacts.js'
 import { windAt } from '../parade/wind.js'
 import { wavePeriod } from './growth.js'
 import { hitPosition, hitsNeedles } from './hitPose.js'
@@ -124,6 +126,8 @@ export function catchOrnament(node, point) {
 export function useTreeMotion(ref, key, model, topper) {
   const prior = useRef({ key, model, topper })
   const sharedWave = useRef(-Infinity)
+  useLayoutEffect(() => watchGlassChime(ref.current), [ref, key])
+  useLayoutEffect(() => watchGlassContacts(ref.current), [ref, key])
   useLayoutEffect(() => watchBreeze(ref.current, windAt), [ref, key])
   useLayoutEffect(() => {
     const root = ref.current

@@ -1,9 +1,10 @@
-import { resetHitPose, syncHitPose } from './hitPose.js'
+import { resetHitPose, syncHitPose, setGlassMount } from './hitPose.js'
 import { decalFrame } from './decal.js'
 import { seatY } from './mounts.js'
 
 function clear(node) {
   if (!node) return
+  setGlassMount(node, null)
   resetHitPose(node)
   node.removeAttribute('data-solid')
   node.removeAttribute('data-projected')
@@ -39,7 +40,13 @@ export function glassLayer(root) {
     project(node, visible) {
       node.toggleAttribute('data-projected', visible)
     },
-    position: syncHitPose,
+    position(toy, pose) {
+      setGlassMount(toy.node, pose)
+      syncHitPose(toy, pose)
+    },
+    depth(node, pose, z) {
+      setGlassMount(node, z === pose.z ? pose : { ...pose, z })
+    },
     cover(test) {
       for (const bulb of root.querySelectorAll('.winter-bulb'))
         bulb.toggleAttribute('data-covered', test(Number(bulb.dataset.x), Number(bulb.dataset.y)))
@@ -127,9 +134,13 @@ export function recordGlass(send, height) {
       }
       // The first solid frame can arrive after React already moved the
       // button to another branch. Include that initial absolute pose too.
-      const aligned = node.sent?.x === pose.x && node.sent?.y === pose.y && node.sent?.size === pose.size
+      const aligned =
+        node.sent?.x === pose.x &&
+        node.sent?.y === pose.y &&
+        node.sent?.size === pose.size &&
+        node.sent?.z === pose.z
       if (!aligned && (moving || node.moving || node.anchor !== mount)) {
-        offsets.set(node, [node.key, pose.x, pose.y, pose.size])
+        offsets.set(node, [node.key, pose.x, pose.y, pose.size, pose.z])
       }
       node.sent = pose
       node.anchor = mount
@@ -227,12 +238,12 @@ export function receiveGlass(root) {
       }
       // Absolute coordinates remain meaningful even if React has committed a
       // more recent target than the one the worker was drawing towards.
-      for (const [id, x, y, size] of poses) {
+      for (const [id, x, y, size, z = 0] of poses) {
         const node = buttons.get(id)
         const mount = anchors.get(node)
         if (!mount || !node.dataset.solid) continue
-        mount.pose = { x, y, size }
-        syncHitPose({ node, mount }, mount.pose)
+        mount.pose = { x, y, size, z }
+        layer.position({ node, mount }, mount.pose)
       }
       if (cover) {
         let i = 0
