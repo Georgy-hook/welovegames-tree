@@ -3,7 +3,7 @@ import { playFx } from '../music/effects.js'
 import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
 import { startWind } from './wind.js'
-import { parcelBand, passParcels } from './giftLane.js'
+import { growthBand, passParcels } from './giftLane.js'
 import { supportsCast, companions, corridors, fitCorridors } from './pairing.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
@@ -218,7 +218,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
 
 // Coordinates are measured once per layout change. All paths run from
 // near to far, so a right-hand entrance mirrors props and timing together.
-function measure(game, view, side, id, grouped) {
+function measure(game, view, side, id, grouped, previous) {
   const box = view.getBoundingClientRect()
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
@@ -226,6 +226,12 @@ function measure(game, view, side, id, grouped) {
   const top = box.top - origin.top
   const rail = game.querySelector(':scope > .rail')?.getBoundingClientRect()
   const sideControls = Boolean(rail && rail.bottom > box.top)
+  const controls = sideControls ? rail.right - origin.left : 0
+  // ResizeObserver also delivers the initial sizes, sometimes after
+  // another player has already fed the tree. Refit a group only if its
+  // available ground changed. A flight can reduce layout.h independently.
+  const frame = [origin.width, origin.height, w, h, top, box.width, controls]
+  if (previous?.gramophone && frame.every((value, i) => value === previous.frame[i])) return
   // The whole actor layer, masks and prints share the village transform.
   // Compute routes in that layer's coordinates, even after a phone rotation.
   const field = game.fieldCamera
@@ -238,8 +244,8 @@ function measure(game, view, side, id, grouped) {
       )
     : plantedBounds(view.querySelector('.plant'))
   const treeWidth = Math.min(plant?.width ?? h * 0.77, box.width)
-  const controls = sideControls ? rail.right - origin.left : 0
   const layout = {
+    frame,
     mapWidth: origin.width,
     mapHeight: origin.height,
     w,
@@ -323,8 +329,15 @@ function measure(game, view, side, id, grouped) {
       }),
     )
     if (grouped && supportsCast({ id })) {
-      const row = view.querySelector('.present-powder')?.parcels
-      passParcels(layout, id, side, parcelBand(row, field, box, origin, rail))
+      // A single broadcast update can introduce several new boxes or
+      // widen the row. Plan for their whole sweep before the first step.
+      const seed = Number(view.dataset.treeSeed)
+      passParcels(
+        layout,
+        id,
+        side,
+        growthBand(box, origin, rail, Number.isFinite(seed) ? seed : undefined),
+      )
     }
   }
   return layout
@@ -381,9 +394,11 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     layer.toggleAttribute('data-front', front)
     game.toggleAttribute('data-parade-front', front)
   }
+  const grouped = layer.hasAttribute('data-companion')
   function resize() {
     if (signal.aborted) return
-    const layout = measure(game, view, side, scene.id, layer.hasAttribute('data-companion'))
+    const layout = measure(game, view, side, scene.id, grouped, grouped ? stage : null)
+    if (!layout) return
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
     if (pair) fitCorridors(layout, scene, pair)
@@ -674,21 +689,14 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     feedback.commit(stage.size > 0 && layer.isConnected && !document.hidden)
   }
   resize()
-  const plant = view.querySelector('.plant')
-  const observer = new ResizeObserver((entries) => {
-    // A zoom changes only the plant. Keep the route and footprints even
-    // on the final frame that switches back to the overview.
-    if (
-      game.fieldCamera &&
-      game.fieldCamera.treeWidth === stage.plant?.width &&
-      entries.every((entry) => entry.target === plant)
-    )
-      return
-    resize()
-  })
+  // A growing fir is scenery, not a layout change. Keep the same mark,
+  // stride, clock and snow prints even if the flight finishes first.
+  // Follow real changes of the playfield, such as a phone rotation.
+  const observer = new ResizeObserver(resize)
   observer.observe(view)
   observer.observe(game)
-  if (plant) observer.observe(plant)
+  const rail = game.querySelector(':scope > .rail')
+  if (rail) observer.observe(rail)
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
   // A camera input can land between two samples of the scene clock. Only

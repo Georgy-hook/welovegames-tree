@@ -14,8 +14,7 @@ import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { clearing } from '../src/parade/clearing.js'
 import { visitorStop } from '../src/parade/visitorStop.js'
-import { parcelBand, passParcels } from '../src/parade/giftLane.js'
-import { presentLayout } from '../src/tree/presentLayout.js'
+import { growthBand, passParcels } from '../src/parade/giftLane.js'
 import { playSky, sky } from '../src/parade/sky.js'
 import { playCat } from '../src/parade/cat.js'
 import { playForest } from '../src/parade/forest.js'
@@ -179,10 +178,7 @@ function* panoramas() {
       yield {
         ...field,
         ...clearing(field),
-        boxes:
-          growth === 880
-            ? parcelBand(presentLayout(1, 5), { treeWidth }, view, area, controls)
-            : undefined,
+        boxes: growthBand(view, area, controls),
         mapHeight: height,
         sideControls: Boolean(rail),
         gramophone,

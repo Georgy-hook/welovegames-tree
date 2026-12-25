@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projection, reframe } from '../src/tree/cameraMath.js'
+import { projection, reframe, viewingFrame } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 
 const layouts = [
@@ -51,6 +51,31 @@ test('camera covers the whole panorama through pan, pinch and reset at all growt
             assert.deepEqual(project(reframe(angled, 0, { x: 0.43, y: 0.67 })), initial)
           }
         }
+      }
+    }
+  }
+})
+
+test('growth keeps the lens, snow and gramophone still until the player returns to overview', () => {
+  for (const dims of layouts) {
+    const { ratio, project } = layout(dims)
+    const start = project(projection(ratio, 110))
+    for (const size of [0.48, 1.15, 1.68]) {
+      const pose = projection(ratio, 110, { size, side: 0.14, page: 0.42 })
+      const before = project(pose)
+      for (const height of [150, 220, 350, 540, 880, 1760, 9000]) {
+        const closeUp = viewingFrame(ratio, height, pose, false)
+        assert.deepEqual(project(closeUp), before)
+        const pan = { x: 0.39, y: 0.77 }
+        assert.deepEqual(
+          project(reframe(closeUp, size * 1.12, pan)),
+          project(reframe(pose, size * 1.12, pan)),
+        )
+        const reset = project(viewingFrame(ratio, height, null, false))
+        assert.deepEqual(reset.horn, start.horn)
+        assert.ok(reset.treeWidth > start.treeWidth)
+        assert.equal(reset.scale, 1)
+        assert.deepEqual(viewingFrame(ratio, height, pose, true), projection(ratio, height, pose, true))
       }
     }
   }

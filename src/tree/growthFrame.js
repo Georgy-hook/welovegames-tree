@@ -20,8 +20,9 @@ export function useGrowthFrame(ref, key, height, size, detail) {
       key === 'world' &&
       key === old.key &&
       !detail &&
-      !old.detail &&
-      old.height < height &&
+      // A room can outgrow a close-up. Unfold the larger overview from
+      // the last visible size when the player releases that zoom.
+      (old.detail || old.height < height) &&
       old.size < size &&
       motionAllowed() &&
       node.animate

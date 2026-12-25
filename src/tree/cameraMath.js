@@ -12,13 +12,23 @@ export function visibleBand(size, page, detail) {
   return [clipped * (1 - page) + 0.06, 1 - clipped * page - 0.06]
 }
 
+export function fullFit(ratio) {
+  return Math.min(fitHeight, (ratio * 0.99) / 0.8)
+}
+
 // The camera frame uses view heights, the orthographic tree is 80 by 100.
 // page=0 shows the base and page=1 the tip. Intermediate values pan freely.
 export function projection(ratio, height, position, editing = position?.editing ?? false) {
-  const fit = editing
-    ? Math.min(fitHeight, ratio * 1.23)
-    : Math.min(fitHeight, (ratio * 0.99) / 0.8) * growthScale(height)
+  const fit = editing ? Math.min(fitHeight, ratio * 1.23) : fullFit(ratio) * growthScale(height)
   return { ratio, height, editing, ...frameAtFit(ratio, fit, position, editing) }
+}
+
+// In a close-up the player controls the lens. A feed may change which
+// branches and gifts are visible, but must not zoom or drag the village.
+// Resetting the view discards the old pose and fits the live tree again.
+export function viewingFrame(ratio, height, active, editing) {
+  const reference = !editing && active?.detail ? (active.height ?? height) : height
+  return projection(ratio, reference, active, editing)
 }
 
 // Reuse the measured fit when planning a route in the village.

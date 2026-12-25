@@ -17,6 +17,9 @@ export const fallbackYaw = { Cube: 0.3, Round: 0.29, Wide: 0.09 }
 // A bare sapling has no parcel meshes, shadows or controls. The first
 // three retain their original patterns and seats as the crown opens.
 const milestones = [150, 220, 350, 540, 880]
+export const minSpread = 0.76
+export const maxPresents = milestones.length
+
 export function presentCount(height) {
   return milestones.findLastIndex((cm) => height >= cm) + 1
 }
@@ -35,7 +38,7 @@ export function presentSpread(model) {
   }
   // Subpixel changes on a crowded shared tree shouldn't rebuild every
   // snow patch and its observer. One step moves an edge by <0.1 units.
-  return Math.min(1, Math.max(0.76, Math.floor((Math.min(left, right) / 28) * 100) / 100))
+  return Math.min(1, Math.max(minSpread, Math.floor((Math.min(left, right) / 28) * 100) / 100))
 }
 
 function seat(shape, width, x, z, yaw, pattern, palette) {

@@ -1,4 +1,5 @@
 const duration = 0.96
+export const maxRoll = 0.2
 // Fit the GLB's 0.029 bevel on a 0.95-wide body, allowing for its faceted arc.
 const bevel = 0.032
 
@@ -31,7 +32,7 @@ function spring(frequency, drag, kick, limit) {
 }
 
 export function createRock() {
-  const box = spring(17, 4.5, 0.19, 0.2)
+  const box = spring(17, 4.5, 0.19, maxRoll)
   const ribbon = spring(27, 5.3, 0.09, 0.13)
   let start = -Infinity
   const elapsed = (nowMs) => Math.max(0, (nowMs - start) / 1000)

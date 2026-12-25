@@ -1,13 +1,20 @@
 // Run against dist with node scripts/winter-company.mjs. Use an isolated
 // tree and real controls. --fallback denies WebGL only on the visitor
 // canvas. --both-sides repeats each cast from the opposite entrance.
+// --growth follows a shared tree fed by another socket during each act.
+// --rush goes from zero to five gifts while a gentle zoom is held.
+// --mutation follows a second session of the same player on their own tree.
 import { once } from 'node:events'
 import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { scenes } from '../src/parade/catalog.js'
 import { launchGraphics } from './graphics-browser.mjs'
+import { growWorld } from './winter-growth.mjs'
 import { pinchTree } from './camera-gestures.mjs'
 
+const mutation = process.argv.includes('--mutation')
+const rush = !mutation && process.argv.includes('--rush')
+const growth = mutation || rush || process.argv.includes('--growth')
 const fallback = process.argv.includes('--fallback')
 const bothSides = process.argv.includes('--both-sides')
 const shows = [
@@ -16,15 +23,19 @@ const shows = [
   { mobile: true, filter: 'cat', cast: ['cat-chase', 'airmail-loop'] },
   { mobile: true, filter: 'elf', cast: ['elf-juggle', 'flamingo-glide', 'wind-gust'] },
 ]
+const rushShow = { mobile: false, filter: 'fox', cast: ['fox-hide', 'santa-star', 'wind-gust'] }
+if (growth && !mutation && !rush)
+  shows.push({ mobile: true, filter: 'penguin', cast: ['penguin-bells', 'airmail-loop', 'wind-gust'] })
 
 // Measure the two independent acts, not overlaps between props from the
 // same act (a juggler's hands and his baubles are supposed to meet).
-function observe({ cast, sky, ground }) {
+function observe({ cast, sky, ground, growth, mutation }) {
   const stage = document.querySelector('.parade')
   const view = document.querySelector('.view')
   const village = document.querySelector('.game > .village')
   const horn = document.querySelector('.gramophone-body')
-  const gifts = [...view.querySelectorAll('button[data-present]')]
+  const plant = view.querySelector('.plant')
+  const history = new Map()
   const actors = new Map([...stage.querySelectorAll('[data-act]')].map((el) => [el.dataset.act, el]))
   const model = stage.querySelector('canvas[data-model]')
   const guest = cast.find((s) => s.kind === '3d')
@@ -43,6 +54,9 @@ function observe({ cast, sky, ground }) {
     hornMs: 0,
     giftsMs: 0,
     peak: {},
+    sizes: {},
+    counts: [],
+    growing: 0,
     finished: false,
   }
   // Sample only the source alpha, at a small fixed resolution. Keep the two
@@ -102,6 +116,29 @@ function observe({ cast, sky, ground }) {
     // A 30 Hz GL canvas may have been cleared between two 60 Hz samples.
     return live ? lastModel : edges
   }
+  // The carrier is in unzoomed panorama pixels. A spinning sprite's
+  // bounding box changes with every pose, but its local scale must not.
+  function sampleMotion(actor, matrix, time) {
+    const size = 210 * Math.hypot(matrix.a, matrix.b)
+    const previous = history.get(actor)
+    if (previous) {
+      const dt = Math.max(0, time - previous.time)
+      const delta = Math.abs(size - previous.size)
+      // The two flyers change depth at 30 Hz. In the 60 Hz slalom the
+      // skater also weaves between the front and back rows of bells.
+      // Bound the change per step as well as total drift from entry.
+      let excess = Math.abs(size - previous.initial)
+      if (actor === 'airmail' || actor === 'flamingo') excess = delta - size * (dt + 34) * 0.00017
+      if (actor === 'penguin') {
+        excess = Math.max(excess - previous.initial * 0.085, delta - size * (dt + 17) * 0.00037)
+      }
+      stats.sizes[actor] = Math.max(stats.sizes[actor] ?? 0, excess)
+      if (excess > 0.5) errors.add('scale jump ' + actor)
+      const step = Math.hypot(matrix.e - previous.x, matrix.f - previous.y)
+      if (step > size * 0.38 + innerWidth * (dt + 34) * 0.0015) errors.add('route jump ' + actor)
+    }
+    history.set(actor, { time, size, initial: previous?.initial ?? size, x: matrix.e, y: matrix.f })
+  }
   function bounds(el, field, time) {
     const track = el === model ? el : el.parentElement
     if (el.hidden || Number(track.style.opacity) < 0.05) return
@@ -111,6 +148,8 @@ function observe({ cast, sky, ground }) {
     const cx = rect.x + rect.width / 2,
       cy = rect.y + rect.height / 2
     const matrix = new DOMMatrixReadOnly(getComputedStyle(track).transform)
+    const actor = el.dataset.actor || el.dataset.model
+    if (growth && (actor === ground.actor || actor === sky.actor)) sampleMotion(actor, matrix, time)
     const k = field.width / innerWidth
     const ratio =
       el === model
@@ -135,7 +174,7 @@ function observe({ cast, sky, ground }) {
       }
     }
     if (right > 0 && left < innerWidth && bottom > 0 && top < innerHeight)
-      return { left, top, right, bottom, actor: el.dataset.actor || el.dataset.model }
+      return { left, top, right, bottom, actor }
   }
   function boxes(scene, field, time) {
     const sources = [
@@ -195,7 +234,21 @@ function observe({ cast, sky, ground }) {
     const cabinet = horn.getBoundingClientRect()
     const frameBox = view.getBoundingClientRect()
     // Report the worst obstruction, its timing and the object responsible.
-    const parcels = gifts.map((el) => el.getBoundingClientRect())
+    // Growth replaces the meshes and inserts new gift controls mid-act.
+    const parcels = Array.from(view.querySelectorAll('button[data-present]'), (el) =>
+      el.getBoundingClientRect(),
+    )
+    if (growth) {
+      if (view.dataset.view !== (mutation ? 'my' : 'world')) errors.add('switched tree')
+      if (
+        plant.hasAttribute('data-growing') ||
+        (mutation &&
+          !view.hasAttribute('data-detail') &&
+          plant.getAnimations().some((a) => a instanceof CSSTransition))
+      )
+        stats.growing++
+      if (parcels.length !== stats.counts.at(-1)) stats.counts.push(parcels.length)
+    }
     function record(key, amount, b, parcel) {
       if (amount <= stats[key]) return
       stats[key] = amount
@@ -259,9 +312,16 @@ async function camera(page, mobile) {
   if (mobile) await pinchTree(page)
   else {
     await page.mouse.move(x, y)
-    for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -240)
+    if (growth) {
+      // Observe a gentle zoom first. At full magnification the walker
+      // on the right can already be outside the frame.
+      await page.mouse.wheel(0, -45)
+      await page.waitForFunction(() => window.company.stats.zoom >= 5, null, { timeout: 3500 })
+    }
+    if (!rush) for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -240)
     await expect(view).toHaveAttribute('data-detail')
     await expect(view).not.toHaveAttribute('data-camera')
+    if (rush) return
   }
   await view.press('PageDown')
   await expect(view).toHaveAttribute('data-page', '0')
@@ -282,18 +342,35 @@ async function camera(page, mobile) {
 }
 
 const browser = await launchGraphics({ args: ['--mute-audio'] })
-const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const problems = []
-try {
-  app.server.listen(0, '127.0.0.1')
-  await once(app.server, 'listening')
-  const url = 'http://127.0.0.1:' + app.server.address().port
-  for (const mobile of [false, true]) {
+const runs = rush
+  ? [[rushShow]]
+  : growth
+    ? shows.filter(({ filter }) => !mutation || filter === 'cat' || filter === '').map((show) => [show])
+    : [false, true].map((mobile) => shows.filter((s) => s.mobile === mobile))
+async function run(queue) {
+  const { mobile } = queue[0]
+  const clients = []
+  const app = createGameServer({
+    dbPath: ':memory:',
+    extras: [],
+    twitch: () => false,
+    percent: growth ? () => 0 : undefined,
+  })
+  try {
+    app.server.listen(0, '127.0.0.1')
+    await once(app.server, 'listening')
+    const url = 'http://127.0.0.1:' + app.server.address().port
     const { id, token } = app.store.login().result
-    app.store.reward(id, 10000)
-    for (let height = 110; height < 880; height += 10) {
-      app.store.act(id, { type: 'buy', key: 'food' })
-      app.store.act(id, { type: 'feed' })
+    const world = growth
+      ? await growWorld(app.store, url, clients, queue[0].filter, mutation ? { id, token } : undefined)
+      : null
+    if (!world) {
+      app.store.reward(id, 10000)
+      for (let height = 110; height < 880; height += 10) {
+        app.store.act(id, { type: 'buy', key: 'food' })
+        app.store.act(id, { type: 'feed' })
+      }
     }
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1366, height: 768 }
     const page = await browser.newPage({
@@ -317,13 +394,15 @@ try {
     const q = (s) => page.locator(s)
     const stage = q('.parade')
     await q('.view .winter-fir[data-presents=solid]').waitFor()
-    await expect(q('.view button[data-present]')).toHaveCount(5)
+    if (world) {
+      if (!mutation) await q('.tree-tabs button').last().click()
+      await world.check(page, world.start)
+    } else await expect(q('.view button[data-present]')).toHaveCount(5)
     await expect(q('.gramophone-body')).toBeVisible()
     if (fallback)
       await stage.locator('canvas').evaluate((el) => {
         el.getContext = () => null
       })
-    const queue = shows.filter((s) => s.mobile === mobile)
     for (const show of queue) {
       const cast = show.cast.map((key) => scenes.find((s) => s.id === key))
       const [lead, guest, wind] = cast
@@ -340,7 +419,11 @@ try {
         const side = await stage.getAttribute('data-side')
         expect(['left', 'right']).toContain(side)
         if (side !== show.skipSide) {
-          if (bothSides && !show.skipSide) queue.push({ ...show, skipSide: side })
+          if (bothSides && !show.skipSide) {
+            const repeat = { ...show, skipSide: side }
+            if (world) runs.push([repeat])
+            else queue.push(repeat)
+          }
           break
         }
         expect(attempt, 'director did not switch entrances').toBeLessThan(3)
@@ -360,9 +443,45 @@ try {
           await expect.poll(() => sprite.evaluate((el) => el.style.objectPosition)).not.toBe('')
         }
       } else if (model) await expect(stage.locator('canvas')).toHaveAttribute('data-model', model.actor)
-      await page.evaluate(observe, { cast, sky, ground })
+      await page.evaluate(observe, { cast, sky, ground, growth, mutation })
       await page.waitForFunction(() => window.company.stats.together >= 5, null, { timeout: 5500 })
+      if (world) {
+        await world.feed(world.overview)
+        await world.check(page, world.overview)
+        if (mutation) {
+          await q('.view .plant').evaluate(async (el) => {
+            await Promise.all(
+              el
+                .getAnimations()
+                .filter((a) => a instanceof CSSTransition)
+                .map((a) => a.finished.catch(() => {})),
+            )
+          })
+        } else {
+          await page.waitForFunction(() => window.company.stats.growing >= 2, null, { timeout: 2500 })
+          await page.waitForFunction(
+            () => !document.querySelector('.view .plant').hasAttribute('data-growing'),
+          )
+        }
+      }
       await camera(page, mobile)
+      if (world) {
+        // A feed used to move the panorama even with the lens held
+        // still. Test the screen position as well as actor-local motion.
+        const village = q('.game > .village')
+        const beforeFeed = await village.boundingBox()
+        const beforeHorn = await q('.gramophone-body').boundingBox()
+        await world.feed(world.detail)
+        await world.check(page, world.detail)
+        if (!mutation) {
+          await world.share()
+          await expect(q('.view .hanging')).toHaveCount(1)
+        }
+        await expect(q('.view')).toHaveAttribute('data-detail')
+        expect(await village.boundingBox()).toEqual(beforeFeed)
+        expect(await q('.gramophone-body').boundingBox()).toEqual(beforeHorn)
+        await expect(stage).toHaveAttribute('data-scene', lead.id)
+      }
       // Keep the zoom through the crossing under the crown, then follow
       // both departures in overview. Only the wind may end sooner.
       await page.waitForFunction(
@@ -370,12 +489,42 @@ try {
         Math.min(sky.duration, ground.duration) * 0.58,
         { timeout: 8500 },
       )
+      const plant = q('.view .plant')
+      const previous = rush && (await plant.boundingBox()).height
       await q('.view').press('0')
       await expect(q('.view')).not.toHaveAttribute('data-detail')
+      if (rush) {
+        // The fit has grown past the close-up. Reset must reveal the new
+        // height progressively, while both actors keep moving.
+        const intermediate = await plant.evaluate(
+          (el) => el.hasAttribute('data-growing') && el.getBoundingClientRect().height,
+        )
+        expect(intermediate).toBeGreaterThanOrEqual(previous - 1)
+        await expect(plant).not.toHaveAttribute('data-growing')
+        expect((await plant.boundingBox()).height).toBeGreaterThan(intermediate + 10)
+      }
       await page.waitForFunction(() => window.company.stats.finished, null, {
         timeout: ground.actor === 'keeper' ? 35000 : 16000,
       })
       const r = await page.evaluate(() => window.company.summary())
+      if (world) {
+        const gained = r.counts.at(-1) - r.counts[0]
+        if (gained !== (world.rush ? 5 : 1) || r.counts.some((n, i) => i > 0 && n <= r.counts[i - 1]))
+          r.errors.push('gift transition')
+        if (Object.keys(r.sizes).length !== 2) r.errors.push('missing actor size')
+        console.log(
+          mutation ? 'Personal' : rush ? 'World rush' : 'World',
+          world.start,
+          world.overview,
+          world.detail,
+          'cm, gifts',
+          r.counts,
+          'growth frames',
+          r.growing,
+          'max scale excess px',
+          Math.max(...Object.values(r.sizes)).toFixed(3),
+        )
+      }
       console.log(
         viewport.width,
         show.cast.join('+'),
@@ -418,9 +567,14 @@ try {
       await expect(stage.locator('[data-act]')).toHaveCount(0)
     }
     await page.close()
+  } finally {
+    for (const client of clients) client.disconnect()
+    await app.close()
   }
+}
+try {
+  for (const queue of runs) await run(queue)
   expect(problems).toEqual([])
 } finally {
   await browser.close()
-  await app.close()
 }

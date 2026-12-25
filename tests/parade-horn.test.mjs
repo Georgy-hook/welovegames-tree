@@ -12,8 +12,8 @@ import { clearing } from '../src/parade/clearing.js'
 import { visitorStop, standingSpace } from '../src/parade/visitorStop.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
-import { packages, presentCount, presentLayout } from '../src/tree/presentLayout.js'
-import { parcelBand, passParcels } from '../src/parade/giftLane.js'
+import { packages, maxPresents, presentLayout } from '../src/tree/presentLayout.js'
+import { growthBand, passParcels } from '../src/parade/giftLane.js'
 
 // Width, height, view top and height, rail, left and top of the HUD.
 const screens = [
@@ -46,13 +46,15 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
   const controls = { width: rail || width * 0.73, right: rail || width * 0.76 }
   const camera = projection(view.width / h, cm, pan ? { size: 1.68, page: 0.5, side: pan } : {})
   const field = fieldProjection(camera, view, area, controls)
-  const gifts = air ? presentLayout(cm + 1, presentCount(cm), cm > 880 ? 0.76 : 1) : []
-  const band = parcelBand(gifts, field, view, area, controls)
-  // Reproject actual boxes independently of the route, including the first
-  // parcel moving towards the trunk as the camera zooms back out.
+  const gifts = air ? presentLayout(cm + 1, maxPresents, cm > 880 ? 0.76 : 1) : []
+  const band = air && growthBand(view, area, controls, cm + 1)
+  // All five boxes can appear on a route chosen at sapling height.
+  // Zoom can still be pinned to the original fit, or reset to the new tree.
   const projected = []
   if (air)
-    for (const [size, side] of [
+    for (const [size, side, liveHeight = cm] of [
+      [0, 0, Math.max(cm, 880)],
+      [1.68, pan, 1760],
       [0, 0],
       [1.064, pan],
       [1.3, pan],
@@ -60,7 +62,7 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
       [1.68, 1],
     ]) {
       const cam = fieldProjection(
-        projection(view.width / h, cm, { size, side, page: 0 }),
+        projection(view.width / h, liveHeight, { size, side, page: 0 }),
         view,
         area,
         controls,
@@ -188,7 +190,8 @@ test('Ground acts clear the cabinet, bushes and moving gifts throughout a group 
       for (const side of ['left', 'right']) {
         sample(screen, scene, side, null, 0)
         sample(screen, scene, side, flight, -0.24)
-        for (const cm of [150, 220, 350, 540, 880, 1200]) sample(screen, scene, side, flight, 0.24, cm)
+        for (const cm of [110, 150, 220, 350, 540, 880, 1200, 1760])
+          sample(screen, scene, side, flight, 0.24, cm)
       }
   }
 })

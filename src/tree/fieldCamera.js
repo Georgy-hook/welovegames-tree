@@ -1,4 +1,4 @@
-import { limit } from './cameraMath.js'
+import { fullFit, limit } from './cameraMath.js'
 
 // The panorama scales with background-size: cover. Use the same lamppost
 // and snowline as the visiting actors, independently of the chat width.
@@ -51,7 +51,10 @@ export function fieldProjection(camera, viewport, area, rail) {
   const width = height * 0.8
   const zoom = Math.max(0, size - fit)
   const treeWidth = fit * viewport.height * 0.8
-  const horn = onSnow(area, rail, treeWidth)
+  // The gramophone is planted in the village. Reserve the full-grown
+  // canopy so the cabinet and the camera pivot never move on a feed.
+  const roomWidth = fullFit(viewport.width / viewport.height) * viewport.height * 0.8
+  const horn = onSnow(area, rail, roomWidth)
   // Ease the zoom pivot towards the gramophone when a centred zoom
   // would push it under the toolbar. Explicit sideways panning stays free.
   const clearance = Math.max(0, horn.x - horn.size * 0.5 - horn.bank - 3)

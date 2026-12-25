@@ -753,6 +753,7 @@ function Scene({ ctx }) {
         aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown"
         onKeyDown={zoomKeys}
         data-view={key}
+        data-tree-seed={seed}
         data-detail={detail || undefined}
         data-page={detail ? page : undefined}
         data-clip-top={clipTop || undefined}

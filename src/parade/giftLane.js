@@ -1,29 +1,29 @@
-import { packages } from '../tree/presentLayout.js'
-import { frameAtFit, maxSize } from '../tree/cameraMath.js'
+import { WORLD_TREE } from '../../shared/ornaments.mjs'
+import { maxPresents, minSpread, packages, presentLayout } from '../tree/presentLayout.js'
+import { maxRoll } from '../tree/presentMotion.js'
+import { frameAtFit, maxSize, projection } from '../tree/cameraMath.js'
 import { fieldProjection } from '../tree/fieldCamera.js'
 import { hornClearance } from './visitorStop.js'
+
+function bounds({ shape, width, x, yaw, top }, rock, rise) {
+  const half =
+    shape === 'Round' ? 0.5 : 0.5 * (Math.cos(yaw) + packages[shape].depth * Math.abs(Math.sin(yaw)))
+  const reach = width * (half + rock)
+  return {
+    start: x - reach,
+    end: x + reach,
+    height: top + rise * width,
+    left: Infinity,
+    right: -Infinity,
+    ceiling: Infinity,
+  }
+}
 
 // Objects on the fir move faster than the village. Reserve the sweep of each
 // bow in snow coordinates once, so panning never pulls a planted foot along.
 // Page zero brings the lids highest. Side travel at each zoom is monotone.
-export function parcelBand(row, field, view, map, rail) {
-  if (!row?.length || !field || !view.height || !rail) return
-  const fit = field.treeWidth / (view.height * 0.8)
+function sweep(projected, fit, view, map, rail) {
   const ratio = view.width / view.height
-  const projected = row.map(({ shape, width, x, yaw, top }) => {
-    // Include rotated corners and a little room for the rocking bow.
-    const half =
-      shape === 'Round' ? 0.5 : 0.5 * (Math.cos(yaw) + packages[shape].depth * Math.abs(Math.sin(yaw)))
-    const reach = width * (half + 0.07)
-    return {
-      start: x - reach,
-      end: x + reach,
-      height: top + 0.06 * width,
-      left: Infinity,
-      right: -Infinity,
-      ceiling: Infinity,
-    }
-  })
   // The pivot eases towards the gramophone. In a wide panorama an
   // outside corner can be furthest right halfway through a wheel zoom.
   // Include the changeover where horizontal panning first becomes possible.
@@ -47,7 +47,36 @@ export function parcelBand(row, field, view, map, rail) {
       box.ceiling = Math.min(box.ceiling, base - box.height * unit)
     }
   }
-  return projected
+}
+
+// A feed can unlock all five presents while the camera is still on the
+// sapling. The seed fixes their seats and wrapping. The outer two move
+// and scale linearly with spread, so only its endpoints are needed.
+export function growthBand(view, map, rail, seed = WORLD_TREE.seed) {
+  if (!view?.height || !view.width || !map || !rail) return
+  const narrow = presentLayout(seed, maxPresents, minSpread)
+  const boxes = presentLayout(seed, maxPresents).map((gift, i) => {
+    // At full roll the lid tips further than the bow's centre.
+    const rock = packages[gift.shape].lid * maxRoll
+    const box = bounds(gift, rock, 0.12)
+    if (i >= 3) {
+      const inner = bounds(narrow[i], rock, 0.12)
+      box.start = Math.min(box.start, inner.start)
+      box.end = Math.max(box.end, inner.end)
+    }
+    return box
+  })
+  const ratio = view.width / view.height
+  // The deepest parallax is possible at the first fit. The largest fit
+  // keeps a fully zoomed bow highest. Include intermediate wheel travel
+  // for both and allow a small horizontal margin between samples.
+  for (const height of [110, Infinity]) sweep(boxes, projection(ratio, height).fit, view, map, rail)
+  const margin = 0.0025 * view.height
+  for (const box of boxes) {
+    box.left -= margin
+    box.right += margin
+  }
+  return boxes
 }
 
 // In a narrow pass scale the guest for the entire act, including props.
@@ -71,7 +100,11 @@ export function passParcels(layout, id, side, band) {
     // when the performer is already climbing the arc past the bows.
     const brim = horn.right - (horn.right - horn.left) * 0.08
     const base = horn.bottom - top - (horn.bottom - horn.top) * 0.04
-    const shoulder = id === 'elf-juggle' && side === 'right' ? 0.51 : 0.39
+    const shoulder = id.startsWith('keeper-')
+      ? 0.49
+      : id === 'elf-juggle' && side === 'right'
+        ? 0.51
+        : 0.39
     const room = (size) => {
       const walking = trail(brim + size * shoulder, size) - base - size * height - gap
       // Behind the fox, the tilted snowman stays at the mark and wears

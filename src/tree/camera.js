@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { limit, projection, visibleBand } from './cameraMath.js'
+import { limit, viewingFrame, visibleBand } from './cameraMath.js'
 import { projectField } from './fieldCamera.js'
 import { cameraInput } from './cameraInput.js'
 
@@ -16,7 +16,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   // The editor can start on the branch already in view. Resetting it to
   // overview must not resurrect the user's previous field zoom.
   const active = editing && editor?.key === key ? editor : current
-  const camera = projection(ratio, height, active, editing)
+  const camera = viewingFrame(ratio, height, active, editing)
   const { size, detail, page, side, travel, raised } = camera
   const [top, bottom] = visibleBand(size, page, detail)
   const input = useRef(null)
