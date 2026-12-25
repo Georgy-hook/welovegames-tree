@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { limit, projection, visibleBand } from './cameraMath.js'
+import { projectField } from './fieldCamera.js'
 import { cameraInput } from './cameraInput.js'
 
 export { limit }
@@ -9,8 +10,13 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   const [ratio, update] = useState(1)
   const [position, set] = useState(null)
   const editing = screening === 'tinsel'
-  const current = position && position.key === key && position.screening === screening ? position : null
-  const camera = projection(ratio, height, current)
+  const [editor, setEditor] = useState(null)
+  const current =
+    position?.key === key && (editing || position.screening === screening) ? position : null
+  // The editor can start on the branch already in view. Resetting it to
+  // overview must not resurrect the user's previous field zoom.
+  const active = editing && editor?.key === key ? editor : current
+  const camera = projection(ratio, height, active, editing)
   const { size, detail, page, side, travel, raised } = camera
   const [top, bottom] = visibleBand(size, page, detail)
   const input = useRef(null)
@@ -19,29 +25,44 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     latest.current = camera
   })
   useLayoutEffect(() => {
+    projectField(view.current, latest.current)
+  }, [view, key, size, side, page, raised, editing, camera.fit, selected])
+  useLayoutEffect(() => {
     const el = view.current
     const sync = () => {
-      if (el.clientHeight && el.clientWidth) update(el.clientWidth / el.clientHeight)
+      const box = el.getBoundingClientRect()
+      if (box.height && box.width) {
+        update(box.width / box.height)
+        projectField(el, latest.current)
+      }
     }
     sync()
     const observer = new ResizeObserver(sync)
     observer.observe(el)
-    return () => observer.disconnect()
+    observer.observe(el.parentElement)
+    const rail = el.parentElement.querySelector(':scope > .rail')
+    if (rail) observer.observe(rail)
+    return () => {
+      observer.disconnect()
+      if (el.parentElement) delete el.parentElement.fieldCamera
+    }
   }, [view])
-  // The editor temporarily frames the entire tree. A new tree or requested
-  // winter scene, on the other hand, starts with its own clean projection.
   useLayoutEffect(() => {
-    if (!editing) set((old) => (old && old.key === key && old.screening === screening ? old : null))
+    if (!editing) {
+      setEditor(null)
+      set((old) => (old && old.key === key && old.screening === screening ? old : null))
+    }
   }, [key, screening])
   useLayoutEffect(() => {
-    if (editing || disabled) return
+    if (disabled) return
     const controls = cameraInput(
       view.current,
       selected,
       () => latest.current,
       (next) => {
         latest.current = next
-        set(next.detail ? { ...next, key, screening } : null)
+        if (editing) setEditor({ ...next, size: next.detail ? next.size : undefined, key })
+        else set(next.detail ? { ...next, key, screening } : null)
       },
     )
     input.current = controls
@@ -52,7 +73,8 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   }, [view, key, screening, selected, disabled])
   function adjust(changes) {
     if (!detail) return
-    set((old) => old && { ...old, ...changes })
+    const write = editing ? setEditor : set
+    write((old) => ({ ...(old ?? latest.current), key, screening, ...changes }))
   }
   const move = (page) => adjust({ page })
   const panTo = (x) => adjust({ side: limit(x - 0.5, -travel, travel) })
@@ -81,6 +103,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     clipTop: detail && camera.top < 0,
     edge: 0.965 / size - 0.06,
     onPage: (p) => p.y >= top && p.y <= bottom,
+    autoPan: (event, dt, elapsed) => input.current?.autoPan(event, dt, elapsed),
     claim: (e) => input.current?.claim(e),
     zoomKeys: (e) => input.current?.keys(e),
   }

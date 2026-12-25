@@ -49,12 +49,21 @@ export function Scenery({ day }) {
     )
     return clear
   }, [day])
-  return <div ref={sky} aria-hidden="true" className="old-sky" />
+  return (
+    <div className="village" aria-hidden="true">
+      <div ref={sky} className="old-sky" />
+    </div>
+  )
 }
 
 export const Snowfall = React.memo(function Snowfall({ intensity, paused }) {
   const layer = useRef(null)
   const weather = useRef(null)
+  useLayoutEffect(() => {
+    // Snow can be enabled in settings while already zoomed in.
+    const host = layer.current
+    host.style.transform = host.parentElement.querySelector(':scope > .village').style.transform
+  }, [])
   useEffect(() => {
     weather.current = fallingSnow(layer.current)
     return () => weather.current?.stop()

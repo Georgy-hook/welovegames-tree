@@ -64,6 +64,19 @@
   outline-offset: 3px;
   box-shadow: 0 0 10px 6px #a3263dbd;
 }
+/* The frame is travelling towards the next branches. Keep the glass
+   visible without flashing the out-of-bounds warning on every edge. */
+.game .view[data-dragging] .plant[data-steering] .hanging.preview:not([data-snap]),
+.game > .view:has(.plant[data-steering]) ~ .drag-float[data-cancel] {
+  outline: none;
+  box-shadow: 0 0 10px 4px #d5faff9c;
+}
+.game .view[data-dragging] .plant[data-steering] {
+  cursor: grabbing;
+}
+.game > .view:has(.plant[data-holding]) ~ .gramophone-place .gramophone {
+  pointer-events: none;
+}
 .game > .drag-float[data-visible] {
   opacity: 1;
 }

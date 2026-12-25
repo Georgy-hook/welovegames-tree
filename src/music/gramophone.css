@@ -18,6 +18,12 @@
 .gramophone-body {
   z-index: -1;
 }
+/* Transforming .gramophone-place would lift the cabinet above the tree.
+   The visual and interactive layers instead share a camera and pivot. */
+.gramophone-body,
+.game .gramophone-place .gramophone {
+  transform: var(--horn-view, none);
+}
 .gramophone-body canvas,
 .gramophone-art,
 .gramophone-sounds {
@@ -51,9 +57,14 @@
   height: 94%;
   border-radius: 34%;
   pointer-events: auto;
+  touch-action: none;
+  transition: none;
 }
-.game > .view:is([data-detail], [data-placing]) ~ .gramophone-place {
-  display: none;
+.gramophone-place .gramophone:disabled,
+.game[data-threading] .gramophone-place .gramophone,
+.game > .view[data-placing] ~ .gramophone-place .gramophone {
+  visibility: hidden;
+  pointer-events: none;
 }
 .gramophone-place:has(:focus-visible) :is(.gramophone-art, canvas) {
   filter: brightness(1.13);

@@ -8,6 +8,7 @@ import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 import { growthScale } from '../src/tree/stages.js'
 import { launchGraphics } from './graphics-browser.mjs'
+import { pinchTree } from './camera-gestures.mjs'
 
 const browser = await launchGraphics({ args: ['--mute-audio'] })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
@@ -321,6 +322,51 @@ async function hideAndRestore(page, key, pattern) {
   await styleOnTree(page, key)
 }
 
+// Check every frame, since a delayed light catches up once the camera settles.
+async function lightZoom(page) {
+  const view = page.locator('.view')
+  const canvas = view.locator('.winter-fir canvas')
+  await expect(view.locator('.winter-bulb:not([data-covered])').first()).toBeVisible()
+  const monitor = await canvas.evaluateHandle((tree) => {
+    const bulbs = tree.parentElement.querySelectorAll('.winter-bulb')
+    const widths = new Set()
+    let error = 0
+    let frame
+    function measure() {
+      const box = tree.getBoundingClientRect()
+      widths.add(Math.round(box.width))
+      for (const bulb of bulbs) {
+        if (bulb.hasAttribute('data-covered')) continue
+        const r = bulb.getBoundingClientRect()
+        const dx = r.left + r.width / 2 - box.left - (box.width * bulb.dataset.x) / 100
+        const dy = r.top + r.height / 2 - box.top - (box.height * bulb.dataset.y) / 100
+        error = Math.max(error, Math.hypot(dx, dy))
+      }
+      frame = requestAnimationFrame(measure)
+    }
+    measure()
+    return () => {
+      cancelAnimationFrame(frame)
+      return { error, sizes: widths.size }
+    }
+  })
+  await pinchTree(page)
+  await pinchTree(page, false)
+  await page.setViewportSize({ width: 1152, height: 720 })
+  await view.locator('.plant').hover()
+  for (const delta of [-240, -240, 120, -240]) await page.mouse.wheel(0, delta)
+  await expect(view).toHaveAttribute('data-detail')
+  await expect(view).not.toHaveAttribute('data-camera')
+  await view.press('0')
+  await expect(view).not.toHaveAttribute('data-detail')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { error, sizes } = await monitor.evaluate((stop) => stop())
+  await monitor.dispose()
+  expect(sizes).toBeGreaterThan(3)
+  expect(error, 'Maximum light displacement in CSS pixels').toBeLessThan(0.5)
+  console.log('Bulb alignment during zoom, distinct widths and maximum error in CSS px', sizes, error)
+}
+
 // Exercise the real GPU strand with motion enabled, separate from the reduced-motion flows.
 async function movingStrand(url) {
   const { id, token } = store.login().result
@@ -338,6 +384,7 @@ async function movingStrand(url) {
   await expect(q('.camera,.tree-pan,.tinsel-quick')).toHaveCount(0)
   const gl = one('.view canvas')
   await expect(gl).toHaveAttribute('data-tinsel-key', 'peppermint')
+  await lightZoom(page)
   const sizes = [
     [280, 550],
     [320, 568],

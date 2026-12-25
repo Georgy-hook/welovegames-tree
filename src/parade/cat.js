@@ -51,6 +51,7 @@ function outsideReach(view, root, side) {
 
 export function pawVariant(scene, view, side) {
   if (scene.id !== 'cat-paw') return scene
+  if (view?.hasAttribute?.('data-detail')) return { ...scene, target: null }
   const root = view?.querySelector(':scope > .plant')
   if (!root || root.querySelector('.winter-fir[data-waiting]')) return scene
   if (root.querySelector(hungToys)) {
@@ -259,6 +260,12 @@ function bauble(s, x, lift, travel, lane) {
 
 function aim(s) {
   if (s.target === null) return
+  // Once a jump has started, keep the same landing mark in the clearing.
+  // Never send the paws after a moving close-up or a glass in the hand.
+  if (s.game?.fieldCamera?.detail) {
+    if (!s.hit) s.target = null
+    return s.hit
+  }
   const root = s.game?.querySelector?.(':scope > .view > .plant')
   if (!root) return
   const box = root.getBoundingClientRect()

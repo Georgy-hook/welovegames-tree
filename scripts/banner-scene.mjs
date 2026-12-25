@@ -107,7 +107,7 @@ try {
   await expect(view).toBeVisible(wait)
   await page.addStyleTag({
     content: `
-    .game > :not(.view) { display:none !important }
+    .game > :not(.view,.village) { display:none !important }
     .game > .view[data-view="world"] { inset:2% 0 4% 36% !important; margin:0 !important; mask:none !important }
     .view .plant { transition:none !important }
   `,
@@ -129,11 +129,12 @@ try {
   // Let the landing and branch response finish before separating the planes.
   await page.waitForTimeout(2200)
   const hide = await page.addStyleTag({
-    content: 'html,body,#root,.game{background:transparent!important}',
+    content: 'html,body,#root,.game,.game>.village{background:transparent!important}',
   })
   const photo = () => page.screenshot({ scale: 'device', omitBackground: true })
   const fir = await photo()
   await hide.evaluate((style) => (style.textContent = '.view{visibility:hidden!important}'))
+  await expect(page.locator('.game > .village')).toHaveCSS('background-image', /night-wide\.webp/)
   const village = await photo()
   for (const layer of [fir, village]) {
     const info = await sharp(layer).metadata()

@@ -4,6 +4,14 @@
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const stride = 3
 
+// A short pull draws a soft bend. As the cord stretches up a whole tier,
+// straighten its sides progressively so it doesn't fold back at the hook.
+// The same profile is used for the free ends of a saved placement.
+export function pullWeight(t, distance) {
+  const bend = 0.5 + 0.5 * Math.cos(Math.PI * t)
+  return bend + (1 - Math.abs(t) - bend) * clamp((distance - 32) / 16, 0, 1)
+}
+
 export function createStrand() {
   let rest = [],
     points = [],
@@ -12,6 +20,7 @@ export function createStrand() {
     velocity,
     pinned,
     grip,
+    returning,
     previous
   let moving = false
 
@@ -23,6 +32,7 @@ export function createStrand() {
       goals = new Float32Array(offsets.length)
       velocity = new Float32Array(offsets.length)
       pinned = new Uint8Array(path.length)
+      returning = new Uint8Array(path.length)
       previous = undefined
       grip = undefined
     }
@@ -34,6 +44,7 @@ export function createStrand() {
       grip = undefined
       goals.fill(0)
     }
+    returning.fill(0)
     pinned.fill(0)
     pinned[0] = pinned[path.length - 1] = 1
     for (const { slot } of pins) pinned[slot] = 1
@@ -94,9 +105,17 @@ export function createStrand() {
     if (next == null && grip == null) return
     const old = grip
     if (pinned[old] && old !== next) {
-      offsets.fill(0, old * 3, old * 3 + 3)
-      velocity.fill(0, old * 3, old * 3 + 3)
+      // On a miss, returning just the grabbed pin instantly would leave
+      // two long spikes in the still moving span. Let it travel back with
+      // its neighbours. A successful placement seats it immediately in fit.
+      if (next == null && Math.hypot(offsets[old * 3], offsets[old * 3 + 1]) > 32.001) {
+        returning[old] = 1
+      } else {
+        offsets.fill(0, old * 3, old * 3 + 3)
+        velocity.fill(0, old * 3, old * 3 + 3)
+      }
     }
+    if (next != null) returning[next] = 0
     grip = next
     goals.fill(0)
     moving = true
@@ -116,7 +135,9 @@ export function createStrand() {
     const dx = (clamp(point.x, 3, 97) - 50) * 0.8 - p.x
     const dy = 100 - clamp(point.y, 15, 88) - p.y
     const length = Math.hypot(dx, dy)
-    const stretch = Math.min(1, 32 / Math.max(length, 0.001))
+    const stretch = point.distant ? 1 : Math.min(1, 32 / Math.max(length, 0.001))
+    const distance = length * stretch
+    const taut = clamp((distance - 32) / 16, 0, 1)
     const lift = Math.min(3.1, length * 0.21)
     let left = next - 1,
       right = next + 1
@@ -125,16 +146,17 @@ export function createStrand() {
     for (let i = left + 1; i < right; i++) {
       const j = stride * i
       const t = (i - next) / (i < next ? next - left : right - next)
-      const w = 0.5 + 0.5 * Math.cos(Math.PI * t)
+      const w = pullWeight(t, distance)
       goals[j] = dx * stretch * w
       goals[j + 1] = dy * stretch * w - Math.min(1.3, length * 0.06) * 4 * w * (1 - w)
       goals[j + 2] = lift * w
       // Keep the grab under the pointer even if a device coalesced a long
       // move into one event. Leave the far span free to trail behind it.
-      const follow = w * w
+      const follow = w * w + (1 - w * w) * taut
       for (let k = j; k < j + 3; k++) {
         offsets[k] += (goals[k] - offsets[k]) * follow
         if (i === next) velocity[k] = 0
+        else velocity[k] *= 1 - taut
       }
     }
   }
@@ -187,7 +209,7 @@ export function createStrand() {
       for (let n = 0; n < ticks; n++) {
         for (let i = 1; i < rest.length - 1; i++) {
           const j = stride * i
-          if (i === grip || pinned[i]) continue
+          if (i === grip || (pinned[i] && !returning[i])) continue
           for (let k = j; k < j + 3; k++) {
             const error = goals[k] - offsets[k]
             const tension = offsets[k - 3] - goals[k - 3] + offsets[k + 3] - goals[k + 3] + 2 * error
@@ -210,6 +232,7 @@ export function createStrand() {
     if (energy < 0.009) {
       offsets.set(goals)
       velocity.fill(0)
+      returning.fill(0)
       previous = undefined
       moving = false
     }
@@ -217,7 +240,7 @@ export function createStrand() {
       const j = stride * i,
         p = points[i],
         base = rest[i]
-      if (pinned[i] && grip !== i) {
+      if (pinned[i] && grip !== i && !returning[i]) {
         p.x = base.x
         p.y = base.y
         p.z = base.z

@@ -21,6 +21,7 @@ import {
   pullStyle,
   shuffleTinsel,
   branchHooks,
+  distantHook,
   strandAnchors,
   tinselPath,
   withPin,
@@ -44,6 +45,7 @@ export function useTinselDrag({
   selected,
   choosing,
   busy,
+  autoPan,
 }) {
   const grip = useRef()
   const revision = useRef(null)
@@ -84,7 +86,9 @@ export function useTinselDrag({
     // the next gesture at the visible resting pose, not the last round trip.
     const active = revision.current?.style ?? tree.tinsel
     if (!own || tree.tinselHidden || !active?.turns || !ref.current) return false
-    const box = ref.current.getBoundingClientRect()
+    const plant = ref.current
+    const box = plant.getBoundingClientRect()
+    const distant = !!plant.closest('.view[data-detail]')
     const canvas = ref.current.querySelector('.winter-fir canvas')
     const { clientX, clientY } = e
     if (glass) {
@@ -97,21 +101,20 @@ export function useTinselDrag({
         return false
     }
     if (!onStrand(canvas?.tinselPath, box, clientX, clientY)) return false
-    const pinned = !!active.pins?.length
-    const handles = pinned ? strandAnchors(canvas.tinselPath, active.pins, occupied) : []
+    const handles =
+      distant || active.pins?.length ? strandAnchors(canvas.tinselPath, active.pins, occupied) : []
     const handle = choiceAt(handles, box, e)
     const hooks = branchHooks(model, handle, handles, surface, occupied)
     let match, shown, lastPoint
-    const style = (p, show = false) => {
-      if (!pinned)
-        return pullStyle(active, (p.clientX - clientX) / box.width, (p.clientY - clientY) / box.height)
-      const next =
-        Math.hypot(p.clientX - clientX, p.clientY - clientY) >= 6
-          ? snapAt(hooks, occupied, box, p)
-          : null
-      if (show && match !== next) {
+    const far = distant && handle && { model, source: handle, handles, surface }
+    const style = (p, current, show = false) => {
+      const dx = p.clientX - clientX + box.left - current.left
+      const dy = p.clientY - clientY + box.top - current.top
+      if (!handle) return pullStyle(active, dx / current.width, dy / current.height)
+      const next = Math.hypot(dx, dy) >= 6 ? snapAt(hooks, occupied, current, p, far) : null
+      if (show && !sameHook(match, next)) {
         match = next
-        guide({ hooks, match })
+        guide({ hooks: withMatch(hooks, match), match })
       }
       return next ? withPin(active, handle.slot, next) : active
     }
@@ -119,18 +122,20 @@ export function useTinselDrag({
     const preview = (value) => thread(canvas, { ...value, key: tree.tinselKey })
     const plain = { ...active, key: tree.tinselKey }
     grip.current = holdDrag(e, {
+      autoPan,
       onPick() {
         pulling.current = true
         chime()
       },
       onMove(p) {
-        const next = style(p, true)
+        const current = plant.getBoundingClientRect()
+        const next = style(p, current, true)
         shown = next
         lastPoint = p
         // Preview the exact pinned drape as soon as the branch lights up.
         // Free pulls stretch the cord but have no saved pose yet.
-        if (!pinned || !handle || match) preview(next)
-        else thread(canvas, { ...plain, pull: pullTo(handle, box, p) })
+        if (!handle || match) preview(next)
+        else thread(canvas, { ...plain, pull: pullTo(handle, current, p, distant) })
       },
       onCancel() {
         pulling.current = false
@@ -141,9 +146,16 @@ export function useTinselDrag({
         pulling.current = false
         guide(null)
         const { clientX: x, clientY: y } = p
-        if (x < box.left - 16 || x > box.right + 16 || y < box.top - 16 || y > box.bottom + 16)
+        const current = plant.getBoundingClientRect()
+        if (
+          !overField(plant, p) ||
+          x < current.left - 16 ||
+          x > current.right + 16 ||
+          y < current.top - 16 ||
+          y > current.bottom + 16
+        )
           return reset()
-        if (Math.hypot(x - clientX, y - clientY) < 6) {
+        if (Math.hypot(x - clientX + box.left - current.left, y - clientY + box.top - current.top) < 6) {
           reset()
           // Let the browser finish the touch gesture before placing a range
           // input under the finger. A delayed synthetic click can move it.
@@ -159,7 +171,7 @@ export function useTinselDrag({
           else requestAnimationFrame(show)
           return
         }
-        const update = quietLift(lastPoint, p) ? shown : style(p)
+        const update = quietLift(lastPoint, p) ? shown : style(p, current)
         if (update === active) return reset()
         const commit = (revision.current = { style: update })
         preview(update)
@@ -200,9 +212,15 @@ export function TinselButton({ ctx }) {
 // Keep the actual boughs and camera on the field. Edits are local until Save,
 // so visitors never see the intermediate positions of a moving finger.
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
-function pullTo(handle, box, p) {
+function overField(plant, p) {
+  const node = document.elementFromPoint(p.clientX, p.clientY)
+  return !!node && plant.closest('.view')?.contains(node)
+}
+
+function pullTo(handle, box, p, distant) {
   const x = clamp(((p.clientX - box.left) * 100) / box.width, 3, 97) - handle.x
   const y = clamp(((p.clientY - box.top) * 100) / box.height, 15, 88) - handle.y
+  if (distant) return { slot: handle.slot, x: handle.x + x, y: handle.y + y, distant: true }
   const stretch = Math.min(1, 32 / Math.max(0.001, Math.hypot(x * 0.8, y)))
   return { slot: handle.slot, x: handle.x + x * stretch, y: handle.y + y * stretch }
 }
@@ -223,11 +241,21 @@ function choiceAt(list, box, p, radius = Infinity) {
 
 // Let the strand follow the pointer across glass. A nearby hook must
 // not steal the gesture from a ball the player is trying to brush.
-function snapAt(hooks, occupied, box, p) {
+function snapAt(hooks, occupied, box, p, far) {
   const x = ((p.clientX - box.left) / box.width) * 80
   const y = ((p.clientY - box.top) / box.height) * 100
   if (occupied?.some((q) => Math.hypot(x - q.x * 0.8, y - q.y) < q.radius)) return null
-  return choiceAt(hooks, box, p, clamp(box.height * 0.067, 22, 44))
+  const near = choiceAt(hooks, box, p, clamp(box.height * 0.067, 22, 44))
+  if (near || !far || Math.hypot(x - far.source.x * 0.8, y - far.source.y) < 20) return near
+  return distantHook(far.model, far.source, far.handles, far.surface, occupied, { x: x / 0.8, y })
+}
+
+function sameHook(a, b) {
+  return a === b || (!!a && !!b && a.x === b.x && a.y === b.y)
+}
+
+function withMatch(hooks, match) {
+  return match && !hooks.some((h) => sameHook(h, match)) ? [...hooks, match] : hooks
 }
 
 // A fractional difference on pointerup can round the angle to another
@@ -287,6 +315,10 @@ function Knots({
   busy,
   node,
   collapse,
+  autoPan,
+  claim,
+  reveal,
+  zoomKeys,
 }) {
   const { t } = ctx
   const stop = useRef()
@@ -322,16 +354,21 @@ function Knots({
       : onStrand(node.current?.tinselPath, box, e.clientX, e.clientY) && choiceAt(handles, box, e)
     if (!source) return
     const options = branchHooks(model, source, handles, surface, occupied)
+    const far = !!plant.current.closest('.view[data-detail]') && { model, source, handles, surface }
     let target, ghost, lastPoint
     function drag(p) {
       lastPoint = p
-      const distance = Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY)
-      const next = distance > 5 ? snapAt(options, occupied, box, p) : null
-      if (target !== next) {
+      const current = plant.current.getBoundingClientRect()
+      const distance = Math.hypot(
+        p.clientX - e.clientX + box.left - current.left,
+        p.clientY - e.clientY + box.top - current.top,
+      )
+      const next = distance > 5 ? snapAt(options, occupied, current, p, far) : null
+      if (!sameHook(target, next)) {
         target = next
         match(next)
       }
-      const pull = next || pullTo(source, box, p)
+      const pull = next || pullTo(source, current, p, !!far)
       thread(node.current, next ? withPin(value, source.slot, next) : { ...value, pull })
       if (ghost) {
         ghost.style.left = pull.x + '%'
@@ -348,6 +385,7 @@ function Knots({
       match(null)
     }
     stop.current = holdDrag(e, {
+      autoPan,
       onPick() {
         collapse()
         select(source.slot)
@@ -363,25 +401,23 @@ function Knots({
       onRelease(p) {
         if (!quietLift(lastPoint, p)) drag(p)
         finish()
-        if (target) attach(source.slot, target)
+        if (target && overField(plant.current, p)) attach(source.slot, target)
         else thread(node.current, value)
       },
     })
+    if (stop.current) claim(e)
   }
   useLayoutEffect(() => {
     const el = plant.current
     const down = (e) => callback.current(e)
     el.addEventListener('pointerdown', down)
-    const release = () => stop.current?.()
-    window.addEventListener('resize', release)
     return () => {
       el.removeEventListener('pointerdown', down)
-      window.removeEventListener('resize', release)
-      release()
+      stop.current?.()
     }
   }, [plant, model, value, busy])
   function moveFocus(e) {
-    if (!['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.key)) return
+    if (!['ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'].includes(e.key)) return zoomKeys(e)
     const list = Array.from(
       plant.current.querySelectorAll(
         e.target.closest('.tinsel-hook') ? '.tinsel-hook' : '.tinsel-anchor',
@@ -407,6 +443,9 @@ function Knots({
           }
           style={{ left: h.x + '%', top: h.y + '%' }}
           aria-pressed={h.slot === slot}
+          onFocus={(e) => {
+            if (!stop.current && e.currentTarget.matches(':focus-visible')) reveal(h.y / 100, h.x / 100)
+          }}
           onKeyDown={moveFocus}
           onClick={(e) => {
             collapse()
@@ -418,10 +457,13 @@ function Knots({
           }}
         />
       ))}
-      {hooks.map((p, i) => (
+      {withMatch(hooks, matched).map((p, i) => (
         <button
           type="button"
           key={p.x + '/' + p.y}
+          onFocus={(e) => {
+            if (!stop.current && e.currentTarget.matches(':focus-visible')) reveal(p.y / 100, p.x / 100)
+          }}
           data-x={p.x}
           data-y={p.y}
           disabled={busy}
@@ -438,7 +480,17 @@ function Knots({
     plant.current,
   )
 }
-export function TinselEditor({ ctx, model, surface, plant, occupied }) {
+export function TinselEditor({
+  ctx,
+  model,
+  surface,
+  plant,
+  occupied,
+  autoPan,
+  claim,
+  reveal,
+  zoomKeys,
+}) {
   const { me, t, lang, threadKey, act, open } = ctx
   const owned = useMemo(
     () => tinsels.filter((s) => s.key === DEFAULT_TINSEL || me.tinsels?.includes(s.key)),
@@ -579,7 +631,23 @@ export function TinselEditor({ ctx, model, surface, plant, occupied }) {
     <>
       {!pattern && !unavailable && plant.current && (
         <Knots
-          {...{ ctx, model, plant, value, surface, occupied, slot, select, update, busy, node }}
+          {...{
+            ctx,
+            model,
+            plant,
+            value,
+            surface,
+            occupied,
+            slot,
+            select,
+            update,
+            busy,
+            node,
+            autoPan,
+            claim,
+            reveal,
+            zoomKeys,
+          }}
           collapse={() => expand(false)}
         />
       )}

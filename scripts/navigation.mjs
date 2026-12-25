@@ -295,7 +295,8 @@ try {
   try {
     await ready(slowSky)
     const surface = slowSky.locator('main.game')
-    await expect(surface).toHaveCSS('background-image', 'none')
+    const panorama = surface.locator(':scope > .village')
+    await expect(panorama).toHaveCSS('background-image', 'none')
     await slowSky.locator('.square').tap()
     await slowSky.locator('.menu-preferences .switch:first-child button:last-child').tap()
     await expect(surface).toHaveClass(/day/)
@@ -303,17 +304,17 @@ try {
     await slowSky.waitForFunction(
       () => !!document.documentElement.style.getPropertyValue('--village-night'),
     )
-    await expect(surface).toHaveCSS('background-image', 'none')
+    await expect(panorama).toHaveCSS('background-image', 'none')
     await expect(surface).toHaveCSS('background-color', 'rgb(206, 240, 255)')
     await slowSky.setViewportSize({ width: 640, height: 360 })
-    await expect(surface).toHaveCSS('background-image', /day-wide\.webp/)
+    await expect(panorama).toHaveCSS('background-image', /day-wide\.webp/)
     day.resolve()
     await slowSky.waitForFunction(
       () => !!document.documentElement.style.getPropertyValue('--village-day'),
     )
-    await expect(surface).toHaveCSS('background-image', /day-wide\.webp/)
+    await expect(panorama).toHaveCSS('background-image', /day-wide\.webp/)
     await slowSky.setViewportSize({ width: 320, height: 480 })
-    await expect(surface).toHaveCSS('background-image', /day\.webp/)
+    await expect(panorama).toHaveCSS('background-image', /day\.webp/)
   } finally {
     night.resolve()
     day.resolve()
@@ -441,9 +442,16 @@ try {
   await ready(visitor)
   await expect(visitor.locator('.view')).toHaveAttribute('data-view', friend.id)
   const height = app.store.me(friend.id).height
+  // A generated nickname can itself contain "120". Only the height field
+  // with its unit proves the visitor actually received a new snapshot.
+  const heightLabel = visitor.locator('.growth')
+  await expect(heightLabel).toHaveAttribute('aria-label', new RegExp(' · ' + height + ' (см|cm) · '))
   const feed = await neighbor.timeout(3000).emitWithAck('act', { type: 'feed' })
   expect(feed.ok).toBe(true)
-  await expect(visitor.locator('.growth')).toContainText(String(height + 10))
+  await expect(heightLabel).toHaveAttribute(
+    'aria-label',
+    new RegExp(' · ' + (height + 10) + ' (см|cm) · '),
+  )
   expect(requests).toBeGreaterThanOrEqual(2)
   await visitor.locator('.actions .emerald').tap()
   await expect(visitor.locator('.view')).toHaveAttribute('data-view', 'my')

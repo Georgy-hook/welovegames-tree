@@ -14,24 +14,27 @@ export function visibleBand(size, page, detail) {
 
 // The camera frame uses view heights, the orthographic tree is 80 by 100.
 // page=0 shows the base and page=1 the tip. Intermediate values pan freely.
-export function projection(ratio, height, position) {
-  const fit = Math.min(fitHeight, (ratio * 0.99) / 0.8) * growthScale(height)
+export function projection(ratio, height, position, editing = position?.editing ?? false) {
+  const fit = editing
+    ? Math.min(fitHeight, ratio * 1.23)
+    : Math.min(fitHeight, (ratio * 0.99) / 0.8) * growthScale(height)
   const size = limit(position?.size ?? fit, fit, maxSize)
   const detail = size > fit
   const travel = Math.max(0, 0.5 - ratio / (1.6 * size))
   const side = limit(position?.side ?? 0, -travel, travel)
   const span = Math.max(0, size - fitHeight)
   const page = span ? limit(position?.page ?? 0, 0, 1) : 0
-  const raised = 0.017 + Math.max(0, fitHeight - size) * 0.04
+  const raised =
+    editing && size <= fitHeight ? (1 - size) / 2 : 0.017 + Math.max(0, fitHeight - size) * 0.04
   const top = 1 - raised - size + span * page
-  return { ratio, height, fit, size, detail, travel, side, span, page, raised, top }
+  return { ratio, height, editing, fit, size, detail, travel, side, span, page, raised, top }
 }
 
 // Keep the branch under "from" at "to" until an edge of the frame is reached.
 // Both coordinates are fractions of the view, measured from its top left.
 export function reframe(camera, size, from, to = from) {
   const { ratio, height } = camera
-  const next = projection(ratio, height, { size })
+  const next = projection(ratio, height, { size }, camera.editing)
   const x = camera.side + ((from.x - 0.5) * ratio) / (camera.size * 0.8)
   const y = (from.y - camera.top) / camera.size
   next.side = limit(x - ((to.x - 0.5) * ratio) / (next.size * 0.8), -next.travel, next.travel)

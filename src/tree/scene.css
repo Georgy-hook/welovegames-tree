@@ -352,7 +352,11 @@
     animation-delay: -2.7s;
   }
   .game .view .winter-bulb {
-    transition: translate 0.48s ease-out;
+    /* Only growth changes the percentages. Resizing the camera resolves them
+       against the current frame without starting a new transition. */
+    transition:
+      left 0.48s ease-out,
+      top 0.48s ease-out;
   }
   .game .view .hanging:not(.preview) {
     transition:

@@ -138,6 +138,20 @@ small {
   --village-aspect: calc(1672 / 941);
   background: #19295a var(--village) center center/cover no-repeat;
 }
+.game:not(.loading) {
+  background-image: none;
+}
+.game > :is(.village, .parade, .falling-snow) {
+  transform-origin: 0 0;
+}
+.game > .village {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -2;
+  background: var(--village) center center/cover no-repeat;
+}
 .game.day {
   --village: var(--village-day-wide, none);
   background-color: #cef0ff;

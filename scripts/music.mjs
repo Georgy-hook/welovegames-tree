@@ -419,17 +419,13 @@ async function check(origin, phone) {
   // when the model cannot load and the padded illustration takes its place.
   await expect(rims.last()).toHaveCSS(
     'background-image',
-    await page.locator('.game').evaluate((game) => getComputedStyle(game).backgroundImage),
+    await page.locator('.game > .village').evaluate((sky) => getComputedStyle(sky).backgroundImage),
   )
   expect(await rims.last().evaluate((el) => getComputedStyle(el).backgroundSize)).not.toBe('auto')
   // The model's two front soles are at different heights. A transparent
   // margin occupies the first third of each hollow, so measure where
   // opaque snow starts, not just the presence of the mask.
-  const originalViewport = page.viewportSize()
-  for (const viewport of [{ width: 1054, height: 901 }, { width: 390, height: 844 }, originalViewport]) {
-    const previousWidth = await body.evaluate((el) => getComputedStyle(el).width)
-    await page.setViewportSize(viewport)
-    await expect(body).not.toHaveCSS('width', previousWidth)
+  async function checkFeet() {
     // The camera's drag surface can overlap the instrument on a narrow field.
     const accessible = await horn.evaluate((button) => {
       const { x, y, width, height } = button.getBoundingClientRect()
@@ -437,7 +433,7 @@ async function check(origin, phone) {
         button.contains(document.elementFromPoint(x + width * u, y + height / 2)),
       )
     })
-    expect(accessible, 'Gramophone button at ' + viewport.width).toBe(true)
+    expect(accessible, 'Gramophone button at ' + page.viewportSize().width).toBe(true)
     const depths = await body.evaluate((el) => {
       const box = el.getBoundingClientRect()
       const soles = el.dataset.render === '3d' ? [0.965, 0.929] : [0.964, 0.964]
@@ -450,9 +446,35 @@ async function check(origin, phone) {
     })
     expect(depths).toHaveLength(2)
     for (const depth of depths) {
-      expect(depth, 'Gramophone foot at ' + viewport.width).toBeGreaterThan(0.035)
+      expect(depth, 'Gramophone foot at ' + page.viewportSize().width).toBeGreaterThan(0.035)
       expect(depth).toBeLessThan(0.07)
     }
+  }
+  // A hollow can cover a foot correctly while copying a different patch
+  // of snow. Its 50% + pixel offsets must point to the panorama's centre.
+  async function checkSnow() {
+    const error = await rims.last().evaluate((el) => {
+      const sky = document.querySelector('.game > .village').getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      const scale = box.width / parseFloat(style.width)
+      function offset(value) {
+        const terms = CSSNumericValue.parse(value).toSum('percent', 'px').values
+        return (Array.from(terms).find((term) => term.unit === 'px')?.value ?? 0) * scale
+      }
+      return Math.hypot(
+        box.left + box.width / 2 + offset(style.backgroundPositionX) - sky.left - sky.width / 2,
+        box.top + box.height / 2 + offset(style.backgroundPositionY) - sky.top - sky.height / 2,
+      )
+    })
+    expect(error, 'Panorama offset at the front foot').toBeLessThan(1)
+  }
+  const originalViewport = page.viewportSize()
+  for (const viewport of [{ width: 1054, height: 901 }, { width: 390, height: 844 }, originalViewport]) {
+    const previousWidth = await body.evaluate((el) => getComputedStyle(el).width)
+    await page.setViewportSize(viewport)
+    await expect(body).not.toHaveCSS('width', previousWidth)
+    await checkFeet()
   }
   expect([...models]).toEqual(
     phone
@@ -460,10 +482,35 @@ async function check(origin, phone) {
       : ['/music/gramophone.meshopt.glb'],
   )
   await expect(body.locator('.gramophone-sounds')).toHaveCount(0)
+  // A single step keeps the instrument playable. Moving the scene must
+  // leave the toolbar in place and the current recording uninterrupted.
   const same = await playing()
+  const view = page.locator('.view')
+  const initial = await body.boundingBox()
+  const toolbar = await boxes()
+  const elapsed = await time()
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
+  await expect.poll(async () => (await body.boundingBox())?.width).toBeGreaterThan(initial.width + 1)
+  await expect(horn).toBeInViewport()
+  const enlarged = await body.boundingBox()
+  const target = await horn.boundingBox()
+  expect(enlarged.x + enlarged.width / 2).toBeLessThan(initial.x + initial.width / 2)
+  expect(target.x + target.width / 2).toBeCloseTo(enlarged.x + enlarged.width / 2, 0)
+  expect(target.y + target.height / 2).toBeCloseTo(enlarged.y + enlarged.height / 2, 0)
+  await checkFeet()
+  await checkSnow()
+  expect(await boxes()).toEqual(toolbar)
+  expect(await playing('', elapsed)).toBe(same)
   await point(horn)
   await paused()
   await button(false)
+  await expect(view).toHaveAttribute('data-detail')
+  await view.press('0')
+  await expect(view).not.toHaveAttribute('data-detail')
+  await expect.poll(() => body.boundingBox()).toEqual(initial)
+  await checkFeet()
+  await checkSnow()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(body.locator('img[src$="/sleep.webp"]')).toHaveCount(3)
   await expect(page.locator('.gramophone-place')).toHaveAttribute('data-mode', 'sleeping')

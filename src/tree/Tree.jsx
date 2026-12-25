@@ -85,7 +85,7 @@ const Garland = React.memo(function Garland({ bulbs }) {
       key={branch ?? i}
       data-x={x}
       data-y={y}
-      style={{ translate: x + 'cqw ' + y * 1.25 + 'cqw', width: size + '%' }}
+      style={{ left: x + '%', top: y + '%', width: size + '%' }}
     />
   ))
 })
@@ -312,7 +312,7 @@ function TreeView({
           onPaint={() => setFallbackReady(true)}
         />
       )}
-      {(ready || delayed || view === null) && <Garland bulbs={model.bulbs} />}
+      {(ready || delayed || view === null) && <Garland key={model.treeKey} bulbs={model.bulbs} />}
     </div>
   )
 }

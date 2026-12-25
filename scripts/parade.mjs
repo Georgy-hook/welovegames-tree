@@ -88,7 +88,20 @@ try {
   await expect(parade).toHaveAttribute('data-scene', /.+/, { timeout: 12500 })
   const autoScene = await parade.getAttribute('data-scene')
   expect(scenes.map((s) => s.id)).toContain(autoScene)
-  await pinchTree(page)
+  async function checkProjection(id) {
+    await pinchTree(page)
+    await active(id)
+    const field = await find('.game > .village').boundingBox()
+    expect(field.width).toBeGreaterThan(page.viewportSize().width)
+    expect(await parade.boundingBox()).toEqual(field)
+    if (await find('.falling-snow').count())
+      expect(await find('.falling-snow').boundingBox()).toEqual(field)
+    await pinchTree(page, false)
+    await active(id)
+    expect(await parade.boundingBox()).toEqual(await find('.game > .village').boundingBox())
+  }
+  await checkProjection(autoScene)
+  await page.keyboard.press('Escape')
   await idle()
   // An old tab may open Winter scenes for the first time after deployment.
   // The dialog, including its styles, must be available without another chunk.
@@ -110,7 +123,11 @@ try {
     await expect(mode(key)).toHaveAttribute('aria-pressed', 'true')
   }
   await page.reload()
+  const village = find('.game > .village')
+  await expect(village).toBeVisible()
+  const overview = await village.boundingBox()
   await pinchTree(page)
+  await expect.poll(async () => (await village.boundingBox()).width).toBeGreaterThan(overview.width)
   await open()
   await expect(mode('off')).toHaveAttribute('aria-pressed', 'true')
   // Keep the 3x face on a small phone. Lose one optional fox pose:
@@ -121,6 +138,7 @@ try {
   try {
     await scene('fox-hide').tap()
     await active('fox-hide')
+    await expect.poll(() => village.boundingBox()).toEqual(overview)
     const fox = parade.locator('img[data-actor=fox]')
     const body = parade.locator('.snowman img').first()
     const gaze = parade.locator('.snowman img').last()
@@ -280,6 +298,8 @@ try {
     for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 128) return true
     return false
   })
+  await checkProjection(scenes[firstModel].id)
+  await expect(canvas).toHaveAttribute('data-model', scenes[firstModel].actor)
   // Synchronous skipping must remove the old 3D canvas immediately, before
   // the next network task starts. The last tap determines the new title.
   await next.evaluate((button) => {

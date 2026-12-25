@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom'
+import { edgePan } from './edgePan.js'
 import { motionAllowed } from '../motion.js'
 import { projection, reframe, wheelScale } from './cameraMath.js'
 
@@ -20,8 +22,9 @@ export function cameraInput(view, selected, read, commit) {
   const listen = { capture: true, signal: events.signal }
   const fingers = new Map()
   const plant = view.querySelector('.plant')
+  const horn = view.parentElement?.querySelector('.gramophone')
   let pan, pair, consumed, frame, idle, goal, focus
-  const blocked = () => view.closest('[inert],[data-modal],[data-threading]') || document.hidden
+  const blocked = () => view.closest('[inert],[data-modal]') || document.hidden
 
   function stop() {
     cancelAnimationFrame(frame)
@@ -93,7 +96,7 @@ export function cameraInput(view, selected, read, commit) {
       zoom(e.key === '-' ? 1 / 1.35 : 1.35, anchor)
     } else if (e.key === '0') {
       stop()
-      commit(projection(camera.ratio, camera.height))
+      draw(projection(camera.ratio, camera.height, null, camera.editing))
     } else if (camera.detail && !selected) {
       const moves = {
         PageUp: { page: 1, side: 0 },
@@ -105,7 +108,7 @@ export function cameraInput(view, selected, read, commit) {
       }
       if (!moves[e.key] || (e.target !== view && e.key.startsWith('Arrow'))) return
       stop()
-      commit(projection(camera.ratio, camera.height, { ...camera, ...moves[e.key] }))
+      draw(projection(camera.ratio, camera.height, { ...camera, ...moves[e.key] }))
     } else return
     e.preventDefault()
   }
@@ -118,7 +121,7 @@ export function cameraInput(view, selected, read, commit) {
     if (e.isPrimary) {
       clear()
       consumed = false
-      pan = !selected && read().detail ? { start: e, camera: read() } : null
+      pan = !selected && read().detail && !horn?.contains(e.target) ? { start: e, camera: read() } : null
     } else if (!fingers.size || e.pointerType !== 'touch') return
     fingers.set(e.pointerId, e)
     if (fingers.size < 2) return
@@ -176,24 +179,44 @@ export function cameraInput(view, selected, read, commit) {
     if (plant) delete plant.dataset.panning
     pan = pair = null
   }
-  view.addEventListener('wheel', wheel, { ...listen, passive: false })
-  view.addEventListener('pointerdown', down, listen)
+  for (const surface of [view, horn].filter(Boolean)) {
+    surface.addEventListener('wheel', wheel, { ...listen, passive: false })
+    surface.addEventListener('pointerdown', down, listen)
+    surface.addEventListener('click', suppress, listen)
+  }
   window.addEventListener('pointermove', move, listen)
   window.addEventListener('pointerup', up, listen)
   window.addEventListener('pointercancel', up, listen)
   window.addEventListener('blur', clear, { signal: events.signal })
   document.addEventListener('visibilitychange', clear, listen)
-  view.addEventListener(
-    'click',
-    (e) => {
-      if (!consumed || !e.detail) return
-      e.preventDefault()
-      e.stopPropagation()
-    },
-    listen,
-  )
+  function suppress(e) {
+    if (!consumed || !e.detail) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   return {
     keys,
+    autoPan(event, dt, elapsed) {
+      if (!read().detail || pair || consumed || !fingers.has(event.pointerId) || blocked()) return null
+      const frame = view.getBoundingClientRect()
+      const under = document.elementFromPoint(event.clientX, event.clientY)
+      if (!under || (!view.contains(under) && under !== view.parentElement)) return null
+      // An empty strip between the last visible branch and the edge of
+      // the screen can be wide on phones. Buttons still stop the camera.
+      const pointer =
+        under === view.parentElement
+          ? {
+              clientX: Math.max(frame.left, Math.min(frame.right, event.clientX)),
+              clientY: Math.max(frame.top, Math.min(frame.bottom, event.clientY)),
+            }
+          : event
+      const next = edgePan(read(), frame, pointer, dt, elapsed)
+      if (!next) return null
+      // The drop test below reads the plant's new rectangle in this same
+      // frame, including a final pointerup with no intervening move.
+      flushSync(() => draw(next))
+      return next
+    },
     claim(e) {
       if (pan?.start.pointerId === e.pointerId) pan = null
     },

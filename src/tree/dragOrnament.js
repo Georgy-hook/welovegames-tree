@@ -5,7 +5,7 @@ import { visibleBand } from './cameraMath.js'
 const holding = new WeakMap()
 const dragSlop = (event) => (event.pointerType === 'mouse' ? 5 : 9)
 
-export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
+export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }) {
   const root = event.currentTarget
   const down = event.nativeEvent || event
   if (!down.isPrimary || down.button !== 0 || holding.has(root)) return null
@@ -14,7 +14,9 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
   let lifted = false
-  let frame
+  let frame, previous
+  let elapsed = 0,
+    moved = false
   let latest = down
   const timer = setTimeout(lift, 310)
   holding.set(root, cancel)
@@ -34,17 +36,35 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     if (onPick(down) === false) return cancel()
     draw()
   }
-  function draw() {
+  // Continue while held against a moving edge even without pointermove.
+  // A stationary long press alone must never start scrolling.
+  function draw(now = performance.now()) {
     frame = undefined
-    if (!events.signal.aborted) onMove(latest)
+    if (events.signal.aborted) return
+    if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
+    const dt = previous == null ? 1 / 60 : Math.max(0.001, Math.min(0.05, (now - previous) / 1000))
+    const camera = moved && autoPan?.(latest, dt, elapsed)
+    if (events.signal.aborted) return
+    if (camera) {
+      if (previous == null) root.dataset.steering = ''
+      previous = now
+      elapsed += dt
+      frame = requestAnimationFrame(draw)
+    } else {
+      if (previous != null) delete root.dataset.steering
+      previous = undefined
+      elapsed = 0
+    }
+    onMove(latest, camera)
   }
   function move(e) {
     if (e.pointerId !== id) return
     // A mouse can return from outside the window after an unobserved up.
     if (down.pointerType === 'mouse' && e.buttons != null && !(e.buttons & 1)) return cancel()
     latest = e
+    moved ||= Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop
     if (!lifted) {
-      if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < slop) return
+      if (!moved) return
       lift()
     } else if (frame == null) frame = requestAnimationFrame(draw)
   }
@@ -68,6 +88,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     clearTimeout(timer)
     if (frame != null) cancelAnimationFrame(frame)
     holding.delete(root)
+    delete root.dataset.steering
     delete root.dataset.holding
     if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id)
     if (!replaced && (lifted || !e)) swallowClick(id, !e)
@@ -113,6 +134,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel }) {
     },
     listen,
   )
+  window.addEventListener('resize', cancel, listen)
   window.addEventListener('pagehide', cancel, listen)
   window.addEventListener(
     'blur',
@@ -226,7 +248,7 @@ export function carriedTarget(root, held, event, view) {
 // The loose glass follows the pointer even between boughs. Only a separate
 // legal hook can make it into a place command, never this transient point.
 export function dragTarget(
-  { placement, neighbours, origin, grip, down, size, page, detail },
+  { placement, neighbours, origin, grip, down, startBox, size, page, detail },
   event,
   box,
   view,
@@ -234,8 +256,8 @@ export function dragTarget(
   const { start, nearest, diameter } = placement
   if (!box.width || !box.height) return { hook: start, valid: false, outside: true }
   const { clientX, clientY } = event
-  const dx = clientX - down.clientX
-  const dy = clientY - down.clientY
+  const dx = clientX - down.clientX + (startBox ? startBox.left - box.left : 0)
+  const dy = clientY - down.clientY + (startBox ? startBox.top - box.top : 0)
   const x = grip ? (clientX - grip.x - box.left) / box.width : origin.x + dx / box.width
   const y = grip ? (clientY - grip.y - box.top) / box.height : origin.y + dy / box.height
   const point = { ...start, x, y }

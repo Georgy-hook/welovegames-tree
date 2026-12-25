@@ -115,6 +115,7 @@ function Scene({ ctx }) {
     side,
     travel,
     claim,
+    autoPan,
     onPage,
     zoomKeys,
     panTo,
@@ -198,6 +199,7 @@ function Scene({ ctx }) {
     selected,
     choosing,
     busy,
+    autoPan,
   })
   // A threaded tree supplies absolute WebGL poses each frame. Keep the
   // native button's layout box as its local coordinate space, even across
@@ -367,8 +369,8 @@ function Scene({ ctx }) {
         )
       : own
         ? t(
-            'Потяните на другую ветку или нажмите F2. Enter откроет рюкзак.',
-            'Drag to another branch or press F2. Enter opens your bag.',
+            'Потяните шарик к краю поляны, чтобы сдвинуть камеру. F2 позволяет перевесить его с клавиатуры. Enter откроет рюкзак.',
+            'Drag to the edge of the clearing to pan. Press F2 to move with the keyboard or Enter to open your bag.',
           )
         : undefined
     const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
@@ -521,7 +523,7 @@ function Scene({ ctx }) {
       gesture.current?.()
       gesture.current = null
     }
-  }, [model, tree.items, own, selected, choosing, threading, size, side, page, detail])
+  }, [model, tree.items, own, selected, choosing, threading, size, detail])
   useLayoutEffect(() => {
     if (!landed.current || moving) return
     const { id, owner } = landed.current
@@ -612,10 +614,11 @@ function Scene({ ctx }) {
     const targetAt = (event) => {
       const target = carriedTarget(root, held, event, view.current.getBoundingClientRect())
       // The final pointerup can include the entire swipe on a slow phone.
-      if (target.point) brush?.(target.point, event.timeStamp)
+      if (target.point) brush?.(target.point, performance.now())
       return target
     }
     gesture.current = holdDrag(e, {
+      autoPan,
       onPick(down) {
         const placement = arrange(tree.items, height, item, model)
         if (!placement.start) return false
@@ -624,11 +627,12 @@ function Scene({ ctx }) {
         const neighbours = targets.flatMap((other, i) =>
           other.id === id ? [] : [{ point: hitPosition(toys[i], other.point) }],
         )
-        held = { model, item, placement, neighbours, grip, down, size, page, detail }
+        held = { model, item, placement, neighbours, grip, down, startBox: box, size, page, detail }
         brush = carryGlass(root, toy, toys, down.timeStamp)
         tapOrnament(toy, targets[index].point)
       },
-      onMove(event) {
+      onMove(event, camera) {
+        if (camera) held.page = camera.page
         setMoving({ ...held, ...targetAt(event) })
       },
       onRelease(event) {
@@ -876,7 +880,14 @@ function Scene({ ctx }) {
         </div>
       )}
       {threading && (
-        <TinselEditor ctx={ctx} model={model} plant={ref} surface={surface} occupied={occupied} />
+        <TinselEditor
+          {...{ autoPan, claim, reveal, zoomKeys }}
+          ctx={ctx}
+          model={model}
+          plant={ref}
+          surface={surface}
+          occupied={occupied}
+        />
       )}
       {choosing && (
         <TopperPicker

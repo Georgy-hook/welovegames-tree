@@ -52,8 +52,7 @@ export default function Parade({ mode, blocked, request, notify, t }) {
       onTimeout: failed,
       picker: (deck.current ??= program()),
       mode,
-      ready: () =>
-        !document.hidden && !view.matches('[data-detail],[data-placing],[inert]') && motionAllowed(),
+      ready: () => !document.hidden && !view.matches('[data-placing],[inert]') && motionAllowed(),
       showIndex: setIndex,
       prepare: (scene, signal, interval) =>
         stage.current?.prepareScene(scene, signal, layer, view, interval),
@@ -147,7 +146,7 @@ export default function Parade({ mode, blocked, request, notify, t }) {
     const camera = new MutationObserver(player.stop)
     camera.observe(view, {
       attributes: true,
-      attributeFilter: ['data-detail', 'data-view', 'data-placing', 'inert'],
+      attributeFilter: ['data-view', 'data-placing', 'inert'],
     })
     camera.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
     document.addEventListener('visibilitychange', player.stop)

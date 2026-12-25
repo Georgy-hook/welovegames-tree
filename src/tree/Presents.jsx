@@ -63,8 +63,12 @@ function Powder({ row }) {
     // The rear pockets stop at the silhouette of the parcel in front.
     const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
     function place() {
-      const area = game.getBoundingClientRect()
-      const box = plantedBounds(plant)
+      const field = game.fieldCamera
+      const area = field?.detail
+        ? { left: 0, top: 0, width: field.mapWidth, height: field.mapHeight }
+        : game.getBoundingClientRect()
+      const box = field?.detail ? field.plant : plantedBounds(plant)
+      const { x: mapX = 0, y: mapY = 0, scale = 1 } = field ?? {}
       const unit = box.height / 100
       row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
         const halfFace = width * packages[shape].depth * 0.5
@@ -89,10 +93,10 @@ function Powder({ row }) {
           width * unit * 0.235,
           0.94,
           0,
-          box.left - area.left + px,
-          box.top - area.top + py,
-          area.width,
-          area.height,
+          box.left - area.left + px - mapX,
+          box.top - area.top + py - mapY,
+          area.width * scale,
+          area.height * scale,
         )
         // Rotate around the contact patch, not around the tree's top left.
         if (slope) rim.el.style.transform += ' rotate(' + Math.atan(slope) + 'rad)'
@@ -104,10 +108,12 @@ function Powder({ row }) {
     const pan = (event) => {
       if (event.target === plant) place()
     }
+    game.addEventListener('field-camera', place)
     plant.addEventListener('transitionend', pan)
     place()
     return () => {
       observer.disconnect()
+      game.removeEventListener('field-camera', place)
       plant.removeEventListener('transitionend', pan)
       for (const rim of rims) rim.el.remove()
     }

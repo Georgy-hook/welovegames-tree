@@ -1,46 +1,17 @@
-import { plantedBounds } from '../tree/bounds.js'
+import { reach } from '../tree/attachments.js'
 import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
-// The panorama scales with background-size: cover. Use the same lamppost
-// and snowline as the visiting actors, independently of the chat width.
-function onSnow(game, rail, tree) {
-  const { width, height } = game.getBoundingClientRect()
-  const portrait = width * 3 <= height * 2
-  const scale = Math.max(width / (portrait ? 628 : 1672), height / 941)
-  const lamp = width / 2 - 397 * scale
-  const lampEdge = lamp + 33 * scale
-  const controls = rail.getBoundingClientRect()
-  const horizontal = controls.width > width * 0.45
-  const bank = horizontal ? 0 : controls.right
-  const branches = (width - plantedBounds(tree).width * 0.71) / 2
-  let size = Math.min(163, height * 0.155, width * 0.17)
-  let x, depth
-  if (horizontal) {
-    // Short, nearly square windows still use the phone toolbar but
-    // expose the lamppost on the wide panorama. Clear its whole base.
-    x = Math.max(size * 0.68, Math.min(width * 0.141, branches - size * 0.39))
-    if (!portrait) x = Math.max(x, lampEdge + size * 0.46)
-    depth = portrait ? 70 : 85
-  } else if (lamp - bank >= size + 42 * scale) {
-    x = bank + 0.58 * (lamp - bank)
-    depth = 151
-    // On ultrawide displays the bottom controls bring the snow line
-    // back to the steps. Slide into the gap between the steps and lamp.
-    const shortfall = Math.max(0, depth * scale - (height / 2 - 64))
-    const gap = lamp - 78 * scale
-    x += Math.min(1, shortfall / (30 * scale)) * Math.max(0, gap - x)
-  } else {
-    const start = Math.max(bank + 5, lampEdge)
-    size = Math.min(size, Math.max(46, branches - start))
-    x = Math.max(start + size * 0.46, (start + branches) / 2)
-    depth = 83
-  }
-  const y = Math.min(height - 64, height / 2 + depth * scale)
-  return { x, y, size: Math.max(45, size), mapWidth: width, mapHeight: height }
+// Keep the invisible button out of the enlarged tree's grab area. The
+// instrument itself stays behind the boughs, even while placing a toy.
+function behindTree(plant, x, y, side) {
+  if (!plant?.height || y + side / 2 < plant.top || y - side / 2 > plant.top + plant.height) return false
+  const row = Math.min(0.87, (y + side / 2 - plant.top) / plant.height)
+  const radius = plant.width * (reach(row) + 0.06)
+  return Math.abs(x - plant.left - plant.width / 2) < radius + 0.5 * side
 }
 
 // Projected foot centres and soles as fractions of the square. The
@@ -66,9 +37,9 @@ function useGround(ref, ready) {
     const ground = ref.current
     const spot = ground.closest('.gramophone-place')
     const game = spot.closest('.game')
-    const rail = game.querySelector('.rail')
-    const tree = game.querySelector('.plant')
-    if (!rail || !tree) return
+    const view = game.querySelector(':scope > .view')
+    const button = spot.querySelector('.gramophone')
+    if (!view || !button) return
     const seats = (ready ? supports.model : supports.art).map(([key, x, y, width, order]) => ({
       seat: createSnowSeat(ground, key),
       x,
@@ -76,10 +47,12 @@ function useGround(ref, ready) {
       width,
       order,
     }))
-    const place = () => {
-      const { x, y, size, mapWidth, mapHeight } = onSnow(game, rail, tree)
+    let base
+    const place = (horn) => {
+      base = horn
+      const { x, y, size, mapWidth, mapHeight } = base
       const left = x - size / 2
-      const top = y - size * 0.931
+      const top = y - size / 2
       spot.style.width = size + 'px'
       spot.style.left = left + 'px'
       spot.style.top = top + 'px'
@@ -101,11 +74,44 @@ function useGround(ref, ready) {
         })
       }
     }
-    const observer = new ResizeObserver(place)
-    for (const el of [game, rail, tree]) observer.observe(el)
-    place()
+    // Both layers pivot about the same centre. Keep the snow patches in
+    // unzoomed panorama coordinates: they already inherit the body's scale.
+    const project = (camera) => {
+      if (!camera) return
+      const { x, y, scale, plant, detail, horn } = camera
+      if (
+        !base ||
+        base.x !== horn.x ||
+        base.y !== horn.y ||
+        base.size !== horn.size ||
+        base.mapWidth !== horn.mapWidth ||
+        base.mapHeight !== horn.mapHeight
+      )
+        place(horn)
+      const dx = x + (scale - 1) * base.x
+      const dy = y + (scale - 1) * base.y
+      spot.style.setProperty(
+        '--horn-view',
+        scale === 1 && !dx && !dy ? 'none' : `translate3d(${dx}px,${dy}px,0) scale(${scale})`,
+      )
+      const cx = base.x + dx
+      const cy = base.y + dy
+      const disabled =
+        view.hasAttribute('data-placing') ||
+        game.hasAttribute('data-threading') ||
+        cx < 0 ||
+        cx > base.mapWidth ||
+        cy < 0 ||
+        cy > base.mapHeight ||
+        (detail && behindTree(plant, cx, cy, base.size * scale))
+      if (disabled && document.activeElement === button) view.focus({ preventScroll: true })
+      if (button.disabled !== !!disabled) button.disabled = !!disabled
+    }
+    const move = (event) => project(event.detail)
+    game.addEventListener('field-camera', move)
+    project(game.fieldCamera)
     return () => {
-      observer.disconnect()
+      game.removeEventListener('field-camera', move)
       for (const { seat } of seats) seat.remove()
     }
   }, [ref, ready])

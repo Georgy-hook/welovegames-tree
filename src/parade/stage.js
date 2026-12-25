@@ -224,7 +224,17 @@ function measure(game, view, side, id) {
   const top = box.top - origin.top
   const rail = game.querySelector(':scope > .rail')?.getBoundingClientRect()
   const sideControls = Boolean(rail && rail.bottom > box.top)
-  const plant = plantedBounds(view.querySelector('.plant'))
+  // The whole actor layer, masks and prints share the village transform.
+  // Compute routes in that layer's coordinates, even after a phone rotation.
+  const field = game.fieldCamera
+  const plant = field?.detail
+    ? new DOMRect(
+        box.left + (box.width - field.treeWidth) / 2,
+        origin.top + field.treeTop,
+        field.treeWidth,
+        field.treeWidth / 0.8,
+      )
+    : plantedBounds(view.querySelector('.plant'))
   const treeWidth = Math.min(plant?.width ?? h * 0.77, box.width)
   const controls = sideControls ? rail.right - origin.left : 0
   const layout = {
@@ -626,10 +636,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     feedback.commit(stage.size > 0 && layer.isConnected && !document.hidden)
   }
   resize()
-  const observer = new ResizeObserver(resize)
+  const plant = view.querySelector('.plant')
+  const observer = new ResizeObserver((entries) => {
+    if (game.fieldCamera?.detail && entries.every((entry) => entry.target === plant)) return
+    resize()
+  })
   observer.observe(view)
   observer.observe(game)
-  const plant = view.querySelector('.plant')
   if (plant) observer.observe(plant)
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)

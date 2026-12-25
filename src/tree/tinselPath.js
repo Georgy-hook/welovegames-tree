@@ -1,6 +1,7 @@
 import { drape, flank, needleSupport } from './tinselSupport.js'
 import { projectBranch, sameTree } from './growth.js'
 import { growthScale } from './stages.js'
+import { pullWeight } from './tinselPhysics.js'
 
 const tau = 2 * Math.PI
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -312,6 +313,29 @@ export function branchHooks(model, selected, handles, surface, occupied) {
   return hooks
 }
 
+// A zoomed drag can reach another tier. Search the cached shoots directly
+// without sorting or advertising an extra row of markers on every move.
+export function distantHook(model, selected, handles, surface, occupied, point) {
+  if (!selected || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return null
+  if (occupied?.some((q) => dist(point, q) < q.radius)) return null
+  let best = null
+  let limit = 6.7 ** 2
+  for (const p of branches(model, surface)) {
+    const dy = p.y - point.y
+    if (dy * dy > limit) continue
+    const dx = (p.x - point.x) * 0.8
+    const d2 = dx * dx + dy * dy
+    if (d2 > limit || (best && d2 === limit) || dist(p, selected) < 9) continue
+    if (handles.some((h) => h.slot !== selected.slot && dist(p, h) < (h.pinned === false ? 6 : 9)))
+      continue
+    if (coversFace(p, occupied)) continue
+    best = p
+    limit = d2
+    if (d2 === 0) break
+  }
+  return best && { x: best.x, y: best.y }
+}
+
 export function withPin(style, slot, point) {
   const pins = (style.pins || []).filter((p) => p.slot !== slot)
   if (point) pins.push({ slot, x: point.x, y: point.y })
@@ -338,12 +362,13 @@ function bindToBranches(path, model, pins, surface, sag) {
   // runs. Only the two free ends of a run return to the original helix.
   for (let k = 0; k < knots.length; k++) {
     const { slot, x, y, dx, dy, dz } = knots[k]
+    const distance = Math.hypot(dx, dy)
     const left = Math.min(15, slot - (knots[k - 1]?.slot ?? 0))
     const right = Math.min(15, (knots[k + 1]?.slot ?? path.length - 1) - slot)
     for (let i = slot - left + 1; i < slot + right; i++) {
       const p = path[i]
       const t = (i - slot) / (i < slot ? left : right)
-      const weight = 0.5 + 0.5 * Math.cos(Math.PI * t)
+      const weight = pullWeight(t, distance)
       p.x += dx * weight
       p.y += dy * weight
       p.z += dz * weight
