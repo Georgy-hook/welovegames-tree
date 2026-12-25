@@ -108,6 +108,25 @@ test('The inspection follows the sapling rather than the top of the viewport', (
   assert.ok(focus.y > 410 && focus.y < 440)
 })
 
+test('The inspection keeps looking at the same lights through zoom and both pan directions', () => {
+  const field = { x: -40, y: -112, scale: 1.13, plant: { left: 155, width: 440, top: -17, height: 550 } }
+  const stage = { w: 800, h: 600, top: 51, game: { fieldCamera: field } }
+  for (const side of ['left', 'right']) {
+    const right = side === 'right'
+    for (const pan of [-105, 85]) {
+      field.plant.left = 180 + pan
+      const { x, y } = garlandFocus(3.2, 175, 236, 160, { ...stage, side })
+      const local = 175 + 160 * x
+      const screenX = field.x + field.scale * (right ? 800 - local : local)
+      const screenY = field.y + field.scale * (stage.top + 236 + 160 * y)
+      const radius = 0.04 + 0.33 * 0.16
+      const expected = field.plant.left + field.plant.width * (right ? 0.5 + radius : 0.5 - radius)
+      assert.ok(Math.abs(screenX - expected) < 1e-6)
+      assert.ok(Math.abs(screenY - field.plant.top - 0.16 * field.plant.height) < 1e-6)
+    }
+  }
+})
+
 test('The fox and cloud leave the opening without dissolving against a small tree', () => {
   for (const scene of scenes.filter((s) => s.actor === 'fox' || s.actor === 'georgy'))
     for (const box of layouts) {

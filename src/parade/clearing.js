@@ -12,6 +12,17 @@ const crossings = new Set([
   'santa-bells',
   'santa-star',
 ])
+// The camera pivots the fir and the village at different depths. Walk in
+// village pixels, even when the object of a gesture is on the nearer fir.
+// Mirror only after undoing the shared transform of the snow and actors.
+export function onPath({ x, y }, field, w, top, side) {
+  if (field) {
+    x = (x - field.x) / field.scale
+    y = (y - field.y) / field.scale
+  }
+  return { x: side === 'right' ? w - x : x, y: y - top }
+}
+
 export function dockEntrance(id, side, { w, stop, size }, left) {
   if (w - stop + size * 0.88 <= left || crossings.has(id)) return side
   return id === 'penguin-avalanche' || id === 'penguin-race' ? 'right' : 'left'
@@ -47,11 +58,23 @@ export function clearing({ width, height, w, h, top, treeWidth, rail, portrait }
   // The fences recede into the village. From the sides the path bends
   // towards the viewer before passing behind the foreground bushes.
   const bend = Math.max(0, snow - floor + 36 * scale)
+  // The left bough ends at x=354. Below y=820 the snow shows through
+  // again, so a lane swung forward around the horn can reveal detached
+  // boots. Ignore this boundary when the crop hides the entire bush.
+  const bankLimit =
+    !portrait && width / 2 > (836 - 354) * scale ? height / 2 + (820 - 941 / 2) * scale - top : Infinity
   function slope(x) {
     if (portrait) return 0
     const distance = Math.min(x, width - x)
     const within = 836 + (distance - width / 2) / scale
     return bend * ease((326 - within) / 287)
   }
-  return { floor, stop, size: Math.min(size, stop * 1.5), airSize: Math.min(airSize, stop * 1.5), slope }
+  return {
+    floor,
+    stop,
+    size: Math.min(size, stop * 1.5),
+    airSize: Math.min(airSize, stop * 1.5),
+    slope,
+    bankLimit,
+  }
 }

@@ -26,18 +26,25 @@ export function sceneFeedback(stage, playFx) {
     treeCue(stage.game, type, stage.side, stage.signal, stage.id)
   }
 
+  function screenX(x) {
+    const field = stage.game?.fieldCamera
+    return field ? field.x + x * field.scale : x
+  }
+
   function impact(key, x, height, opacity) {
     // Only the loaded foot. Suppress the cane, trailing paws, sliding
     // blades, rolling props and steps behind the middle of the canopy.
     const boot = key === 'model-left' || key === 'model-right'
     const jump = height > stage.size * 0.45
+    const tree = stage.game?.fieldCamera?.plant
+    const centre = tree ? tree.left + tree.width / 2 : stage.w / 2
     if (
       pending ||
       (!boot && key !== 'hero' && key !== 'kitten' && key !== 'bunny' && !(key === 'skater' && jump)) ||
       opacity < 0.42 ||
       x < 0 ||
       x > stage.w ||
-      Math.abs(x - stage.w / 2) < stage.treeWidth * 0.26 ||
+      Math.abs(screenX(x) - centre) < (tree?.width ?? stage.treeWidth) * 0.26 ||
       stage.time - last < (jump ? 0.25 : boot ? 0.35 : 0.55)
     )
       return
@@ -55,14 +62,16 @@ export function sceneFeedback(stage, playFx) {
     const delta = stage.time - latest
     latest = Math.max(latest, stage.time)
     if (!sound || !visible || !(delta > 0 && delta <= 0.15) || stage.signal.aborted) return
-    last = stage.time
     const { name, x, volume, rate } = sound
+    const position = screenX(x)
+    if (position < 0 || position > stage.w) return
+    last = stage.time
     playFx(name, {
       scope: 'scene',
       signal: stage.signal,
       volume,
       rate,
-      pan: (x / stage.w - 0.5) * 0.88,
+      pan: (position / stage.w - 0.5) * 0.88,
     })
   }
   return { once, cue, impact, commit }

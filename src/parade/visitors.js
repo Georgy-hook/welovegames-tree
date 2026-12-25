@@ -1,4 +1,5 @@
 import { ease, mix, arc, clamp } from './math.js'
+import { onPath } from './clearing.js'
 import { cloudFlight, georgyPoseAt } from './cloudFlight.js'
 
 export const visitors = {
@@ -11,14 +12,60 @@ export const visitors = {
 }
 
 const supports = ['model-left', 'model-right', 'model-cane']
+const soleY = 0.426
+
+// Both the live rig and the sheet give us the same projected boot centres.
+// Undo the keeper camera's pitch and project onto the direction of travel
+// (local Z, or X in Window). Sampling the bank under the full dx would also
+// count the width of the stance and jerk the body up at each change of foot.
+export function keeperFooting(anchor, width, x, stage, groundOffset) {
+  if (!anchor?.contacts || !width) return 0
+  const [left, right] = anchor.contacts
+  const lift = Math.max(left[3], right[3])
+  if (!lift) return 0
+  const [dx, dy] = left[3] ? right : left
+  const pitch = Math.sin(0.061)
+  const heading = stage.clip === 'Window' ? Math.PI / 2 - 0.09 : 0.68
+  const across = Math.sin(heading)
+  const depth = Math.cos(heading)
+  const stride = width * (dx * across + ((dy - soleY) * depth) / pitch)
+  const centre = x + anchor.dx * width
+  const bank = groundOffset(centre + stride * across) - groundOffset(centre)
+  // Follow the loaded boot, easing off as the other heel touches down.
+  // Limit the correction on steep bends to keep the actor in his lane.
+  const weight = clamp(lift / 0.022)
+  const limit = width * 0.02
+  return weight * limit * Math.tanh((bank - stride * depth * pitch) / limit)
+}
 
 // All targets are in units of one actor canvas, before the stage mirrors
 // the whole encounter. Follow the actual crown width as the tree grows.
-export function garlandFocus(t, x, y, width, { w, h, treeWidth = h * 0.77, plant }) {
+export function garlandFocus(t, x, y, width, stage) {
+  const { w, h, treeWidth = h * 0.77, plant, side, top = 0 } = stage
   const row = 0.36 - 0.2 * ease((t - 2.19) / 0.94) + 0.58 * ease((t - 5.79) / 1.53)
+  const radius = 0.04 + 0.33 * row
+  // The bulbs move with the nearer tree, the visitor stays on the snow.
+  // Aim in the actor's frame so a pan changes only the head and eyes.
+  const field = stage.game?.fieldCamera
+  const crown = field?.plant
+  const target = crown
+    ? onPath(
+        {
+          x: crown.left + crown.width * (side === 'right' ? 0.5 + radius : 0.5 - radius),
+          y: crown.top + crown.height * row,
+        },
+        field,
+        w,
+        top,
+        side,
+      )
+    : {
+        x: w * 0.5 - treeWidth * radius,
+        y: (plant?.top ?? 0) + (plant?.height ?? h) * row,
+      }
   return {
-    x: (w * 0.5 - treeWidth * (0.04 + 0.33 * row) - x) / width,
-    y: ((plant?.top ?? 0) + (plant?.height ?? h) * row - y) / width,
+    x: (target.x - x) / width,
+    y: (target.y - y) / width,
     weight: ease((t - 2.08) / 0.79) * ease((8.85 - t) / 0.46),
   }
 }
@@ -127,7 +174,7 @@ function keeper(s) {
   const { t, shift } = travel(source, trip, width)
   x += shift
   const alpha = 1
-  const y = floor - width * 0.426
+  const y = floor - width * soleY
   const anchor = inspect
     ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, garlandFocus(source, x, y, width, s))
     : s.model(x, y, width, t, 0, 0, 0, alpha)
@@ -141,7 +188,7 @@ function keeper(s) {
     s.ground?.(
       supports[index],
       feet + dx * width,
-      y + dy * width,
+      y + (anchor.landingY ?? 0) + dy * width,
       span * width,
       lift * width,
       alpha,

@@ -13,37 +13,34 @@ function travel(t, launch, brake) {
   return (t - a / 2) / length
 }
 
-// The two heel-to-toe steps span about 200 pixels of the 320px plates.
-// Tie both legs and the counter-swing of the free mitten to distance,
-// limiting the cadence on exceptionally wide or very short viewports.
+// One pair of steps covers 192 source pixels. Increasing that distance
+// on wide screens pulls the loaded foot outside the painted boot.
 function walk(
   s,
   x,
   mark,
-  { face = 1, width = s.size, ground = s.floor, lean = 0, opacity = 1, stride = width * 0.625 } = {},
+  { face = 1, width = s.size, ground = s.floor, lean = 0, stride = width * 0.6 } = {},
 ) {
-  const step = cycle(((x - mark) * face) / stride + 0.75)
-  // The heel is narrow (20px). Roll through it quickly, then spend
-  // more time on the full sole. At high speed restore even exposures
-  // to avoid losing the heel drawing on a 30 Hz display.
-  const fast = clamp((stride / width - 0.625) / 0.1)
-  const heel = mix(0.051, 0.0625, fast)
-  const leg = Math.floor((step + heel) * 2)
+  const scale = width / 320
+  const step = cycle(((x - mark) * face + scale * 54) / stride + 0.5)
+  const leg = Math.floor((step + (11.5 * scale) / stride) * 2)
   const phase = step - leg * 0.5
-  const index =
-    phase < heel ? 0 : phase < mix(0.169, 0.1875, fast) ? 1 : phase < mix(0.286, 0.3125, fast) ? 2 : 3
+  // The cut is where both adjacent drawings still cover the same pad.
+  const rollAt = (stride * phase) / scale
+  const heel = leg % 2 ? 10.5 : 9.5
+  const index = rollAt < heel ? 0 : rollAt < 33 ? 1 : rollAt < 54 ? 2 : 3
   const frame = 10 + (leg % 2) * 4 + index
-  const foot = x + face * ((55 * width) / 320 - stride * phase)
+  const foot = x + face * (55 * scale - stride * phase)
   const roll = 0.95 * face * Math.sin(turn * 2 * step)
   // On the two contact drawings a strong backward lean would put
   // the trailing boot lower than the new heel and swap prints twice.
   const pitch = frame === 14 || frame === 10 ? face * Math.max(-1.25, face * (lean + roll)) : lean + roll
-  pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, opacity, foot)
-}
-
-function strideFor(s, width, path, duration) {
-  const seconds = (duration * s.duration) / 1000
-  return Math.max(0.625 * width, Math.min(0.8 * width, path / (2.35 * seconds)))
+  // A gradual transfer between the two stances avoids a vertical cut
+  // on the steeper banks. Hold the lane through the middle of the step.
+  const t = phase - (54 * scale) / stride
+  const transfer = ease(beat(t, -0.46, -0.04)) - 1 + ease(beat(t, 0.04, 0.46))
+  const lane = foot + face * (0.5 * stride * transfer - scale)
+  pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, 1, foot, lane)
 }
 
 // Vertical room above the lamp on each bank. Both props use the same
@@ -65,7 +62,8 @@ function watch(s, x, right, up, attention, recoil = 0) {
   const angle = attention * Math.atan2(up - 0.35, right + 0.15)
   const frame = angle > 0.93 ? 6 : angle > 0.28 ? 5 : angle < -0.38 ? 7 : 4
   const lean = -3.4 * angle + recoil + 0.5 * Math.sin(turn * s.time * 0.61)
-  return pose(s, 'hero', 'fox', frame, x, s.size, lean)
+  const sole = x + s.size / 320
+  return pose(s, 'hero', 'fox', frame, x, s.size, Math.min(5, lean), 0, s.floor, 1, 1, sole, x)
 }
 
 export function star(s) {
@@ -77,7 +75,6 @@ export function star(s) {
   if (p < arrive) {
     const x = mix(start, mark, travel(p / arrive, false, true))
     walk(s, x, mark, {
-      stride: strideFor(s, size, mark - start, arrive),
       lean: -2.6 * arc(beat(p / arrive, 0.82, 1)),
     })
     return
@@ -89,7 +86,6 @@ export function star(s) {
     const x = mix(mark, start, travel(exit, true, false))
     walk(s, x, mark, {
       face: -1,
-      stride: strideFor(s, size, mark - start, 1 - depart),
       lean: -3 * arc(exit / 0.19),
     })
   } else {
@@ -128,7 +124,7 @@ export function hide(s) {
   const ground = floor - width * 0.042
   const alpha = fade(p)
   const peek = (t) => ease(beat(t, 0.26, 0.34)) * (1 - ease(beat(t, 0.412, 0.477)))
-  const reveal = peek(p) - peek(p - 0.248)
+  const reveal = Math.max(-1, Math.min(1, (peek(p) - peek(p - 0.248)) / 0.963))
   const arrive = 0.232,
     depart = 0.752
   if (p < arrive || p > depart) {
@@ -151,9 +147,6 @@ export function hide(s) {
       face: entering ? 1 : -1,
       width: fox,
       ground: ground + dip,
-      // A returning fox walks to the near bank now. Keep the 200px
-      // heel-to-heel distance even in wide clearings, like the approach.
-      stride: fox * 0.625,
     })
   } else {
     const face = p < 0.5 ? 1 : -1
@@ -162,14 +155,14 @@ export function hide(s) {
     // Mirror the same shift of weight on both sides. Let the boots
     // settle before looking at the player, then face forward again.
     const local = face === 1 ? p : p - 0.248
-    const lean = reveal * (6 + 1.65 * Math.sin((local - 0.33) * 76))
+    const lean = reveal * (3.9 + 1.3 * Math.sin((local - 0.33) * 76))
     // Take a short step out, meet the player’s eyes, blink and retreat.
     // All three changes of direction happen under opaque snow.
-    if (reveal === 0 || Math.abs(reveal) >= 0.963) {
+    if (reveal === 0 || Math.abs(reveal) === 1) {
       const blink = local >= 0.391 && local < 0.403
       const frame = local < 0.34 || local >= 0.412 ? 4 : blink ? 9 : 8
       if (frame === 8) s.sound?.('pop', x, 0.5, 1 + face * 0.05, face)
-      pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face)
+      pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face, 1, x + (face * fox) / 320, x)
     } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
   }
 
@@ -253,14 +246,13 @@ export function lantern(s) {
   }
   if (p >= a + 0.16 * hold) s.cue('warm', 0)
   if (watching) return
-  const stride = strideFor(s, size, end - start, 1 - 2 * hold)
-  if (p < a) walk(s, mix(start, first, travel(p / a, false, true)), first, { stride })
-  else if (p > b) walk(s, mix(last, end, travel(beat(p, b + hold, 1), true, false)), last, { stride })
+  if (p < a) walk(s, mix(start, first, travel(p / a, false, true)), first)
+  else if (p > b) walk(s, mix(last, end, travel(beat(p, b + hold, 1), true, false)), last)
   else {
     const path = travel(beat(p, a + hold, b), true, true)
     const behind = 0.18 * clamp(((s.treeWidth ?? 0) / w - 0.36) * 2)
     const t = mix(path, ease(beat(path, 0.34, 0.66)), behind)
-    const steps = Math.max(1, Math.round((last - first) / stride))
+    const steps = Math.max(1, Math.ceil((last - first) / (size * 0.61)))
     walk(s, mix(first, last, t), first, { stride: (last - first) / steps })
   }
 }

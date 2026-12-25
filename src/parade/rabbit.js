@@ -125,15 +125,32 @@ function catchLeaf(s, mark, arrive) {
     const recoil = 4 * arc(beat(p, sneeze, 0.526)) - 6 * arc(beat(p, 0.546, chase))
     const lean = 1.7 * Math.sin(turn * beat(p, arrive, 0.4)) + recoil
     const [, frame, dx] = sniff.find(([until]) => p < until)
-    const point = pose(s, 'bunny', 'rabbit', frame, mark + (size * dx) / 320, size, lean)
+    // Return the weight to the same rear paw after the sneeze. Frame
+    // 15 catches the body on the forepaw just as on a normal landing.
+    const print = mark + ((frame === 15 ? 36.5 : -3.5) * size) / 320
+    const point = pose(
+      s,
+      'bunny',
+      'rabbit',
+      frame,
+      mark + (size * dx) / 320,
+      size,
+      lean,
+      0,
+      s.floor,
+      1,
+      1,
+      print,
+      mark,
+    )
     if (p < sneeze) {
       const nose = frame === 18 ? point(252, 128) : frame === 17 ? point(263, 134) : point(271, 150)
       return [...nose, point(160, 160)[0]]
     }
   }
-  if (p < arrive) return [mark + (101 * size) / 320, floor - (165 * size) / 320, mark - (2 * size) / 320]
-  const origin = mark - (9 * size) / 320
-  return [origin + (92 * size) / 320, floor - (172 * size) / 320, origin]
+  if (p < arrive) return [mark + (101 * size) / 320, floor - (166 * size) / 320, mark]
+  // Nose on frame 18, with the bank still sampled at the planted paw.
+  return [mark + (83 * size) / 320, floor - (173 * size) / 320, mark]
 }
 
 export function leaf(s) {

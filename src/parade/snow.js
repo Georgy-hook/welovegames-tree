@@ -6,7 +6,7 @@ import { arc, clamp, ease } from './math.js'
 export function snowTracks(onImpact) {
   const feet = new Map()
   const marks = []
-  let next = 0
+  const lifetime = 0.89
 
   function touch(key, time, x, y, width, lift, opacity) {
     // Thin cane tips and tiny distant props press the surface but do not
@@ -25,6 +25,11 @@ export function snowTracks(onImpact) {
       ['skater', 'hero', 'model', 'kitten', 'drift', 'snow'].includes(key)
     if ((landed || stepped) && time - foot.last > 0.21) {
       const strength = landed ? 0.45 + 0.55 * clamp(foot.high / width) : key === 'skater' ? 0.49 : 0.36
+      // A runner, a rolling snowball and the second paw can fill four
+      // slots before the first track fades. Reuse an expired footprint
+      // first, never slide a visible one to the next landing.
+      let next = marks.findIndex((mark) => time - mark.time >= lifetime)
+      if (next < 0) next = marks.length
       marks[next] = {
         x,
         y,
@@ -33,7 +38,6 @@ export function snowTracks(onImpact) {
         direction: Math.sign(x - foot.x || distance) || 1,
         time,
       }
-      next = (next + 1) % 4
       foot.last = time
       foot.strength = strength
       foot.start = x
@@ -48,7 +52,7 @@ export function snowTracks(onImpact) {
   function paint(time, draw) {
     marks.forEach(({ x, y, width, strength, direction, time: born }, i) => {
       const age = time - born
-      if (age < 0 || age > 0.89) return
+      if (age < 0 || age > lifetime) return
       const t = age / 0.38
       if (t < 1) {
         const d = width * (0.44 + 0.62 * ease(t * 1.6)) * (0.7 + 0.44 * strength)
@@ -62,12 +66,12 @@ export function snowTracks(onImpact) {
           direction,
         )
       }
-      draw('mark' + i, 'hollow', x, y, width * 1.07, strength * (1 - ease(age / 0.89)), direction)
+      draw('mark' + i, 'hollow', x, y, width * 1.07, strength * (1 - ease(age / lifetime)), direction)
     })
   }
   function clear() {
     feet.clear()
-    marks.length = next = 0
+    marks.length = 0
   }
   return { touch, paint, clear }
 }

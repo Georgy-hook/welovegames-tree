@@ -23,8 +23,10 @@ export const rabbitSoles = [
     [169, 226, 299],
     [99, 163, 298],
   ],
-  [[124, 254, 299]],
-  [[128, 254, 299]],
-  [[132, 264, 300]],
-  [[108, 237, 300]],
+  // The rear pad carries the seated poses. The forepaw only grazes
+  // the bank and must not move that contact forward on a nod.
+  [[124, 201, 300]],
+  [[128, 203, 300]],
+  [[132, 208, 301]],
+  [[108, 181, 301]],
 ]

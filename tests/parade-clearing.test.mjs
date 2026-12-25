@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { clearing, dockEntrance } from '../src/parade/clearing.js'
+import { visitorStop, standingSpace } from '../src/parade/visitorStop.js'
+import { projection } from '../src/tree/cameraMath.js'
+import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packedSnow } from '../src/parade/forestMotion.js'
 import { snowTracks } from '../src/parade/snow.js'
 
@@ -35,6 +38,41 @@ test('Day and night share the same unobstructed path and the same foreground sil
   assert.equal(at(20, 516), 255)
   assert.equal(at(1640, 516), 255)
   assert.equal(at(790, 830), 255)
+})
+
+test('Boots passing the horn stay behind the bough, above the strip of snow beneath it', async () => {
+  const { data, info } = await sharp(panorama('parade/clearing'))
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  for (const [width, height, top, h, rail] of [
+    [844, 390, 56, 245, 81],
+    [1280, 720, 91, 484, 137],
+    [1366, 768, 93, 529, 139],
+    [1920, 1080, 101, 821, 152],
+  ]) {
+    const area = { left: 0, top: 0, width, height }
+    const view = { left: rail, top, width: width - 2 * rail, height: h }
+    const camera = projection(view.width / h, 880, { size: 1.68, page: 0.5 })
+    const { treeWidth, horn } = fieldProjection(camera, view, area, { width: rail, right: rail })
+    const gramophone = {
+      left: horn.x - horn.size / 2,
+      right: horn.x + horn.size / 2,
+      bottom: horn.y + horn.size / 2,
+    }
+    const base = { width, height, mapHeight: height, w: width, top, h, rail, treeWidth, gramophone }
+    const room = { ...base, ...clearing(base) }
+    // The mask and tracks are both in panorama space before the zoom.
+    const scale = Math.max(width / info.width, height / info.height)
+    const x = width / 2 + (260 - info.width / 2) * scale
+    for (const id of ['keeper-hello', 'rabbit-hurdles']) {
+      const path = { ...room, ...visitorStop(id, 'left', room, room) }
+      const feet = top + path.floor + path.slope(x)
+      const row = Math.floor(info.height / 2 + (feet - height / 2) / scale)
+      for (let y = row - 16; y <= row; y++)
+        assert.ok(data[y * info.width + 260] < 16, id + ' at ' + width + ', y=' + y)
+    }
+  }
 })
 
 test('Stationary guests fit the side openings as aspect, tree and chat width change', () => {
@@ -74,6 +112,84 @@ test('Stationary guests fit the side openings as aspect, tree and chat width cha
       assert.ok(Math.abs(lamp - stop) >= 0.55 * size)
     }
   }
+})
+
+test('The keeper can wave under the rail and outside the boughs of a zoomed sapling', () => {
+  const w = 734,
+    h = 650,
+    rail = 87.2
+  const map = { left: 0, top: 0, width: w, height: 806 }
+  const view = { left: rail, width: w - 2 * rail, top: 59, height: h }
+  const buttons = { width: 74, right: rail }
+  const project = (size) =>
+    fieldProjection(projection(view.width / h, 140, { size }), view, map, buttons)
+  const field = project()
+  const { treeWidth, horn } = field
+  const gramophone = {
+    left: horn.x - horn.size / 2,
+    right: horn.x + horn.size / 2,
+    bottom: horn.y + horn.size / 2,
+  }
+  const buttonsBottom = 479
+  const base = {
+    ...map,
+    mapHeight: map.height,
+    top: view.top,
+    w,
+    h,
+    rail,
+    treeWidth,
+    gramophone,
+    buttonsBottom,
+    buttonClearance: Math.max(0, buttonsBottom + 0.07 * h - gramophone.bottom),
+    growth: { left: 257, right: 477, top: 715 },
+  }
+  const layout = { ...base, ...clearing(base) }
+  for (const side of ['left', 'right']) {
+    const id = 'keeper-hello'
+    const space = standingSpace(id, side, layout, field, view, map, buttons)
+    const {
+      stop,
+      size,
+      floor,
+      slope = layout.slope,
+    } = visitorStop(id, side, layout, { ...layout, space })
+    const left = side === 'left'
+    const x = left ? stop : w - stop
+    for (const factor of [0.72, 0.96, 1.067]) {
+      const f = project(factor)
+      const mark = f.x + x * f.scale
+      const feet = f.y + f.scale * (view.top + floor + slope(x))
+      const reach = size * f.scale
+      const edge = left ? f.plant.left + 0.08 * f.plant.width : w - (f.plant.left + 0.92 * f.plant.width)
+      const centre = left ? mark : w - mark
+      assert.ok(centre > 0.23 * reach && centre + 0.53 * reach < edge, side + ' mitten at ' + factor)
+      if (left) assert.ok(feet - 1.42 * reach > buttonsBottom, 'cap below the last button')
+      assert.ok(feet < base.growth.top, 'boots above the growth bar')
+    }
+  }
+})
+
+test('Rolling snow and running paws cannot move each other’s live prints', () => {
+  const track = snowTracks()
+  const previous = new Map()
+  for (let i = 0; i < 20; i++) {
+    const time = i * 0.11
+    for (const [j, key] of ['kitten', 'snow'].entries())
+      track.touch(key, time, i * 19, 301 + j, 14, 0, 1)
+    const visible = new Map()
+    track.paint(time, (id, texture, x, y) => {
+      if (texture === 'hollow') visible.set(id, { x, y })
+    })
+    for (const [id, mark] of previous) {
+      if (time - mark.born < 0.89) assert.deepEqual(visible.get(id), { x: mark.x, y: mark.y })
+      else previous.delete(id)
+    }
+    for (const [id, mark] of visible) if (!previous.has(id)) previous.set(id, { ...mark, born: time })
+    if (i === 8) assert.equal(visible.size, 8)
+    assert.ok(visible.size <= 10)
+  }
+  track.clear()
 })
 
 test('Powder appears at impact, stays on the snow, fades, and resets on rotation', () => {

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { onPath } from '../src/parade/clearing.js'
 import { playCat } from '../src/parade/cat.js'
 
 const phone = { w: 390, size: 67, stop: 48, treeWidth: 322 }
@@ -276,6 +277,203 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
       near(play(0.6).paw.lift, 0)
       assert.ok(ahead(play(0.805).cat.pose))
     }
+})
+
+test('The planted paw stays put until takeoff and the raised toe follows the rim of a moving branch', () => {
+  for (const side of ['left', 'right'])
+    for (const [shape, rim] of Object.entries({
+      classic: 0.94,
+      round: 0.94,
+      drop: 0.808,
+      facet: 0.96,
+      star: 0.956,
+      heart: 0.835,
+      violet: 0.92,
+    })) {
+      const right = side === 'right'
+      const w = 540,
+        top = 41
+      const field = { scale: 1, x: 0, y: 0 }
+      const box = { left: 70, right: 470, top, bottom: top + 500, width: 400, height: 500 }
+      const rect = { left: right ? 374 : 136, bottom: top + 378, width: 30, height: 30 }
+      const toy = { dataset: { shape }, getBoundingClientRect: () => rect }
+      const root = { contains: () => true, getBoundingClientRect: () => box }
+      const hits = []
+      const local = (pt) => onPath(pt, field, w, top, side)
+      const run = scene('cat-paw', {
+        w,
+        h: 510,
+        stop: 82,
+        size: 94,
+        side,
+        local,
+        plant: { bottom: 500, height: 500 },
+        layer: { dataset: {} },
+        target: toy,
+        game: { fieldCamera: field, querySelector: () => root },
+        touch(element, pt) {
+          assert.equal(element, toy)
+          hits.push(pt)
+          return true
+        },
+      })
+      const start = run(0.29).paw
+      Object.assign(field, { x: -24, y: -28, scale: 1.115, detail: true })
+      Object.assign(box, { left: 40, right: 500 })
+      Object.assign(rect, { left: right ? 392 : 112, width: 36, height: 36, bottom: top + 382 })
+      for (const p of [0.36, 0.43, 0.464]) {
+        const paw = run(p).paw
+        near(paw.x, start.x)
+        near(paw.y, start.y)
+        near(paw.lift, 0)
+      }
+      run(0.48)
+      rect.left += right ? -6 : 6
+      rect.bottom -= 5
+      field.x -= 3
+      field.y -= 4
+      const { cat, ball } = run(0.52)
+      assert.equal(cat.pose, 10)
+      assert.equal(ball, undefined)
+      const [x, y] = cat.point(275, 63)
+      near(field.x + field.scale * (right ? w - x : x), rect.left + (right ? 0.67 : 0.33) * rect.width)
+      near(field.y + field.scale * (top + y), rect.bottom - (1 - rim) * rect.height)
+      near(local(hits[0]).x, x)
+      near(local(hits[0]).y, y)
+      field.x -= 100
+      field.scale = 1.6
+      const landing = run(0.62).paw
+      near(landing.x, run(0.69).paw.x)
+      near(landing.y, start.y)
+      assert.equal(hits.length, 1)
+    }
+})
+
+test('The lowest pagoda branch on a 320px phone can be tapped without shrinking to a speck', () => {
+  const box = { left: 206.71, bottom: 407.53, width: 14.97, height: 14.97 }
+  const toy = { dataset: { shape: 'round' }, getBoundingClientRect: () => box }
+  const root = {
+    contains: () => true,
+    getBoundingClientRect: () => ({
+      left: 78.64,
+      right: 241.36,
+      top: 238.06,
+      bottom: 441.45,
+      height: 203.39,
+    }),
+  }
+  const layer = { dataset: {} }
+  const run = scene('cat-paw', {
+    w: 320,
+    h: 480,
+    size: 67.22,
+    stop: 48,
+    side: 'right',
+    local: ({ x, y }) => ({ x: 320 - x, y }),
+    layer,
+    target: toy,
+    game: { querySelector: () => root },
+    touch: () => true,
+  })
+  const before = run(0.29)
+  const { cat, paw, ball } = run(0.52)
+  assert.equal(cat.pose, 10)
+  assert.equal(layer.dataset.touched, 'true')
+  assert.equal(ball, undefined)
+  near(before.paw.x, paw.x)
+  near(paw.lift, 0)
+  assert.ok(cat.width >= 0.6 * 67.22)
+  const [x, y] = cat.point(275, 63)
+  near(320 - x, box.left + 0.67 * box.width)
+  assert.ok(Math.abs(y - (box.bottom - 0.06 * box.height)) < 0.1)
+})
+
+test('A swaying low pendant stays within reach during a short sidestep', () => {
+  const box = { left: 125, bottom: 390 - 65 + 1.8, width: 30, height: 30 }
+  const toy = { dataset: { shape: 'round' }, getBoundingClientRect: () => box }
+  const root = {
+    contains: () => true,
+    getBoundingClientRect: () => ({ left: 72, right: 372, top: 0, bottom: 400, height: 400 }),
+  }
+  let contact
+  const run = scene('cat-paw', {
+    w: 444,
+    size: 100,
+    stop: 68,
+    side: 'left',
+    local: (pt) => pt,
+    layer: { dataset: {} },
+    target: toy,
+    game: { querySelector: () => root },
+    touch(element, pt) {
+      contact = pt
+      return true
+    },
+  })
+  const before = run(0.29).paw
+  box.left += 9
+  box.bottom += 1.25
+  const poised = run(0.46).paw
+  near(before.x, poised.x)
+  near(before.y, poised.y)
+  assert.ok(run(0.49).paw.lift > 0)
+  const { cat, paw, ball } = run(0.52)
+  assert.equal(ball, undefined)
+  near(paw.lift, 0)
+  near(paw.x, before.x + 9)
+  const [x, y] = cat.point(275, 63)
+  near(x, contact.x)
+  near(y, contact.y)
+  assert.ok(y < box.bottom && y > box.bottom - 0.15 * box.height)
+  near(run(0.62).paw.x, paw.x)
+})
+
+test('Losing the pendant to a pan, removal or a covering dock leaves a real ball for the paw', () => {
+  for (const lost of ['early', 'late', 'dock', 'pan']) {
+    let present = true,
+      y = 380,
+      attempts = 0
+    const toy = {
+      dataset: { shape: 'round' },
+      getBoundingClientRect: () => ({ left: 140, bottom: y, width: 30, height: 30 }),
+    }
+    const root = {
+      contains: () => present,
+      getBoundingClientRect: () => ({ left: 70, right: 470, bottom: 500, top: 0, height: 500 }),
+    }
+    const layer = { dataset: {} }
+    const run = scene('cat-paw', {
+      w: 540,
+      h: 510,
+      stop: 82,
+      size: 94,
+      side: 'left',
+      local: (pt) => pt,
+      layer,
+      target: toy,
+      game: { querySelector: () => root },
+      touch() {
+        attempts++
+        return false
+      },
+    })
+    const rest = run(0.35)
+    if (lost === 'early') present = false
+    const before = run(0.405)
+    near(rest.paw.x, before.paw.x)
+    near(rest.paw.y, before.paw.y)
+    run(0.48)
+    if (lost === 'late') present = false
+    if (lost === 'pan') y = 40
+    const { cat, ball } = run(0.52)
+    const [x, y1] = cat.pose === 10 ? cat.point(275, 63) : cat.point(292, 281)
+    assert.ok(ball && Math.hypot(x - ball.x, y1 - ball.y) <= ball.radius, lost)
+    present = true
+    run(0.521)
+    run(0.8)
+    assert.equal(layer.dataset.touched, undefined)
+    assert.equal(attempts, lost === 'dock' ? 1 : 0)
+  }
 })
 
 test('A fast snowball still allows two stages of crouch and a planted recovery at 30 Hz', () => {

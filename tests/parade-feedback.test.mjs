@@ -14,6 +14,32 @@ import contacts from '../src/parade/keeperContacts.json' with { type: 'json' }
 const phone = { w: 390, h: 500, floor: 390, size: 61, stop: 48, treeWidth: 312 }
 const wide = { w: 1366, h: 560, floor: 440, size: 96, stop: 354, treeWidth: 376 }
 
+test('Panning follows the projected paw and mutes offscreen landings', () => {
+  const field = { x: -78, scale: 1.2, plant: { left: 36, width: 160 } }
+  const stage = {
+    ...phone,
+    time: 0,
+    side: 'right',
+    game: { fieldCamera: field },
+    signal: new AbortController().signal,
+  }
+  const played = []
+  const fx = sceneFeedback(stage, (name, { pan }) => played.push({ name, pan }))
+  fx.commit(true)
+  stage.time = 0.05
+  fx.impact('kitten', 20, 60, 1)
+  fx.commit(true)
+  stage.time = 0.1
+  fx.impact('kitten', 160, 60, 1)
+  fx.commit(true)
+  assert.deepEqual(played, [])
+  stage.time = 0.15
+  fx.once('glass', 90)
+  fx.commit(true)
+  assert.equal(played.length, 1)
+  assert.ok(Math.abs(played[0].pan - ((300 * 1.2 - 78) / 390 - 0.5) * 0.88) < 1e-6)
+})
+
 function show(id, layout = wide, side = 'left', hz = 30) {
   const scene = scenes.find((s) => s.id === id)
   const play = cat[id] ? playCat : forest[id] ? playForest : sky[id] ? playSky : playVisitors

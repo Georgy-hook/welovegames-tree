@@ -49,7 +49,9 @@ function react(root, signal, kind, x, y, power, color) {
 
 function scene(game) {
   if (!game?.isConnected || !motionAllowed() || game.matches?.(':has(> .shade)')) return null
-  const root = game.querySelector(':scope > .view:not([inert],[data-detail],[data-placing]) > .plant')
+  const root = game.querySelector(
+    ':scope > .view:not([inert],[data-placing],[data-dragging]) > .plant:not([data-holding],[data-threading])',
+  )
   return root && !root.querySelector('.winter-fir[data-waiting]') ? root : null
 }
 
@@ -146,7 +148,7 @@ function pulse(track, node, tint, duration, delay, echo = false) {
   track(node.animate?.(frames, { duration, delay, easing: 'ease-in-out' }))
 }
 
-export function touchToy(element, side, signal) {
+export function touchToy(element, side, signal, point) {
   if (signal?.aborted || emitted.has(signal)) return
   const root = scene(element?.closest('.game'))
   if (!root || !root.contains(element) || !element.matches('.hanging[data-ornament]:not(.preview)'))
@@ -156,6 +158,18 @@ export function touchToy(element, side, signal) {
   const box = root.getBoundingClientRect()
   const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, element }
   if (!rect.width || !rect.height || !box.width || !box.height || !exposed(root, center)) return
+  if (point) {
+    const clip = root.parentElement.getBoundingClientRect()
+    if (
+      point.x < clip.left ||
+      point.x > clip.right ||
+      point.y < clip.top ||
+      point.y > clip.bottom ||
+      !exposed(root, { ...point, element }) ||
+      element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false
+    )
+      return
+  }
   const x = (center.x - box.left) / box.width
   const y = (center.y - box.top) / box.height
   if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return
@@ -168,6 +182,7 @@ export function touchToy(element, side, signal) {
     .filter((p) => distance(p) < 0.19)
     .sort((a, b) => distance(a) - distance(b))
   for (const p of nearby.slice(0, 5)) pulse(track, p.node, gold, 520, distance(p) * 1300)
+  return true
 }
 
 export function treeCue(game, kind, side, signal, id) {

@@ -17,7 +17,7 @@
     mask: url(/parade/clearing.webp) center center / cover no-repeat;
   }
 }
-.game > .view:not([data-detail]) ~ .parade[data-front] {
+.game > .view ~ .parade[data-front] {
   z-index: auto;
 }
 .parade canvas,

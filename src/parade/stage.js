@@ -1,5 +1,6 @@
 import { plantedBounds } from '../tree/bounds.js'
 import { playFx } from '../music/effects.js'
+import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
 import { startWind } from './wind.js'
 import { companions, corridors, fitCorridors } from './pairing.js'
@@ -11,12 +12,12 @@ import { framesFor, peekPose, smallPeek } from './sceneFrames.js'
 import { snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
-import { playVisitors, visitors, visitorTrip } from './visitors.js'
+import { playVisitors, visitors, visitorTrip, keeperFooting } from './visitors.js'
 import { cloudSheet } from './cloudFlight.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { clamp, ease } from './math.js'
-import { clearing, dockEntrance } from './clearing.js'
-import { visitorStop } from './visitorStop.js'
+import { clearing, dockEntrance, onPath } from './clearing.js'
+import { visitorStop, standingSpace } from './visitorStop.js'
 import { snowTracks } from './snow.js'
 import { createSnowSeat, snowPatch } from '../snowSeat.js'
 
@@ -227,7 +228,7 @@ function measure(game, view, side, id) {
   // The whole actor layer, masks and prints share the village transform.
   // Compute routes in that layer's coordinates, even after a phone rotation.
   const field = game.fieldCamera
-  const plant = field?.detail
+  const plant = field
     ? new DOMRect(
         box.left + (box.width - field.treeWidth) / 2,
         origin.top + field.treeTop,
@@ -265,8 +266,13 @@ function measure(game, view, side, id) {
       portrait: matchMedia('(max-aspect-ratio: 2/3)').matches,
     }),
     local(point) {
-      const x = point.x - origin.left
-      return { x: side === 'left' ? x : w - x, y: point.y - box.top }
+      return onPath(
+        { x: point.x - origin.left, y: point.y - origin.top },
+        game.fieldCamera,
+        w,
+        top,
+        side,
+      )
     },
   }
   if (!id) return layout
@@ -293,14 +299,26 @@ function measure(game, view, side, id) {
     if ((side === 'left' && id.startsWith('georgy-')) || id === 'flamingo-santa')
       layout.skyRoom = Math.max(h * 0.28, horn.top - box.top - Math.min(14, h * 0.028))
   }
+  if (sideControls && id.startsWith('keeper-') && side === 'left') {
+    const button = game.querySelector(':scope > .rail > :last-child')
+    if (button) {
+      layout.buttonsBottom = button.getBoundingClientRect().bottom - origin.top
+      // The toolbar is fixed in screen space. Leave headroom below its
+      // last button on the narrow bank, including the zoom into the base.
+      if (layout.gramophone?.bottom >= layout.buttonsBottom && w < 1.4 * h)
+        layout.buttonClearance = Math.max(0, layout.buttonsBottom + 0.07 * h - layout.gramophone.bottom)
+    }
+  }
   if (!Object.hasOwn(sky, id) && !id.startsWith('georgy-')) {
+    const dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
     Object.assign(
       layout,
       visitorStop(id, side, layout, {
         rail: controls,
         treeWidth,
         gramophone: layout.gramophone,
-        dock: game.querySelector(':scope > .chat-dock')?.offsetLeft,
+        dock,
+        space: standingSpace(id, side, layout, field, box, origin, rail, dock),
       }),
     )
   }
@@ -323,8 +341,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     // At arm's length the projected ornament sets the exact horizon.
     // On the way in and out still follow the path past the gramophone.
     const hit = stage.hit
-    const distance = Math.abs(x - screenX(hit.x)) / hit.size
-    return Math.max(0, stage.floor + bend - hit.floor) * ease(distance - 0.6)
+    const distance = Math.abs(x - screenX(hit.rest ?? hit.x)) / hit.size
+    return Math.max(0, stage.floor + bend - hit.floor) * ease(distance - 0.7)
   }
   const pieces = new Map()
   const supports = new Map()
@@ -344,6 +362,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     signal,
     ground,
     foreground,
+    touch: (element, point) => touchToy(element, side, signal, point),
   }
   const feedback = sceneFeedback(stage, playFx)
   const tracks = snowTracks(feedback.impact)
@@ -382,8 +401,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       layout.top !== stage.top ||
       layout.stop !== stage.stop ||
       layout.floor !== stage.floor
-    Object.assign(stage, layout)
     if (changed) {
+      Object.assign(stage, layout)
       stage.trip = visitorTrip(stage)
       tracks.clear()
     }
@@ -574,6 +593,12 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       reflection.el.style.setProperty('--spin', -rotate + 'deg')
     }
   }
+  const groundOffset = (x) => offset(screenX(x))
+  function settleKeeper(anchor, width, x) {
+    if (scene.actor === 'keeper' && anchor?.contacts)
+      anchor.landingY = keeperFooting(anchor, width, x, stage, groundOffset)
+    return anchor?.landingY ?? 0
+  }
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1, bank = 0, focus) {
     if (player.frame) {
       const frame = player.frame(scene.actor === 'georgy' ? stage.time : seconds, roll, focus)
@@ -582,7 +607,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         frame.src,
         scene.actor,
         x + (frame.dx ?? 0) * width,
-        y,
+        y + settleKeeper(frame, width, x),
         width,
         scene.actor === 'georgy' ? 0 : (-roll * 180) / Math.PI,
         opacity,
@@ -595,7 +620,15 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       return frame.dx == null ? undefined : frame
     }
     const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll, stage.time, bank, focus)
-    move(liveModel, x + (anchor?.dx ?? 0) * width, y, width, 0, opacity, 1)
+    move(
+      liveModel,
+      x + (anchor?.dx ?? 0) * width,
+      y + settleKeeper(anchor, width, x),
+      width,
+      0,
+      opacity,
+      1,
+    )
     return anchor
   }
   function snow(key, texture, x, y, width, opacity, facing) {
@@ -638,7 +671,14 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   resize()
   const plant = view.querySelector('.plant')
   const observer = new ResizeObserver((entries) => {
-    if (game.fieldCamera?.detail && entries.every((entry) => entry.target === plant)) return
+    // A zoom changes only the plant. Keep the route and footprints even
+    // on the final frame that switches back to the overview.
+    if (
+      game.fieldCamera &&
+      game.fieldCamera.treeWidth === stage.plant?.width &&
+      entries.every((entry) => entry.target === plant)
+    )
+      return
     resize()
   })
   observer.observe(view)
@@ -646,6 +686,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   if (plant) observer.observe(plant)
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
+  // A camera input can land between two samples of the scene clock. Only
+  // the reaching paw needs to be projected again before the next paint.
+  function followGlass() {
+    if (!signal.aborted && serial && stage.hit && !stage.struck && stage.p >= 0.465 && stage.p <= 0.52)
+      paint()
+  }
+  if (scene.toy) game.addEventListener('field-camera', followGlass)
   return {
     get duration() {
       return stage.trip?.duration ?? scene.duration
@@ -664,6 +711,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       paint()
     },
     close() {
+      if (scene.toy) game.removeEventListener('field-camera', followGlass)
       observer.disconnect()
       cast.remove()
       foreground(false)

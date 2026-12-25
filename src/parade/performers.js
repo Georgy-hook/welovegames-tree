@@ -91,21 +91,22 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
     const stride = Math.max(size * 0.9, s.w / 18)
     const step = cycle((x - mark) / stride + 0.375)
     const frame = Math.floor(4 * step)
-    // The extended poses are airborne. Only the supporting boots in 1
-    // and 3 load the snow, rolling from heel to toe over one fixed print.
-    const swing = cycle(2 * (step - 0.385))
-    const lift = size * 0.055 * arc(beat(swing, 0, 0.75))
-    const rock = -2.7 * Math.sin(turn * 2 * (step - 0.375))
-    const sole = frame === 1 ? 4.5 : -22
-    const print = x + (sole * size) / 320 + stride * (0.3225 - (step % 0.5))
+    // Register the whole boot during stance, including the instant the elf
+    // goes from running to standing. Travel between prints while airborne.
+    const swing = cycle(2 * (step - 0.375))
+    const air = beat(swing, 0.11, 0.89)
+    const at = x + (air - swing) * stride * 0.5
+    const lift = size * 0.055 * arc(air)
+    const rock = -2.7 * Math.sin(turn * air)
+    const print = at + ((frame === 1 ? 4.5 : -22) * size) / 320
     // Approach the parcel stack along its own contour. On a slope, the
     // old path put the first landed box at eye level instead of boot level.
-    const lane =
-      station == null ? undefined : mix(x, station, ease(1 - Math.abs(x - mark) / (0.48 * size)))
-    pose(s, 'hero', 'elf', frame, x, size, rock, lift, s.floor, 1, 1, lift ? undefined : print, lane)
+    const lane = station == null ? at : mix(at, station, ease(1 - Math.abs(at - mark) / (0.48 * size)))
+    pose(s, 'hero', 'elf', frame, at, size, rock, lift, s.floor, 1, 1, lift ? undefined : print, lane)
     return [mark + 0.26 * size, s.floor - 0.56 * size, mark]
   }
-  const point = pose(s, 'hero', 'elf', frame, mark, size, lean, 0, s.floor, 1, 1, undefined, station)
+  const print = mark + (4.5 * size) / 320
+  const point = pose(s, 'hero', 'elf', frame, mark, size, lean, 0, s.floor, 1, 1, print, station ?? mark)
   // While seated on the parcel, props follow the same slope as the boots.
   if (bow) return [...point(...bow), point(160, 160)[0]]
 }
@@ -166,7 +167,7 @@ export function mail(s) {
   // chin for the steep throw, holding the pose across the whole beat.
   const [u, v] = bows[push - skyward]
   const launchX = mark + size * ((u - 160) / 320 + 0.093)
-  const launchY = floor - size * ((299 - v) / 320 + 0.03)
+  const launchY = floor - size * ((300 - v) / 320 + 0.03)
   const airX = mix(launchX, w + size, ease(fly))
   const airY = mix(launchY, floor - 1.08 * size, fly) - size * 0.87 * arc(fly)
   const rising = w - launchX < 7 * size
@@ -304,8 +305,25 @@ function skate(
   // Press into the push and open the chest on the long glide. Fade the
   // stroke out while the skater tracks a target or prepares to jump.
   const drive = 2.6 * Math.sin(turn * (phase - 0.05))
+  const drawing = frame ?? stroke
+  // Keep the trailing blade clear in the push pose. A steeper backward
+  // lean would suddenly move the track almost half a skater behind him.
   const pitch = lean + drive * strokeWeight
-  pose(s, 'skater', 'penguin', frame ?? stroke, x, width, pitch, lift, ground)
+  pose(
+    s,
+    'skater',
+    'penguin',
+    drawing,
+    x,
+    width,
+    drawing === 0 ? Math.max(-4, pitch) : pitch,
+    lift,
+    ground,
+    1,
+    1,
+    lift ? undefined : x,
+    x,
+  )
 }
 
 export function bells(s) {

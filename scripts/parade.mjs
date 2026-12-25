@@ -24,10 +24,10 @@ try {
   }
   // Snap the test ornaments to the same fixed canopy the browser displays.
   // The account's randomly seeded server tree may have an entirely different
-  // set of hooks, leaving one side out of reach from the snow.
+  // set of hooks. Pagoda's right pendant is close to the standing limit.
   const originalMe = store.me
   store.me = (...args) => {
-    const tree = { ...originalMe(...args), species: 'fir', seed: 7 }
+    const tree = { ...originalMe(...args), species: 'fir', seed: 7, crown: 'pagoda' }
     for (const item of tree.items) {
       if (item.x === null) continue
       const { x, y } = branchPoint(tree, item, { x: item.x < 0.5 ? 0.163 : 0.837, y: 0.77 })
@@ -214,46 +214,86 @@ try {
   expect(await ids()).toEqual(scenes.filter((s) => s.actor === 'cat').map((s) => s.id))
   // Autoplay off must still allow explicit previews. Check the actual pendulum reaction.
   await expect(find('.view .hanging[data-solid="round"][data-projected]')).toHaveCount(2)
-  await page.evaluate(() => (window.firFrames.wave.length = 0))
-  await scene('cat-paw').tap()
-  await expect(find('.view[data-detail]')).toHaveCount(0)
-  await active('cat-paw')
-  const kitten = parade.locator('img[data-actor=cat]')
-  await expect(kitten).toBeInViewport()
-  await expect(parade).toHaveAttribute('data-front')
-  await expect(parade.locator('.snow-contact[data-support="kitten"]')).toHaveCount(1)
-  const paw = parade.locator('.snow-rim[data-support="kitten"]')
-  await expect(paw).toBeVisible()
-  await expect(paw).toHaveCSS('background-image', /hud\/night\.webp/)
-  await expect(paw).toHaveCSS('mask-image', /hollow\.webp/)
-  await expect(parade).toHaveCSS('mask-image', 'none')
-  await expect.poll(() => kitten.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
-  await page.waitForFunction(
-    () => {
-      return (
-        document.querySelector('.parade[data-touched=true]') &&
-        [...document.querySelectorAll('.hanging .bauble')].some((el) => el.getAnimations().length)
+  for (const zoom of [false, true]) {
+    if (zoom) await open()
+    await page.evaluate(() => (window.firFrames.wave.length = 0))
+    await scene('cat-paw').tap()
+    await expect(find('.view[data-detail]')).toHaveCount(0)
+    await active('cat-paw')
+    const kitten = parade.locator('img[data-actor=cat]')
+    await expect(kitten).toBeInViewport()
+    await expect(parade).toHaveAttribute('data-front')
+    await expect(parade.locator('.snow-contact[data-support="kitten"]')).toHaveCount(1)
+    const paw = parade.locator('.snow-rim[data-support="kitten"]')
+    await expect(paw).toBeVisible()
+    await expect(paw).toHaveCSS('background-image', /hud\/night\.webp/)
+    await expect(paw).toHaveCSS('mask-image', /hollow\.webp/)
+    await expect(parade).toHaveCSS('mask-image', 'none')
+    await expect.poll(() => kitten.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+    // Compare the wide shot and a zoom after the approach. Read the projected GLB and the
+    // leading toe on the painted frame, before the next pendulum tick.
+    await parade.evaluate((layer) => {
+      window.pawHits = []
+      const listen = (e) => {
+        if (e.detail.kind !== 'paw') return
+        document.removeEventListener('fir-cue', listen, true)
+        queueMicrotask(() => {
+          const kitten = layer.querySelector('img[data-actor=cat]')
+          const toy = [...document.querySelectorAll('.view .hanging[data-projected]')].find(
+            (el) => el.querySelector('.bauble')?.getAnimations().length,
+          )
+          const k = kitten.getBoundingClientRect()
+          const g = toy.getBoundingClientRect()
+          const left = layer.dataset.side === 'left'
+          const dx =
+            k.left + (k.width * (left ? 275 : 45)) / 320 - (g.left + g.width * (left ? 0.33 : 0.67))
+          const dy = k.top + (k.height * 63) / 320 - (g.top + g.height * 0.94)
+          window.pawHits.push({ delta: Math.hypot(dx, dy), pose: kitten.src.split('/').pop() })
+        })
+      }
+      document.addEventListener('fir-cue', listen, true)
+    })
+    if (zoom) {
+      await page.waitForFunction(() =>
+        /\/cat\/(4|6)\.webp$/.test(document.querySelector('.parade img[data-actor=cat]')?.src),
       )
-    },
-    null,
-    { timeout: 7500 },
-  )
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.firFrames.wave.some(([, light, flex, mode]) => mode === 2 && light > 0 && flex > 0),
-      ),
+      const clearing = await find('.view').boundingBox()
+      await page.mouse.move(clearing.x + clearing.width / 2, clearing.y + clearing.height * 0.87)
+      await page.mouse.wheel(0, -50)
+      await expect(find('.view')).toHaveAttribute('data-detail')
+      await expect(parade).toHaveCSS('z-index', 'auto')
+    }
+    await page.waitForFunction(
+      () => {
+        return (
+          document.querySelector('.parade[data-touched=true]') &&
+          [...document.querySelectorAll('.hanging .bauble')].some((el) => el.getAnimations().length)
+        )
+      },
+      null,
+      { timeout: 7500 },
     )
-    .toBe(true)
-  await page.keyboard.press('Escape')
-  await idle()
-  await expect.poll(() => page.evaluate(() => window.firFrames.wave.at(-1)?.[3])).toBe(0)
-  await expect
-    .poll(() =>
-      find('.hanging .bauble').evaluateAll((nodes) => nodes.flatMap((n) => n.getAnimations()).length),
-    )
-    .toBe(0)
-  expect(store.me(id).items).toEqual(inventory)
+    const [hit] = await page.evaluate(() => window.pawHits)
+    console.log(zoom ? 'Zoomed paw to glass' : 'Wide paw to glass', hit)
+    expect(hit.pose).toBe('10.webp')
+    expect(hit.delta).toBeLessThan(1)
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.firFrames.wave.some(([, light, flex, mode]) => mode === 2 && light > 0 && flex > 0),
+        ),
+      )
+      .toBe(true)
+    await page.keyboard.press('Escape')
+    await idle()
+    await expect.poll(() => page.evaluate(() => window.firFrames.wave.at(-1)?.[3])).toBe(0)
+    await expect
+      .poll(() =>
+        find('.hanging .bauble').evaluateAll((nodes) => nodes.flatMap((n) => n.getAnimations()).length),
+      )
+      .toBe(0)
+    expect(store.me(id).items).toEqual(inventory)
+  }
 
   await open()
   await scene('playlist').tap()

@@ -32,16 +32,18 @@ export function pose(
   const sin = Math.sin(rad),
     cos = Math.cos(rad)
   const scale = width / 320
+  // A planted print can use the full projected sole. Bias only a
+  // freely rolling pressure point toward the toe, never the boot itself.
+  const pitch = clamp(Math.abs(sin) * 4)
+  const roll = footprint == null ? pitch : 0
   const supports = soles[actor][frame].map(([left, right, bottom]) => {
     const half = (right - left) / 2
     const u = face * (left + half - 160)
     const v = bottom - 160
-    // A rounded sole bears more weight at the toe as the foot rolls.
-    const roll = clamp(Math.abs(sin) * 4)
     return {
       x: (u + Math.sign(sin) * half * roll) * cos - v * sin,
-      y: u * sin + v * cos + half * Math.abs(sin) * roll * 0.5,
-      width: 2 * half * scale * (1 - 0.38 * roll),
+      y: u * sin + v * cos + half * Math.abs(sin) * pitch * 0.5,
+      width: 2 * half * scale * cos * (1 - 0.38 * roll),
     }
   })
   const low = Math.max(...supports.map((foot) => foot.y))
@@ -71,7 +73,11 @@ export function pose(
   return (u, v) => {
     const dx = (face * (u - 160)) / 320,
       dy = (v - 160) / 320
-    return [cx + width * (dx * cos - dy * sin), cy + width * (dx * sin + dy * cos)]
+    // Props sample the bank at the sprite centre. A planted actor samples
+    // it at the stance instead, even while the head and hands tilt.
+    const bank = (at) => s.slope(s.side === 'right' ? s.w - at : at)
+    const offset = s.slope && originX != null ? bank(originX) - bank(cx) : 0
+    return [cx + width * (dx * cos - dy * sin), cy + width * (dx * sin + dy * cos) + offset]
   }
 }
 

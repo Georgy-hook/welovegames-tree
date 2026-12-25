@@ -94,6 +94,26 @@ test('Paw targets a visible lower ornament in viewport coordinates, including re
   assert.equal(findToy(game, 'right'), null)
 })
 
+test('The rim must be visible at impact even if the centre is still in view', (t) => {
+  const { root, screen, toy } = fixture(t)
+  const pendant = toy(25, 75, 'round')
+  const point = { x: 196, y: 433 }
+  const hit = () => touchToy(pendant, 'left', undefined, point)
+  screen.elementFromPoint = (x, y) => (y > 430 ? {} : root)
+  assert.ok(!hit())
+  screen.elementFromPoint = () => root
+  const clip = root.parentElement.getBoundingClientRect()
+  clip.bottom = 431
+  assert.ok(!hit())
+  clip.bottom = 550
+  pendant.checkVisibility = () => false
+  assert.ok(!hit())
+  assert.equal(pendant.face.effects.length, 0)
+  pendant.checkVisibility = () => true
+  assert.equal(hit(), true)
+  assert.equal(pendant.face.effects.length, 1)
+})
+
 test('Paws and bells can move a 3D pendant without a duplicate DOM image', (t) => {
   const { game, toy } = fixture(t)
   const pendant = toy(27, 76, 'drop')

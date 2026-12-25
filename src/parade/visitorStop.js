@@ -1,4 +1,7 @@
 import { ease } from './math.js'
+import { onPath } from './clearing.js'
+import { fieldProjection } from '../tree/fieldCamera.js'
+import { maxSize } from '../tree/cameraMath.js'
 
 // Left and right reach from the mark (including the keeper's keyed walk
 // during the gesture and the fox peeking either side), then standing height.
@@ -9,6 +12,69 @@ const reach = {
   'keeper-window': [0.84, 0.65, 1.45],
   'fox-hide': [0.77, 0.77, 1.18],
   'fox-star': [0.68, 0.51, 1.19],
+}
+
+// The nearer boughs move faster than the village. Choose a mark once,
+// before the entrance, leaving room for a centred zoom as well as the
+// current framing. Never chase the camera with a planted foot.
+export function standingSpace(id, side, layout, field, view, map, rail, dock) {
+  if (!Object.hasOwn(reach, id) || !field || !view.height || !rail) return
+  const { w, h, size } = layout
+  const [outside, inside] = reach[id]
+  const right = side === 'right'
+  // The right shortcut is above the walk. On a near-square screen
+  // a keeper passing under the horn is also below the bottom rail button.
+  const keeper = id.startsWith('keeper-')
+  const below =
+    keeper &&
+    layout.rail &&
+    (right || (layout.gramophone?.bottom >= layout.buttonsBottom && w < 1.4 * h))
+  const margin = Math.max(below ? 0 : layout.rail, right && dock != null ? w - dock : 0)
+  // Keep the standing feet beyond the tips of the two painted banks.
+  const bush =
+    map.width * 3 <= map.height * 2
+      ? 0
+      : w / 2 - (836 - (right ? 340 : 354)) * Math.max(map.width / 1672, map.height / 941)
+  const fit = field.treeWidth / (h * 0.8)
+  const gap = Math.min(7, size * 0.08)
+  const room = size * (outside + inside) * (below ? 0.64 : 0.74) + 2 * gap
+  function interval(camera) {
+    const local = (x) => onPath({ x, y: 0 }, camera, w, 0, side).x
+    const { left, width } = camera.plant
+    const crown = local(left + width * (right ? 0.92 : 0.08))
+    const edge = Math.max(margin, local(right ? w - margin : margin), bush)
+    return { edge, crown }
+  }
+  // With the view filled edge to edge, reserve the widest usable snow
+  // lane. Occlusion during a deliberate pan is preferable to shrinking
+  // the guest to a few pixels or pulling the feet along behind a branch.
+  const centred = (size) =>
+    interval(
+      fieldProjection(
+        { size, fit, side: 0, page: 0, span: 0, top: 0, detail: size > fit },
+        view,
+        map,
+        rail,
+      ),
+    )
+  const current = interval(field)
+  let best = centred(fit)
+  let lo = fit,
+    hi = maxSize
+  for (let i = 0; i < 7; i++) {
+    const zoom = i ? (lo + hi) / 2 : hi
+    const next = centred(zoom)
+    if (next.crown - next.edge < room) hi = zoom
+    else {
+      best = next
+      lo = zoom
+      if (zoom === maxSize) break
+    }
+  }
+  if (!field.detail || current.crown - current.edge < room * 0.7) return best
+  const edge = Math.max(current.edge, best.edge)
+  const crown = Math.min(current.crown, best.crown)
+  return crown - edge >= room * 0.7 ? { edge, crown } : current
 }
 
 // Height above the path in sprite widths. For a chase the large jump
@@ -36,7 +102,7 @@ function snowLane(id, side, layout, gramophone) {
   const { h, top, size, floor, slope, stop, rail } = layout
   const heights = crossings[id]
   if (!heights || !gramophone?.right || !size) return
-  const bottom = gramophone.bottom - top
+  const bottom = gramophone.bottom - top + (layout.buttonClearance ?? 0)
   // In landscape the main action often clears the horn horizontally.
   // Don't change the scale to make room for a leap on the other side.
   const clearance = heights[side === 'left' ? 0 : 1]
@@ -57,7 +123,7 @@ function snowLane(id, side, layout, gramophone) {
   // strip of unobstructed snow beside them, also in low desktop windows.
   const apron =
     rail && layout.mapHeight ? Math.min(size * 0.91, Math.max(0, layout.mapHeight - top - h - 24)) : 0
-  const limit = h - Math.max(6, size * 0.075) + apron
+  const limit = Math.min(h - Math.max(6, size * 0.075) + apron, layout.bankLimit ?? Infinity)
   const gap =
     layout.growth && layout.growth.left < gramophone.right + size * 0.48
       ? (layout.growth.top - gramophone.bottom - 4) / tall
@@ -123,7 +189,7 @@ export function visitorStop(id, side, layout, obstacles) {
   return place
 }
 
-function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) {
+function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, space }) {
   const { w, h, top, floor, stop, size, slope: path } = layout
   const original = { stop, size, floor }
   // Two-sided acts cannot switch entrances to escape pinned chat. Fit the
@@ -188,9 +254,9 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) 
   const gap = Math.min(7, size * 0.08)
   // The camera is mirrored on a right-hand entrance. Only that bank can
   // be shortened by chat. In portrait the path crosses higher on the fir.
-  const edge = Math.max(rail, side === 'right' && dock != null ? w - dock : 0) + gap
+  const edge = (space?.edge ?? Math.max(rail, side === 'right' && dock != null ? w - dock : 0)) + gap
   const spread = rail ? 0.36 + 0.08 * ease((w / h - 1) / 0.8) : 0.35 + 0.035 * ease((w / h - 0.9) / 0.25)
-  const tree = w / 2 - treeWidth * spread - gap
+  const tree = Math.min(w / 2 - treeWidth * spread, space?.crown ?? Infinity) - gap
 
   function fit(start, end, limit = size) {
     const scale = Math.min(limit, (end - start) / (outside + inside))
@@ -208,7 +274,10 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) 
   if (
     open.stop + open.size * inside <= left ||
     open.stop - open.size * outside >= right ||
-    floor - open.size * tall >= bottom
+    floor - open.size * tall >= bottom ||
+    // Under the horn the keeper can use the snow apron beside the
+    // controls. Let snowLane fit the whole walk and the greeting there.
+    (space && rail && id.startsWith('keeper-') && open.stop + open.size * inside < layout.growth?.left)
   )
     return open
 
@@ -216,7 +285,11 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock }) 
   // forward on the snow instead, leaving room below the soles for shadows.
   const before = fit(edge, Math.min(tree, left))
   const after = fit(Math.max(edge, right), tree)
-  const front = fit(edge, tree, Math.min(size, (h - 2 * gap - bottom) / tall))
+  const front = fit(
+    edge,
+    tree,
+    Math.min(size, (Math.min(h - 2 * gap, layout.bankLimit ?? Infinity) - bottom) / tall),
+  )
   if (front) front.floor = Math.max(floor, bottom + front.size * tall)
   const options = [before, after, front].filter(Boolean)
   const score = (spot) => spot.size - 0.2 * Math.abs(spot.stop - stop)

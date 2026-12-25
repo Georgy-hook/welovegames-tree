@@ -3,7 +3,7 @@ import { growthScale } from './stages.js'
 export const limit = (v, min, max) => Math.max(min, Math.min(max, v))
 const fitHeight = 0.965
 // Keep enough overlap for Page Up/Down to cover every possible ornament.
-const maxSize = 1.68
+export const maxSize = 1.68
 
 // Fractions of the plant, with clearance for the outer half of the glass.
 export function visibleBand(size, page, detail) {

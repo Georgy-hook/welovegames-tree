@@ -1,5 +1,6 @@
+import { currentAngle } from '../tree/sway.js'
 import { bankRise, packedSnow } from './forestMotion.js'
-import { findToy, touchToy } from './treeEffects.js'
+import { findToy } from './treeEffects.js'
 import { ease, mix, arc, clamp } from './math.js'
 
 export const cat = { 'cat-paw': ['toy1'], 'cat-chase': ['toy1'], 'cat-ambush': ['snowball'] }
@@ -51,7 +52,6 @@ function outsideReach(view, root, side) {
 
 export function pawVariant(scene, view, side) {
   if (scene.id !== 'cat-paw') return scene
-  if (view?.hasAttribute?.('data-detail')) return { ...scene, target: null }
   const root = view?.querySelector(':scope > .plant')
   if (!root || root.querySelector('.winter-fir[data-waiting]')) return scene
   if (root.querySelector(hungToys)) {
@@ -72,7 +72,7 @@ const feet = 139 / 320
 const reach = 115 / 320
 const height = feet + 97 / 320
 
-// Measured loading points [x, width, optional second x and width] on the
+// Measured loading points [x, width, optional second x, width, clearance] on the
 // 320px poses. The three views share the same loaded paw through each
 // beat, so changing the line of sight cannot slide a planted foot.
 const running = [
@@ -86,28 +86,28 @@ const running = [
   [68, 34],
 ]
 const paws = {
-  4: [198, 54, 118, 49],
-  6: [162, 151],
-  7: [199, 101, 83, 42],
-  8: [157, 134],
-  9: [162, 89],
-  10: [168, 76],
+  4: [186, 36, 118, 42, 1],
+  6: [178, 52, 110, 30, 1],
+  7: [179, 44, 83, 36, 1],
+  8: [170, 47],
+  9: [160, 45],
+  10: [160, 32, 190, 24, 2],
   20: [173, 47, 86, 41],
-  22: [185, 71, 92, 48],
-  23: [169, 50, 273, 39],
+  22: [185, 60, 92, 41, 2],
+  23: [169, 34, 273, 39, 0],
   24: [79, 45],
   25: [143, 42],
   26: [183, 37],
-  27: [195, 53, 246, 40],
+  27: [195, 53, 246, 33, 3],
   36: [185, 44, 93, 42],
   37: [178, 38, 94, 38],
-  38: [191, 74],
-  48: [189, 51, 114, 43],
-  49: [172, 44, 86, 43],
-  50: [185, 71, 92, 48],
-  51: [167, 47, 272, 42],
+  38: [176, 32, 211, 27, 1],
+  48: [189, 51, 114, 43, 0],
+  49: [172, 44, 86, 43, 0],
+  50: [185, 60, 92, 41, 2],
+  51: [169, 34, 273, 42, 0],
   52: [76, 46],
-  53: [192, 52, 92, 41],
+  53: [192, 52, 246, 24, 3],
   54: [167, 41],
   55: [187, 61, 93, 45],
   56: [151, 34],
@@ -122,16 +122,18 @@ for (const [i, stance] of running.entries()) paws[low[i]] = paws[high[i]] = paws
 // footprint is supplied, even a change of pose cannot move that paw in X.
 function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = footprint ?? x) {
   const { floor, size } = s
-  const [paw, span, rear, rearSpan] = paws[pose]
+  const [paw, span, rear, rearSpan, clearance = 1] = paws[pose]
   const scale = size / 320
   const rad = (angle * Math.PI) / 180
-  const bottom = pose === 9 ? 140 : 139
+  const bottom = pose === 23 || pose === 26 || pose === 27 ? 140 : 139
   const dx = (paw - 160) * facing
   const offset = scale * (dx * Math.cos(rad) - bottom * Math.sin(rad))
   const footX = footprint ?? x + offset
   const cx = footX - offset
   const footY = scale * (dx * Math.sin(rad) + bottom * Math.cos(rad))
-  s.ground?.('kitten', footX, floor, span * scale, lift, 1, lane)
+  // The extended paw rests lower than the inner pad during the swipe.
+  const padLift = pose === 23 ? 4 : pose === 51 ? 3 : 0
+  s.ground?.('kitten', footX, floor, span * scale, lift + padLift * scale, 1, lane)
   if (rear) {
     const gap = (rear - paw) * facing * scale
     s.ground?.(
@@ -139,7 +141,7 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
       footX + gap * Math.cos(rad),
       floor,
       rearSpan * scale,
-      lift + Math.max(0, scale - gap * Math.sin(rad)),
+      lift + Math.max(0, scale * clearance - gap * Math.sin(rad)),
       1,
       lane,
     )
@@ -182,7 +184,10 @@ function gallop(s, x, mark, goal, facing = 1, stride = 268) {
   const origin = x - d * scale * facing
   const flight = clamp((d - 128) / (stride - 128))
   const lift = s.size * 0.19 * arc(flight)
-  const lane = origin + (52 + stride * flight) * scale * facing
+  // Sample the trail under the supporting paw, including the transfer
+  // from the front pad at +52 to the hind pad at +36 on a steep bank.
+  const support = d < 69 ? 52 : 36
+  const lane = origin + mix(support, stride + 52, flight) * scale * facing
   const { frames, pitch } = runningGaze(s, x, lift, lane, goal)
   for (const [until, frame, contact] of beats) {
     if (d >= until) continue
@@ -258,52 +263,110 @@ function bauble(s, x, lift, travel, lane) {
   return { x, y: s.floor - radius - rise - clearance, lane }
 }
 
+// Lower contour at 17% of a diameter from the centre, measured on both
+// resolutions of the glass meshes. Aim just inside the rim, not at the
+// bottom of the transparent square around a heart, star or drop.
+const rims = {
+  round: 0.94,
+  classic: 0.94,
+  drop: 0.808,
+  facet: 0.96,
+  star: 0.956,
+  heart: 0.835,
+  violet: 0.92,
+}
+
+function glassPoint(element, box, side) {
+  if (!box.width || !box.height) return
+  const rim = rims[element.dataset?.shape] ?? 0.795
+  const tilt = element.querySelector ? currentAngle(element) : 0
+  const dx = side === 'left' ? -0.17 : 0.17
+  const c = Math.cos(tilt),
+    t = Math.sin(tilt)
+  return {
+    x: box.left + box.width * (0.5 + dx * c - rim * t),
+    y: box.bottom - box.height * (1 - rim * c - dx * t),
+  }
+}
+
 function aim(s) {
   if (s.target === null) return
-  // Once a jump has started, keep the same landing mark in the clearing.
-  // Never send the paws after a moving close-up or a glass in the hand.
-  if (s.game?.fieldCamera?.detail) {
-    if (!s.hit) s.target = null
-    return s.hit
-  }
+  // Recoil belongs to the kitten. Never follow the swinging toy back
+  // down or apply another impulse when the camera or tree moves.
+  if (s.struck || s.hit?.spare) return s.hit
   const root = s.game?.querySelector?.(':scope > .view > .plant')
   if (!root) return
   const box = root.getBoundingClientRect()
-  // Only reach out from the snow in front of an outer branch. Inner toys
-  // would put the kitten's head inside the canopy, even if low enough.
-  const floor = s.local({ x: box.left, y: box.bottom - 0.025 * box.height }).y
-  const edge = s.local({ x: s.side === 'left' ? box.left : box.right, y: box.top }).x
+  const near = s.side === 'left' ? box.left : box.right
+  const far = s.side === 'left' ? box.right : box.left
+  const edge = s.local({ x: mix(near, far, pawEdge), y: box.top }).x
+  // Plant the feet on the unzoomed snow line. The fir can pan far enough
+  // for its trunk to go offscreen. A foot must never follow it there.
+  const floor = s.plant
+    ? s.plant.bottom - 0.025 * s.plant.height
+    : s.local({ x: near, y: box.bottom - 0.025 * box.height }).y
+  const prior = s.layout === s.local ? s.hit : null
   function contact(element) {
     const rect = element.getBoundingClientRect()
-    const point = s.local({
-      x: rect.left + rect.width * (s.side === 'left' ? 0.33 : 0.67),
-      y: rect.bottom - rect.height * 0.205,
-    })
+    const glass = glassPoint(element, rect, s.side)
+    if (!glass) return
+    const point = s.local(glass)
     const clearance = floor - point.y
-    const size = Math.min(s.size, clearance / height, point.x / 0.96)
+    // A compact sapling can put the rim at the limit of a standing
+    // stretch. Fit the kitten once and use the inside of the rim for
+    // the last fraction of a pixel, just as on a swaying branch.
+    const minimum = 0.6 * s.size
+    const size = prior?.size ?? Math.min(s.size, Math.max(minimum, clearance / height), point.x / 0.96)
+    const x = point.x - reach * size
+    const rise = clearance - height * size
+    // A pendant can bob down a pixel during a standing stretch. The toe
+    // then meets the glass slightly above the rim, without sinking a foot
+    // into the snow or switching to the loose prop for a subpixel change.
+    const inset = -rise * (s.game?.fieldCamera?.scale ?? 1)
     if (
-      !rect.width ||
-      point.x > edge + box.width * pawEdge ||
-      size < 0.64 * s.size ||
-      clearance > 1.52 * size ||
-      floor > s.h
+      // Keep a small margin on a selected branch as the camera eases.
+      point.x > edge + (prior ? size * 0.06 : 0) ||
+      point.x <= 0 ||
+      size < minimum ||
+      inset > rect.height * 0.075 ||
+      clearance > (prior ? 1.68 : 1.52) * size ||
+      floor > s.h ||
+      (prior && Math.abs(x - prior.rest) > 0.64 * size)
     )
       return
-    return { floor, size, x: point.x - reach * size, rise: Math.max(0, clearance - height * size) }
+    if (inset > 0) glass.y -= inset
+    const step = rise > 0.02 * size ? 0.12 * size * ease(rise / (0.18 * size)) : 0
+    return { floor, size, x, rise: Math.max(0, rise), rest: prior?.rest ?? x - step, glass }
   }
   if (s.target === undefined)
     s.target = findToy(s.game, s.side, ({ element }) => contact(element))?.element ?? null
   if (!s.target) return
-  // Lock the aim during recoil. Reproject on rotation, never chase a
-  // swinging pendant or switch branches in midair.
-  if (!s.struck || s.layout !== s.local) {
+  const next = root.contains(s.target) && contact(s.target)
+  // Recheck the selected branch at impact. It may now be under a dock,
+  // beyond the camera frame, or gone from the shared tree altogether.
+  if (next && (s.p < 0.52 || !s.touch || s.touch(s.target, next.glass))) {
     s.layout = s.local
-    s.hit = root.contains(s.target) && contact(s.target)
-    // A resize can briefly leave the branch at its previous projection.
-    // Retry that same ornament until the strike, never replay a missed tap.
-    if (!s.hit && s.p >= 0.52) s.target = null
+    return (s.hit = next)
   }
-  return s.hit
+  // A target taken away during the approach leaves the same footprints.
+  // Once airborne, complete the same arc with the loose prop at the paw.
+  // Commit to one variant so rapid camera moves cannot toggle the poses.
+  if (prior) {
+    if (s.p >= 0.44) {
+      prior.spare = true
+      return prior
+    }
+    s.roll = prior
+  }
+  s.target = null
+}
+
+// Even at 12 Hz the closest sample should catch the instant of contact.
+// Ease both bodies back onto the real clock, without replaying a skipped hit.
+function impactTime(p, tap, duration) {
+  const delta = p - tap
+  const exposure = 0.5 / (12 * duration)
+  return tap + delta * ease((Math.abs(delta) - exposure) / 0.025)
 }
 
 const firstBounce = 0.45
@@ -320,41 +383,53 @@ function swat(stage) {
   // The detail camera takes 480 ms to return. Cast once its branches settle.
   if (p < pawEntrance) return
   const hit = aim(stage)
-  stage.foreground?.(!!hit)
-  const s = hit ? { ...stage, size: hit.size, floor: hit.floor } : stage
+  const mark = hit ?? stage.roll
+  stage.foreground?.(!!mark)
+  const s = mark ? { ...stage, size: mark.size, floor: mark.floor } : stage
   const { size, stop } = s
   // Step towards a high branch only when the paws can actually leave
   // the ground. A low pendant can be reached from a standing stretch.
   const leap = hit && hit.rise > 0.02 * size ? ease(hit.rise / (0.18 * size)) : 0
-  const rest = hit ? hit.x - size * 0.12 * leap : stop - size * 0.18
-  const land = hit ? hit.x : rest + (20 / 320) * size
+  const rest = mark?.rest ?? (hit ? hit.x - size * 0.12 * leap : stop - size * 0.18)
+  const land = hit ? hit.x : mark ? rest : rest + (20 / 320) * size
   let goal
   if (hit) {
     goal = { x: hit.x + reach * size, y: s.floor - height * size - hit.rise, hanging: true }
+    if (hit.spare) {
+      // The glass lands on the paw, then bounces back towards the snow.
+      const flight = (impactTime(p, 0.52, 8.1) - 0.52) / 0.18
+      const lift = s.floor - goal.y - 0.04 * size
+      const travel = (s.w + size * 0.25 - goal.x) * clamp((flight * 0.18) / 0.46)
+      const up = flight < 0 ? 1 - flight : 1 + flight * (0.6 - 1.6 * flight)
+      const bounce = flight > 1 ? rebound(flight - 1) * size : 0
+      bauble(s, goal.x + 0.035 * size + travel, Math.max(0, up * lift) + bounce, travel, land)
+    }
     // A late sample still rings the pendant once. Never rewind the body
     // to the apex just because this is the first sample after contact.
     if (!s.struck && p >= 0.52) {
       stage.struck = true
       s.sound?.('glass', goal.x)
-      touchToy(s.target, s.side, s.signal)
-      s.layer.dataset.touched = 'true'
+      if (!hit.spare) s.layer.dataset.touched = 'true'
     }
   } else {
     // Roll right up to the paw. The glass only springs away after the tap.
-    const strike = rest + 0.53 * size
+    // The leading toe at (292,281) on pose 23 reaches the lower-left
+    // quadrant of the rolling glass from a fixed supporting paw.
+    const strike = land + (0.546 - 20 / 320) * size
+    const time = impactTime(p, 0.52, 8.1)
     const distance = s.w + size * 0.25 - strike
     const travel =
       distance *
-      ((1 - clamp((p - pawEntrance) / 0.398)) ** 1.55 + 1 - (1 - clamp((p - 0.52) / 0.46)) ** 1.4)
+      ((1 - clamp((time - pawEntrance) / 0.398)) ** 1.55 + 1 - (1 - clamp((time - 0.52) / 0.46)) ** 1.4)
     const lane = mix(land, strike + travel, ease(travel / size))
-    const hop = (p - 0.52) / 0.18
+    const hop = (time - 0.52) / 0.18
     goal = bauble(s, strike + travel, size * rebound(hop), travel, lane)
     if (p < 0.46 && goal.x < s.w - size * 0.2) s.sound?.('roll', goal.x, 0.7)
     s.cue('wave', 0.52, 'glass', goal.x)
     if (!s.struck && hop >= firstBounce) s.sound?.('bounce', goal.x, 0.5, 1.11)
   }
 
-  if (p < 0.29) return enter(s, rest, (p - pawEntrance) / 0.228, goal)
+  if (p < 0.29) return enter(s, rest - (mark ? (20 / 320) * size : 0), (p - pawEntrance) / 0.228, goal)
   if (p > 0.72) return leave(s, land, (p - 0.72) / 0.28)
   if (p >= 0.658) return pivot(s, land, (p - 0.658) / 0.062)
 
@@ -371,13 +446,17 @@ function swat(stage) {
     else if (p < 0.61) pose = 49
     else pose = 48
     const gaze = Math.atan2((goal.y - s.floor) / size + 0.34, Math.max(0.24, gap - 0.3))
-    const lean = pose === 23 || pose === 22 || pose === 20 ? 0 : Math.min(3, gaze * 10)
+    const lean = pose === 23 || pose === 51 || pose === 22 || pose === 20 ? 0 : Math.min(3, gaze * 10)
     return kitten(s, rest, pose, 0, 1, lean, land)
   }
 
-  // Keep the paw on the pendant for one exposure even at 15 Hz.
-  const jump = p < 0.515 ? arc((p - 0.465) / 0.1) : p > 0.525 ? arc((0.575 - p) / 0.1) : 1
-  const x = mix(rest, land, ease((p - 0.465) / 0.05))
+  // Keep the paw on the pendant for one exposure even at 12 Hz.
+  const jump = p < 0.514 ? arc((p - 0.465) / 0.098) : p > 0.526 ? arc((0.575 - p) / 0.098) : 1
+  const stride = ease((p - 0.465) / 0.049)
+  const x = mix(rest, land, stride)
+  // When the branch moves sideways during a low reach, take a small
+  // step. Touch down by the first contact frame, never skate across it.
+  const hop = Math.abs(land - rest) * 0.23 * arc(stride) * (1 - leap)
   let pose = 4
   if (p >= 0.51 && p < 0.53) pose = 10
   else if (p >= 0.617) pose = 4
@@ -395,17 +474,15 @@ function swat(stage) {
   else if (p >= 0.342) pose = 6
   // On a very short jump the tucked paws must stay below the apex.
   const tuck = pose === 58 ? Math.min(0.075 * size, hit.rise * 0.28) : 0
-  kitten(s, x, pose, hit.rise * jump + tuck)
+  // Share the last footprint of the approach and the first one of the
+  // turn. The airborne tuck has no planted foot to pivot about.
+  kitten(s, x, pose, hit.rise * jump + tuck + hop, 1, 0, pose >= 56 ? undefined : x)
 }
 
 function chase(s) {
   const { size, w, stop } = s
-  // Give the paw and glass a shared exposure. Even halfway between
-  // two 30 Hz samples the nearest drawing should still touch. Return
-  // the time over the next few frames without stopping the run.
   const tap = s.p < 0.5 ? 0.24 : 0.76
-  const delta = s.p - tap
-  const p = s.p - (0.93 * delta * (1 - ease(Math.abs(delta) / 0.044))) / (1 + (delta / 0.006) ** 2)
+  const p = impactTime(s.p, tap, 6.4)
   // Both taps use the extended leading paw just before touchdown. The
   // next pose tucks it under the chin and would bump the ball with the nose.
   const start = stop - size * 0.24
@@ -419,7 +496,8 @@ function chase(s) {
   const pace = leg === 0 ? mix(t, ease((t - 0.28) / 0.44), Math.min(0.3, (size * 2.1) / w)) : t
   const x = mix(from, to, pace)
   const gap = leg < 0 ? 0.5 * (1 - t * t) : leg === 0 ? 0.55 * arc(t) : 0.74 * (1 - (1 - t) ** 2)
-  const ball = x + size * (0.49 + gap)
+  const contact = 0.496 * size
+  const ball = x + contact + size * gap
   const after = (p - (leg ? 0.76 : 0.24)) / 0.22
   const hop = leg < 0 ? 0 : rebound(after)
   const distance = (320 * (end - start)) / size
@@ -428,14 +506,19 @@ function chase(s) {
   const mark = start + (size * (stride - 128) * toLand) / 320
   // At contact both objects occupy one ground plane. Otherwise a ball on
   // a bend can climb the bank before the kitten has even touched it.
-  const lane = mix(x + size * ((52 - 128 * toLand) / 320), ball, ease(gap / 0.42))
-  const goal = bauble(s, ball, size * hop, ball, lane)
+  const lane = mix(x + size * ((52 - (128 + 52 - 36) * toLand) / 320), ball, ease(gap / 0.42))
+  // Roll without slip on the snow. During the first airborne bounce the
+  // glass can spin freely, landing with its loop clear of the second tap.
+  const cycle = 2 * Math.PI * size * 0.31 * (117 / 314)
+  const extra = Math.round((end - start) / cycle) * cycle - (end - start)
+  const rotation = ball - start - contact + extra * ease((p - 0.24) / (0.22 * firstBounce))
+  const goal = bauble(s, ball, size * hop, rotation, lane)
   if (leg < 0 && ball > size * 0.3) s.sound?.('roll', ball, 0.74, 1.08)
-  if (p >= tap) s.sound?.('glass', ball, 0.78, leg ? 1.08 : 1, tap)
+  if (s.p >= tap) s.sound?.('glass', ball, 0.78, leg ? 1.08 : 1, tap)
   if (leg === 0 && after >= 0.92 && ball > w / 2 + s.treeWidth * 0.26)
     s.sound?.('roll', ball, 0.62, 1.12, 'far')
-  const untilTap = tap - p
-  goal.reaching = untilTap < 0.028 && untilTap >= -0.006
+  const untilTap = tap - s.p
+  goal.reaching = untilTap < 0.028 && untilTap >= -0.007
   gallop(s, x, mark, goal, 1, stride)
   s.cue('wave', 0.24)
 }
@@ -473,7 +556,9 @@ function ambush(stage) {
     // straighten. The head would otherwise jump from 60 directly to 52.
     const crouch = left > 0.009 && left <= 0.033
     const pose = crouch ? 60 : left <= 0.059 ? 55 : gap > 2.2 && left > 0.1 ? 48 : 49
-    const load = -3.2 * arc((0.059 - left) / 0.059)
+    // The rear pad sits only one to two source pixels above the trail.
+    // Keep the anticipation in the change of pose, with a small toe roll.
+    const load = -1.2 * arc((0.059 - left) / 0.059)
     kitten(s, rest, pose, 0, 1, load, launchPaw)
   } else if (p < touchdown) {
     const t = clamp((p - launch) / (2 * half))
