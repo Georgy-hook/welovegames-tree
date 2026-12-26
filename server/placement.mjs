@@ -10,6 +10,10 @@ export function branchPoint(tree, item, point) {
   const requested = visiblePosition(point, 1, 0, false)
   if (layout.blocked(requested)) return null
   const { x, y } = layout.nearest(requested)
+  // A grown branch can be far from its saved coordinates. Dropping back
+  // on the visible hook must neither re-pin its neighbours nor count as a move.
+  if (layout.start && Math.abs(layout.start.x - x) < 1e-10 && Math.abs(layout.start.y - y) < 1e-10)
+    return { x, y, repairs: [], sameHook: true }
   // When moving a toy, pin only neighbours that already had to relocate
   // after growth. Otherwise one may jump back to its newly freed old hook.
   return { x, y, repairs: layout.start ? layout.repairs : [] }

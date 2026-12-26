@@ -113,7 +113,10 @@ test(
     function compact(growthOnly) {
       assert.equal(current.last[0], store.uniqueSeed(current.card) ? current.card.seed : id)
       assert.equal(uuid.last[0], id)
-      assert.equal(current.last.length, 7)
+      for (const tab of [current, uuid]) {
+        assert.equal(tab.last.length, growthOnly ? 7 : 8)
+        if (!growthOnly) assert.equal(tab.last[7], store.player(id).decorRevision)
+      }
       assert.equal(current.growthOnly, growthOnly)
       assert.equal(uuid.growthOnly, growthOnly)
       assert.deepEqual(stats.last, current.card)

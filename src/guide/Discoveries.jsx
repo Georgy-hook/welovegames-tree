@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { discoveryKeys, discoveryCount, hasDiscovery } from '../../shared/discoveries.mjs'
+import { clearingStatus, lanterns } from '../../shared/clearing.mjs'
 import TinselSwatch from '../tree/TinselSwatch'
 import { DEFAULT_TINSEL, tinselByKey } from '../../shared/tinsels.mjs'
 import './album.css'
@@ -107,6 +108,8 @@ function clues(t) {
 }
 
 export default function Discoveries({ ctx: { me, t, open, followClue, clockOffset } }) {
+  const { available, levels } = clearingStatus(me)
+  const lit = lanterns.filter(({ goal }, i) => levels[i] === goal)
   const count = discoveryCount(me)
   const total = discoveryKeys.length
   const complete = count === total
@@ -210,6 +213,19 @@ export default function Discoveries({ ctx: { me, t, open, followClue, clockOffse
           </button>
         </div>
       </div>
+      <button type="button" className="duck-to-clearing" onClick={() => open('lantern')}>
+        <img
+          alt=""
+          src={lit.length ? '/clearing/' + lit[0].key + '-on.webp' : '/clearing/berry-off.webp'}
+        />
+        <strong>{t('Огни поляны', 'Clearing lights')}</strong>
+        <span>
+          {available
+            ? t('Искр ', 'Sparks ') + available
+            : t('Фонари ', 'Lit ') + lit.length + '/' + lanterns.length}
+        </span>
+        <b aria-hidden="true">›</b>
+      </button>
     </section>
   )
 }

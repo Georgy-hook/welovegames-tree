@@ -13,6 +13,22 @@
 | cup, games, bag, shop, fir-icon, chat, toys, box, snowman | Второй лист 3×3 |
 | ../guide/1–4.gif, ../guide/en-1–4.gif | Записи действий в игре на двух языках |
 
+## Огни поляны
+
+Встроенный Image Gen создал [три фонаря в двух состояниях](../public/clearing/). Для каждого взяли ячейку с прозрачного листа 1536 × 1024, выровняли поля и экспортировали в WebP 224 × 224. Готовые изображения используются на снегу, в альбоме и в примерочной. Визуальные материалы VK в файлы игры не переносились.
+
+<details>
+<summary>Запрос Image Gen</summary>
+
+```text
+Create a production game asset sheet on TRUE transparent alpha. A precise 3 column × 2 row grid of six individually isolated cutouts for an original 2.5D cozy Russian winter village browser game. Landscape 1536 by 1024, cells 512 by 512, objects centered within their own cells, absolutely no borders, no labels, no lettering. Each object occupies ~76 percent of its cell height. Keep a completely transparent gutter on all sides of every icon; nothing touching any cell edge. No scene/background.
+THREE magical collectible miniature WINTER LANTERNS placed on small low snow-dusted footings, all facing us in a gentle three-quarter game view. Correct believable three dimensional material, small caps of fresh cool blue snow. Polished hand-painted volumetric storybook game props, bold silhouette and readable ornament at 60px, gorgeous enamel, warm gold brass, glossy jewel glass, cool indigo edge shadows, strong design. Clear contact and subtle blue-purple ambient occlusion below the base, no patch of scenery, no large halos. Their silhouettes should be VISIBLY different from each other.
+TOP ROW = ALL THREE ARE UNLIT, sleepy in soft moonlight. From left to right: (1) a squat, round red enameled vintage lantern with a cute bright red winter berry sprig on gold handle, ruby glass, (2) an ice blue hexagonal crystal lantern with beautiful faceted icy roof, a gold and silver Snowflake relief on its glass (3) a Scandinavian peaked purple lantern with cutout star patterns and little gold crescent moon finial above a curving aurora of green and violet glass.
+BOTTOM ROW = EXACT SAME THREE objects from the top row, same position within cell, identical scale, feet, same angle and shape, but magically turned ON from inside. Left lantern has a vivid luminous coral red and warm yellow core, middle has radiant electric glacier cyan and frosty white core, right has a dazzling lit aurora core teal, lavender and hot pink with radiant gold star points. Light inside the glass illuminates the frame. Only six props in the file. No extra icons, no human or animal, no trees or landscape. Preserve transparent background outside cutouts. No writing.
+```
+
+</details>
+
 ## Подсказки Ути
 
 Встроенный Image Gen создал новый лист для WELOVEYOLKI на прозрачном фоне. Образец персонажа взят из нашей мини-игры [«Лови подарки»](../public/arcade/present-duck.webp). В [public/guide](../public/guide/) хранятся только шесть вырезанных деталей в WebP с альфа-каналом. Исходный лист 1536 × 1024 в сборку не входит. Текст, нажатия, направление стрелки и расположение подсказки задаёт интерфейс. Загрузка GIF начинается при открытии «Как играть».

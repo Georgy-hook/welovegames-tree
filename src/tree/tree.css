@@ -37,11 +37,52 @@
   translate: -50% -50%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: #fffee7;
+  background: var(--bulb-core, #fffee7);
   box-shadow:
-    0 0 min(0.45cqw, 2px) min(0.22cqw, 1px) #fff689,
-    0 0 min(1.35cqw, 6px) min(0.67cqw, 3px) #ff9900,
-    0 0 min(3.8cqw, 17px) min(1.56cqw, 7px) #ff810088;
+    0 0 min(0.45cqw, 2px) min(0.22cqw, 1px) var(--bulb-rim, #fff689),
+    0 0 min(1.35cqw, 6px) min(0.67cqw, 3px) var(--bulb, #ff9900),
+    0 0 min(3.8cqw, 17px) min(1.56cqw, 7px) var(--halo, #ff810088);
+}
+
+.winter-fir[data-lights='berry'] .winter-bulb:not([data-tint='1']) {
+  --bulb-core: #ffede1;
+  --bulb-rim: #ff968a;
+  --bulb: #ff1843;
+  --halo: #ff1749ad;
+}
+.winter-fir[data-lights='berry'] .winter-bulb[data-tint='2'] {
+  --bulb: #ff552e;
+  --halo: #ff482387;
+}
+.winter-fir[data-lights='ice'] .winter-bulb {
+  --bulb-core: #fff;
+  --bulb-rim: #c6fbff;
+  --bulb: #38e7ff;
+  --halo: #179cffa3;
+}
+.winter-fir[data-lights='ice'] .winter-bulb[data-tint='1'] {
+  --bulb: #4e8dff;
+  --halo: #3860ffae;
+}
+.winter-fir[data-lights='ice'] .winter-bulb[data-tint='2'] {
+  --bulb: #e0ffff;
+  --halo: #94eeff9c;
+}
+.winter-fir[data-lights='aurora'] .winter-bulb {
+  --bulb-core: #fffffa;
+  --bulb-rim: #98ffe6;
+  --bulb: #13ffc7;
+  --halo: #05e7bc9c;
+}
+.winter-fir[data-lights='aurora'] .winter-bulb[data-tint='1'] {
+  --bulb-rim: #ffc7fe;
+  --bulb: #ff60d9;
+  --halo: #fb2099b0;
+}
+.winter-fir[data-lights='aurora'] .winter-bulb[data-tint='2'] {
+  --bulb-rim: #eed3ff;
+  --bulb: #af79ff;
+  --halo: #8837ffa0;
 }
 
 /* The first GPU frame and the decoded fallback can each arrive later than

@@ -4,6 +4,7 @@ import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
 import { useServerTime } from '../Clock'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
+import Visits from './Visits.jsx'
 import { stacks, priority, frameShape } from '../collection'
 import { Bauble, shapeNames } from '../tree/Bauble'
 import { fallback } from '../session'
@@ -385,6 +386,7 @@ export default function Social({
   open,
   lang,
   visit,
+  visits,
   visiting,
   cancelVisit,
   initial = 'height',
@@ -400,7 +402,10 @@ export default function Social({
   const me = live.length === account.offers.length ? account : { ...account, offers: live }
   const startsOnBoard = tabs.some(([key]) => key === initial)
   const [board, setBoard] = useState(startsOnBoard ? initial : 'height')
-  const [selected, setSelected] = useState(startsOnBoard || initial === 'offers' ? null : initial)
+  const [inVisits, setVisits] = useState(initial === 'visits')
+  const [selected, setSelected] = useState(
+    startsOnBoard || inVisits || initial === 'offers' ? null : initial,
+  )
   const [readOffer, setReadOffer] = useState(false)
   const [inLab, setLab] = useState(initial === 'offers')
   const [query, search] = useState('')
@@ -426,9 +431,10 @@ export default function Social({
     lastControl.current = control
   }
   const previous = useRef(null)
+  const fromVisits = useRef(false)
   const fromPinned = useRef(false)
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
-  const find = useMemo(() => directory(players), [players])
+  const find = useMemo(() => (inVisits ? null : directory(players)), [players, inVisits])
   const catalogMap = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
   const inspect = useCallback((id, pinned = false) => {
     fromPinned.current = pinned
@@ -443,13 +449,22 @@ export default function Social({
   const incoming = me.offers.filter((o) => o.to === me.id).length
 
   useEffect(() => {
-    onTitle?.(inLab ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors'))
-  }, [inLab, t, onTitle])
+    onTitle?.(
+      inLab
+        ? t('Обмен генами', 'Gene exchange')
+        : inVisits
+          ? t('В гостях', 'Recent visits')
+          : t('Соседи', 'Neighbors'),
+    )
+  }, [inLab, inVisits, t, onTitle])
 
   useEffect(() => {
     const node = container.current
-    if (selected || inLab) node.querySelector('.soc-link')?.focus()
-    else if (previous.current) {
+    if (selected || inLab || inVisits) node.querySelector('.soc-link')?.focus()
+    else if (fromVisits.current) {
+      const focus = node.querySelector('.soc-visit-all') || node.querySelector('[aria-pressed=true]')
+      focus?.focus()
+    } else if (previous.current) {
       const row = Array.from(node.querySelectorAll('[data-player]')).find(
         (el) => el.dataset.player === previous.current,
       )
@@ -460,7 +475,8 @@ export default function Social({
       focus?.focus()
     }
     previous.current = selected
-  }, [selected, inLab])
+    fromVisits.current = inVisits
+  }, [selected, inLab, inVisits])
 
   function lab() {
     setReadOffer(false)
@@ -470,6 +486,7 @@ export default function Social({
   function back(retain = false) {
     if (!retain) setNotice(null)
     if (inLab) setLab(false)
+    else if (inVisits) setVisits(false)
     else setSelected(null)
   }
 
@@ -516,7 +533,7 @@ export default function Social({
   )
   return (
     <section ref={container} className="social" onClickCapture={trackAction}>
-      {selected || inLab ? (
+      {selected || inLab || inVisits ? (
         <button className="soc-link" disabled={busy} onClick={() => back()}>
           <ArrowLeft size={17} />
           {inLab && selected ? t('К соседу', 'Back to player') : t('К рейтингу', 'Rankings')}
@@ -549,6 +566,8 @@ export default function Social({
           feedback={feedback}
           completed={notice?.action.id}
         />
+      ) : inVisits ? (
+        <Visits {...{ visits, t, visit, visiting }} />
       ) : selected ? (
         <Profile
           {...common}
@@ -563,10 +582,15 @@ export default function Social({
           }}
         />
       ) : (
-        <Board
-          {...{ players, t, board, query, search, inspect, online, toggle, find, limit, setLimit }}
-          self={me.id}
-        />
+        <>
+          {!online && !query.trim() && (
+            <Visits {...{ visits, t, visit, visiting }} expand={() => setVisits(true)} />
+          )}
+          <Board
+            {...{ players, t, board, query, search, inspect, online, toggle, find, limit, setLimit }}
+            self={me.id}
+          />
+        </>
       )}
     </section>
   )

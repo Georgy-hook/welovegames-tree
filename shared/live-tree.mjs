@@ -101,7 +101,8 @@ export function growthCard({ id, treeRevision, height, contribution, color, seco
 }
 
 // Only v2 peers use the compact initial roster. Older tabs receive complete
-// cards. The high-frequency growth tuple keeps its seven original fields.
+// cards. Growth tuples keep their first seven fields. A changed decoration
+// adds its revision alone as an optional final number, ignored by older tabs.
 export const rosterVersion = 2
 const rosterFields = [
   'id',
@@ -127,9 +128,17 @@ export function packRoster(players) {
     const count =
       rosterFields.length +
       1 +
-      ['twitchName', 'crown', 'tips', 'grafts', 'tinsel', 'tinselKey'].filter((key) =>
-        Object.hasOwn(player, key),
-      ).length
+      [
+        'twitchName',
+        'crown',
+        'tips',
+        'grafts',
+        'tinsel',
+        'tinselKey',
+        'decorRevision',
+        'clearing',
+        'lights',
+      ].filter((key) => Object.hasOwn(player, key)).length
     if (
       Object.keys(player).length !== count ||
       !player.style ||
@@ -144,14 +153,32 @@ export function packRoster(players) {
     const crown = player.crown == null ? 0 : CROWN_IDS.indexOf(player.crown) + 1
     if ((!crown && player.crown != null) || (crown && player.grafts === undefined)) return players
     if (player.grafts !== undefined) row.push(crown)
-    if (player.grafts || player.tips || player.tinsel || player.tinselKey) {
+    if (
+      player.grafts ||
+      player.tips ||
+      player.tinsel ||
+      player.tinselKey ||
+      player.decorRevision != null ||
+      player.clearing ||
+      player.lights
+    ) {
       // Up to 4,500 pins at a 300-player join. Only the negotiated initial
       // roster packs coordinates. The normal profile and tree APIs stay identical.
       const trim = player.tinsel
       const tinsel = trim?.pins
         ? [trim.turns, trim.phase, trim.sag, ...trim.pins.flatMap(({ slot, x, y }) => [slot, x, y])]
         : trim
-      row.push({ grafts: player.grafts, tips: player.tips, tinsel, tinselKey: player.tinselKey })
+      // Extend the v2 extras object, preserving the final Twitch name and
+      // avoiding any bytes on a starter tree. The crown already encodes 0 grafts.
+      row.push({
+        grafts: player.grafts || undefined,
+        tips: player.tips,
+        tinsel,
+        tinselKey: player.tinselKey,
+        d: player.decorRevision,
+        c: player.clearing?.slice(),
+        l: player.lights,
+      })
     }
     if (player.twitchName !== undefined) row.push(player.twitchName)
     rows.push(row)
@@ -172,7 +199,10 @@ export function unpackRoster(players) {
       player.grafts = 0
     }
     if (row[i] && typeof row[i] === 'object') {
-      const { grafts, tips, tinsel, tinselKey } = row[i++]
+      const { grafts, tips, tinsel, tinselKey, d: decorRevision, c: clearing, l: lights } = row[i++]
+      if (decorRevision != null) player.decorRevision = decorRevision
+      if (clearing) player.clearing = [...clearing]
+      if (lights) player.lights = lights
       if (tinselKey) player.tinselKey = tinselKey
       if (grafts !== undefined) player.grafts = grafts
       if (tips) player.tips = tips
@@ -232,6 +262,10 @@ export function updatePlayers(players, changes, seeds, batch) {
       if (!id || !color || secondary === undefined || !kind) return false
     }
     const previous = players.get(id)
+    const decor = card[7]
+    if (decor !== undefined && (!Number.isSafeInteger(decor) || decor < (previous?.decorRevision ?? 0)))
+      return false
+    const changedDecor = decor !== undefined && previous?.decorRevision !== decor
     if (typeof card[0] === 'number' && previous?.seed !== card[0]) return false
     // Negotiated rows can fall back to a UUID on collisions or new colours.
     // A growth tuple alone cannot restore the missing profile.
@@ -240,6 +274,7 @@ export function updatePlayers(players, changes, seeds, batch) {
     // Check every transmitted value. Full profiles always pass through.
     if (
       previous &&
+      !changedDecor &&
       previous.treeRevision === treeRevision &&
       previous.height === height &&
       previous.contribution === contribution &&
@@ -253,10 +288,11 @@ export function updatePlayers(players, changes, seeds, batch) {
       // A revision without a growth contribution also carries hanging-item
       // changes (sale, move, theft). Let active visitors request them promptly.
       if (
-        previous &&
-        previous.treeRevision !== treeRevision &&
-        previous.contribution === contribution &&
-        previous.height === height
+        changedDecor ||
+        (previous &&
+          previous.treeRevision !== treeRevision &&
+          previous.contribution === contribution &&
+          previous.height === height)
       )
         batch.growthOnly = false
     }
@@ -264,6 +300,7 @@ export function updatePlayers(players, changes, seeds, batch) {
       ...previous,
       id,
       treeRevision,
+      ...(changedDecor && { decorRevision: decor }),
       height,
       contribution,
       color,

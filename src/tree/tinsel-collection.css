@@ -160,6 +160,14 @@
   min-width: 0;
   max-width: 100%;
 }
+.trim-buttons .trim-try.textbtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding-inline: 5px;
+  font-size: 14px;
+}
 .trim-buttons .btn {
   flex: 1;
   padding: 7px 10px;
@@ -196,6 +204,18 @@
   .trim-buttons .btn.soft {
     font-size: 14px;
     padding-inline: 8px;
+  }
+}
+@container trim-lanes (max-width: 408px) {
+  .trim-action:has(.trim-try) [role='status'] {
+    flex-basis: 100%;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .trim-buttons .trim-try.textbtn {
+    padding: 2px;
+    font-size: 13px;
   }
 }
 @container trim-lanes (max-width: 280px) {

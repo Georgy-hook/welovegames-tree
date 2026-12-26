@@ -287,6 +287,22 @@ async function shop(page, pattern, style) {
   await card.tap()
   await expect(card).toHaveAttribute('aria-pressed', 'true')
   await expect(card).not.toHaveAttribute('data-owned')
+  // Preview an unowned style on the real pattern. The source canvas and
+  // its confirmed hooks must remain unchanged, including on comparison.
+  await market.locator('[data-trim-try="' + key + '"]').tap()
+  const draft = page.locator('.fir-portrait canvas[data-tinsel]')
+  await expect(draft).toHaveAttribute('data-tinsel-key', key)
+  await expect(draft).toHaveAttribute('data-tinsel', String(pattern.turns))
+  await expect(page.locator('.view canvas[data-tinsel]')).toHaveAttribute(
+    'data-tinsel-key',
+    snapshot.tinselKey,
+  )
+  await page.locator('[data-trim-compare]').tap()
+  await expect(draft).toHaveAttribute('data-tinsel-key', snapshot.tinselKey)
+  await page.locator('[data-trim-back]').tap()
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  expect(owner().coins).toBe(snapshot.coins)
+  expect(owner().tinsel).toEqual(pattern)
   const buy = market.locator('[data-tinsel-buy="' + key + '"]')
   await buy.tap()
   const goToBag = market.locator('[data-tinsel-bag="' + key + '"]')

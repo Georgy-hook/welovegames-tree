@@ -44,6 +44,9 @@ import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { useDuckGuide, FirstSteps, AlbumLink, isTreeLink } from './guide/FirstSteps'
 import BagTip from './guide/BagTip'
+import { useVisits } from './social/useVisits'
+import { readyLantern } from '../shared/clearing.mjs'
+import { Clearing, LanternPanel } from './tree/Clearing'
 import {
   useGuestTree,
   usePreference,
@@ -161,6 +164,7 @@ export default function App() {
     },
     () => notify(t('Ёлка недоступна. Попробуйте ещё раз.', 'Tree unavailable. Try again.')),
   )
+  const visits = useVisits(data?.me?.id, guest, data?.players)
   const pending = useIncoming(data?.me, data?.clockOffset)
   // A shared tree stays reloadable until the player explicitly switches trees.
   const followLink = useRef(false)
@@ -280,7 +284,7 @@ export default function App() {
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
-    if (kind === 'tinsel' || kind === 'worldLab') {
+    if (kind === 'tinsel' || kind === 'worldLab' || kind === 'lantern') {
       home()
       group(kind === 'worldLab')
     }
@@ -484,7 +488,12 @@ export default function App() {
       wait(false)
     }
   }
-  const feed = () => (me.food ? runTask('feed') : open('shop'))
+  const freeFood = !me.food && !shared && !guest && readyLantern(me)
+  const feed = () => {
+    if (me.food) return runTask('feed')
+    if (freeFood) return open('lantern', freeFood)
+    open('shop')
+  }
   function gift() {
     if (me.items.length < BAG_CAPACITY) return runTask('hourly')
     open('bag')
@@ -585,8 +594,13 @@ export default function App() {
         : shared
           ? t('Общая ёлка', 'Shared tree')
           : t('Моя ёлка', 'My tree'),
-      <TreeInfo ctx={ctx} />,
+      <TreeInfo ctx={ctx} initial={extra} />,
     ],
+    trimPreview: [
+      t('Примерка', 'Try on tinsel'),
+      <TreeInfo ctx={{ ...ctx, tree: me, shared: false, guest: null }} trimKey={extra} />,
+    ],
+    lantern: [t('Огни поляны', 'Clearing lights'), <LanternPanel ctx={ctx} initial={extra} />],
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
     audio: [t('Звук', 'Sound'), <Mixer t={t} back={() => open('menu')} />],
@@ -621,6 +635,7 @@ export default function App() {
         (extra === 'offers' ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors')),
       <Social
         key={extra}
+        visits={visits}
         {...ctx}
         shop={() => open('shop')}
         earn={() => open('games')}
@@ -679,6 +694,7 @@ export default function App() {
       <Scene
         ctx={{
           ...ctx,
+          modalOpen: !!kind,
           screening,
           previewChoice,
           mutationActive: mutation.active,
@@ -691,6 +707,15 @@ export default function App() {
           threadKey: threading ? extra : undefined,
         }}
       />
+      {!shared && (
+        <Clearing
+          tree={guest || me}
+          t={t}
+          guest={!!guest}
+          open={open}
+          blocked={!!(threading || valid || topperChoice || visiting || previewChoice)}
+        />
+      )}
       <Gramophone player={music} t={t} day={day} reduced={reduced} />
       <Parade
         mode={paradeMode}
@@ -774,13 +799,34 @@ export default function App() {
             <button
               key={k}
               className={'shortcut ' + k}
+              aria-label={
+                k === 'social' && !pending && visits.changed > 0
+                  ? label + ' · ' + t('Обновлённых ёлок ', 'Updated trees ') + visits.changed
+                  : undefined
+              }
               onPointerEnter={preload[k]}
               onFocus={preload[k]}
-              onClick={() => open(k, k === 'social' && pending ? 'offers' : undefined)}
+              onClick={() =>
+                open(
+                  k,
+                  k === 'social'
+                    ? pending
+                      ? 'offers'
+                      : visits.changed
+                        ? 'visits'
+                        : undefined
+                    : undefined,
+                )
+              }
             >
               <FlipIcon name={pic} src={hud(pic)} />
               <span>{label}</span>
               {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
+              {k === 'social' && !pending && visits.changed > 0 && (
+                <b className="badge" data-visit-count={visits.changed} aria-hidden="true">
+                  {visits.changed}
+                </b>
+              )}
             </button>
           ))}
         </nav>
@@ -861,7 +907,9 @@ export default function App() {
               <>
                 <button className="gamebtn emerald" onClick={feed} disabled={waiting}>
                   <FlipIcon name="food" src={hud('food')} />
-                  {me.food ? t('Подкормить', 'Feed') : t('За подкормкой', 'Buy food')}
+                  {me.food
+                    ? t('Подкормить', 'Feed')
+                    : t('За подкормкой', freeFood ? 'Free food' : 'Buy food')}
                   <strong>{me.food}</strong>
                 </button>
                 <button
@@ -889,7 +937,7 @@ export default function App() {
         !topperChoice &&
         !mutation.active &&
         !(milestone && milestone.screen === generation.current) && (
-          <FirstSteps guide={duck} {...{ t, me, world, reduced }} />
+          <FirstSteps guide={duck} {...{ t, me, world, reduced, freeFood }} />
         )}
       {reconnect &&
         kind !== 'games' &&
@@ -925,6 +973,8 @@ export default function App() {
           }
           close={() => {
             if (inspected) tryMutation(inspected)
+            else if (kind === 'trimPreview')
+              open('shop', { tab: 'tinsel', tinselKey: extra, previewed: true })
             else if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)
             else if (kind === 'studio' && extra?.discoveries) open('discoveries')

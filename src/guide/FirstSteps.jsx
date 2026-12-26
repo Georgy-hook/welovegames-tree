@@ -117,7 +117,7 @@ export function useDuckGuide(me, stream, reduced) {
   }
 }
 
-export function FirstSteps({ guide: { step, next, skip, cheerId }, t, me, world, reduced }) {
+export function FirstSteps({ guide: { step, next, skip, cheerId }, t, me, world, reduced, freeFood }) {
   useEffect(() => {
     function close(e) {
       if (
@@ -141,10 +141,20 @@ export function FirstSteps({ guide: { step, next, skip, cheerId }, t, me, world,
             'Я Утя! Подкорми ёлку. Твоя и общая вырастут на 10 см.',
             'Hi, I’m Ducky! Feed your tree. Both trees will grow 10 cm.',
           )
-        : t(
-            'Нет корма? На него можно заработать в мини-играх.',
-            'Out of food? Earn coins for more in a mini-game.',
-          )
+        : freeFood
+          ? t(
+              'Зажги фонарь за искру и получи подкормку!',
+              'Light a lantern with a spark to get plant food!',
+            )
+          : me.coins >= 25
+            ? t(
+                'Подкормка стоит 25 монет. У тебя уже хватает!',
+                'You have the 25 coins you need for plant food.',
+              )
+            : t(
+                'Нет корма? На него можно заработать в мини-играх.',
+                'Out of food? Earn coins for more in a mini-game.',
+              )
       : step === 'decorate'
         ? me.items.length
           ? t(
@@ -167,7 +177,7 @@ export function FirstSteps({ guide: { step, next, skip, cheerId }, t, me, world,
                 'Send a copy of an ornament to the WELOVEGAMES tree!',
               )
   const target =
-    step === 'feed' && !me.food
+    step === 'feed' && !me.food && !freeFood && me.coins < 25
       ? '.shortcut.games'
       : step === 'decorate' && !me.items.length
         ? '.shortcut.hourly'

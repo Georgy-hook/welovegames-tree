@@ -3,8 +3,9 @@ import { motionAllowed } from '../motion.js'
 
 // The camera leaves 4% of each increment under the trunk. Scaling about
 // the 96% line keeps that snow contact in the same place throughout the zoom.
-// Lay out the new projection once so a growing crowd doesn't trigger hundreds
-// of dependent layouts on every animation frame.
+// Use the same compositor animation for private and public feedings. Reflow
+// once at the destination so even a fast double tap grows from the visible
+// crest, without rebuilding the glass, gifts and light positions each frame.
 export function useGrowthFrame(ref, key, height, size, detail) {
   const prior = useRef({})
   useLayoutEffect(() => {
@@ -17,7 +18,7 @@ export function useGrowthFrame(ref, key, height, size, detail) {
     const next = { key, height, size, detail }
     prior.current = next
     const grow =
-      key === 'world' &&
+      (key === 'world' || (key === 'my' && !old.detail)) &&
       key === old.key &&
       !detail &&
       // A room can outgrow a close-up. Unfold the larger overview from

@@ -111,6 +111,7 @@ function position(tip, button) {
     ['.chat-dock, .hourly, .parade-remote, .growth, .rail .shortcut', 500],
     ['.toast:not(.sr-only), .stage-banner', 24],
     ['.gramophone', 12],
+    ['.clearing-open', 12],
     ['.plant', 6],
   ]
   if (branch) {

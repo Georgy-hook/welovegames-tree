@@ -136,11 +136,18 @@ export function createGameServer({
     labTwitchOnly,
   })
   const allow = limiter()
-  // A complete profile (grafts, tinsel, presence) wins over any shorter
-  // growth or ornament revision in the same 500 ms batch.
+  // Preserve the richest update in a 500 ms batch. A feed must not
+  // erase an earlier ornament revision, palette change or profile edit.
   const dirty = new Map()
-  function mark(id, compact = false) {
-    dirty.set(id, compact && dirty.get(id) !== false)
+  function mark(id, kind = 'profile') {
+    if (kind === 'profile' || !dirty.has(id) || dirty.get(id) === 'growth') dirty.set(id, kind)
+  }
+  function updateCard(card, compact) {
+    const kind = dirty.get(card.id)
+    if (kind === 'profile') return card
+    const row = compact && store.uniqueSeed(card) ? packGrowth(card) : growthCard(card)
+    if (kind === 'decor') row.push(card.decorRevision)
+    return row
   }
   let worldDirty = false,
     legacyDirty = false,
@@ -189,7 +196,11 @@ export function createGameServer({
     let self
     // Ornament positions are private to each tree view, not part of the roster.
     // Send the new revision so visitors refresh without resending every pin.
-    for (const id of events.publicIds) mark(id, events.world || events.decor.has(id))
+    for (const id of events.publicIds) {
+      if (events.ornamentChanged === id) mark(id, 'decor')
+      else if (events.world || events.decor.has(id)) mark(id, 'growth')
+      else mark(id)
+    }
     if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
     // Give every transport the same lead time, even if a last-second
@@ -276,10 +287,7 @@ export function createGameServer({
     const cards = Array.from(dirty.keys(), store.player)
     const compact = rooms.get(growthRoom)?.size ?? 0
     if (compact) {
-      const changes = cards.map((card) => {
-        if (!dirty.get(card.id)) return card
-        return store.uniqueSeed(card) ? packGrowth(card) : growthCard(card)
-      })
+      const changes = cards.map((card) => updateCard(card, true))
       io.to(growthRoom).emit('updates', changes, ++rosterSequence)
     }
     if (rooms.get(liveRoom)?.size > compact) {
@@ -287,7 +295,7 @@ export function createGameServer({
         .except(growthRoom)
         .emit(
           'updates',
-          cards.map((card) => (dirty.get(card.id) ? growthCard(card) : card)),
+          cards.map((card) => updateCard(card, false)),
         )
     }
     if (rooms.has(legacy) || rooms.has(statsRoom)) io.to([legacy, statsRoom]).emit('updates', cards)

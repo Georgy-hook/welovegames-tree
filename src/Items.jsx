@@ -357,11 +357,17 @@ export function Shop({ ctx, initial }) {
   }
   useLayoutEffect(() => {
     const dialog = panel.current?.closest('.dialog')
-    if (!dialog || !initial?.key) return
+    if (!dialog || (!initial?.key && !initial?.previewed)) return
     dialog.scrollTop = initial.scroll || 0
     // Wait until the modal has set its own initial focus.
     const frame = requestAnimationFrame(() => {
       if (document.activeElement !== dialog) return
+      if (initial.previewed) {
+        const selected = dialog.querySelector('[data-tinsel-choice][aria-pressed="true"]')
+        selected?.scrollIntoView({ block: 'center' })
+        dialog.querySelector('[data-trim-try]')?.focus({ preventScroll: true })
+        return
+      }
       const previous = [...dialog.querySelectorAll('[data-buy]:enabled')].find(
         (button) => button.dataset.buy === initial.key,
       )

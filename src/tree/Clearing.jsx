@@ -1,0 +1,330 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronRight, Eye } from 'lucide-react'
+import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
+import { reach } from './attachments'
+import { createSnowSeat } from '../snowSeat'
+import { playFx } from '../music/effects'
+import './clearing.css'
+
+const image = (key, lit) => '/clearing/' + key + (lit ? '-on.webp' : '-off.webp')
+const spark = '/hud/top-gold.webp'
+
+function startingLamp(levels, initial) {
+  const preferred = lanterns.findIndex((lamp) => lamp.key === initial)
+  if (preferred >= 0) return preferred
+  const started = levels.findIndex((level, i) => level > 0 && level < lanterns[i].goal)
+  return started >= 0
+    ? started
+    : Math.max(
+        0,
+        lanterns.findIndex(({ goal }, i) => levels[i] < goal),
+      )
+}
+
+// Place the brass feet in the same panorama as the gramophone. Project only
+// the two layers on camera motion. Snow colour and seating change on resize.
+function useLanternGround(ref) {
+  useLayoutEffect(() => {
+    const spot = ref.current
+    const game = spot.parentElement
+    const feet = Array.from(spot.querySelectorAll('.clearing-post'), (el) => ({
+      el,
+      seat: createSnowSeat(el.querySelector('.lamp-snow'), 'lantern'),
+    }))
+    let cx, cy, width, height, size
+    function position(w, h) {
+      width = w
+      height = h
+      const portrait = w * 3 <= h * 2
+      const unit = Math.max(w / (portrait ? 628 : 1672), h / 941)
+      size = Math.max(42, Math.min(126, h * 0.126, w * 0.154))
+      // Keep the bases clear of the right-hand fence on the wide panorama.
+      cx = Math.min(w * (w < h * 1.15 ? 0.81 : 0.766), w - size * 1.07)
+      cy = Math.min(h - 72, h / 2 + unit * (portrait ? 60 : 135)) - size * 0.33
+      Object.assign(spot.style, {
+        left: cx - size + 'px',
+        top: cy - size / 2 + 'px',
+        width: size * 2 + 'px',
+        height: size + 'px',
+      })
+      feet.forEach(({ el, seat }, i) => {
+        const side = i === 1 ? size : size * 0.81
+        const base = cy + (i === 1 ? 0.26 : i === 0 ? 0.46 : 0.41) * size
+        const x = cx + (i - 1) * size * 0.6
+        const sole = side * 0.905
+        Object.assign(el.style, {
+          left: x - cx + size - side / 2 + 'px',
+          top: base - sole - cy + size / 2 + 'px',
+          width: side + 'px',
+        })
+        seat.update({
+          x: side / 2,
+          y: sole,
+          width: side * 0.53,
+          depth: Math.max(1.7, side * 0.046),
+          order: 2,
+          mapX: x,
+          mapY: base,
+          mapWidth: w,
+          mapHeight: h,
+        })
+      })
+    }
+    function project(camera) {
+      if (!camera) return
+      const { x, y, scale, mapWidth: w, mapHeight: h, plant } = camera
+      if (w !== width || h !== height) position(w, h)
+      const dx = x + (scale - 1) * cx,
+        dy = y + (scale - 1) * cy
+      spot.style.setProperty(
+        '--lamps-view',
+        scale === 1 && !dx && !dy
+          ? 'none'
+          : 'translate3d(' + dx + 'px,' + dy + 'px,0) scale(' + scale + ')',
+      )
+      const left = cx + dx - size * scale
+      const top = cy + dy - size * 0.5 * scale
+      // An invisible target must never take a pan or a drag over the tree.
+      const row = (top + size * scale - plant.top) / plant.height
+      const overlaps = row > 0 && top < plant.top + plant.height
+      const bough = plant.left + plant.width * (0.5 + reach(Math.min(0.9, row)) + 0.07)
+      const cut = overlaps ? Math.max(0, bough - left) : 0
+      const right = Math.min(w, left + size * 2 * scale)
+      const inert = !!(right - Math.max(0, left + cut) < 40 || top >= h || top + size * scale <= 0)
+      // Only trim the hit area. The art retains its exact world position,
+      // and the unobstructed lamp still opens all three choices.
+      spot.style.setProperty('--lamp-cut', cut / scale + 'px')
+      if (spot.inert !== inert) spot.inert = inert
+    }
+    const move = (e) => project(e.detail)
+    game.addEventListener('field-camera', move)
+    project(game.fieldCamera)
+    return () => {
+      game.removeEventListener('field-camera', move)
+      for (const { seat } of feet) seat.remove()
+    }
+  }, [ref])
+}
+
+export function Clearing({ tree, guest, t, blocked, open }) {
+  const root = useRef(null)
+  useLanternGround(root)
+  const { levels, available } = clearingStatus(tree)
+  const label =
+    t('Огни поляны', 'Clearing lights') + (available ? t(' · Искр ', ' · Sparks ') + available : '')
+  return (
+    <div ref={root} className="clearing-lamps">
+      <div className="clearing-art" aria-hidden="true">
+        {lanterns.map(({ key, goal }, i) => {
+          const lit = levels[i] === goal
+          return (
+            <span key={key} className="clearing-post" data-lantern={key} data-lit={lit || undefined}>
+              <span className="lamp-snow" />
+              <img alt="" src={image(key, lit)} draggable={false} width="224" height="224" />
+            </span>
+          )
+        })}
+      </div>
+      {!guest && (
+        <button
+          className="clearing-open"
+          data-clearing-open=""
+          type="button"
+          disabled={blocked}
+          aria-label={label}
+          title={label}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            const p = (event.clientX - rect.left) / rect.width
+            const target = p < 0.34 ? 0 : p > 0.66 ? 2 : 1
+            open(
+              'lantern',
+              event.detail && event.target === event.currentTarget ? lanterns[target].key : undefined,
+            )
+          }}
+        >
+          {available > 0 && (
+            <span className="lamp-counter" aria-hidden="true">
+              <img src={spark} alt="" />
+              {available}
+            </span>
+          )}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function LanternPanel({ ctx: { t, lang, me, open, act, status, notify }, initial }) {
+  const { levels, available, earned } = clearingStatus(me)
+  const [picked, pick] = useState(() =>
+    startingLamp(levels, initial ?? (earned === sparkLimit && !available ? me.lights : null)),
+  )
+  const { key, goal, [lang]: name } = lanterns[picked]
+  const level = levels[picked]
+  const left = goal - level
+  const current = key === me.lights
+  const [busy, wait] = useState(false)
+  const pending = useRef(false)
+  const panel = useRef(null)
+  const [failed, fail] = useState(false)
+  const [added, setAdded] = useState(null)
+  const find = !!left && !available
+  async function apply() {
+    if (pending.current || status !== 'online' || find || (!left && current)) return
+    pending.current = true
+    wait(true)
+    fail(false)
+    try {
+      await act(left ? { type: 'kindle', key, before: level } : { type: 'lights', key })
+      if (!panel.current?.isConnected) return
+      if (left > 1) {
+        setAdded(picked)
+        playFx('sparkle', { scope: 'tree' })
+      } else {
+        open(null)
+        playFx(left ? 'growth' : 'hang', { scope: 'tree' })
+        notify(
+          left
+            ? t('Горит фонарь «' + name + '»! +1 подкормка', name + ' is lit! +1 plant food')
+            : t('На ёлке новые огни', 'Your tree lights have changed'),
+        )
+      }
+    } catch {
+      fail(true)
+    } finally {
+      pending.current = false
+      wait(false)
+    }
+  }
+  return (
+    <section className="lamplight" ref={panel}>
+      <div className="lamplight-trail">
+        <b>
+          <img alt="" src={spark} />
+          {t('Искры', 'Sparks')} <strong data-sparks={available}>{available}</strong>
+        </b>
+        <button type="button" className="textbtn" onClick={() => open('discoveries')}>
+          {earned < sparkLimit ? t('Где найти искры', 'Find sparks') : t('Находки Ути', 'Ducky’s finds')}
+          <ChevronRight size={16} />
+        </button>
+      </div>
+      <div className="lamplight-row" role="group" aria-label={t('Выбери фонарь', 'Choose a lantern')}>
+        {lanterns.map(({ key: k, goal: g, [lang]: label }, i) => {
+          const lit = levels[i] === g
+          return (
+            <button
+              type="button"
+              key={k}
+              data-lantern-choice={k}
+              aria-pressed={i === picked}
+              disabled={busy}
+              onClick={() => {
+                pick(i)
+                fail(false)
+                setAdded(null)
+              }}
+            >
+              <img src={image(k, lit)} alt="" width="224" height="224" />
+              <span>{label}</span>
+              <b>{lit ? t('Горит', 'Lit') : levels[i] + ' / ' + g}</b>
+            </button>
+          )
+        })}
+      </div>
+      <div className="lamp-detail" aria-live="polite">
+        <div>
+          <strong>
+            {left
+              ? t('До огней на ёлке', 'To light your tree')
+              : current
+                ? t('Сейчас на ёлке', 'On your tree')
+                : name}
+          </strong>
+          <b data-lantern-progress={level + '/' + goal}>
+            {level}/{goal}
+          </b>
+        </div>
+        <div className="lamp-slots" aria-hidden="true">
+          {Array.from({ length: goal }, (_, i) => (
+            <i key={i} data-full={i < level || undefined} />
+          ))}
+        </div>
+        <p>
+          {left ? (
+            <>
+              {added === picked && <b>{t('Искра на месте! ', 'Spark saved! ')}</b>}
+              {left === 1
+                ? t('Осталась 1 искра.', '1 more spark.')
+                : t('Осталось 2 искры.', '2 more sparks.')}
+              {t(
+                ' Зажги фонарь и получи новые огни и подкормку.',
+                ' Light the lantern for new tree lights and plant food.',
+              )}
+            </>
+          ) : (
+            t('Огни можно менять сколько угодно.', 'You can switch lights any time.')
+          )}
+        </p>
+        {failed && (
+          <p role="alert">
+            {t(
+              'Не получилось. Проверь связь и попробуй ещё раз.',
+              'Check your connection and try again.',
+            )}
+          </p>
+        )}
+      </div>
+      <div className="lamp-actions">
+        <button
+          type="button"
+          data-lantern-try=""
+          className="textbtn"
+          disabled={busy}
+          onClick={() => open('tree', key)}
+        >
+          <Eye size={18} />
+          {t('Примерить', 'Preview')}
+        </button>
+        {find ? (
+          <button type="button" className="btn" data-find-sparks="" onClick={() => open('discoveries')}>
+            {t('К находкам', 'Find sparks')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            data-kindle=""
+            disabled={busy || status !== 'online'}
+            onClick={(e) => {
+              if (e.detail > 1) return
+              if (!left && current) open(null)
+              else apply()
+            }}
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === ' ' || e.key === 'Enter')) e.preventDefault()
+            }}
+          >
+            {busy
+              ? '…'
+              : !left
+                ? current
+                  ? t('К ёлке', 'Back to tree')
+                  : t('Включить на ёлке', 'Use on tree')
+                : left === 1
+                  ? t('Зажечь за 1 искру', 'Light for 1 spark')
+                  : t('Вложить 1 искру', 'Add 1 spark')}
+          </button>
+        )}
+      </div>
+      {earned < sparkLimit && (
+        <small>
+          {t(
+            'Первые пять находок Ути дают по искре.',
+            'Your first five finds in Ducky’s album each earn a spark.',
+          )}
+        </small>
+      )}
+    </section>
+  )
+}

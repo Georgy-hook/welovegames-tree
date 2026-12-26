@@ -689,7 +689,7 @@ try {
     await page.context().close()
   }
   // Test the fallback for a returning visitor who has used all food and
-  // ornaments. The replay points to the arcade and the free gift.
+  // ornaments. Offer a free feed before suggesting coins or another game.
   {
     const { page, id, press, initial, me } = await guest([390, 844, 'ru', 'night'])
     await press(skip)
@@ -698,8 +698,17 @@ try {
     expect(me().food).toBe(0)
     expect(me().items).toHaveLength(0)
     await page.goto(url + '/?guide=1')
-    await step(page, 'feed', '.shortcut.games')
-    await press(next)
+    await step(page, 'feed')
+    await expect(page.locator('[data-duck-tip] p')).toContainText('фонарь')
+    await press(targets.feed)
+    await modal(page, 'lantern')
+    await expect(page.locator('[data-lantern-choice=berry]')).toHaveAttribute('aria-pressed', 'true')
+    await press('[data-kindle]')
+    await step(page, 'feed')
+    expect(me().food).toBe(1)
+    await press(targets.feed)
+    await expect(page.locator('.growth')).toContainText('150 см')
+    expect(me().food).toBe(0)
     await step(page, 'decorate', '.shortcut.hourly')
     await press('.hourly')
     await modal(page, 'prize')

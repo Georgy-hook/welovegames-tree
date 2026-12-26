@@ -11,6 +11,7 @@ import {
 } from '../shared/world-lab.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { discoveryBit, discoveryCount } from '../shared/discoveries.mjs'
+import { defaultLights, lightClearing } from '../shared/clearing.mjs'
 import {
   CROWN_IDS,
   GRAFT_LIMIT,
@@ -176,6 +177,7 @@ function fingerprint(action, tinsel) {
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
     avatar,
+    before: type === 'kindle' ? action.before : undefined,
     id,
     key,
     name,
@@ -300,6 +302,15 @@ function publicData(p, online, previous) {
     twitchName: p.twitchName,
     topper: p.topper,
     treeRevision: p.treeRevision ?? 1,
+    ...(p.decorRevision && { decorRevision: p.decorRevision }),
+    ...(p.clearing && {
+      clearing:
+        previous?.clearing?.length === p.clearing.length &&
+        p.clearing.every((n, i) => n === previous.clearing[i])
+          ? previous.clearing
+          : [...p.clearing],
+      ...(p.lights && { lights: p.lights }),
+    }),
     height,
     votes,
     contribution,
@@ -445,6 +456,7 @@ export function createStore(
       p && {
         ...p,
         style: { ...p.style },
+        ...(p.clearing && { clearing: [...p.clearing] }),
         ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
         online: online(id),
       }
@@ -592,7 +604,9 @@ export function createStore(
         prev.tinsel !== next.tinsel ||
         Object.keys(next).some((key) => next[key] !== prev[key])
       ) {
-        p.treeRevision = next.treeRevision = (prev?.treeRevision ?? 0) + 1
+        // A second SQLite connection may have committed between our cached
+        // roster and this transaction. Never reuse its public revision.
+        p.treeRevision = next.treeRevision = Math.max(prev?.treeRevision ?? 0, p.treeRevision ?? 0) + 1
         publicChanges.set(p.id, next)
       }
       sql('UPDATE players SET data=?, nickname=? WHERE id=?').run(
@@ -845,6 +859,14 @@ export function createStore(
         check(p.coins >= cost, 'COINS')
         p.coins -= cost
       }
+      // A shared copy also invalidates the cached item list, but doesn't
+      // change the original tree's appearance. Keep its visit marker quiet.
+      function changeDecor(owner, visible = true) {
+        events.decor.add(owner.id)
+        if (!visible) return
+        owner.decorRevision = (owner.decorRevision ?? 0) + 1
+        events.ornamentChanged = owner.id
+      }
       function contribute(i) {
         // Copy on write. Feed changes only the counters, share appends one
         // JSON object. Still persist the entire snapshot inside BEGIN IMMEDIATE.
@@ -909,6 +931,14 @@ export function createStore(
           events.encodedHistory = [...encodedHistory.slice(-49), JSON.stringify(message)]
           setJSON('chat', '[' + events.encodedHistory.join(',') + ']')
           events.message = message
+          break
+        }
+        case 'kindle':
+        case 'lights': {
+          const change = lightClearing(p, a)
+          check(change)
+          // The default is already visible even before the first lantern opens.
+          if (change.clearing || change.lights !== (p.lights ?? defaultLights)) Object.assign(p, change)
           break
         }
         case 'buyTinsel': {
@@ -1051,7 +1081,7 @@ export function createStore(
           break
         case 'sell': {
           const i = owned()
-          if (i.x !== null) events.decor.add(id)
+          if (i.x != null) changeDecor(p)
           p.coins += Math.floor(catalog.get(i.key).price / 2)
           p.items.splice(p.items.indexOf(i), 1)
           break
@@ -1067,25 +1097,31 @@ export function createStore(
           const point = branchPoint(p, i, a)
           check(point, 'BRANCH_BUSY')
           // Older clients move an ornament without specifying a new shape.
-          if (a.shape !== undefined) i.shape = a.shape
-          events.decor.add(id)
-          for (const { item, point: hook } of point.repairs) {
-            Object.assign(item, { x: hook.x, y: hook.y, placedHeight: p.height })
+          const shapeChanged = a.shape !== undefined && i.shape !== a.shape
+          if (!point.sameHook || shapeChanged)
+            changeDecor(p, !point.sameHook || a.shape !== (i.shape ?? 'classic'))
+          if (shapeChanged) i.shape = a.shape
+          if (!point.sameHook) {
+            for (const { item, point: hook } of point.repairs) {
+              Object.assign(item, { x: hook.x, y: hook.y, placedHeight: p.height })
+            }
+            Object.assign(i, { x: point.x, y: point.y, placedHeight: p.height })
           }
-          Object.assign(i, { x: point.x, y: point.y, placedHeight: p.height })
           p.discoveries |= discoveryBit('place')
           if (hasCustomShape(i)) p.discoveries |= discoveryBit('shape')
           break
         }
-        case 'remove':
-          if (owned().x !== null) events.decor.add(id)
-          unplace(owned())
+        case 'remove': {
+          const i = owned()
+          if (i.x != null) changeDecor(p)
+          unplace(i)
           break
+        }
         case 'share': {
           const i = owned()
           check(!i.shared, 'SHARED')
           i.shared = true
-          if (i.x !== null) events.decor.add(id)
+          if (i.x != null) changeDecor(p, false)
           contribute(i)
           p.discoveries |= discoveryBit('together')
           break
@@ -1109,7 +1145,7 @@ export function createStore(
           check(p.giftsLeft > 0, 'COOLDOWN')
           p.giftsLeft--
           p.items.splice(p.items.indexOf(i), 1)
-          if (i.x !== null) events.decor.add(id)
+          if (i.x != null) changeDecor(p)
           add(t, unplace(i))
           save(t)
           break
@@ -1120,7 +1156,7 @@ export function createStore(
           check(t.items.length, 'EMPTY')
           p.stealAt = time + 3 * HOUR
           const [i] = t.items.splice(randomInt(t.items.length), 1)
-          if (i.x !== null) events.decor.add(t.id)
+          if (i.x != null) changeDecor(t)
           result = add(p, unplace(i))
           save(t)
           break

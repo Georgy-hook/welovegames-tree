@@ -23,6 +23,7 @@ export function cameraInput(view, selected, read, commit) {
   const fingers = new Map()
   const plant = view.querySelector('.plant')
   const horn = view.parentElement?.querySelector('.gramophone')
+  const lanterns = view.parentElement?.querySelector('.clearing-open')
   let pan, pair, consumed, frame, idle, goal, focus
   const blocked = () => view.closest('[inert],[data-modal]') || document.hidden
 
@@ -179,7 +180,9 @@ export function cameraInput(view, selected, read, commit) {
     if (plant) delete plant.dataset.panning
     pan = pair = null
   }
-  for (const surface of [view, horn].filter(Boolean)) {
+  // A pinch can start over a lamp and end over a branch. Use the same
+  // gesture and suppress the compatibility click on either surface.
+  for (const surface of [view, horn, lanterns].filter(Boolean)) {
     surface.addEventListener('wheel', wheel, { ...listen, passive: false })
     surface.addEventListener('pointerdown', down, listen)
     surface.addEventListener('click', suppress, listen)

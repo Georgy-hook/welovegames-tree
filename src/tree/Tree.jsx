@@ -1,6 +1,7 @@
 import { webglOptions } from '../webglOptions.js'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
+import { defaultLights } from '../../shared/clearing.mjs'
 import pine from './pine.webp'
 import { growth, sameTree } from './growth'
 import { detailLibrary, motif } from './mounts'
@@ -82,6 +83,7 @@ const Garland = React.memo(function Garland({ bulbs }) {
   return bulbs.map(({ x, y, size, branch }, i) => (
     <i
       className="winter-bulb"
+      data-tint={i % 3}
       key={branch ?? i}
       data-x={x}
       data-y={y}
@@ -113,6 +115,7 @@ function Tree(props) {
     <TreeView
       key={offscreen ? 'worker' : 'local'}
       {...props}
+      lights={props.lights ?? props.tree.lights ?? defaultLights}
       threaded={offscreen}
       retryLocal={() => setVisit('local')}
     />
@@ -120,6 +123,7 @@ function Tree(props) {
 }
 
 function TreeView({
+  lights,
   threaded,
   retryLocal,
   upcoming,
@@ -292,6 +296,7 @@ function TreeView({
   return (
     <div
       className="winter-fir"
+      data-lights={lights}
       data-waiting={(!ready && !fallbackReady) || undefined}
       data-presents={view === null || presents === false ? 'still' : presents ? 'solid' : undefined}
       aria-hidden="true"
@@ -333,6 +338,7 @@ export default React.memo(
   Tree,
   (previous, next) =>
     previous.model === next.model &&
+    (previous.lights ?? previous.tree.lights) === (next.lights ?? next.tree.lights) &&
     previous.upcoming === next.upcoming &&
     (next.decorations?.treeKey !== 'world' || previous.tree.items === next.tree.items) &&
     previous.decorations === next.decorations &&

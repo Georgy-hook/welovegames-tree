@@ -18,6 +18,7 @@ import { nudge } from './tree/sway'
 import { carryGlass } from './tree/glassContacts.js'
 import { Bauble } from './tree/Bauble'
 import { motif } from './tree/mounts'
+import GrowthMark from './tree/GrowthMark'
 import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
 import MutationReveal from './tree/MutationReveal'
@@ -894,6 +895,25 @@ function Scene({ ctx }) {
             />
           )}
         </div>
+        <GrowthMark
+          ownHeight={me.height}
+          plant={ref}
+          treeKey={key}
+          height={height}
+          lang={lang}
+          reduced={ctx.reduced}
+          blocked={
+            !!(
+              ctx.previewChoice ||
+              ctx.mutationActive ||
+              selected ||
+              threading ||
+              ctx.topperChoice ||
+              ctx.modalOpen ||
+              ctx.status !== 'online'
+            )
+          }
+        />
       </div>
       {drag?.frame && (
         <div
@@ -936,6 +956,13 @@ function Scene({ ctx }) {
             stage +
             ' · ' +
             meter(height, t) +
+            (!guest && !community && next
+              ? ' · ' +
+                t(
+                  'до следующей стадии ещё ' + (next - height) + ' см',
+                  next - height + ' cm until the next stage',
+                )
+              : '') +
             ' · ' +
             (shared
               ? t('Общий вклад', 'Total contribution') + ' ' + world.contribution
@@ -965,6 +992,11 @@ function Scene({ ctx }) {
             <i />
             <img src={hud('ruler')} alt={t('Высота', 'Height')} />
             {meter(height, t)}
+            {!guest && !community && !!next && (
+              <small className="growth-until" title={t('До следующей стадии', 'Until the next stage')}>
+                {t('ещё ' + (next - height) + ' см', next - height + ' cm left')}
+              </small>
+            )}
             <i className="vote-separator" />
             <span className="tree-votes">
               {ctx.feedback && !guest ? (
@@ -1035,6 +1067,8 @@ function Scene({ ctx }) {
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
+    a.modalOpen === b.modalOpen &&
+    a.status === b.status &&
     a.previewChoice === b.previewChoice &&
     a.mutationActive === b.mutationActive &&
     a.mutationReveal === b.mutationReveal &&

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Eye } from 'lucide-react'
 import { DEFAULT_TINSEL, tinsels } from '../../shared/tinsels.mjs'
 import { Coins, Pic } from '../Wardrobe'
 import TinselSwatch from './TinselSwatch'
@@ -195,8 +195,8 @@ export function TinselCollection({ ctx, initial, shop = false, busy, wait }) {
         <small>
           {shop
             ? t(
-                'Купите один раз и меняйте мишуру на своей ёлке сколько угодно.',
-                'Buy once and switch styles on your own tree anytime.',
+                'Примерьте мишуру на своей ёлке. Крепления останутся на месте.',
+                'Try a style on your tree. Your hooks will stay in place.',
               )
             : hasPattern
               ? t(
@@ -263,7 +263,21 @@ export function TinselCollection({ ctx, initial, shop = false, busy, wait }) {
           <small>{owned.has(selected.key) ? status(selected) : material(selected.kind, t)}</small>
           <b>{label}</b>
         </div>
-        <div className="trim-buttons">{action()}</div>
+        <div className="trim-buttons">
+          {shop && (
+            <button
+              className="trim-try textbtn"
+              type="button"
+              disabled={busy}
+              data-trim-try={selected.key}
+              onClick={() => open('trimPreview', selected.key)}
+            >
+              <Eye size={17} aria-hidden="true" />
+              {t('Примерить', 'Preview')}
+            </button>
+          )}
+          {action()}
+        </div>
       </div>
     </section>
   )

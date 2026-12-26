@@ -211,6 +211,79 @@ section.social {
 .soc-person:hover {
   background: var(--soc-ice);
 }
+.soc-recent,
+.soc-visits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.soc-recent {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.soc-visit-all,
+.soc-visit {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 5px 10px;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.soc-visit-all {
+  color: var(--accent);
+  gap: 5px;
+  white-space: nowrap;
+}
+.soc-visit[data-updated='true'] {
+  background: var(--soc-ice);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.soc-visit[data-updated='true'] :is(small, svg),
+.soc-visit[aria-busy='true'] small {
+  color: var(--accent);
+}
+.soc-visit:hover,
+.soc-visit-all:hover {
+  border-color: var(--accent);
+}
+.soc-visit .look-name bdi,
+.soc-recent .soc-grow > small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.soc-recent .soc-grow > .look-name + small {
+  margin-top: 1px;
+}
+.soc-recent .soc-avatar {
+  width: 30px;
+}
+.soc-recent button {
+  font-size: 14px;
+}
+.soc-visits .soc-visit {
+  padding-block: 9px;
+}
+@container (max-width: 380px) {
+  .soc-recent button {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .soc-recent .soc-visit-all .soc-art,
+  .soc-recent .soc-visit svg {
+    display: none;
+  }
+  .soc-recent .soc-avatar {
+    margin-right: 4px;
+  }
+}
+@container (max-width: 290px) {
+  .soc-recent .soc-avatar {
+    display: none;
+  }
+}
 .soc-rank {
   display: grid;
   place-items: center;
