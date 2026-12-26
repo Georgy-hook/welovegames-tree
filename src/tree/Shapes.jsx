@@ -3,7 +3,18 @@ import { shapes } from '../../shared/baubles.mjs'
 import { Bauble, shapeNames } from './Bauble'
 import { ChevronUp, Check, X } from 'lucide-react'
 
-export default function Shapes({ shape, setShape, entry, t, back, confirm, cancel, busy, offered }) {
+export default function Shapes({
+  shape,
+  setShape,
+  entry,
+  t,
+  back,
+  confirm,
+  cancel,
+  busy,
+  offered,
+  guided,
+}) {
   const [expanded, show] = useState(false)
   const host = useRef(null)
   const toggle = useRef(null)
@@ -52,7 +63,7 @@ export default function Shapes({ shape, setShape, entry, t, back, confirm, cance
       data-expanded={expanded || undefined}
       data-offered={(offered && !expanded) || undefined}
     >
-      {offered && !expanded ? (
+      {guided ? null : offered && !expanded ? (
         <span className="branch-hint glass" role="status">
           {t(
             'Здесь тесно. Свободная ветка подсвечена.',

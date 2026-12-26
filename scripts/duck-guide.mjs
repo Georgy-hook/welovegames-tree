@@ -28,6 +28,8 @@ const targets = {
 const next = '[data-duck-next]'
 const skip = '[data-duck-skip]'
 const tip = '[data-duck-tip]'
+const decorating = '[data-duck-bag],[data-duck-branch]'
+const cheer = '[data-duck-tip=shared][data-duck-cheer]'
 const browser = await launchGraphics({ args: ['--mute-audio'] })
 let url
 
@@ -133,8 +135,36 @@ async function step(page, key, target = targets[key]) {
 }
 
 async function clear(page) {
-  await expect(page.locator(tip)).toBeHidden()
+  await expect(page.locator(tip + ',' + decorating + ',[data-duck-suggest]')).toHaveCount(0)
   await expect(page.locator('[data-duck-target]')).toHaveCount(0)
+}
+
+async function coach(page, phase) {
+  const box = page.locator(phase === 'branch' ? '[data-duck-branch]' : '[data-duck-bag=' + phase + ']')
+  await expect(box).toBeInViewport({ ratio: 0.97 })
+  await expect(page.locator(decorating)).toHaveCount(1)
+  await expect(page.locator(tip)).toHaveCount(0)
+  const duck = box.locator('img').first()
+  await expect(duck).toBeVisible()
+  await expect.poll(() => duck.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect(box.locator(skip)).toBeInViewport({ ratio: 0.98 })
+  await box.locator(skip).click({ trial: true })
+  if (phase === 'branch') {
+    await expect(page.locator('.duck-perch-arrow')).toBeVisible()
+    await expect
+      .poll(
+        () =>
+          box.evaluate((tip) => {
+            const a = tip.getBoundingClientRect()
+            return ['.hanging.preview', '.duck-perch-arrow', '.place-help'].filter((selector) => {
+              const b = document.querySelector(selector).getBoundingClientRect()
+              return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+            })
+          }),
+        { message: 'The guide covers the hook, arrow or controls' },
+      )
+      .toEqual([])
+  }
 }
 
 async function modal(page, kind) {
@@ -180,7 +210,7 @@ async function guest([width, height, lang, theme], route = '', expectedView = 'm
       // Catch a one-frame welcome that disappears as a friend's tree loads.
       window.welcomeSeen = false
       const observer = new MutationObserver(() => {
-        if (document.querySelector('[data-duck-tip],.modal-guide')) {
+        if (document.querySelector('[data-duck-tip],[data-duck-bag],[data-duck-branch],.modal-guide')) {
           window.welcomeSeen = true
           observer.disconnect()
         }
@@ -246,6 +276,17 @@ async function guest([width, height, lang, theme], route = '', expectedView = 'm
     await press('.modal-discoveries .close')
     await expect(q('.modal-discoveries')).toHaveCount(0)
   }
+  const pick = async (move = false) => {
+    await press(targets.decorate)
+    await modal(page, 'bag')
+    await coach(page, 'pick')
+    await press(move ? '[data-item]:has(.placed)' : '[data-item][data-duck-suggest]')
+    await coach(page, 'hang')
+    const name = move ? /^(Перевесить|Move)$/ : /^(Повесить на ёлку|Hang on tree)$/
+    const action = page.getByRole('button', { name })
+    await expect(action).toHaveAttribute('data-duck-suggest')
+    return action
+  }
   return {
     page,
     id,
@@ -262,6 +303,7 @@ async function guest([width, height, lang, theme], route = '', expectedView = 'm
     reload,
     replay,
     album,
+    pick,
   }
 }
 
@@ -272,12 +314,8 @@ try {
 
   // Reading the whole tour, replaying it or cancelling it must never spend food.
   {
-    const { page, press, escape, finished, reload, replay, resources, untouched, album } = await guest([
-      320,
-      568,
-      'ru',
-      'night',
-    ])
+    const { page, q, press, use, pick, escape, finished, reload, replay, resources, untouched, album } =
+      await guest([320, 568, 'ru', 'night'])
     for (const key of Object.keys(targets)) {
       await step(page, key)
       if (key === 'feed') await capture(page, 'first')
@@ -304,13 +342,41 @@ try {
     await finished()
     await reload()
     expect(resources()).toEqual(untouched)
+
+    // Dismiss only the coach. The selected toy and a later reshape must survive.
+    await replay()
+    const hang = await pick()
+    await press(skip)
+    await finished()
+    await use(hang)
+    await expect(q('.place')).toBeVisible()
+    await finished()
+    await press('.place')
+    await expect(q('.view button.hanging')).toHaveCount(1)
+    await finished()
+    await reload()
+    await replay()
+    await press(next)
+    await use(await pick(true))
+    await coach(page, 'branch')
+    await press('.shape-toggle')
+    await press('.shape-picker [data-shape=star]')
+    await coach(page, 'branch')
+    await press(skip)
+    await finished()
+    await expect(q('.duck-perch-arrow')).toHaveCount(0)
+    await press('.hang-yes')
+    await expect(q('.view button.hanging[data-shape=star]')).toHaveCount(1)
+    await expect(q('.view button.hanging')).toHaveCount(1)
+    await finished()
+    await reload()
     await page.context().close()
   }
 
   // On a touch device, opening the bag and cancelling a placement are not
   // discoveries. The shared tab is a tour step. Sending a copy earns credit.
   {
-    const { page, q, press, use, escape, me, initial, finished, reload, album } = await guest([
+    const { page, q, press, use, pick, escape, me, initial, finished, reload, album } = await guest([
       390,
       844,
       'en',
@@ -323,26 +389,32 @@ try {
     expect(me().height).toBe(initial.height + 10)
     await press(targets.decorate)
     await modal(page, 'bag')
+    await coach(page, 'pick')
     await press('.modal-bag .close')
     await step(page, 'decorate')
-    const pick = async () => {
-      await press(targets.decorate)
-      await modal(page, 'bag')
-      await use(q('.modal-bag [data-item]').first())
-      await use(page.getByRole('button', { name: 'Hang on tree', exact: true }))
+    const place = async () => {
+      await use(await pick())
       await expect(q('.place')).toBeVisible()
-      await expect(q(tip)).toBeHidden()
+      await coach(page, 'branch')
     }
-    await pick()
+    await place()
     await escape()
     await step(page, 'decorate')
+    await expect(q(decorating + ',' + cheer)).toHaveCount(0)
     expect(discoveryCount(me())).toBe(1)
-    await pick()
+    await place()
     await press('.place')
     await expect(q('.view button.hanging')).toHaveCount(1)
-    await step(page, 'shared')
     const placed = me().items.find((item) => item.x != null)
     expect(placed).toBeDefined()
+    await expect(q(cheer)).toHaveAttribute('data-duck-cheer', placed.id)
+    await expect(q(cheer + ' .duck-medal')).toHaveAttribute('src', '/guide/cheer.webp')
+    const praise = await q(cheer + ' p').innerText()
+    await expect(q(cheer)).toHaveCount(0)
+    await step(page, 'shared')
+    await expect(q(tip + ' .duck-medal')).toHaveAttribute('src', '/guide/duck.webp')
+    await expect(q(tip + ' p')).not.toHaveText(praise)
+    await expect(q(tip + ' .duck-step')).toHaveText('3 / 3')
     await press(targets.shared)
     await expect(q('.view')).toHaveAttribute('data-view', 'world')
     await finished()
@@ -545,16 +617,75 @@ try {
     await page.context().close()
   }
 
+  // Decorating first must work, even if the player leaves during the cheer.
   {
-    const { page, press, q, use, me, initial } = await guest([390, 844, 'en', 'day'])
+    const { page, press, pick, q, use, me, initial, finished } = await guest([1366, 768, 'ru', 'day'])
     await step(page, 'feed')
-    await press(targets.decorate)
-    await use(q('.modal-bag [data-item]').first())
-    await use(page.getByRole('button', { name: 'Hang on tree', exact: true }))
+    await use(await pick())
+    await coach(page, 'branch')
     await press('.place')
-    await step(page, 'shared')
+    await expect(q(cheer)).toBeVisible()
+    await expect(q(targets.shared)).toHaveAttribute('data-duck-target', 'shared')
+    await q(cheer + ' ' + skip).click({ trial: true })
+    await press(targets.shared)
+    await expect(q('.view')).toHaveAttribute('data-view', 'world')
+    await finished()
     expect(me().food).toBe(initial.food)
     expect(discoveryCount(me())).toBe(1)
+    await page.context().close()
+  }
+  // Another tab takes the exact hook after we show it. Real placement
+  // validation must reject it and suggest a free branch without celebrating.
+  {
+    const { page, id, press, use, q, pick, me, finished } = await guest([568, 320, 'en', 'night'])
+    let attempts = 0,
+      pending,
+      release
+    await page.routeWebSocket(/socket\.io/, (client) => {
+      const server = client.connectToServer()
+      client.onMessage((message) => {
+        const packet = /^42(\d+)\["act",(.+)\]$/.exec(message)
+        if (packet) {
+          const action = JSON.parse(packet[2])
+          if (action.type === 'place') {
+            if (++attempts === 1) {
+              const other = me().items.find((item) => item.id !== action.id)
+              store.act(id, { type: 'place', id: other.id, x: action.x, y: action.y })
+            } else pending = packet[1]
+          }
+        }
+        server.send(message)
+      })
+      server.onMessage((message) => {
+        if (pending && message.startsWith('43' + pending + '[')) release = () => client.send(message)
+        else client.send(message)
+      })
+    })
+    await page.reload()
+    await step(page, 'feed')
+    await use(await pick())
+    await coach(page, 'branch')
+    for (let i = 0; i < 6; i++) await page.keyboard.press('=')
+    await page.keyboard.press('Home')
+    await expect(q('.view[data-detail]')).toBeVisible()
+    await coach(page, 'branch')
+    await page.keyboard.press('End')
+    await coach(page, 'branch')
+    await page.keyboard.press('0')
+    await expect(q('.view[data-detail]')).toHaveCount(0)
+    await press('.hang-yes')
+    await expect(q('.preview[data-offered]')).toBeVisible()
+    await expect(q('[data-duck-branch] p')).toContainText('crowded')
+    await expect(q(cheer)).toHaveCount(0)
+    await press('.hang-yes')
+    await expect.poll(() => !!release).toBe(true)
+    await coach(page, 'branch')
+    await press(skip)
+    release()
+    await expect(q('.place')).toHaveCount(0)
+    await finished()
+    expect(attempts).toBe(2)
+    expect(me().items.filter((item) => item.x !== null)).toHaveLength(2)
     await page.context().close()
   }
   // Test the fallback for a returning visitor who has used all food and
@@ -589,7 +720,7 @@ try {
   }
   expect(faults).toEqual([])
   console.log(
-    'Duck guide passed: RU/EN, touch, rotation, no-spend tour, skip, replay, arcade, feed, place, copy, album, badge, stream and guest links',
+    'Duck guide passed: RU/EN, touch, rotation, no-spend tour, skip, replay, arcade, feed, bag, place, reshape, cheer, zoom, contested branch, delayed placement, copy, album, badge, stream and guest links',
   )
 } finally {
   await browser.close()

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { prefs } from '../prefs'
 import { discoveryCount, discoveryKeys, hasDiscovery } from '../../shared/discoveries.mjs'
 import DuckTip from './DuckTip'
@@ -25,7 +25,7 @@ function firstStep(me) {
 
 // Keep the step separate from the server ledger. Reading, skipping and replaying
 // a hint must never award an item or repeat the underlying action.
-export function useDuckGuide(me, stream) {
+export function useDuckGuide(me, stream, reduced) {
   const [{ invite, requested }] = useState(() => {
     const route = new URLSearchParams(location.search)
     return { invite: route.get('tree')?.toLowerCase(), requested: route.get('guide') === '1' }
@@ -61,9 +61,9 @@ export function useDuckGuide(me, stream) {
   }, [id])
 
   const go = useCallback(
-    (step) => {
+    (step, cheerId = null) => {
       if (!id || state.current?.id !== id) return
-      state.current = { id, step }
+      state.current = { id, step, cheerId }
       prefs.setItem('guide-' + id, step || '1')
       render(state.current)
     },
@@ -73,16 +73,38 @@ export function useDuckGuide(me, stream) {
     if (state.current?.step) go(null)
   }, [go])
   const step = current?.id === id ? current?.step : null
+  // The bag and the branch picker are transient parts of the same lesson.
+  // Don't persist an open dialog, a pending placement or the celebration.
+  const decorateGuide = useMemo(() => {
+    if (step !== 'feed' && step !== 'decorate') return null
+    return {
+      skip,
+      reduced,
+      placed(ornamentId) {
+        // A late acknowledgement must not resurrect a skipped or restarted guide.
+        if (state.current !== current) return false
+        go('shared', ornamentId)
+        return true
+      },
+    }
+  }, [step, current, skip, reduced, go])
+  useEffect(() => {
+    if (!current?.cheerId) return
+    const timer = setTimeout(() => {
+      if (state.current !== current) return
+      state.current = { id: current.id, step: current.step }
+      render(state.current)
+    }, 2650)
+    return () => clearTimeout(timer)
+  }, [current])
   function advance(expected) {
     if (expected && state.current?.step === expected) go(next[expected])
   }
   return {
     step,
-    confirmed(action) {
-      // A player can start with Decorate without following the highlighted step.
-      if (action === 'place' && ['feed', 'decorate'].includes(state.current?.step)) go('shared')
-      else if (action === 'feed') advance('feed')
-    },
+    decorateGuide,
+    cheerId: step === 'shared' ? current.cheerId : null,
+    fed: () => advance('feed'),
     next: () => advance(step),
     skip,
     rewardReady: complete && seen !== id && current?.id === id && !stream,
@@ -95,7 +117,7 @@ export function useDuckGuide(me, stream) {
   }
 }
 
-export function FirstSteps({ guide: { step, next, skip }, t, me, world, reduced }) {
+export function FirstSteps({ guide: { step, next, skip, cheerId }, t, me, world, reduced }) {
   useEffect(() => {
     function close(e) {
       if (
@@ -126,29 +148,31 @@ export function FirstSteps({ guide: { step, next, skip }, t, me, world, reduced 
       : step === 'decorate'
         ? me.items.length
           ? t(
-              'Нажми «Нарядить» и выбери игрушку для ветки.',
-              'Tap Decorate, pick an ornament and hang it on a branch.',
+              'Давай украсим ёлку! Нажми «Нарядить».',
+              'Let’s give your tree some sparkle! Tap Decorate.',
             )
           : t(
               'Рюкзак пуст. Каждый час можно забрать игрушку в подарок.',
               'Your bag is empty. You can claim a free ornament every hour.',
             )
-        : world.items?.length
-          ? t(
-              'На общей ёлке нажми на шарик и узнай, кто его повесил.',
-              'Meet the chat tree! Tap an ornament to see who hung it.',
-            )
-          : t(
-              'Отправь копию игрушки на ёлку WELOVEGAMES!',
-              'Send a copy of an ornament to the WELOVEGAMES tree!',
-            )
+        : cheerId
+          ? t('Ура, игрушка на ветке! Красота!', 'Hooray! Your ornament looks great up there!')
+          : world.items?.length
+            ? t(
+                'На общей ёлке нажми на шарик и узнай, кто его повесил.',
+                'Meet the chat tree! Tap an ornament to see who hung it.',
+              )
+            : t(
+                'Отправь копию игрушки на ёлку WELOVEGAMES!',
+                'Send a copy of an ornament to the WELOVEGAMES tree!',
+              )
   const target =
     step === 'feed' && !me.food
       ? '.shortcut.games'
       : step === 'decorate' && !me.items.length
         ? '.shortcut.hourly'
         : targets[step]
-  return <DuckTip {...{ t, step, target, text, next, skip, reduced }} />
+  return <DuckTip {...{ t, step, target, text, next, skip, reduced, cheerId }} />
 }
 
 export function AlbumLink({ me, t, open }) {

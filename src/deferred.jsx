@@ -70,6 +70,7 @@ export function deferred(importer, name = 'default') {
     if (ready === 'failed') {
       return <LoadFailure russian={russian} retry={() => setReady('loading')} />
     }
+    if (props.loadingView) return props.loadingView
     return (
       <p role="status" className="deferred-wait">
         {russian ? 'Загрузка…' : 'Loading…'}

@@ -23,6 +23,7 @@ import { useSharedGrowth } from './tree/sharedGrowth'
 import MutationReveal from './tree/MutationReveal'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
+import DuckTip from './guide/DuckTip'
 import { carriedTarget, gripOffset, holdDrag } from './tree/dragOrnament'
 import { useTinselDrag, TinselEditor } from './tree/Tinsel'
 import './tree/dragOrnament.css'
@@ -701,8 +702,9 @@ function Scene({ ctx }) {
       await act({ type: 'place', id: selected.id, x: preview.x, y: preview.y, shape })
       if (activeSelection.current !== request) return
       if (returning.current) returning.current.confirmed = true
+      const cheered = ctx.decorateGuide?.placed(selected.id)
       choose(null)
-      notify(t('Игрушка на ветке!', 'Ornament placed!'), 'placed')
+      if (!cheered) notify(t('Игрушка на ветке!', 'Ornament placed!'), 'placed')
     } catch (error) {
       if (activeSelection.current !== request) return
       if (error.message === 'BRANCH_BUSY') highlight()
@@ -872,6 +874,15 @@ function Scene({ ctx }) {
                 style={styleFor(ghost.point, diameter)}
               >
                 <Bauble key={shape} entry={lookup(selected)} shape={shape} />
+                {ctx.decorateGuide && (
+                  <img
+                    src="/guide/pointer.webp"
+                    className="duck-perch-arrow"
+                    data-right={ghost.point.x < 0.5 || undefined}
+                    alt=""
+                    draggable={false}
+                  />
+                )}
               </div>
             </>
           )}
@@ -988,11 +999,32 @@ function Scene({ ctx }) {
       ) : (
         <Shapes
           {...{ shape, t, busy, offered }}
+          guided={!!ctx.decorateGuide && !!preview}
           entry={lookup(selected)}
           setShape={reshape}
           back={focusPicker}
           cancel={() => choose(null)}
           confirm={place}
+        />
+      )}
+      {preview && ctx.decorateGuide && (
+        <DuckTip
+          t={t}
+          step="branch"
+          target=".place"
+          reduced={ctx.reduced}
+          skip={ctx.decorateGuide.skip}
+          text={
+            offered
+              ? t(
+                  'Там тесно. Нашла свободную ветку! Нажми «Сюда».',
+                  'It’s crowded there. Tap Here to use this free branch.',
+                )
+              : t(
+                  'Нажми на ветку или на ✓, чтобы повесить здесь.',
+                  'Tap a branch, or press ✓ to hang it here.',
+                )
+          }
         />
       )}
     </>
@@ -1026,6 +1058,7 @@ export default React.memo(
         a.world.online >= 60 === b.world.online >= 60)) &&
     a.guest === b.guest &&
     a.selected === b.selected &&
+    a.decorateGuide === b.decorateGuide &&
     a.reduced === b.reduced &&
     a.day === b.day &&
     a.snow === b.snow &&

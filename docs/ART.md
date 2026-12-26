@@ -40,6 +40,19 @@ The purpose is one tightly organized usable game UI texture sheet. Keep strict a
 
 </details>
 
+### Радость Ути
+
+Встроенный Image Gen, режим редактирования по [портрету Ути](../public/guide/duck.webp). Когда игрок повесил игрушку, Утя вскидывает крылышки. [Медальон с прозрачным фоном](../public/guide/cheer.webp) сохранён в WebP 364 × 364. Браузер подгружает его при выборе ветки.
+
+<details>
+<summary>Запрос для Image Gen</summary>
+
+```text
+Create a SINGLE matching game UI reaction medallion icon, a joyful alternate pose of the very same original rubber duck mascot from the supplied image. Transparent alpha PNG, one cutout on a fully transparent background. Square. Preserve this identity exactly: same baby round bright yellow duck, tiny orange wide beak with happy pink tongue, same saturated soft 3D airbrushed illustrated finish, same scale, colors and full circular thin golden frame, same sprig of holly and snow on top left, same snowy blue night village interior, same red gift box with the big gold bow at the bottom. Keep the circular medal front view, centered at same scale with minimal safe margin all around. CHANGE THE EXPRESSION AND POSE to a delighted triumphant cheer when the player hangs an ornament. Duck looking right with a joyful little head tilt. Both stubby wings raised up high in an open V as if popping up from the red box, one just overlapping the rim. Wide open delighted eyes, very dark brown almost black ovals with large white sparkle highlights and twinkling golden star catchlights, rosy cheek blush, big happy laughing open bill. A few tiny luminous golden sparkles around its face inside the circle. Cute, clear gesture, readable at 64px. No writing, no text, no humans, no other characters, no additional limbs or accessories. Do not cut off the holly, the rim or the wings. No backdrop, no checkerboard and no shadow outside the frame.
+```
+
+</details>
+
 ## Оформление версии 0.2
 
 Логотип взят из [профиля канала](BRAND.md). Смайлики загружаются [с Twitch](TWITCH.md). Все новые фоновые изображения, рамки и значки ниже созданы отдельно в Image Gen. Листы нарезаны по прозрачным промежуткам, пустые поля обрезаны по альфа-каналу. Заголовки и надписи на кнопках остаются текстом. Рамка panel растягивается по девяти областям с сохранением углов. Змейка составлена из головы, отдельных звеньев и хвоста. Её перемещение рассчитывается в [игровом цикле](GAMES.md).

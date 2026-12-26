@@ -11,6 +11,7 @@ import { Wardrobe, Pic, Coins } from './Wardrobe'
 import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
 import { BoxOpening } from './BoxOpening'
+import BagTip from './guide/BagTip'
 import './collection.css'
 import './collection-motion.css'
 export { Coins }
@@ -87,7 +88,7 @@ function Reward({ item, entry, t, prize = false, cover, hint = false }) {
     </div>
   )
 }
-function ShelfTabs({ t, tab, set, shop, busy }) {
+function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
   return (
     <div className="switch shelves">
       {[
@@ -100,6 +101,7 @@ function ShelfTabs({ t, tab, set, shop, busy }) {
           key={k}
           type="button"
           data-shelf={k}
+          data-duck-suggest={suggestToys && k === 'toys' ? '' : undefined}
           disabled={busy}
           aria-pressed={tab === k}
           onClick={() => set(k)}
@@ -186,12 +188,13 @@ function Filters({ t, shelf, shop }) {
     </div>
   )
 }
-function Empty({ t, reset }) {
+function Empty({ t, reset, guide }) {
   return (
     <div className="stack">
-      <small role="status">{t('Таких игрушек нет.', 'No ornaments match.')}</small>
+      {!guide && <small role="status">{t('Таких игрушек нет.', 'No ornaments match.')}</small>}
       <button
         className="textbtn"
+        data-duck-suggest={guide ? '' : undefined}
         onClick={(event) => {
           const input = event.currentTarget.closest('.collection')?.querySelector('input[type="search"]')
           reset()
@@ -236,10 +239,11 @@ const ShopCards = React.memo(function ShopCards({ entries, owned, coins, disable
   ))
 })
 
-const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspect }) {
+const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspect, suggested }) {
   return (
     <button
       data-item={i.id}
+      data-duck-suggest={suggested ? '' : undefined}
       className="product-card"
       onClick={(event) => inspect(i.id, event.currentTarget)}
     >
@@ -252,9 +256,17 @@ const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspe
     </button>
   )
 })
-const BagCards = React.memo(function BagCards({ slots, lookup, t, inspect }) {
+const BagCards = React.memo(function BagCards({ slots, lookup, t, inspect, suggestion }) {
   return slots.map(({ item, count }) => (
-    <BagCard key={item.id} item={item} count={count} entry={lookup(item)} t={t} inspect={inspect} />
+    <BagCard
+      key={item.id}
+      item={item}
+      count={count}
+      entry={lookup(item)}
+      t={t}
+      inspect={inspect}
+      suggested={suggestion === item}
+    />
   ))
 })
 
@@ -512,13 +524,14 @@ function fullTreeHint({ count, next, limit }, shared, t) {
   )
 }
 
-function TreeAction({ t, space, shared, moving, soft, busy, onClick, children }) {
+function TreeAction({ t, space, shared, moving, soft, busy, onClick, children, suggested }) {
   const { count, limit, full } = space
   const hint = full && !moving ? fullTreeHint(space, shared, t) : null
   return (
     <div className="tree-action" data-full={hint ? true : undefined}>
       <button
         className={soft ? 'btn soft' : 'btn'}
+        data-duck-suggest={suggested && !hint ? '' : undefined}
         disabled={busy || !!hint}
         aria-description={
           hint || t(`Занято мест · ${count} из ${limit}`, `${count} of ${limit} spots used`)
@@ -554,6 +567,14 @@ export function Inventory({ ctx, initial }) {
     () => (index ? index(shelf.results, shelf.filter) : []),
     [index, shelf.results, shelf.filter],
   )
+  const guide = !shared && !confirm && ctx.decorateGuide
+  // Match a real, visible stack. A full tree can still be rearranged.
+  const suggestion =
+    guide && browsing
+      ? (slots.find(({ item }) => (item.x !== null) === ownSpace.full)?.item ?? slots[0]?.item)
+      : null
+  const blocked = ownSpace.full && item?.x === null
+  const filteredFull = ownSpace.full && suggestion?.x === null
   const detail = useRef(null)
   const keep = useRef(null)
   const grid = useRef(null)
@@ -628,6 +649,7 @@ export function Inventory({ ctx, initial }) {
       <button
         ref={detail}
         className="textbtn"
+        data-duck-suggest={guide && blocked ? '' : undefined}
         disabled={busy}
         onClick={() => {
           select(null)
@@ -637,12 +659,8 @@ export function Inventory({ ctx, initial }) {
         <ArrowLeft size={17} />
         {t('Все игрушки', 'All ornaments')}
       </button>
-      <Reward
-        item={item}
-        entry={entry}
-        t={t}
-        hint={!shared && !confirm && (!ownSpace.full || item.x !== null)}
-      />
+      <Reward item={item} entry={entry} t={t} hint={!guide && !shared && !confirm && !blocked} />
+      {guide && <BagTip guide={guide} t={t} item={item} full={ownSpace.full} />}
       {confirm ? (
         <>
           <p>
@@ -673,6 +691,7 @@ export function Inventory({ ctx, initial }) {
             <TreeAction
               t={t}
               space={ownSpace}
+              suggested={!!guide}
               moving={item.x !== null}
               busy={busy}
               onClick={() => choose(item)}
@@ -753,7 +772,8 @@ export function Inventory({ ctx, initial }) {
           {t('Мутаген для общей ёлки · 1', 'Shared tree mutagen · 1')}
         </button>
       )}
-      <ShelfTabs {...{ tab, set, t, busy }} />
+      <ShelfTabs {...{ tab, set, t, busy }} suggestToys={guide && !browsing} />
+      {guide && !browsing && <BagTip guide={guide} t={t} otherTab />}
       {tab === 'tinsel' ? (
         <TinselCollection ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />
       ) : tab === 'tops' ? (
@@ -788,13 +808,29 @@ export function Inventory({ ctx, initial }) {
             </small>
           )}
           {me.items.length > 0 && <Filters t={t} shelf={shelf} />}
+          {guide && (
+            <BagTip
+              guide={guide}
+              t={t}
+              empty={!me.items.length}
+              full={ownSpace.full}
+              suggestion={suggestion}
+            />
+          )}
+          {guide && filteredFull && <Empty t={t} reset={shelf.reset} guide />}
           <div className="products" ref={grid}>
-            <BagCards slots={slots} lookup={lookup} t={t} inspect={inspect} />
+            <BagCards
+              slots={slots}
+              lookup={lookup}
+              t={t}
+              inspect={inspect}
+              suggestion={filteredFull ? null : suggestion}
+            />
           </div>
           {!slots.length &&
             (me.items.length ? (
-              <Empty t={t} reset={shelf.reset} />
-            ) : (
+              <Empty t={t} reset={shelf.reset} guide={guide} />
+            ) : guide ? null : (
               <p>
                 {t(
                   'Пока пусто. Загляните за часовым подарком!',

@@ -1,7 +1,34 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { readyImage } from '../readyImages'
 import './duck-tip.css'
 
+const portrait = '/guide/duck.webp'
+const cheer = '/guide/cheer.webp'
 const steps = ['feed', 'decorate', 'shared']
+
+// The two panels have separate lifetimes. Start decoding at the branch,
+// then keep Ducky's normal face until the new artwork is ready to paint.
+let cheerArt
+function usePortrait(branch, cheerId) {
+  const [ready, show] = useState(false)
+  useEffect(() => {
+    if (!branch && !cheerId) return
+    cheerArt ??= readyImage(cheer, undefined, 'low').catch(() => {
+      cheerArt = undefined
+      return null
+    })
+    if (!cheerId) return
+    let live = true
+    cheerArt.then((image) => {
+      if (live && image) show(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [branch, cheerId])
+  return cheerId && ready ? cheer : portrait
+}
+
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 
 // Aim at a free part of an edge. Reserve the tail's full travel as well:
@@ -66,22 +93,35 @@ function position(tip, button) {
   const header = host.querySelector(':scope > .top')?.getBoundingClientRect()
   const view = host.querySelector(':scope > .view').getBoundingClientRect()
   const { width, height } = tip.getBoundingClientRect()
+  const branch = tip.hasAttribute('data-duck-branch')
   const anchor = button.getBoundingClientRect()
   const left = view.left + 4
   const right = (header?.right ?? screen.right) - width - 4
   const top = view.top + 3
-  const bottom = view.bottom - height - 3
+  // Placing hides the growth meter. A narrow or zoomed view can now
+  // borrow the space above the shape buttons to keep a hook in reach.
+  const toolbar = branch && host.querySelector(':scope > .place-help')
+  const bottom = (toolbar ? toolbar.getBoundingClientRect().top - 4 : view.bottom) - height - 3
   const cx = (anchor.left + anchor.right - width) / 2
-  const cy = clamp((anchor.top + anchor.bottom - height) / 2, top, bottom)
+  const cy = branch ? top : clamp((anchor.top + anchor.bottom - height) / 2, top, bottom)
   const xs = [cx, left, right]
   const ys = [cy, top, bottom]
   const obstacles = []
-  for (const [selector, weight] of [
+  const avoid = [
     ['.chat-dock, .hourly, .parade-remote, .growth, .rail .shortcut', 500],
     ['.toast:not(.sr-only), .stage-banner', 24],
     ['.gramophone', 12],
     ['.plant', 6],
-  ]) {
+  ]
+  if (branch) {
+    avoid.push(
+      ['.chat-button, .date', 500],
+      ['.shape-picker, .hanging.preview, .duck-perch-arrow', 3000],
+    )
+  }
+  if (tip.dataset.duckCheer)
+    avoid.push(['[data-ornament="' + CSS.escape(tip.dataset.duckCheer) + '"]', 3000])
+  for (const [selector, weight] of avoid) {
     for (const el of host.querySelectorAll(selector)) {
       const r = el.getBoundingClientRect()
       if (!r.width || !r.height) continue
@@ -90,26 +130,30 @@ function position(tip, button) {
       ys.push(r.top - height - 7, r.bottom + 7)
     }
   }
-  const controls = host.querySelectorAll(
-    '.top .identity, .top .userbar, .tree-tabs button, .actions button, .date, .chat-button',
-  )
-  const guards = [...obstacles]
-  for (const el of controls) {
-    const r = el.getBoundingClientRect()
-    if (r.width && r.height) guards.push({ r, weight: 500 })
+  // Inside the picker the arrow belongs to the moving ornament itself.
+  let arrow
+  if (!branch) {
+    const controls = host.querySelectorAll(
+      '.top .identity, .top .userbar, .tree-tabs button, .actions button, .date, .chat-button',
+    )
+    const guards = [...obstacles]
+    for (const el of controls) {
+      const r = el.getBoundingClientRect()
+      if (r.width && r.height) guards.push({ r, weight: 500 })
+    }
+    // On a very short screen leave room for both the bubble and the meter.
+    // Prefer an exposed end of the tab when the middle would cover the text.
+    if (view.height < height + 48) {
+      guards.push({
+        r: { left: left + 10, right: left + width - 10, top: top + 9, bottom: top + height - 4 },
+        weight: 67,
+      })
+    }
+    arrow = aim(anchor, screen, guards)
+    obstacles.push({ r: arrow.r, weight: 320 })
+    xs.push(arrow.r.left - width - 7, arrow.r.right + 7)
+    ys.push(arrow.r.top - height - 7, arrow.r.bottom + 7)
   }
-  // On a very short screen leave room for both the bubble and the meter.
-  // Prefer an exposed end of the tab when the middle would cover the text.
-  if (view.height < height + 48) {
-    guards.push({
-      r: { left: left + 10, right: left + width - 10, top: top + 9, bottom: top + height - 4 },
-      weight: 67,
-    })
-  }
-  const arrow = aim(anchor, screen, guards)
-  obstacles.push({ r: arrow.r, weight: 320 })
-  xs.push(arrow.r.left - width - 7, arrow.r.right + 7)
-  ys.push(arrow.r.top - height - 7, arrow.r.bottom + 7)
   let best = Infinity
   let x, y
   for (const px of xs) {
@@ -131,16 +175,20 @@ function position(tip, button) {
   }
   tip.style.left = Math.round(x - screen.left) + 'px'
   tip.style.top = Math.round(y - screen.top) + 'px'
+  if (branch)
+    return [y - screen.top, screen.right - x - width, screen.bottom - y - height, x - screen.left]
   tip.style.setProperty('--aim-x', arrow.x - Math.round(x) + 'px')
   tip.style.setProperty('--aim-y', arrow.y - Math.round(y) + 'px')
   tip.style.setProperty('--aim-angle', arrow.angle + 'deg')
   tip.style.setProperty('--aim-max', arrow.length + 'px')
 }
 
-export default function DuckTip({ t, step, target, text, next, skip, reduced }) {
+export default function DuckTip({ t, step, target, text, next, skip, reduced, cheerId }) {
   const box = useRef(null)
   const description = useId()
+  const branch = step === 'branch'
   const index = steps.indexOf(step) + 1
+  const face = usePortrait(branch, cheerId)
   useLayoutEffect(() => {
     const tip = box.current
     const host = tip.parentElement
@@ -148,22 +196,38 @@ export default function DuckTip({ t, step, target, text, next, skip, reduced }) 
     if (!button) return
     const previous = button.getAttribute('aria-describedby')
     button.setAttribute('aria-describedby', [previous, description].filter(Boolean).join(' '))
-    button.dataset.duckTarget = step
-    const place = () => position(tip, button)
+    if (!branch) button.dataset.duckTarget = step
+    let crossing, margin
+    const place = () => {
+      const insets = position(tip, button)
+      if (!insets) return
+      // Only move the speech bubble if a hook or its pointer enters it.
+      // No DOM measurements in the mouse, camera or animation handlers.
+      const bounds = insets.map((n) => 2 - Math.round(n) + 'px').join(' ')
+      if (bounds === margin) return
+      margin = bounds
+      crossing?.disconnect()
+      crossing = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) place()
+        },
+        { root: host, rootMargin: bounds },
+      )
+      for (const el of host.querySelectorAll('.hanging.preview, .duck-perch-arrow')) crossing.observe(el)
+    }
     const resize = new ResizeObserver(place)
+    if (!branch) resize.observe(button)
     for (const el of [
       tip,
       host,
-      button,
-      ...host.querySelectorAll(':scope > .view, :scope > .chat-dock'),
+      ...host.querySelectorAll(':scope > .view, :scope > .chat-dock, :scope > .place-help'),
     ])
       resize.observe(el)
-    // Only the HUD can change the available room. Never watch the tree's
-    // animated descendants or run a layout pass on each frame.
+    // Keep availability checks off the tree's animation path.
     const dock = new MutationObserver((changes) => {
       for (const { addedNodes, removedNodes } of changes) {
         for (const node of [...addedNodes, ...removedNodes]) {
-          if (!node.matches?.('.chat-dock, .parade-remote, .stage-banner')) continue
+          if (!node.matches?.('.chat-dock, .parade-remote, .stage-banner, .shape-picker')) continue
           if (node.isConnected) resize.observe(node)
           else resize.unobserve(node)
           place()
@@ -172,6 +236,8 @@ export default function DuckTip({ t, step, target, text, next, skip, reduced }) 
       }
     })
     dock.observe(host, { childList: true })
+    const picker = branch && host.querySelector('.place-help')
+    if (picker) dock.observe(picker, { childList: true })
     const settle = (e) => {
       if (e.target.matches('.tree-tabs, .chat-dock, .hourly, .actions .gamebtn')) place()
     }
@@ -180,12 +246,13 @@ export default function DuckTip({ t, step, target, text, next, skip, reduced }) 
     return () => {
       host.removeEventListener('animationend', settle)
       dock.disconnect()
+      crossing?.disconnect()
       resize.disconnect()
-      delete button.dataset.duckTarget
+      if (!branch) delete button.dataset.duckTarget
       if (previous) button.setAttribute('aria-describedby', previous)
       else button.removeAttribute('aria-describedby')
     }
-  }, [target, step, description])
+  }, [target, step, description, branch, cheerId])
   function finish(callback) {
     // A keyboard user's focus should return to a playable control after
     // dismissal, never jump away from chat when the duck first appears.
@@ -198,7 +265,9 @@ export default function DuckTip({ t, step, target, text, next, skip, reduced }) 
     <aside
       ref={box}
       className="duck-tip"
-      data-duck-tip={step}
+      data-duck-tip={branch ? undefined : step}
+      data-duck-branch={branch || undefined}
+      data-duck-cheer={cheerId || undefined}
       data-still={reduced || undefined}
       aria-label={t('Подсказка от Ути', 'Ducky’s tip')}
     >
@@ -209,37 +278,43 @@ export default function DuckTip({ t, step, target, text, next, skip, reduced }) 
         width="409"
         height="424"
         draggable={false}
-        src="/guide/duck.webp"
+        src={face}
       />
       <p id={description} role="status" aria-atomic="true">
         {text}
       </p>
-      <span
-        className="duck-step"
-        aria-label={t('Шаг ', 'Step ') + index + t(' из ', ' of ') + steps.length}
-      >
-        {index} / {steps.length}
-      </span>
+      {!branch && (
+        <span
+          className="duck-step"
+          aria-label={t('Шаг ', 'Step ') + index + t(' из ', ' of ') + steps.length}
+        >
+          {index} / {steps.length}
+        </span>
+      )}
       <div className="duck-buttons">
         <button type="button" data-duck-skip onClick={() => finish(skip)}>
           {t('Пропустить', 'Skip')}
         </button>
-        <button
-          type="button"
-          data-duck-next
-          onClick={() => (index === steps.length ? finish(next) : next())}
-        >
-          {index === steps.length ? t('Готово', 'Done') : t('Дальше', 'Next')}
-        </button>
+        {!branch && (
+          <button
+            type="button"
+            data-duck-next
+            onClick={() => (index === steps.length ? finish(next) : next())}
+          >
+            {index === steps.length ? t('Готово', 'Done') : t('Дальше', 'Next')}
+          </button>
+        )}
       </div>
-      <img
-        className="duck-arrow"
-        alt=""
-        width="423"
-        height="273"
-        draggable={false}
-        src="/guide/pointer.webp"
-      />
+      {!branch && (
+        <img
+          className="duck-arrow"
+          alt=""
+          width="423"
+          height="273"
+          draggable={false}
+          src="/guide/pointer.webp"
+        />
+      )}
     </aside>
   )
 }

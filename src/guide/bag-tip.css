@@ -1,0 +1,144 @@
+/* Stay in the dialog's normal flow, next to the relevant row. The pointer
+   travels with the actual card when the list is filtered or scrolled. */
+.modal-bag [data-duck-bag] {
+  display: grid;
+  grid-template-columns: min(15%, 66px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px;
+  width: min(100%, 495px);
+  justify-self: center;
+  align-self: center;
+  min-width: 0;
+  text-shadow: none;
+}
+.modal-bag [data-duck-bag] > img {
+  width: 100%;
+  height: auto;
+  transform-origin: 50% 80%;
+  filter: drop-shadow(0 2px 2px #08163259);
+}
+.game .modal-bag [data-duck-bag] p {
+  display: grid;
+  align-content: center;
+  min-height: 60px;
+  background:
+    url('/guide/speech.webp') center / 100% 100% no-repeat,
+    linear-gradient(#fff9eb, #fff9eb) 55% 56% / 86% 66% no-repeat;
+  padding: 13px 8% 8px 10%;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-wrap: pretty;
+  color: #1e3558;
+}
+.modal-bag [data-duck-bag] button {
+  min-height: 44px;
+  min-width: 78px;
+  padding: 4px 11px 0;
+  background:
+    url('/guide/blue.webp') center / 100% 100% no-repeat,
+    linear-gradient(#114ca0, #114ca0) center 59% / 85% 60% no-repeat;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 3px #002376;
+}
+.modal-bag .dialog [data-duck-suggest] {
+  position: relative;
+  box-shadow:
+    inset 0 0 0 2px #ffc44d,
+    0 0 9px #ffb64566;
+}
+.game.day .modal-bag .dialog [data-duck-suggest] {
+  box-shadow:
+    inset 0 0 0 2px #be6d0f,
+    0 0 9px #ffb64561;
+}
+.modal-bag .product-card[data-duck-suggest]::before,
+.modal-bag .tree-action > [data-duck-suggest]::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  width: 19px;
+  aspect-ratio: 423 / 273;
+  top: 40px;
+  translate: 0 -50%;
+  background: url('/guide/pointer.webp') center / contain no-repeat;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #49200080);
+}
+.game .modal-bag .tree-action > [data-duck-suggest]::before {
+  top: 50%;
+}
+.game .modal-bag .dialog .tree-action > button[data-duck-suggest] {
+  padding-left: 29px;
+}
+.modal-bag .textbtn[data-duck-suggest] {
+  padding-inline: 8px;
+  border-radius: 16px;
+}
+@media (max-width: 480px), (max-height: 500px) {
+  .modal-bag [data-duck-bag] {
+    grid-template-columns: min(15%, 48px) minmax(0, 1fr) auto;
+    gap: 1px;
+  }
+  .game .modal-bag [data-duck-bag] p {
+    font-size: 13px;
+    min-height: 48px;
+    padding-block: 10px 7px;
+  }
+  .modal-bag [data-duck-bag] button {
+    min-width: 64px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 450px) and (max-height: 600px), (min-width: 561px) and (max-height: 400px) {
+  .game .modal-bag .dialog .collection .product-card[data-duck-suggest] {
+    padding-left: 27px;
+  }
+  .modal-bag .product-card[data-duck-suggest]::before {
+    top: 50%;
+  }
+}
+@media (max-height: 400px) {
+  .game .modal-bag .dialog .collection:has([data-duck-bag]) {
+    row-gap: 2px;
+  }
+  .modal-bag [data-duck-bag] {
+    grid-template-columns: min(15%, 42px) minmax(0, 1fr) auto;
+  }
+  .game .modal-bag [data-duck-bag] p {
+    min-height: 44px;
+    padding-block: 9px 5px;
+  }
+}
+@media (max-height: 400px) and (max-width: 499px) {
+  .game .modal-bag .dialog .item-detail:has([data-duck-bag]) {
+    gap: 4px;
+  }
+  .game .modal-bag .item-detail:has([data-duck-bag]) .reward {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 2px 6px;
+    padding: 0;
+  }
+  .game .modal-bag .item-detail:has([data-duck-bag]) .reward > :is(img, .bauble) {
+    grid-row: 1/3;
+    width: 52px;
+    height: 52px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .modal-bag [data-duck-bag]:not([data-still]) img {
+    animation: bag-duck-nod 520ms ease-out;
+  }
+  @keyframes bag-duck-nod {
+    0% {
+      transform: scale(0.88) rotate(-6deg);
+    }
+    56% {
+      transform: scale(1.05) rotate(4deg);
+    }
+  }
+}

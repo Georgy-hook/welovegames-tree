@@ -43,6 +43,7 @@ import { GiftSoundButton } from './music/GiftSoundButton'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { useDuckGuide, FirstSteps, AlbumLink, isTreeLink } from './guide/FirstSteps'
+import BagTip from './guide/BagTip'
 import {
   useGuestTree,
   usePreference,
@@ -193,7 +194,10 @@ export default function App() {
   }, [milestone])
   const [read, seen] = useState()
   const { me, world, chat } = data || {}
-  const duck = useDuckGuide(me, stream)
+  const duck = useDuckGuide(me, stream, reduced)
+  useEffect(() => {
+    if (duck.step === 'decorate' && !navigator.connection?.saveData) Inventory.preload()
+  }, [duck.step])
   const lab = useLab(world, data?.clockOffset)
   const threading = modal.kind === 'tinsel'
   const previewing = modal.kind === 'labPreview'
@@ -454,7 +458,7 @@ export default function App() {
     const screen = generation.current
     try {
       const item = await act({ type })
-      duck.confirmed(type)
+      if (type === 'feed') duck.fed()
       if (type === 'hourly') {
         if (screen === generation.current) open('prize', item)
         else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
@@ -502,6 +506,7 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    decorateGuide: !guest && !visiting && !shared && status === 'online' ? duck.decorateGuide : null,
     lab,
     giftSounds,
     rewardSoundOn,
@@ -543,7 +548,6 @@ export default function App() {
     theme: (v) => change(v ? 'day' : 'night'),
     async act(payload) {
       const result = await act(payload)
-      duck.confirmed(payload.type)
       if (currentModal.current === modal) confirmedFx(payload, result)
       return result
     },
@@ -627,7 +631,14 @@ export default function App() {
         close={() => open(null)}
       />,
     ],
-    bag: [t('Рюкзак', 'Bag'), <Inventory ctx={ctx} initial={extra} />],
+    bag: [
+      t('Рюкзак', 'Bag'),
+      <Inventory
+        ctx={ctx}
+        initial={extra}
+        loadingView={ctx.decorateGuide && <BagTip guide={ctx.decorateGuide} t={t} loading />}
+      />,
+    ],
     ornament: [
       t('Кто повесил?', 'Who hung it?'),
       <OrnamentAuthor ctx={ctx} id={extra} visit={inContext(visit)} />,
