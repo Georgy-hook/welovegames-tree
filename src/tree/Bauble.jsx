@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { printConnection, remoteArt } from './remoteArt'
 import { shapes } from '../../shared/baubles.mjs'
-import { isPaint, isPaintUrl } from '../../shared/paint.mjs'
+import { isPaint, isPaintUrl, isSurface, isSurfaceUrl } from '../../shared/paint.mjs'
 import { art, hud } from '../session'
 import { backupImage, retryMaster } from './ornamentPictures'
 import './bauble.css'
@@ -60,7 +60,7 @@ function PaintedFace({ entry, dense }) {
 // User artwork must never silently turn into the catalogue's red fallback.
 // Retry once the connection returns and let gift/sale controls know whether
 // the actual drawing is visible. An empty editor starts with plain glass.
-function DrawingFace({ entry, dense, lazy, onPaintError, onPaintLoad }) {
+function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaintLoad }) {
   const src = entry.image
   const [attempt, setAttempt] = useState(printConnection.attempt)
   const { revision, retry } = attempt
@@ -84,22 +84,49 @@ function DrawingFace({ entry, dense, lazy, onPaintError, onPaintLoad }) {
     },
     [src],
   )
+  const project = useCallback(
+    (node) => {
+      if (!node) return
+      let active = true
+      let stop
+      function connect() {
+        const { revision } = printConnection.attempt()
+        import('./surfaceThumbnail.js').then(
+          ({ watchThumbnail }) => {
+            if (active) stop = watchThumbnail(node, shape)
+          },
+          () => {
+            if (active) stop = printConnection.recover(revision, connect)
+          },
+        )
+      }
+      connect()
+      return () => {
+        active = false
+        stop?.()
+      }
+    },
+    [shape],
+  )
   if (!src) return null
   return (
-    <img
-      key={revision}
-      className="bauble-face"
-      draggable={false}
-      alt=""
-      decoding="async"
-      loading={lazy ? 'lazy' : undefined}
-      fetchPriority={dense ? 'low' : undefined}
-      ref={queued ? assign : undefined}
-      src={queued ? undefined : src}
-      data-print-error={retry ? '' : undefined}
-      onError={fail}
-      onLoad={onPaintLoad}
-    />
+    <>
+      <img
+        key={revision}
+        className="bauble-face"
+        draggable={false}
+        alt=""
+        decoding="async"
+        loading={lazy ? 'lazy' : undefined}
+        fetchPriority={dense ? 'low' : undefined}
+        ref={queued ? assign : undefined}
+        src={queued ? undefined : src}
+        data-print-error={retry ? '' : undefined}
+        onError={fail}
+        onLoad={onPaintLoad}
+      />
+      {surface && !retry && <span className="surface-host" key={'surface-' + revision} ref={project} />}
+    </>
   )
 }
 
@@ -174,7 +201,8 @@ export const Bauble = memo(function Bauble({
   const style = shapes.includes(shape) ? shape : 'classic'
   const framed = style !== 'classic'
   const twitch = entry?.key?.startsWith('twitch_')
-  const painted = entry?.painted || isPaint(entry?.key)
+  const surface = entry?.surface || isSurface(entry?.key) || isSurfaceUrl(entry?.image)
+  const painted = surface || entry?.painted || isPaint(entry?.key)
   const Face = painted ? DrawingFace : twitch && /^https?:/.test(entry.image) ? TwitchFace : PaintedFace
   const ring = !framed && (painted || (twitch && entry.image !== art('toy1')))
   // Gingerbread, candy cane and penguin have no eyelet in their artwork.
@@ -183,6 +211,7 @@ export const Bauble = memo(function Bauble({
     <span
       aria-hidden="true"
       data-painted={painted || undefined}
+      data-surface={surface || undefined}
       className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
     >
@@ -200,6 +229,8 @@ export const Bauble = memo(function Bauble({
         key={entry?.image}
         entry={entry}
         dense={dense}
+        shape={style}
+        surface={surface}
         lazy={lazy}
         onPaintError={onPaintError}
         onPaintLoad={onPaintLoad}

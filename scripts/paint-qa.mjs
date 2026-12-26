@@ -1,10 +1,10 @@
-// Run after a build. The shop and the two accounts use only a local in-memory game.
+// Run after a build. The shop and all accounts use only a local in-memory game.
 import { once } from 'node:events'
 import { expect } from '@playwright/test'
 import sharp from 'sharp'
 import { createGameServer } from '../server/app.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
-import { isPaint, paintUrl } from '../shared/paint.mjs'
+import { isPaint, isSurface, paintUrl } from '../shared/paint.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
 const game = createGameServer({ dbPath: ':memory:', twitch: () => false, extras: [] })
@@ -51,18 +51,22 @@ async function fingerprint(canvas) {
   })
 }
 
-async function stroke(page, canvas, mobile) {
+async function stroke(page, canvas, mobile, { from = 0.3, to = 0.7, at = 0.5 } = {}) {
   await canvas.scrollIntoViewIfNeeded()
   await expect(canvas).toBeInViewport({ ratio: 0.98 })
   const box = await canvas.boundingBox()
-  const x = box.x + box.width * 0.3
-  const y = box.y + box.height * 0.5
-  const end = box.x + box.width * 0.7
+  const x = box.x + box.width * from
+  const y = box.y + box.height * at
+  const end = box.x + box.width * to
   if (mobile) {
     const touch = await page.context().newCDPSession(page)
     try {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: end, y }] })
+      for (let i = 1; i <= 5; i++)
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: x + ((end - x) * i) / 5, y }],
+        })
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } finally {
       await touch.detach()
@@ -77,28 +81,24 @@ async function stroke(page, canvas, mobile) {
 
 async function checkTree(page, item) {
   const toy = page.locator('.view [data-ornament="' + item.id + '"]')
-  await expect(toy).toHaveAttribute('data-shape', 'heart')
-  await expect(toy).toHaveAttribute('data-solid', 'heart', { timeout: 12500 })
+  await expect(toy).toHaveAttribute('data-shape', item.shape)
+  await expect(toy).toHaveAttribute('data-solid', item.shape, { timeout: 12500 })
   await expect(toy).toHaveAttribute('data-projected', { timeout: 12500 })
+  const surface = isSurface(item.key)
+  await expect(toy.locator('.bauble[data-surface]')).toHaveCount(surface ? 1 : 0)
   const url = paintUrl(item.key)
   const face = toy.locator('img.bauble-face')
   await expect(face).toHaveAttribute('src', url)
-  await expect.poll(() => face.evaluate((el) => [el.naturalWidth, el.naturalHeight])).toEqual([384, 384])
+  await expect
+    .poll(() => face.evaluate((el) => [el.naturalWidth, el.naturalHeight]))
+    .toEqual([surface ? 768 : 384, 384])
   const file = await page.request.get(new URL(url, page.url()).href)
   expect(file.status()).toBe(200)
   expect(file.headers()['content-type']).toMatch(/^image\/webp/)
   return file.body()
 }
 
-async function drawAndHang(origin, friend) {
-  const mobile = !!friend
-  const { id, token } = game.store.login().result
-  const me = () => game.store.me(id)
-  const initial = me()
-  // Two purchases would fit on desktop. The phone earns exactly the missing coins.
-  const budget = mobile ? 450 : initial.coins + 900
-  const topUp = () => game.store.reward(id, budget - initial.coins)
-  if (!mobile) topUp()
+async function playerPage(origin, token, mobile) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 768 },
     hasTouch: mobile,
@@ -119,6 +119,19 @@ async function drawAndHang(origin, friend) {
     localStorage.setItem('theme', mobile ? 'day' : 'night')
     localStorage.setItem('paradeMode', 'off')
   }, mobile)
+  return page
+}
+
+async function drawAndHang(origin, friend) {
+  const mobile = !!friend
+  const { id, token } = game.store.login().result
+  const me = () => game.store.me(id)
+  const initial = me()
+  // Two purchases would fit on desktop. The phone earns exactly the missing coins.
+  const budget = mobile ? 450 : initial.coins + 900
+  const topUp = () => game.store.reward(id, budget - initial.coins)
+  if (!mobile) topUp()
+  const page = await playerPage(origin, token, mobile)
   const q = (s) => page.locator(s)
   const use = (s) => (mobile ? q(s).tap() : q(s).click())
   const dialog = q('.modal-paint .dialog')
@@ -139,6 +152,9 @@ async function drawAndHang(origin, friend) {
     else await expect(offer).not.toHaveAccessibleName(draft)
     await use('.modal-shop [data-paint-open]')
     await expect(dialog).toHaveAccessibleName(mobile ? 'Art studio' : 'Мастерская')
+    const paper = q('[data-paint-mode=paper]')
+    await expect(paper).toBeVisible()
+    if ((await paper.getAttribute('aria-pressed')) !== 'true') await use('[data-paint-mode=paper]')
     await expect(canvas).toBeVisible()
     await expect(canvas).toHaveAccessibleName(mobile ? 'Drawing canvas' : 'Холст для рисунка')
   }
@@ -331,6 +347,7 @@ async function drawAndHang(origin, friend) {
   const created = me().items.filter((item) => isPaint(item.key))
   expect(created).toHaveLength(1)
   const [item] = created
+  expect(isSurface(item.key)).toBe(false)
   expect(item).toMatchObject({ shape: 'heart', x: null })
   const checkPurchase = () => {
     const current = me()
@@ -417,6 +434,239 @@ async function drawAndHang(origin, friend) {
   return { id, item, bytes }
 }
 
+// Check the unpacked artwork, including the two ends of the same stroke
+// across the back seam. A line through the UV interior would cover the sides.
+async function surfacePixels(texture) {
+  const png = await texture.evaluate((el) => el.toDataURL())
+  const { data, info } = await sharp(Buffer.from(png.split(',')[1], 'base64'))
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  expect(info).toMatchObject({ width: 768, height: 384, channels: 4 })
+  const column = (x) => {
+    const colors = new Set()
+    for (let i = 4 * x; i < data.length; i += 4 * info.width)
+      if (data[i + 3] === 255) colors.add(data.toString('hex', i, i + 3))
+    return [...colors]
+  }
+  expect(column(384), 'Front stroke').toEqual(['f73955'])
+  for (const x of [0, 767]) expect(column(x), 'Back seam at ' + x).toEqual(['19cbde'])
+  for (const x of [192, 576]) expect(column(x), 'Unexpected line across the side at ' + x).toEqual([])
+  return data
+}
+
+async function turnPreview(page, touch) {
+  const preview = page.locator('[data-paint-preview][data-render="3d"]:visible')
+  const canvas = preview.locator(':scope > canvas')
+  await expect(canvas).toBeVisible({ timeout: 12500 })
+  await expect(preview).toHaveAttribute('data-yaw', /^-?\d+$/)
+  const angle = await preview.getAttribute('data-yaw')
+  await stroke(page, canvas, touch, { from: 0.31, to: 0.69, at: 0.56 })
+  await expect(preview).toHaveAttribute('data-yaw', /^-?\d+$/)
+  await expect(preview).not.toHaveAttribute('data-yaw', angle)
+}
+
+async function drawOnGlass(origin) {
+  const { id, token } = game.store.login().result
+  game.store.reward(id, 900)
+  const me = () => game.store.me(id)
+  const initial = me()
+  const page = await playerPage(origin, token, true)
+  const q = (s) => page.locator(s)
+  const use = (s) => q(s).tap()
+  const open = async () => {
+    await use('.market')
+    await use('[data-paint-open]')
+  }
+  const glass = q('[data-paint-mode=glass]')
+  const host = q('[data-surface-editor][data-render="3d"]')
+  const canvas = host.locator(':scope > canvas:not([data-paint-texture])')
+  const texture = q('canvas[data-paint-texture]')
+  const paper = q('canvas[data-paint-canvas][data-paint-ready]')
+  const buy = q('[data-paint-buy]')
+  const layout = async (width, height) => {
+    await page.setViewportSize({ width, height })
+    await expect(canvas).toBeVisible({ timeout: 12500 })
+    const dialog = q('.modal-paint .dialog')
+    await expect
+      .poll(
+        () =>
+          dialog.evaluate((el) =>
+            Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
+          ),
+        {
+          message: 'Glass layout overflow at ' + width + '×' + height,
+        },
+      )
+      .toBeLessThanOrEqual(1)
+    await expect(canvas).toBeInViewport({ ratio: 0.98 })
+    for (const button of [q('[data-paint-turn]'), q('[data-paint-eraser]'), dialog.locator('.close')])
+      await button.tap({ trial: true })
+  }
+  await page.goto(origin)
+  await use('[data-duck-skip]')
+  await open()
+  await expect(glass).toHaveAttribute('aria-pressed', 'true')
+  await layout(1366, 768)
+  await expect(q('[data-paint-shape=round]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(host).toHaveAttribute('data-yaw', '0')
+  await expect(buy).toBeDisabled()
+  await expect(q('[data-paint-undo]')).toBeDisabled()
+  await q('.paint-palette').getByRole('button', { name: 'Cherry' }).click()
+  const line = { from: 0.39, to: 0.61, at: 0.56 }
+  await stroke(page, canvas, false, line)
+  await expect(buy).toBeEnabled()
+  const front = await fingerprint(texture)
+  await canvas.press('ArrowRight')
+  await expect(host).toHaveAttribute('data-yaw', /^(15|-15|345)$/)
+  await canvas.press('ArrowLeft')
+  await expect(host).toHaveAttribute('data-yaw', '0')
+  await use('[data-paint-turn]')
+  await stroke(page, canvas, false, { from: 0.1, to: 0.9, at: 0.56 })
+  await expect
+    .poll(async () => Math.abs(Math.abs(Number(await host.getAttribute('data-yaw'))) - 180))
+    .toBeLessThanOrEqual(3)
+  expect(await fingerprint(texture)).toEqual(front)
+  await layout(320, 480)
+  await layout(320, 568)
+  await use('[data-paint-brush]')
+  await q('.paint-palette').getByRole('button', { name: 'Ice' }).tap()
+  await stroke(page, canvas, true, line)
+  const both = await fingerprint(texture)
+  expect(both).not.toEqual(front)
+  const pixels = await surfacePixels(texture)
+  await use('[data-paint-undo]')
+  await expect.poll(() => fingerprint(texture)).toEqual(front)
+  await use('[data-paint-redo]')
+  await expect.poll(() => fingerprint(texture)).toEqual(both)
+  await use('[data-paint-front]')
+  await expect(host).toHaveAttribute('data-yaw', '0')
+  await layout(568, 320)
+  await layout(390, 844)
+  expect(await fingerprint(texture)).toEqual(both)
+
+  // Raycast the rotated side of every mesh. The back seam is kept intact
+  // through shape changes, a mobile stroke, the eraser and each undo.
+  for (const shape of ['heart', 'drop', 'star', 'facet', 'violet', 'round']) {
+    await use('[data-paint-shape=' + shape + ']')
+    await canvas.press('Shift+ArrowLeft')
+    await canvas.press('ArrowDown')
+    await expect(host).toHaveAttribute('data-yaw', '-90')
+    await expect(host).toHaveAttribute('data-pitch', '15')
+    await stroke(page, canvas, true, { from: 0.47, to: 0.53, at: 0.56 })
+    await expect
+      .poll(() => fingerprint(texture), { message: 'Missed the side of ' + shape })
+      .not.toEqual(both)
+    // Rotating down looks towards the top of the right-hand side. Test
+    // the actual texels touched, not just a changed canvas fingerprint.
+    const touched = await texture.evaluate((el) => {
+      const ctx = el.getContext('2d')
+      const data = ctx.getImageData(480, 0, 192, 384).data
+      let min = 384,
+        max = -1
+      for (let i = 3; i < data.length; i += 4)
+        if (data[i]) {
+          const y = Math.floor(i / (4 * 192))
+          min = Math.min(min, y)
+          max = Math.max(max, y)
+        }
+      return { min, max }
+    })
+    expect(touched.max, shape + ' missed the right side').toBeGreaterThan(touched.min)
+    await use('[data-paint-undo]')
+    await expect.poll(() => fingerprint(texture)).toEqual(both)
+    await canvas.press('Home')
+    await expect(host).toHaveAttribute('data-yaw', '0')
+    await expect(host).toHaveAttribute('data-pitch', '0')
+  }
+  await use('[data-paint-eraser]')
+  await stroke(page, canvas, true, line)
+  await expect.poll(() => fingerprint(texture)).not.toEqual(both)
+  await canvas.press('Control+z')
+  await expect.poll(() => fingerprint(texture)).toEqual(both)
+  await use('[data-paint-brush]')
+
+  // Keep independent page and glass drafts. Paying for one must leave the other alone.
+  await use('[data-paint-mode=paper]')
+  await expect(buy).toBeDisabled()
+  await stroke(page, paper, true)
+  await expect(buy).toBeEnabled()
+  const pageDesign = await fingerprint(paper)
+  await use('[data-paint-shape=star]')
+  await glass.tap()
+  await expect(q('[data-paint-shape=round]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas).toBeVisible({ timeout: 12500 })
+  await expect.poll(() => fingerprint(texture)).toEqual(both)
+  await use('.modal-paint .close')
+  await use('.modal-shop .close')
+  await expect(q('.modal-shop')).toHaveCount(0)
+  await page.reload()
+  await open()
+  await expect(glass).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas).toBeVisible({ timeout: 12500 })
+  await expect.poll(() => fingerprint(texture)).toEqual(both)
+  await buy.tap()
+  await turnPreview(page, true)
+  expect(me().coins).toBe(initial.coins)
+  expect(me().items).toEqual(initial.items)
+  await use('[data-paint-confirm]')
+  await expect(q('[data-paint-hang]')).toBeEnabled()
+  const bought = me().items.filter((item) => isSurface(item.key))
+  expect(bought).toHaveLength(1)
+  const [item] = bought
+  expect(item).toMatchObject({ shape: 'round', x: null })
+  await use('[data-paint-hang]')
+  await expect(q('.view .hanging.preview .bauble[data-surface] .bauble-face')).toHaveAttribute(
+    'src',
+    paintUrl(item.key),
+  )
+  await use('.place')
+  const file = await checkTree(page, item)
+  const saved = await sharp(file).ensureAlpha().raw().toBuffer()
+  expect(saved.equals(pixels), 'The purchased wrap differs from the original texture').toBe(true)
+  expect(me().coins).toBe(initial.coins - 450)
+  expect(game.store.tree(id).items).toMatchObject([{ id: item.id, key: item.key, shape: 'round' }])
+  await open()
+  await use('[data-paint-mode=paper]')
+  await expect(q('[data-paint-shape=star]')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => fingerprint(paper)).toEqual(pageDesign)
+  await glass.tap()
+  await expect(canvas).toBeVisible({ timeout: 12500 })
+  await expect(buy).toBeDisabled()
+  await page.close()
+
+  const guest = await playerPage(origin, game.store.login().result.token, false)
+  await guest.goto(origin + '/?tree=' + id)
+  await expect(guest.locator('.view')).toHaveAttribute('data-view', id)
+  expect(
+    (await checkTree(guest, item)).equals(file),
+    'The visitor received different glass artwork',
+  ).toBe(true)
+  await guest.locator('.view [data-ornament="' + item.id + '"]').click()
+  await turnPreview(guest, false)
+  const detail = guest.locator('.ornament-story [data-paint-preview]')
+  await guest.locator('[data-view-front]').click()
+  await expect(detail).toHaveAttribute('data-yaw', '0')
+  await guest.locator('[data-view-back]').click()
+  await expect(detail).toHaveAttribute('data-yaw', '180')
+  await guest.locator('[data-paint-original]').click()
+  await expect(guest.locator('.paint-wrap .paint-original')).toHaveAttribute('src', paintUrl(item.key))
+  // A device without WebGL must see the front projection and be able
+  // to unfold both sides without downloading a second version.
+  await guest.addInitScript(() => {
+    Object.defineProperty(window, 'WebGL2RenderingContext', { value: undefined })
+  })
+  await guest.reload()
+  const hanging = guest.locator('.view [data-ornament="' + item.id + '"]')
+  await expect(hanging.locator('canvas.bauble-surface')).toBeVisible({ timeout: 12500 })
+  await hanging.click()
+  await expect(detail.locator('canvas.bauble-surface')).toBeVisible({ timeout: 12500 })
+  await expect(guest.locator('[data-view-back]')).toBeHidden()
+  await guest.locator('[data-paint-original]').click()
+  await expect(guest.locator('.paint-wrap .paint-original')).toHaveAttribute('src', paintUrl(item.key))
+  await guest.close()
+}
+
 async function fullBag(origin) {
   const { id, token } = game.store.login().result
   game.store.reward(id, 50000)
@@ -459,12 +709,17 @@ try {
   game.server.listen(0, '127.0.0.1')
   await once(game.server, 'listening')
   const origin = 'http://127.0.0.1:' + game.server.address().port
-  const artist = await drawAndHang(origin)
-  await drawAndHang(origin, artist)
-  await fullBag(origin)
+  await drawOnGlass(origin)
+  if (!process.argv.includes('--glass')) {
+    const artist = await drawAndHang(origin)
+    await drawAndHang(origin, artist)
+    await fullBag(origin)
+  }
   expect(errors).toEqual([])
   console.log(
-    'Paint passed: RU/EN mouse and touch, rotation, draft, undo/redo, funds, lost receipt, 3D placement, bag, reload, visitor, shared copy, stream visibility, 2D and full bag',
+    process.argv.includes('--glass')
+      ? 'Glass passed: front, back, seam, touch, rotation, drafts, purchase, placement, visitor'
+      : 'Paint passed: glass, paper, RU/EN mouse and touch, rotation, draft, undo/redo, funds, lost receipt, 3D placement, bag, reload, visitor, shared copy, stream visibility, 2D and full bag',
   )
 } finally {
   await browser.close()

@@ -21,28 +21,30 @@ function Tool({ title, icon: Icon, ...rest }) {
   )
 }
 
-export function ToolBar({ t, pad, ink, eraser, erase, dark, paper }) {
+export function ToolBar({ t, pad, ink, eraser, erase, dark, paper, surface, turning }) {
   return (
     <div className="paint-tools" role="group" aria-label={t('Инструменты', 'Tools')}>
       <Tool
         data-paint-brush=""
         title={t('Кисть', 'Brush')}
         icon={Brush}
-        aria-pressed={!eraser}
+        aria-pressed={!turning && !eraser}
         onClick={() => erase(false)}
       />
       <Tool
         data-paint-eraser=""
         title={t('Ластик', 'Eraser')}
         icon={Eraser}
-        aria-pressed={eraser}
-        onClick={() => erase(!eraser)}
+        aria-pressed={!turning && eraser}
+        onClick={() => erase(turning || !eraser)}
       />
-      <Tool
-        title={dark ? t('Светлая бумага', 'Light paper') : t('Тёмная бумага', 'Dark paper')}
-        icon={dark ? Sun : Moon}
-        onClick={() => paper(!dark)}
-      />
+      {!surface && (
+        <Tool
+          title={dark ? t('Светлая бумага', 'Light paper') : t('Тёмная бумага', 'Dark paper')}
+          icon={dark ? Sun : Moon}
+          onClick={() => paper(!dark)}
+        />
+      )}
       <Tool
         data-paint-undo=""
         title={t('Отменить', 'Undo') + ' (Ctrl+Z)'}

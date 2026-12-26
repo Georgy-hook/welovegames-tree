@@ -1,0 +1,357 @@
+/* Keep the glass on the left at full drawing size. It stays stationary
+   while the current tool, colour or payment status changes. */
+.paint-shop[data-mode='edit'][data-medium='glass'] {
+  grid-template-areas: 'room modes' 'room sheet' 'room forms' 'room summary';
+  grid-template-columns: minmax(0, 1.26fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto;
+  row-gap: clamp(12px, 2.4dvh, 21px);
+  column-gap: 22px;
+}
+.game .modal-paint .dialog:has([data-medium='glass'][data-mode='edit']) {
+  width: min(100%, 846px);
+}
+.paint-modes {
+  grid-area: modes;
+  padding: 4px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  display: flex;
+  border-radius: 20px;
+  gap: 4px;
+}
+.paint-modes button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  font-size: 15px;
+  font-weight: 900;
+  height: 38px;
+  border-radius: 16px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.paint-modes button[aria-pressed='true'] {
+  background: #ffcc72;
+  box-shadow:
+    inset 0 2px 2px #fff3b1,
+    inset 0 -3px 1px #e58b39,
+    0 2px 3px #21153342;
+  color: #542907;
+}
+.paint-shop[data-medium='paper'][data-mode='edit'] {
+  grid-template-areas: 'sheet modes' 'sheet room' 'sheet forms' 'sheet summary';
+  grid-template-rows: auto minmax(0, 1fr) max-content max-content;
+}
+.paint-shop .paint-stage {
+  height: clamp(390px, calc(100dvh - 203px), 486px);
+  align-self: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  --canvas-inset: 63px;
+  --canvas-mid: calc(50% - 13px);
+}
+.paint-shop .paint-stage[hidden] {
+  display: none;
+}
+.paint-shop .paint-stage > [data-surface-editor] {
+  width: min(100%, 100cqh - var(--canvas-inset));
+  top: var(--canvas-mid);
+}
+[data-surface-editor] > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  filter: drop-shadow(0 6px 6px #03234e48);
+}
+[data-surface-editor]:not([data-render='3d']) > canvas {
+  visibility: hidden;
+}
+.paint-stage[data-turn] canvas,
+.paint-stage canvas[data-grab] {
+  cursor: grab;
+}
+.paint-stage [data-surface-editor] > canvas[data-turning] {
+  cursor: grabbing;
+}
+.game .paint-stage :is(.glass-turn, .glass-front) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  padding: 2px 12px;
+  min-height: 40px;
+  right: 10px;
+  bottom: 10px;
+  background: #101f3bf0;
+}
+.game .paint-stage .glass-turn {
+  left: 10px;
+  right: auto;
+}
+.game .paint-stage .glass-turn[aria-pressed='true'] {
+  background: #ffca62;
+  color: #462300;
+  border-color: #ffea9b;
+  box-shadow: inset 0 -3px 0 #f59036;
+}
+.paint-stage .glass-tip {
+  pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 58px);
+  background: #091a38d9;
+  color: #ffedc1;
+  border-radius: 12px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 850;
+  line-height: 1.12;
+}
+.game .paint-stage > .paint-retry {
+  top: 50%;
+  width: 90%;
+  aspect-ratio: auto;
+  padding: 6px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  background: #0b1f40ea;
+  color: #fff9da;
+  font-size: 13px;
+  border-radius: 16px;
+  text-align: center;
+}
+.game .paint-retry button {
+  position: static;
+}
+.paint-shop[data-medium='glass'] .paint-sheet {
+  gap: 14px;
+}
+.paint-shop[data-medium='glass'] .paint-forms {
+  gap: 9px;
+}
+.paint-shop[data-medium='glass'] .paint-tools button {
+  width: 17%;
+  max-width: 54px;
+}
+.paint-shop[data-medium='glass'] .paint-palette {
+  margin-inline: 1px;
+}
+.paint-shop[data-medium='glass'] .paint-actions .paint-action {
+  width: min(100%, 268px);
+}
+.paint-shop[data-medium='glass'] .paint-help {
+  min-height: 2.55em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+@media (max-height: 650px) {
+  .paint-shop[data-mode='edit'][data-medium='glass'] {
+    row-gap: 7px;
+    column-gap: 14px;
+  }
+  .paint-shop .paint-stage {
+    height: clamp(322px, 100dvh - 119px, 445px);
+  }
+  .paint-shop[data-medium='glass'] .paint-sheet {
+    gap: 6px;
+  }
+  .paint-modes button {
+    height: 32px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 680px) and (min-height: 481px), (max-width: 519px) {
+  .game .modal-paint .dialog:has([data-medium='glass'][data-mode='edit']) {
+    width: min(100%, 452px);
+  }
+  .paint-shop[data-mode='edit'][data-medium='glass'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto;
+    grid-template-areas: 'modes' 'room' 'sheet' 'forms' 'summary';
+    gap: clamp(5px, 1.1dvh, 10px);
+  }
+  .paint-modes {
+    padding: 3px;
+  }
+  .paint-modes button {
+    height: clamp(30px, 4.6dvh, 39px);
+    font-size: 14px;
+  }
+  .paint-shop[data-medium='paper'][data-mode='edit'] {
+    grid-template-areas: 'modes modes' 'room forms' 'sheet sheet' 'summary summary';
+    grid-template-rows: auto clamp(101px, 15dvh, 148px) auto auto;
+    --p-size: min(100%, clamp(133px, calc(69dvh - 249px), 350px));
+  }
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: clamp(175px, calc(100dvh - 414px), 420px);
+    --canvas-inset: 50px;
+    --canvas-mid: calc(50% - 9px);
+  }
+  .paint-stage .glass-tip {
+    font-size: 12px;
+    top: 5px;
+    left: 6px;
+    padding: 4px 8px;
+  }
+  .game .paint-stage :is(.glass-turn, .glass-front) {
+    bottom: 6px;
+    min-height: 35px;
+    gap: 4px;
+    padding: 1px 9px;
+    font-size: 13px;
+  }
+  .game .paint-stage .glass-front {
+    right: 6px;
+  }
+  .game .paint-stage .glass-turn {
+    left: 6px;
+  }
+  .paint-shop[data-medium='glass'] .paint-sheet {
+    gap: clamp(4px, 0.75dvh, 7px);
+  }
+  .paint-shop[data-medium='glass'] .paint-forms {
+    gap: 0;
+  }
+  .paint-shop[data-medium='glass'] .paint-forms > span {
+    display: none;
+  }
+  .paint-shop[data-medium='glass'] .paint-forms > div {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .paint-shop[data-medium='glass'] .paint-help {
+    min-height: 1.28em;
+  }
+  .paint-shop[data-medium='glass'] .paint-tools {
+    gap: 7px;
+  }
+}
+@media (max-width: 680px) and (max-height: 685px) and (min-height: 481px),
+  (max-height: 685px) and (max-width: 519px) {
+  .paint-shop[data-mode='edit'][data-medium='glass'] {
+    row-gap: 5px;
+  }
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: clamp(142px, calc(100dvh - 344px), 350px);
+  }
+  .paint-shop[data-medium='glass'] .paint-sheet {
+    gap: 4px;
+  }
+  .paint-shop[data-medium='glass'] .paint-help {
+    font-size: 11px;
+  }
+  .paint-shop[data-medium='glass'] .paint-tools button {
+    height: 34px;
+  }
+  .paint-shop[data-medium='glass'] .paint-forms button {
+    height: 39px;
+  }
+  .paint-shop[data-medium='glass'] .paint-forms img {
+    height: 35px;
+  }
+  .paint-shop[data-medium='paper'][data-mode='edit'] {
+    grid-template-rows: auto 100px auto auto;
+    --p-size: min(100%, clamp(121px, calc(100dvh - 411px), 270px));
+  }
+}
+@media (min-height: 666px) and (max-height: 685px) and (min-width: 356px) and (max-width: 680px) {
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: calc(100dvh - 360px);
+  }
+  .paint-shop[data-medium='paper'][data-mode='edit'] {
+    --p-size: min(100%, 100dvh - 439px);
+  }
+}
+@media (max-height: 540px) and (max-width: 519px),
+  (min-height: 481px) and (max-height: 540px) and (max-width: 680px) {
+  .paint-shop[data-mode='edit'][data-medium] {
+    row-gap: 4px;
+  }
+  .paint-shop[data-medium='paper'][data-mode='edit'] {
+    grid-template-rows: auto 79px auto auto;
+    --p-size: min(100%, clamp(120px, calc(100dvh - 361px), 180px));
+  }
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: clamp(143px, calc(100dvh - 320px), 213px);
+  }
+  .paint-shop[data-medium='glass'] .paint-stage > [data-surface-editor] {
+    width: min(100%, 100cqh - 8px);
+    top: 50%;
+  }
+  .paint-shop[data-medium='glass'] .paint-tools button {
+    height: 31px;
+  }
+  .paint-modes {
+    padding: 2px;
+  }
+  .paint-modes button {
+    height: 26px;
+    font-size: 13px;
+  }
+  .paint-stage .glass-tip {
+    display: none;
+  }
+  .game .paint-stage :is(.glass-turn, .glass-front) {
+    width: 34px;
+    min-height: 33px;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+}
+@media (max-height: 480px) and (min-width: 520px) {
+  .paint-shop[data-medium='glass'][data-mode='edit'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 4px 12px;
+  }
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: clamp(200px, 100dvh - 84px, 360px);
+  }
+  .paint-shop[data-medium='glass'] .paint-forms {
+    gap: 0;
+  }
+  .paint-shop[data-medium='glass'] .paint-forms > span {
+    display: none;
+  }
+  .paint-shop[data-medium='glass'] .paint-help {
+    min-height: auto;
+    font-size: 11px;
+  }
+  .paint-shop[data-medium='glass'] .paint-sheet {
+    gap: 4px;
+  }
+  .paint-shop[data-medium='paper'][data-mode='edit'] {
+    gap: 3px 14px;
+  }
+  .paint-modes {
+    padding: 2px;
+  }
+  .paint-modes button {
+    height: 27px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .paint-stage .glass-tip {
+    display: none;
+  }
+  .game .paint-stage :is(.glass-turn, .glass-front) {
+    min-height: 31px;
+    bottom: 4px;
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .paint-shop[data-medium='glass'] .paint-stage > [data-surface-editor] {
+    width: min(100%, 100cqh - 40px);
+    top: calc(50% - 5px);
+  }
+}

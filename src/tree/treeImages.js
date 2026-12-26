@@ -1,4 +1,4 @@
-import { isPaintUrl } from '../../shared/paint.mjs'
+import { isPaintUrl, isSurfaceUrl } from '../../shared/paint.mjs'
 import { remoteArt } from './remoteArt.js'
 
 const type = 'tree-image'
@@ -62,16 +62,19 @@ export function reflectionOptions(narrow) {
     imageOrientation: 'flipY',
   }
 }
-// The game camera is capped at 2048px. Even on the largest ornament
-// a 0.55-wide print spans <100px. Keep the 384px original in the editor
-// and cards. 150 distinct 192px glass prints use ~28 MiB with mipmaps.
-export async function paintBitmap(source) {
+
+// The tree camera tops out at 2048px. All-around ink needs its full 2:1
+// aspect ratio. 150 different wraps with mipmaps cost ~56 MiB, or 25 MiB
+// on small-memory devices. The editing canvas keeps the original size.
+export async function paintBitmap(source, url) {
   const options = bitmapOptions('print')
+  const surface = isSurfaceUrl(url)
+  const height = surface && globalThis.navigator?.deviceMemory <= 2 ? 128 : 192
   try {
     return await createImageBitmap(source, {
       ...options,
-      resizeWidth: 192,
-      resizeHeight: 192,
+      resizeWidth: surface ? 2 * height : height,
+      resizeHeight: height,
       resizeQuality: 'high',
     })
   } catch {
@@ -165,7 +168,7 @@ export function serveTreeImages(worker) {
             ? source.slice(0)
             : source
           : kind === 'print' && isPaintUrl(url)
-            ? await paintBitmap(source)
+            ? await paintBitmap(source, url)
             : await createImageBitmap(source, bitmapOptions(kind, url))
       if (!pending.has(id)) return value.close?.()
       worker.postMessage({ type, id, value }, [value])

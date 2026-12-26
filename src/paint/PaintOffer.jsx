@@ -5,7 +5,14 @@ import { prefs } from '../prefs.js'
 import './offer.css'
 
 export function PaintOffer({ owner, t, price, compact, disabled, enter }) {
-  const [draft] = useState(() => !!prefs.getItem('paint-draft-' + owner))
+  const supportsGlass = !!globalThis.WebGL2RenderingContext && globalThis.wlgSurface !== null
+  const [draft] = useState(
+    () =>
+      !!(
+        (supportsGlass && prefs.getItem('paint-surface-' + owner)) ||
+        prefs.getItem('paint-draft-' + owner)
+      ),
+  )
   return (
     <button
       className="paint-offer"
@@ -20,7 +27,9 @@ export function PaintOffer({ owner, t, price, compact, disabled, enter }) {
         <small>
           {draft
             ? t('Продолжить рисунок', 'Continue drawing')
-            : t('Рисовать бесплатно', 'Try the brush for free')}
+            : supportsGlass
+              ? t('Рисуй прямо на стекле', 'Paint right on the glass')
+              : t('Рисовать бесплатно', 'Try the brush for free')}
         </small>
       </span>
       <Coins value={price} />

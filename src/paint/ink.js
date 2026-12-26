@@ -72,12 +72,15 @@ export function exportInk(canvas, png = canvas.toDataURL('image/png')) {
 
 // Only decode our own fixed-size, local PNGs. Ignore malformed storage,
 // old sizes, and any remote URL before handing it to the browser.
-function validDraft(value) {
-  if (!value?.startsWith(pngPrefix) || value.length > PAINT_SIZE ** 2 * 6) return false
+export function validDraft(value, width = PAINT_SIZE, height = PAINT_SIZE) {
+  if (!value?.startsWith(pngPrefix) || value.length > width * height * 6) return false
   try {
     const header = atob(value.slice(pngPrefix.length, pngPrefix.length + 32))
-    const size = String.fromCharCode(0, 0, PAINT_SIZE >> 8, PAINT_SIZE & 255)
-    return header.startsWith('\x89PNG\r\n\x1a\n') && header.slice(12) === 'IHDR' + size + size
+    const dimension = (n) => String.fromCharCode(0, 0, n >> 8, n & 255)
+    return (
+      header.startsWith('\x89PNG\r\n\x1a\n') &&
+      header.slice(12) === 'IHDR' + dimension(width) + dimension(height)
+    )
   } catch {
     return false
   }

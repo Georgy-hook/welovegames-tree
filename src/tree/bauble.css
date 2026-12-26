@@ -162,3 +162,67 @@
 .game .bauble[data-painted] > [data-print-error] {
   visibility: hidden;
 }
+
+/* Preserve the native decoder and its lazy-load bounds. The 2:1 atlas is
+   for texture sampling only, never a flat sticker on the front of a toy. */
+.game .bauble[data-surface] > img.bauble-face {
+  visibility: hidden;
+  filter: none;
+  transform: none;
+}
+.bauble > .surface-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+}
+/* Register the GLB's hook-local frame against the opaque bounds of each
+   existing glass illustration. The classic hoop has its own suspension. */
+.game .surface-host > canvas.bauble-surface {
+  position: absolute;
+  display: block;
+  width: var(--glass-width, 82%);
+  height: var(--glass-height, 82%);
+  top: var(--glass-top, 8.5%);
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+}
+.bauble-classic > .surface-host {
+  --glass-width: 97%;
+  --glass-height: 97%;
+  --glass-top: -4%;
+}
+.bauble-drop > .surface-host {
+  --glass-height: 85%;
+  --glass-top: 6.5%;
+}
+.bauble-heart > .surface-host {
+  --glass-width: 84%;
+  --glass-height: 84%;
+  --glass-top: 7.5%;
+}
+.bauble-star > .surface-host {
+  --glass-width: 79%;
+  --glass-height: 82.5%;
+  --glass-top: 5.5%;
+}
+.bauble-facet > .surface-host {
+  --glass-width: 84%;
+  --glass-height: 81%;
+  --glass-top: 9.5%;
+}
+.game :is(.hanging, .fir-sample):not([data-solid]) > .bauble > .surface-host {
+  scale: var(--body);
+}
+.game :is(.hanging, .fir-sample):not([data-solid]) > .bauble-classic > .surface-host {
+  --glass-width: 76%;
+  --glass-height: 76%;
+  --glass-top: 17%;
+  scale: 1;
+}
+.game [data-solid] > .bauble > .surface-host {
+  --glass-width: 100%;
+  --glass-height: 100%;
+  --glass-top: 0%;
+}

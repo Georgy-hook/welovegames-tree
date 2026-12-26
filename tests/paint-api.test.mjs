@@ -7,7 +7,19 @@ import { io } from 'socket.io-client'
 import sharp from 'sharp'
 import { createGameServer } from '../server/app.mjs'
 import { renderPaint } from '../server/paint.mjs'
-import { PAINT_SIZE, PAINT_PRICE, PAINT_MAX, paintUrl, paintShapes } from '../shared/paint.mjs'
+import {
+  PAINT_SIZE,
+  PAINT_WIDTH,
+  PAINT_PRICE,
+  PAINT_MAX,
+  paintUrl,
+  paintShapes,
+  isPaint,
+  isSurface,
+  isPaintUrl,
+  isSurfaceUrl,
+  paintEntry,
+} from '../shared/paint.mjs'
 
 const asset = fileURLToPath(new URL('../public/art/toy1.webp', import.meta.url))
 const url = (buffer, format = 'png') => 'data:image/' + format + ';base64,' + buffer.toString('base64')
@@ -325,5 +337,154 @@ test(
     assert.equal(state.me.items.at(-1).key, result[0].result.key)
     assert.ok(!JSON.stringify(state).includes(result[1].result.key))
     assert.doesNotMatch(JSON.stringify(state), /data:image|;base64,/)
+  },
+)
+
+test('only canonical keys address either a square painting or the full glass surface', () => {
+  const uuid = '3a2eb32c-79d9-4c7a-a87a-e7d8f7800abf'
+  const t = (_, en) => en
+  for (const surface of [false, true]) {
+    const resource = (surface ? 's' : '') + uuid
+    const key = 'paint_' + resource
+    const path = '/api/paint/' + resource + '.webp'
+    assert.ok(isPaint(key) && isPaintUrl(path))
+    assert.equal(isSurface(key), surface)
+    assert.equal(isSurfaceUrl(path), surface)
+    assert.equal(paintUrl(key), path)
+    const entry = paintEntry(key, t)
+    assert.equal(entry.surface, surface || undefined)
+    assert.equal(entry.image, path)
+    assert.equal(entry.price, 450)
+    for (const bad of [
+      path + '?surface=1',
+      path + '#s',
+      'https://example.test' + path,
+      path.replace('/paint/', '/paint/%73'),
+      path + '/../foo.webp',
+      key,
+      null,
+    ]) {
+      assert.equal(isPaintUrl(bad), false)
+      assert.equal(isSurfaceUrl(bad), false)
+    }
+  }
+  for (const key of [
+    'paint_ss' + uuid,
+    'paint_S' + uuid,
+    'paint_s' + uuid + '.webp',
+    'paint_s' + uuid + '?s',
+    'paint_s',
+    null,
+    {},
+  ]) {
+    assert.equal(isPaint(key), false)
+    assert.equal(isSurface(key), false)
+    assert.equal(paintUrl(key), '')
+    assert.equal(paintEntry(key, t), null)
+  }
+})
+
+test('the 2:1 raster keeps both seam columns and every alpha value, with no crop, mirror or square fallback', async () => {
+  assert.equal(PAINT_SIZE, 384)
+  assert.equal(PAINT_WIDTH, 768)
+  const data = await sharp(asset)
+    .extract({ left: 128, top: 150, width: 68, height: 1 })
+    .resize(PAINT_WIDTH, 1, { fit: 'fill', kernel: 'nearest' })
+    .png()
+    .toBuffer()
+  const wide = await sharp(data)
+    .extend({ top: 112, bottom: PAINT_SIZE - 113, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer()
+  const rgba = (bytes) => sharp(bytes).ensureAlpha().raw().toBuffer()
+  const expected = await rgba(wide)
+  const first = 112 * PAINT_WIDTH * 4
+  const last = first + (PAINT_WIDTH - 1) * 4
+  assert.notDeepEqual(expected.subarray(first, first + 4), expected.subarray(last, last + 4))
+  const webp = await sharp(wide).webp({ lossless: true }).toBuffer()
+  for (const input of [url(wide), url(webp, 'webp')]) {
+    assert.equal(await renderPaint(input), undefined)
+    const output = await renderPaint(input, true)
+    const meta = await sharp(output).metadata()
+    assert.equal(meta.format, 'webp')
+    assert.equal(meta.width, 768)
+    assert.equal(meta.height, 384)
+    assert.deepEqual(await rgba(output), expected)
+  }
+  const empty = await sharp(blank).resize(PAINT_WIDTH, PAINT_SIZE, { fit: 'fill' }).png().toBuffer()
+  const animated = await sharp([wide, empty], { join: { animated: true } })
+    .webp({ delay: [120, 120] })
+    .toBuffer()
+  assert.equal(await renderPaint(url(empty), true), undefined)
+  assert.equal(await renderPaint(url(animated, 'webp'), true), undefined)
+  assert.equal(await renderPaint(url(dot), true), undefined)
+  assert.equal(await renderPaint(url(wide), 'true'), undefined)
+  assert.equal(await renderPaint(url(wide).padEnd(PAINT_MAX + 1, 'A'), true), undefined)
+  for (const [w, h] of [
+    [384, 768],
+    [767, 384],
+    [769, 384],
+    [768, 383],
+    [768, 385],
+  ]) {
+    const wrong = await sharp(wide).resize(w, h, { fit: 'fill' }).png().toBuffer()
+    assert.equal(await renderPaint(url(wrong), true), undefined)
+  }
+})
+
+test(
+  'surface retries, cash and UUID routes are isolated from old squares, including cached requests',
+  { timeout: 10000 },
+  async (t) => {
+    const { store, connect, base } = await fixture(t)
+    const user = store.login().result
+    store.reward(user.id, 2 * PAINT_PRICE - 150)
+    const [a, b] = await Promise.all([connect(user), connect(user)])
+    const artwork = await sharp(dot)
+      .extend({ left: PAINT_SIZE, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer()
+    const surface = { ...request('surface', url(artwork)), surface: true }
+    const square = request('square', url(dot))
+    const [newer, retry, older] = await Promise.all([a.act(surface), b.act(surface), a.act(square)])
+    assert.equal(newer.ok, true, newer.error)
+    assert.equal(older.ok, true, older.error)
+    assert.deepEqual(retry, newer)
+    assert.deepEqual(await b.receipt('surface'), newer)
+    assert.deepEqual(await a.receipt('square'), older)
+    assert.equal(store.me(user.id).coins, 0)
+    assert.ok(isSurface(newer.result.key))
+    assert.equal(isSurface(older.result.key), false)
+    for (const result of [newer.result, older.result]) {
+      const wrapped = isSurface(result.key)
+      const id = result.key.slice(6)
+      const other = wrapped ? id.slice(1) : 's' + id
+      const href = base + paintUrl(result.key)
+      const alternate = base + '/api/paint/' + other + '.webp'
+      assert.ok(store.hasPainting(id))
+      assert.equal(store.hasPainting(other), false)
+      const image = await fetch(href)
+      assert.equal(image.status, 200)
+      const tag = image.headers.get('etag')
+      assert.equal(tag, '"' + id + '"')
+      const bytes = Buffer.from(await image.arrayBuffer())
+      assert.equal((await sharp(bytes).metadata()).width, wrapped ? 768 : 384)
+      const headers = { 'cache-control': 'max-age=0', 'if-none-match': tag }
+      assert.equal((await fetch(href, { headers })).status, 304)
+      assert.equal((await fetch(alternate)).status, 404)
+      const unknown = await fetch(alternate, {
+        headers: { ...headers, 'if-none-match': '"' + other + '"' },
+      })
+      assert.equal(unknown.status, 404)
+      assert.equal(unknown.headers.get('etag'), null)
+      assert.equal(unknown.headers.get('cache-control'), 'no-store')
+      assert.equal(
+        (await fetch(href, { headers: { ...headers, 'if-none-match': '"' + other + '"' } })).status,
+        200,
+      )
+      assert.ok((await a.act({ type: 'sell', id: result.id })).ok)
+      assert.equal((await fetch(href, { headers })).status, 404)
+    }
+    assert.equal(store.me(user.id).coins, 450)
   },
 )

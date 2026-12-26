@@ -6,7 +6,15 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { createStore } from '../server/store.mjs'
-import { PAINT_PRICE, PAINT_SIZE, PAINT_MAX, isPaint, paintShapes } from '../shared/paint.mjs'
+import {
+  PAINT_PRICE,
+  PAINT_SIZE,
+  PAINT_WIDTH,
+  PAINT_MAX,
+  isPaint,
+  paintShapes,
+  isSurface,
+} from '../shared/paint.mjs'
 import { HOUR } from '../shared/draw.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { applyWorldDelta, packWorldDelta, worldDelta } from '../shared/live-tree.mjs'
@@ -229,4 +237,85 @@ test('SQLite commits image, price, inventory and receipt as one unit; artwork su
   assert.equal((await purchase(store, id, a)).ids.size, 0)
   store.act(id, { type: 'sell', id: toy.id })
   assert.equal(count(), 0)
+})
+
+test('only a confirmed 2:1 glass canvas can receive a surface key and a surface receipt', async (t) => {
+  const s = setup(t)
+  const { id } = s.login().result
+  s.reward(id, 2 * PAINT_PRICE - 150)
+  const square = action('old', 'violet')
+  const wide = await sharp(picture)
+    .extend({ left: PAINT_WIDTH - PAINT_SIZE, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .webp()
+    .toBuffer()
+  const wrap = {
+    ...action('new', 'facet'),
+    image: 'data:image/webp;base64,' + wide.toString('base64'),
+    surface: true,
+  }
+  for (const surface of [0, 1, 'true', 'false', null, [], {}]) {
+    await assert.rejects(purchase(s, id, { ...wrap, surface }), /INVALID/)
+    assert.equal(s.paintReceipt(id, wrap.requestId), null)
+  }
+  for (const a of [
+    { ...wrap, surface: false },
+    { ...wrap, surface: undefined },
+    { ...square, surface: true },
+  ]) {
+    await assert.rejects(purchase(s, id, a), /PAINT/)
+  }
+  const [prepared, legacy] = await Promise.all([s.preparePaint(id, wrap), s.preparePaint(id, square)])
+  assert.throws(() => s.act(id, { ...wrap, surface: false }, prepared), /PAINT/)
+  assert.throws(() => s.act(id, { ...square, surface: true }, legacy), /PAINT/)
+  assert.throws(() => s.act(id, square, prepared), /PAINT/)
+  assert.throws(() => s.act(id, wrap, legacy), /PAINT/)
+  assert.equal(s.me(id).coins, 2 * PAINT_PRICE)
+  const old = s.act(id, square, legacy).result
+  const made = s.act(id, wrap, prepared).result
+  assert.ok(isSurface(made.key))
+  assert.equal(isSurface(old.key), false)
+  assert.equal(Object.hasOwn(made, 'surface'), false)
+  assert.deepEqual((await purchase(s, id, { ...square, surface: false })).result, old)
+  assert.deepEqual((await purchase(s, id, wrap)).result, made)
+  for (const a of [
+    { ...square, surface: true },
+    { ...wrap, surface: false },
+    { ...wrap, surface: undefined },
+    { ...square, requestId: wrap.requestId },
+  ]) {
+    await assert.rejects(purchase(s, id, a), /INVALID/)
+    assert.throws(() => s.act(id, a, prepared), /INVALID/)
+  }
+  assert.equal(s.me(id).coins, 0)
+  assert.deepEqual(s.paintReceipt(id, 'old'), old)
+  assert.deepEqual(s.paintReceipt(id, 'new'), made)
+  const receiver = s.login().result.id
+  for (const toy of s.me(receiver).items) s.act(receiver, { type: 'sell', id: toy.id })
+  const bytes = s.painting(resource(made))
+  const place = { type: 'place', id: made.id, x: 0.5, y: 0.5 }
+  s.act(id, place)
+  s.act(id, { type: 'give', id: made.id, target: receiver })
+  assert.deepEqual(s.me(receiver).items, [made])
+  assert.equal(s.paintReceipt(receiver, 'new'), null)
+  assert.throws(() => s.act(id, { type: 'steal', target: receiver }), /EMPTY/)
+  s.act(receiver, { ...place, shape: 'heart' })
+  assert.equal(s.tree(receiver).items[0].key, made.key)
+  const initial = s.world()
+  s.act(receiver, { type: 'share', id: made.id })
+  s.act(id, { type: 'share', id: old.id })
+  const shared = s.world()
+  const packet = packWorldDelta(worldDelta(shared, 0))
+  assert.ok(packet.items.every(Array.isArray))
+  assert.deepEqual(applyWorldDelta(initial, packet), shared)
+  assert.deepEqual(
+    shared.items.map((item) => item.key),
+    [made.key, old.key],
+  )
+  assert.equal(shared.items[0].authorId, receiver)
+  assert.equal(shared.items[0].shape, 'heart')
+  assert.doesNotMatch(JSON.stringify(packet), /data:image|;base64,|"surface"/)
+  const before = s.me(receiver).coins
+  s.act(receiver, { type: 'sell', id: made.id })
+  assert.equal(s.me(receiver).coins, before + 225)
+  assert.deepEqual(s.painting(resource(made)), bytes)
 })

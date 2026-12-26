@@ -1,18 +1,20 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Coins } from '../Wardrobe'
-import { Maximize2 } from 'lucide-react'
+import { Maximize2, Box, StickyNote } from 'lucide-react'
 import { BAG_CAPACITY } from '../../shared/limits.mjs'
 import { treeSpace } from '../../shared/ornaments.mjs'
 import { PAINT_PRICE, paintShapes } from '../../shared/paint.mjs'
 import { prefs } from '../prefs.js'
 import { glass, shapeNames } from '../tree/Bauble'
 import PaintPreview from '../tree/PaintPreview'
+import SurfaceEditor from './SurfaceEditor'
 import DrawingPad from './DrawingPad'
 import { BrushSize, Palette, ToolBar } from './Tools'
 import { useCheckout } from './checkout'
 import './painter.css'
+import './glass.css'
 
-function FormChoices({ t, shape, pick }) {
+function FormChoices({ t, shape, pick, disabled }) {
   return (
     <div className="paint-forms" role="group" aria-label={t('Форма шарика', 'Ornament shape')}>
       <span>
@@ -24,6 +26,7 @@ function FormChoices({ t, shape, pick }) {
           return (
             <button
               key={key}
+              disabled={disabled}
               aria-label={title}
               title={title}
               data-paint-shape={key}
@@ -82,17 +85,41 @@ export default function Painter({ ctx, initial, socket }) {
   const { t, me, open, day, reduced, status } = ctx
   const pad = useRef(null),
     box = useRef(null)
-  const shapeKey = 'paint-shape-' + me.id
-  const [form, setForm] = useState(() => {
-    const last = prefs.getItem(shapeKey)
-    return paintShapes.includes(last) ? last : 'round'
+  const modeKey = 'paint-mode-' + me.id
+  const supportsGlass = !!globalThis.WebGL2RenderingContext && globalThis.wlgSurface !== null
+  const [surface, setSurface] = useState(() => {
+    if (!supportsGlass) return false
+    const wrap = prefs.getItem('paint-surface-' + me.id)
+    const flat = prefs.getItem('paint-draft-' + me.id)
+    if (!!wrap !== !!flat) return !!wrap
+    return prefs.getItem(modeKey) !== 'paper'
   })
+  const [turning, turn] = useState(false)
+  function changeMode(glass) {
+    if (glass === surface || ink.drawing || saving) return
+    setInk({ image: '', loading: true })
+    setSurface(glass)
+    prefs.setItem(modeKey, glass ? 'glass' : 'paper')
+    erase(false)
+  }
+  // Switching to a paper sketch should never reshape a finished 3D draft.
+  const shapeKey = (surface ? 'paint-glass-shape-' : 'paint-shape-') + me.id
+  const [forms, setForms] = useState(() => ({
+    ['paint-glass-shape-' + me.id]: prefs.getItem('paint-glass-shape-' + me.id),
+    ['paint-shape-' + me.id]: prefs.getItem('paint-shape-' + me.id),
+  }))
+  const selected = forms[shapeKey]
+  const form = paintShapes.includes(selected) ? selected : 'round'
   function pick(key) {
-    setForm(key)
+    setForms((prev) => ({ ...prev, [shapeKey]: key }))
     prefs.setItem(shapeKey, key)
   }
   const [ink, setInk] = useState({ image: '', loading: true })
-  const [eraser, erase] = useState(false)
+  const [eraser, setEraser] = useState(false)
+  function erase(value) {
+    turn(false)
+    setEraser(value)
+  }
   const [size, resize] = useState(21)
   const [rubber, rub] = useState(40)
   const [color, tint] = useState('#19cbde')
@@ -113,17 +140,18 @@ export default function Painter({ ctx, initial, socket }) {
         : {
             key: 'paint_preview',
             painted: true,
+            surface,
             name,
             image: ink.image,
             rarity: 'legendary',
           },
-    [bought, ctx.lookup, name, ink.image],
+    [bought, ctx.lookup, name, ink.image, surface],
   )
   const need = PAINT_PRICE - me.coins
   const full = me.items.length >= BAG_CAPACITY
   const canHang = done && item && item.x == null && !treeSpace(me).full
   const problem = ink.tooLarge && !ink.drawing
-  const ready = !!ink.image && !ink.drawing && !problem
+  const ready = !!ink.image && !!ink.surface === surface && !ink.loading && !ink.drawing && !problem
   const offline = status !== 'online'
   const origin = initial || { tab: 'supplies', painting: true }
   function message() {
@@ -156,11 +184,20 @@ export default function Painter({ ctx, initial, socket }) {
           : t('Рисуй бесплатно.', 'Draw for free.'))
       )
     }
+    if (review && surface)
+      return t(
+        'На ветке шарик будет виден спереди. Рисунок после покупки изменить нельзя.',
+        'The front will face out on the tree. You can’t edit the artwork after buying it.',
+      )
     if (review)
       return t(
         'После покупки можно менять форму, а рисунок останется таким же. На ёлке его увидят другие игроки.',
         'You can change the shape later. The artwork is final and will be visible to others on your tree.',
       )
+    if (surface)
+      return ink.image && !ink.drawing
+        ? t('Черновик сохранён в этом браузере', 'Draft saved in this browser')
+        : t('Потяни за фон, чтобы повернуть шарик', 'Drag the background to rotate')
     if (ink.drawing)
       return t('На стекле останутся только штрихи', 'Only your strokes appear on the glass')
     return ink.image
@@ -177,31 +214,68 @@ export default function Painter({ ctx, initial, socket }) {
       className="paint-shop"
       ref={box}
       data-mode={done ? 'done' : review ? 'review' : 'edit'}
+      data-medium={supportsGlass ? (surface ? 'glass' : 'paper') : undefined}
       aria-busy={saving}
     >
-      <div className="paint-sheet">
-        <ToolBar {...{ t, pad, ink, eraser, erase, dark, paper }} />
-        <div className="paint-paper" data-dark={dark || undefined}>
-          <DrawingPad
-            ref={pad}
-            owner={me.id}
-            label={t('Холст для рисунка', 'Drawing canvas')}
-            onChange={setInk}
-            disabled={!editing || saving}
-            color={color}
-            size={eraser ? rubber : size}
-            eraser={eraser}
-          />
-          {!ink.image && !ink.drawing && (
-            <span className="paint-prompt" aria-hidden="true">
-              <img alt="" src="/paint/brush.webp" />
-              {t('Рисуй здесь', 'Draw here')}
-              <small>
-                {t('На стекле останутся только штрихи', 'Only your strokes appear on the glass')}
-              </small>
-            </span>
-          )}
+      {editing && supportsGlass && (
+        <div className="paint-modes" role="group" aria-label={t('Где рисовать', 'Paint on')}>
+          <button
+            data-paint-mode="glass"
+            disabled={ink.drawing || saving}
+            aria-pressed={surface}
+            onClick={() => changeMode(true)}
+          >
+            <Box size={17} aria-hidden />
+            {t('На шарике', 'On glass')}
+          </button>
+          <button
+            data-paint-mode="paper"
+            disabled={ink.drawing || saving}
+            aria-pressed={!surface}
+            onClick={() => changeMode(false)}
+          >
+            <StickyNote size={16} aria-hidden />
+            {t('На бумаге', 'On paper')}
+          </button>
         </div>
+      )}
+      {surface && !done && (
+        <SurfaceEditor
+          ref={pad}
+          owner={me.id}
+          shape={form}
+          onChange={setInk}
+          disabled={!editing || saving}
+          {...{ t, day, color, eraser, turning, turn, ink }}
+          size={eraser ? rubber : size}
+          zoom={() => ask(true)}
+        />
+      )}
+      <div className="paint-sheet">
+        <ToolBar {...{ t, pad, ink, eraser, erase, dark, paper, surface, turning }} />
+        {!surface && (
+          <div className="paint-paper" data-dark={dark || undefined}>
+            <DrawingPad
+              ref={pad}
+              owner={me.id}
+              label={t('Холст для рисунка', 'Drawing canvas')}
+              onChange={setInk}
+              disabled={!editing || saving}
+              color={color}
+              size={eraser ? rubber : size}
+              eraser={eraser}
+            />
+            {!ink.image && !ink.drawing && (
+              <span className="paint-prompt" aria-hidden="true">
+                <img alt="" src="/paint/brush.webp" />
+                {t('Рисуй здесь', 'Draw here')}
+                <small>
+                  {t('На стекле останутся только штрихи', 'Only your strokes appear on the glass')}
+                </small>
+              </span>
+            )}
+          </div>
+        )}
         <Palette
           t={t}
           color={color}
@@ -212,28 +286,28 @@ export default function Painter({ ctx, initial, socket }) {
         />
         <BrushSize {...{ t, eraser }} size={eraser ? rubber : size} resize={eraser ? rub : resize} />
       </div>
-      <div
-        className="paint-room"
-        role="group"
-        aria-label={t('Примерка', 'Preview') + ' · ' + t(...shapeNames[shape])}
-      >
-        <div>
-          <PaintPreview {...{ entry, shape, day, reduced }} />
+      {(!surface || !editing) && (
+        <div
+          className="paint-room"
+          role="group"
+          aria-label={t('Примерка', 'Preview') + ' · ' + t(...shapeNames[shape])}
+        >
+          <PaintPreview key={done ? 'ready' : 'draft'} {...{ entry, shape, day, reduced, t }} />
+          {editing && (
+            <button
+              className="paint-zoom"
+              data-paint-zoom=""
+              title={t('Рассмотреть шарик', 'Enlarge preview')}
+              aria-label={t('Рассмотреть шарик', 'Enlarge preview')}
+              disabled={ink.drawing || ink.loading}
+              onClick={() => ask(true)}
+            >
+              <Maximize2 size={16} aria-hidden />
+            </button>
+          )}
         </div>
-        {editing && (
-          <button
-            className="paint-zoom"
-            data-paint-zoom=""
-            title={t('Рассмотреть шарик', 'Enlarge preview')}
-            aria-label={t('Рассмотреть шарик', 'Enlarge preview')}
-            disabled={ink.drawing || ink.loading}
-            onClick={() => ask(true)}
-          >
-            <Maximize2 size={16} aria-hidden />
-          </button>
-        )}
-      </div>
-      {editing && <FormChoices {...{ t, shape, pick }} />}
+      )}
+      {editing && <FormChoices {...{ t, shape, pick }} disabled={ink.drawing} />}
       {done ? (
         <div className="paint-summary" role="status">
           <h3>{t('Шарик готов!', 'Your ornament is ready!')}</h3>

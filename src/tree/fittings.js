@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { toppers } from '../toppers.js'
+import { isSurface, isSurfaceUrl } from '../../shared/paint.mjs'
 import { motionAllowed } from '../motion.js'
 import { createDecals, printMaterial } from './decal.js'
 import {
@@ -476,7 +477,14 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           // browser. Static emotes are printed onto the curved geometry.
           const animated = url?.includes('/animated/')
           const decal = decals.create(template, shape, animated ? null : url, animated ? null : still)
-          toy = { shape, template, decal, url, still }
+          toy = {
+            shape,
+            template,
+            decal,
+            url,
+            still,
+            wrapped: isSurface(entry?.key) || isSurfaceUrl(url),
+          }
         }
         toy.node = node
         toy.source = source
@@ -630,7 +638,14 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           toy.lastMount = m
           toy.tilt = tilt
           pose.position.set(m.x, m.y + m.size * 0.012, m.z)
-          pose.rotation.set(-0.115 - 0.4 * tilt, m.x / 110 + 1.55 * tilt, -tilt, 'ZXY')
+          // Hand-painted fronts point at the viewer just as in checkout.
+          // Motion still swings the glass, filigree and ink as one body.
+          pose.rotation.set(
+            -0.115 - 0.4 * tilt,
+            (toy.wrapped ? 0 : m.x / 110) + 1.55 * tilt,
+            -tilt,
+            'ZXY',
+          )
           pose.scale.setScalar(m.size)
           pose.updateMatrix()
           moved.add(pose)

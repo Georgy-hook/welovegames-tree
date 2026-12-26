@@ -184,9 +184,12 @@ function fingerprint(action, tinsel) {
     check(action.price === PAINT_PRICE, 'PAINT_PRICE')
     check(paintShapes.includes(action.shape))
     check(typeof action.image === 'string' && action.image.length <= PAINT_MAX, 'PAINT')
-    return hash(
-      JSON.stringify([action.type, action.requestId, action.image, action.shape, action.price]),
-    )
+    check(action.surface === undefined || typeof action.surface === 'boolean')
+    // Old receipts stay valid for their full 24 hours, including upgrades
+    // mid-checkout. Bind the new format to the prepared image and receipt.
+    const fields = [action.type, action.requestId, action.image, action.shape, action.price]
+    if (action.surface) fields.push(true)
+    return hash(JSON.stringify(fields))
   }
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   // Keep the original alphabetical order for receipts persisted across upgrades.
@@ -862,7 +865,7 @@ export function createStore(
     check(p, 'SESSION')
     check(p.coins >= PAINT_PRICE, 'COINS')
     check(p.items.length < BAG_CAPACITY, 'LIMIT')
-    const bytes = await renderPaint(a.image)
+    const bytes = await renderPaint(a.image, a.surface)
     check(bytes, 'PAINT')
     const handle = {}
     paintings.set(handle, { id, signature, bytes })
@@ -1112,7 +1115,7 @@ export function createStore(
           const picture = paintings.get(upload)
           check(picture?.id === id && picture.signature === paintSignature, 'PAINT')
           pay(PAINT_PRICE)
-          const art = uuid()
+          const art = (a.surface ? 's' : '') + uuid()
           result = add(p, { ...item('paint_' + art), shape: a.shape })
           sql('INSERT INTO paintings(id,image) VALUES(?,?)').run(art, picture.bytes)
           break

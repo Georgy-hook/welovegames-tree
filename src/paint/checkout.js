@@ -11,6 +11,7 @@ function read(key) {
       record &&
       /^[a-f0-9-]{32,36}$/.test(record.requestId) &&
       paintShapes.includes(record.shape) &&
+      (record.surface === undefined || typeof record.surface === 'boolean') &&
       typeof record.image === 'string' &&
       Date.now() - record.at >= 0 &&
       Date.now() - record.at < day
@@ -37,8 +38,8 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
   const [bought, complete] = useState(null)
   const lock = useRef(false)
   const unconfirmed = useRef(null)
-  const latest = useRef(ink.image)
-  latest.current = ink.image
+  const latest = useRef(ink)
+  latest.current = ink
 
   useEffect(() => {
     if (!pending || !socket || status !== 'online' || ink.loading) return
@@ -59,7 +60,12 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
         clear(key, pending.requestId)
         check(null)
         if (reply.result) {
-          if (latest.current === pending.image) pad.current?.discard()
+          if (
+            !latest.current.drawing &&
+            !!latest.current.surface === !!pending.surface &&
+            latest.current.image === pending.image
+          )
+            pad.current?.discard()
           complete(reply.result)
         }
       })
@@ -90,9 +96,18 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
     }
     const previous = unconfirmed.current
     const record =
-      previous?.shape === shape && previous.image === ink.image && Date.now() - previous.at < day
+      previous?.shape === shape &&
+      !!previous.surface === !!ink.surface &&
+      previous.image === ink.image &&
+      Date.now() - previous.at < day
         ? previous
-        : { requestId: actionId(), shape, image: ink.image, at: Date.now() }
+        : {
+            requestId: actionId(),
+            shape,
+            image: ink.image,
+            ...(ink.surface && { surface: true }),
+            at: Date.now(),
+          }
     unconfirmed.current = null
     const drawing = pad.current
     prefs.setItem(key, JSON.stringify(record))
@@ -102,6 +117,7 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
       const item = await act({
         type: 'paint',
         image: ink.image,
+        ...(ink.surface && { surface: true }),
         shape,
         price: PAINT_PRICE,
         requestId: record.requestId,

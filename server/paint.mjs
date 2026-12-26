@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { crc32 } from 'node:zlib'
-import { PAINT_MAX, PAINT_SIZE } from '../shared/paint.mjs'
+import { PAINT_MAX, PAINT_SIZE, PAINT_WIDTH } from '../shared/paint.mjs'
 
 // libvips can decode just the first frame of an APNG, with pages unset.
 // Walk the container chunks instead of searching compressed pixels for tags.
@@ -41,7 +41,7 @@ function visible(rgba) {
 
 // Never pass through uploaded bytes, profiles or metadata. Only the pixels of a
 // static, nonempty canvas survive. A single dot is enough to count as a drawing.
-async function convert(url) {
+async function convert(url, width) {
   if (typeof url !== 'string' || url.length > PAINT_MAX) return
   const match = /^data:image\/(png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url)
   if (!match) return
@@ -49,22 +49,22 @@ async function convert(url) {
   const bytes = Buffer.from(encoded, 'base64')
   if (bytes.toString('base64') !== encoded || !staticRaster(bytes, format === 'png')) return
   try {
-    const image = sharp(bytes, { limitInputPixels: PAINT_SIZE ** 2, failOn: 'warning', ignoreIcc: true })
+    const image = sharp(bytes, {
+      limitInputPixels: width * PAINT_SIZE,
+      failOn: 'warning',
+      ignoreIcc: true,
+    })
     const meta = await image.metadata()
-    if (
-      meta.format !== format ||
-      meta.pages > 1 ||
-      meta.width !== PAINT_SIZE ||
-      meta.height !== PAINT_SIZE
-    )
+    if (meta.format !== format || meta.pages > 1 || meta.width !== width || meta.height !== PAINT_SIZE)
       return
     const { data, info } = await image
       .toColourspace('srgb')
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true })
-    if (info.channels !== 4 || !visible(data)) return
-    const canvas = sharp(data, { raw: { width: PAINT_SIZE, height: PAINT_SIZE, channels: 4 } })
+    if (info.width !== width || info.height !== PAINT_SIZE || info.channels !== 4 || !visible(data))
+      return
+    const canvas = sharp(data, { raw: { width, height: PAINT_SIZE, channels: 4 } })
     const lossless = await canvas.clone().webp({ lossless: true, effort: 2 }).toBuffer()
     // Very dense lossy WebP uploads can grow severalfold if re-encoded
     // losslessly. Keep transparent edges exact even on these rare canvases.
@@ -81,11 +81,12 @@ async function convert(url) {
 // for WebP encoding. Queue the small data URLs and decode a few at a time.
 let active = 0
 const waiting = []
-export async function renderPaint(url) {
+export async function renderPaint(url, surface = false) {
+  if (typeof surface !== 'boolean') return
   if (active < 4) active++
   else await new Promise((resolve) => waiting.push(resolve))
   try {
-    return await convert(url)
+    return await convert(url, surface ? PAINT_WIDTH : PAINT_SIZE)
   } finally {
     const next = waiting.shift()
     if (next) next()

@@ -5,13 +5,15 @@ import {
   Matrix4,
   Mesh,
   MeshLambertMaterial,
+  RepeatWrapping,
   SRGBColorSpace,
   Texture,
   Vector3,
 } from 'three'
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
 import { inTreeWorker, treeImage, paintBitmap } from './treeImages.js'
-import { isPaintUrl } from '../../shared/paint.mjs'
+import { isPaintUrl, isSurfaceUrl } from '../../shared/paint.mjs'
+import { surfaceGeometry } from './surfaceGeometry.js'
 import { remoteArt } from './remoteArt.js'
 
 // Same local frame for projected animated images and the static print on the GLB.
@@ -129,6 +131,14 @@ export function printMaterial(image) {
   return material
 }
 
+// Only longitude repeats. Both the drawing canvas and a decoded, already
+// flipped ImageBitmap share the print shader and the tree's batching path.
+export function surfaceMaterial(image) {
+  const material = printMaterial(image)
+  material.map.wrapS = RepeatWrapping
+  return material
+}
+
 function loadPrint(urls) {
   const image = inTreeWorker() ? null : new Image()
   // Match the native <img> fallback's request for the game's own files.
@@ -185,7 +195,7 @@ function loadPrint(urls) {
     // Once a transfer-sized bitmap exists, let the original full-resolution
     // decoder go. The inventory can still use the cached HTTP response.
     if (image && image !== source) image.removeAttribute('src')
-    entry.material = printMaterial(source)
+    entry.material = isSurfaceUrl(urls[0]) ? surfaceMaterial(source) : printMaterial(source)
     for (const ready of entry.waiting) ready()
     entry.waiting.clear()
   }
@@ -198,7 +208,7 @@ function loadPrint(urls) {
       if (isPaintUrl(urls[index - 1]) && globalThis.createImageBitmap) {
         // A browser that cannot instantiate a bitmap can still sample the
         // native image directly on the main thread.
-        paintBitmap(image).then(loaded, () => loaded(image))
+        paintBitmap(image, urls[index - 1]).then(loaded, () => loaded(image))
       } else loaded(image)
     }
   }
@@ -235,6 +245,7 @@ export function createDecals(invalidate) {
     if (closed || !template || !urls.length) return { object, dispose: () => object.removeFromParent() }
 
     const painted = isPaintUrl(urls[0])
+    const surface = isSurfaceUrl(urls[0])
     const key = JSON.stringify(urls)
     const entry = prints.get(key) ?? loadPrint(urls)
     prints.set(key, entry)
@@ -247,11 +258,14 @@ export function createDecals(invalidate) {
       const { material } = entry
       if (material) {
         const aspect = entry.aspect
-        const id = template.uuid + ':' + shape + ':' + aspect + (painted ? ':paint' : '')
+        const id =
+          template.uuid + ':' + shape + ':' + (surface ? 'surface' : aspect + (painted ? ':paint' : ''))
         patch = patches.get(id) ?? {
           id,
           users: 0,
-          pieces: projectPrint(template, shape, aspect, painted),
+          pieces: surface
+            ? surfaceGeometry(template, shape)
+            : projectPrint(template, shape, aspect, painted),
         }
         patches.set(id, patch)
         patch.users++
