@@ -183,19 +183,21 @@
   width: 80%;
   height: 29%;
   top: 81%;
-  background: radial-gradient(ellipse closest-side, #fff5b147, var(--glint) 38%, transparent);
+  /* Two-stop ramps let the compositor reuse the village's existing
+     shader on a cold GPU. Keep the centre, rim and hollow at the
+     original radii. The keyframes animate the whole painted layer. */
+  background:
+    radial-gradient(ellipse closest-side, #fff5b147, transparent 38%),
+    radial-gradient(ellipse closest-side, var(--glint) 38%, transparent);
 }
 .growth-glow::after {
   width: 40%;
   height: 32%;
   top: 10%;
-  background: radial-gradient(
-    closest-side,
-    transparent 26%,
-    var(--flash) 42%,
-    var(--halo) 54%,
-    transparent
-  );
+  background:
+    radial-gradient(closest-side, var(--flash) 42%, transparent 54%),
+    radial-gradient(closest-side, var(--halo) 54%, transparent);
+  mask-image: radial-gradient(closest-side, transparent 26%, black 42%);
 }
 .growth-glow i {
   width: clamp(10px, 4%, 27px);

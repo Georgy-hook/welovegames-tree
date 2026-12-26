@@ -80,7 +80,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   )
 })
 
-const Garland = React.memo(function Garland({ bulbs }) {
+const Garland = React.memo(function Garland({ bulbs, threaded }) {
   return bulbs.map(({ x, y, size, branch }, i) => (
     <i
       className="winter-bulb"
@@ -88,7 +88,13 @@ const Garland = React.memo(function Garland({ bulbs }) {
       key={branch ?? i}
       data-x={x}
       data-y={y}
-      style={{ left: x + '%', top: y + '%', width: size + '%' }}
+      style={{
+        left: x + '%',
+        top: y + '%',
+        width: size + '%',
+        '--lamp-x': threaded ? x + 'cqw' : undefined,
+        '--lamp-y': threaded ? y * 1.25 + 'cqw' : undefined,
+      }}
     />
   ))
 })
@@ -205,8 +211,10 @@ function TreeView({
       const options = { as: 'fetch', crossOrigin: 'anonymous', fetchPriority: 'high' }
       preload('/tree/' + library + '.glb', options)
       preload('/tree/top-community.glb', options)
-      for (const url of upcoming ?? new Set(decorations.items.map(({ entry }) => motif(entry)))) {
-        if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
+      if (!upcoming) {
+        for (const url of new Set(decorations.items.map(({ entry }) => motif(entry)))) {
+          if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
+        }
       }
       if (presentCount(currentModel.current.height)) {
         preload('/tree/presents.glb', options)
@@ -278,17 +286,6 @@ function TreeView({
         context.getExtension('WEBGL_lose_context')?.loseContext()
     }
   }, [fallbackOnly])
-  // Submit the new ornaments before the owner switch draws its first frame.
-  // Both layers must match the committed buttons before the browser paints.
-  useLayoutEffect(() => {
-    if (view && upcoming) {
-      // A new mass gift can arrive well after boot. Start the print with
-      // the glass, instead of waiting for the GLB to finish parsing.
-      for (const url of upcoming) {
-        if (/^\/(?:art|tree)\//.test(url)) preload(url, { as: 'image', fetchPriority: 'high' })
-      }
-    }
-  }, [upcoming, view])
   useLayoutEffect(() => {
     view?.decorate(decorations)
   }, [decorations, view])
@@ -341,7 +338,9 @@ function TreeView({
           onPaint={() => setFallbackReady(true)}
         />
       )}
-      {(ready || delayed || view === null) && <Garland key={model.treeKey} bulbs={model.bulbs} />}
+      {(ready || delayed || view === null) && (
+        <Garland key={model.treeKey} bulbs={model.bulbs} threaded={threaded} />
+      )}
     </div>
   )
 }

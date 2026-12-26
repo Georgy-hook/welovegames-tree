@@ -1,9 +1,31 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { limit, viewingFrame, visibleBand } from './cameraMath.js'
-import { measureField, projectField } from './fieldCamera.js'
+import { projectField, watchField } from './fieldCamera.js'
 import { cameraInput } from './cameraInput.js'
 
 export { limit }
+
+function cameraStyle({ size, page, side, raised }) {
+  return {
+    '--size': size,
+    '--page': page,
+    '--pan': -side * 100 + '%',
+    '--raised': raised * 100 + '%',
+  }
+}
+
+// Restore any properties written between React commits, even if React
+// would otherwise skip an unchanged value on a tree switch.
+function writeCamera(view, plant, camera) {
+  for (const [name, value] of Object.entries(cameraStyle(camera))) {
+    plant.style.setProperty(name, value)
+  }
+  if (!camera.detail) delete view.dataset.page
+  else if (view.dataset.page !== String(camera.page)) view.dataset.page = camera.page
+  if (camera.detail && camera.top < 0) {
+    if (!view.dataset.clipTop) view.dataset.clipTop = 'true'
+  } else if (view.dataset.clipTop) delete view.dataset.clipTop
+}
 
 // A pinned chat or keyboard can change the playing area without a window resize.
 export function useCamera(view, height, key, screening, { selected, disabled } = {}) {
@@ -15,43 +37,61 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     position?.key === key && (editing || position.screening === screening) ? position : null
   // The editor can start on the branch already in view. Resetting it to
   // overview must not resurrect the user's previous field zoom.
-  const active = editing && editor?.key === key ? editor : current
+  // During a continuous pinch, commit the visible field directly once per
+  // animation frame. A live growth render must reuse that lens too. The
+  // session is committed to React at rest, before a focus/keyboard jump
+  // or when a gesture reaches the overview.
+  const moving = useRef(null)
+  const projected = useRef(false)
+  const lens = moving.current
+  const active =
+    editing && editor?.key === key
+      ? editor
+      : lens?.key === key && lens.screening === screening
+        ? lens
+        : current
   const camera = viewingFrame(ratio, height, active, editing)
   const { size, detail, page, side, travel, raised } = camera
   const [top, bottom] = visibleBand(size, page, detail)
   const input = useRef(null)
   const latest = useRef(camera)
-  useLayoutEffect(() => {
-    latest.current = camera
-  })
   const space = useRef(null)
   useLayoutEffect(() => {
-    projectField(view.current, latest.current, space.current)
+    // A concurrent roster update may have begun before the last move.
+    // Reconcile it against the current lens before painting that commit.
+    const live = moving.current
+    if (live && live.key === key && live.screening === screening && live.ratio === ratio && !editing) {
+      latest.current = live
+      if (live !== lens) input.current?.project()
+    } else {
+      latest.current = camera
+      if (live && live.key === key && live.screening === screening && !editing) {
+        moving.current = { ...camera, key, screening }
+      }
+      if (projected.current) {
+        const el = view.current
+        writeCamera(el, el.querySelector('.plant'), camera)
+        projected.current = false
+      }
+    }
+  })
+  useLayoutEffect(() => {
+    if (latest.current === camera) projectField(view.current, camera, space.current)
   }, [view, key, size, side, page, raised, editing, camera.fit, selected])
   useLayoutEffect(() => {
     const el = view.current
-    const sync = () => {
-      const frame = measureField(el)
+    const stop = watchField(el, (frame) => {
       space.current = frame
       if (!frame) return
       update(frame.viewport.width / frame.viewport.height)
       projectField(el, latest.current, frame)
-    }
-    sync()
-    const observer = new ResizeObserver(sync)
-    observer.observe(el)
-    observer.observe(el.parentElement)
-    const rail = el.parentElement.querySelector(':scope > .rail')
-    if (rail) observer.observe(rail)
-    // Insets can change without changing any box's width or height.
-    window.addEventListener('resize', sync)
+    })
     return () => {
       space.current = null
-      window.removeEventListener('resize', sync)
-      observer.disconnect()
+      stop()
       if (el.parentElement) delete el.parentElement.fieldCamera
     }
-  }, [view])
+  }, [view, editing])
   useLayoutEffect(() => {
     if (!editing) {
       setEditor(null)
@@ -60,24 +100,62 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   }, [key, screening])
   useLayoutEffect(() => {
     if (disabled) return
+    const el = view.current
+    const plant = el.querySelector('.plant')
+    let frame
+    function project() {
+      if (frame != null) cancelAnimationFrame(frame)
+      frame = undefined
+      const next = moving.current
+      if (!next) return
+      writeCamera(el, plant, next)
+      projected.current = true
+      projectField(el, next, space.current)
+    }
+    function finish() {
+      if (frame != null) project()
+      if (moving.current) {
+        set(moving.current)
+        moving.current = null
+      }
+    }
     const controls = cameraInput(
       view.current,
       selected,
       () => latest.current,
       (next) => {
+        const live =
+          key === 'world' &&
+          !editing &&
+          !selected &&
+          next.detail &&
+          latest.current.detail &&
+          el.hasAttribute('data-detail')
         latest.current = next
+        if (live) {
+          moving.current = { ...next, key, screening }
+          frame ??= requestAnimationFrame(project)
+          return
+        }
+        moving.current = null
         if (editing) setEditor({ ...next, size: next.detail ? next.size : undefined, key })
         else set(next.detail ? { ...next, key, screening } : null)
       },
+      () => space.current?.viewport,
+      finish,
     )
-    input.current = controls
+    input.current = { ...controls, finish, project }
     return () => {
+      if (frame != null) cancelAnimationFrame(frame)
+      frame = undefined
+      finish()
       controls.dispose()
       input.current = null
     }
   }, [view, key, screening, selected, disabled])
   function adjust(changes) {
     if (!detail) return
+    input.current?.finish()
     const write = editing ? setEditor : set
     write((old) => ({ ...(old ?? latest.current), key, screening, ...changes }))
   }
@@ -89,12 +167,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     else if (y > bottom) move(0)
     if (Math.abs(x - 0.5 - side) > 0.43 - travel) panTo(x)
   }
-  const style = {
-    '--size': size,
-    '--page': page,
-    '--pan': -side * 100 + '%',
-    '--raised': raised * 100 + '%',
-  }
+  const style = cameraStyle(camera)
   return {
     detail,
     size,

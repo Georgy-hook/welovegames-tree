@@ -17,13 +17,16 @@ function pinch([a, b], box) {
   }
 }
 
-export function cameraInput(view, selected, read, commit) {
+export function cameraInput(view, selected, read, commit, readViewport, finish) {
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
   const fingers = new Map()
   const plant = view.querySelector('.plant')
   const horn = view.parentElement?.querySelector('.gramophone')
   const lanterns = view.parentElement?.querySelector('.clearing-open')
+  // The frame stays still while the plant moves. Read the latest measurement
+  // on each sample, including after a resize during a two-finger gesture.
+  const viewport = () => readViewport?.() ?? view.getBoundingClientRect()
   let pan, pair, consumed, frame, idle, goal, focus
   const blocked = () => view.closest('[inert],[data-modal]') || document.hidden
 
@@ -35,7 +38,22 @@ export function cameraInput(view, selected, read, commit) {
     // CSS transitions would keep the hit targets chasing the gesture.
     if (!('camera' in view.dataset)) view.dataset.camera = ''
     clearTimeout(idle)
-    idle = setTimeout(() => delete view.dataset.camera, 160)
+    idle = setTimeout(() => {
+      finish?.()
+      delete view.dataset.camera
+    }, 160)
+    // Keep consuming a drag at a limit, but don't render the same close-up
+    // repeatedly. Overview still has to clear the saved zoom of the editor.
+    const current = read()
+    if (
+      current.detail &&
+      current.ratio === next.ratio &&
+      current.height === next.height &&
+      current.size === next.size &&
+      current.side === next.side &&
+      current.page === next.page
+    )
+      return
     commit(next)
   }
   function zoom(scale, anchor) {
@@ -67,7 +85,7 @@ export function cameraInput(view, selected, read, commit) {
   function wheel(e) {
     const scale = wheelScale(e)
     if (scale === 1 || e.defaultPrevented || fingers.size || blocked()) return
-    const box = view.getBoundingClientRect()
+    const box = viewport()
     if (!box.width || !box.height) return
     e.preventDefault()
     zoom(scale, point(e, box))
@@ -94,10 +112,7 @@ export function cameraInput(view, selected, read, commit) {
       const target = e.target.closest('.hanging,.winter-star') || view.querySelector('.preview')
       const box = target?.getBoundingClientRect()
       const anchor = box
-        ? point(
-            { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 },
-            view.getBoundingClientRect(),
-          )
+        ? point({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }, viewport())
         : centre
       zoom(e.key === '-' ? 1 / 1.35 : 1.35, anchor)
     } else if (e.key === '0') {
@@ -132,24 +147,39 @@ export function cameraInput(view, selected, read, commit) {
     if (fingers.size < 2) return
     pan = null
     consumed = true
+    if (fingers.size === 2) {
+      const box = viewport()
+      if (!box.width || !box.height) return clear()
+      pair = { ...pinch(fingers.values(), box), camera: read() }
+    }
     if (plant) plant.dataset.panning = ''
-    if (fingers.size === 2) pair = pinch(fingers.values(), view.getBoundingClientRect())
     e.preventDefault()
     e.stopPropagation()
   }
   function move(e) {
     if (!fingers.has(e.pointerId)) return
     if (blocked() || (e.pointerType === 'mouse' && !(e.buttons & 1))) return clear()
+    const previous = fingers.get(e.pointerId)
+    if (previous.type === 'pointerrawupdate' && previous.timeStamp >= e.timeStamp) {
+      if (consumed && e.cancelable) e.preventDefault()
+      if (consumed) e.stopPropagation()
+      return
+    }
     fingers.set(e.pointerId, e)
     if (!pair && !pan && !consumed) return
-    const box = view.getBoundingClientRect()
+    const box = viewport()
     if (!box.width || !box.height) return clear()
     if (pair) {
       if (fingers.size === 2) {
         const next = pinch(fingers.values(), box)
         const camera = read()
-        draw(reframe(camera, (camera.size * next.distance) / pair.distance, pair, next))
-        pair = next
+        // While React commits another player's feed, read() may still
+        // point at an earlier paint. Integrate both fingers against the
+        // last input lens, never multiply a stale size by the next delta.
+        const lens = pair.camera.ratio === camera.ratio ? pair.camera : camera
+        const fresh = reframe(lens, (lens.size * next.distance) / pair.distance, pair, next)
+        draw(fresh)
+        pair = { ...next, camera: fresh }
       }
     } else if (pan) {
       const { start, camera } = pan
@@ -167,7 +197,7 @@ export function cameraInput(view, selected, read, commit) {
       draw(reframe(camera, camera.size, point(start, box), point(e, box)))
     }
     if (consumed) {
-      e.preventDefault()
+      if (e.cancelable) e.preventDefault()
       e.stopPropagation()
     }
   }
@@ -192,6 +222,17 @@ export function cameraInput(view, selected, read, commit) {
     surface.addEventListener('click', suppress, listen)
   }
   window.addEventListener('pointermove', move, listen)
+  // The compositor may delay aligned pointermove until after a long layout.
+  // Read contact coordinates early. Projection is still once per frame.
+  if (!selected && view.dataset.view === 'world' && 'onpointerrawupdate' in window) {
+    window.addEventListener(
+      'pointerrawupdate',
+      (e) => {
+        if (e.pointerType === 'touch' && (pan || pair)) move(e)
+      },
+      { ...listen, passive: true },
+    )
+  }
   window.addEventListener('pointerup', up, listen)
   window.addEventListener('pointercancel', up, listen)
   window.addEventListener('blur', clear, { signal: events.signal })
@@ -205,20 +246,32 @@ export function cameraInput(view, selected, read, commit) {
     keys,
     overview,
     autoPan(event, dt, elapsed) {
-      if (!read().detail || pair || consumed || !fingers.has(event.pointerId) || blocked()) return null
-      const frame = view.getBoundingClientRect()
-      const under = document.elementFromPoint(event.clientX, event.clientY)
+      const camera = read()
+      if (!camera.detail || pair || consumed || !fingers.has(event.pointerId) || blocked()) return null
+      const frame = viewport()
+      const { clientX, clientY } = event
+      // Test pressure before asking the browser for a hit target. A drag
+      // inside the frame with no possible motion needs no layout read.
+      let next = edgePan(camera, frame, event, dt, elapsed)
+      if (
+        !next &&
+        clientX >= frame.left &&
+        clientX <= frame.right &&
+        clientY >= frame.top &&
+        clientY <= frame.bottom
+      )
+        return null
+      const under = document.elementFromPoint(clientX, clientY)
       if (!under || (!view.contains(under) && under !== view.parentElement)) return null
       // An empty strip between the last visible branch and the edge of
       // the screen can be wide on phones. Buttons still stop the camera.
-      const pointer =
-        under === view.parentElement
-          ? {
-              clientX: Math.max(frame.left, Math.min(frame.right, event.clientX)),
-              clientY: Math.max(frame.top, Math.min(frame.bottom, event.clientY)),
-            }
-          : event
-      const next = edgePan(read(), frame, pointer, dt, elapsed)
+      if (under === view.parentElement) {
+        const pointer = {
+          clientX: Math.max(frame.left, Math.min(frame.right, clientX)),
+          clientY: Math.max(frame.top, Math.min(frame.bottom, clientY)),
+        }
+        next = edgePan(camera, frame, pointer, dt, elapsed)
+      }
       if (!next) return null
       // The drop test below reads the plant's new rectangle in this same
       // frame, including a final pointerup with no intervening move.

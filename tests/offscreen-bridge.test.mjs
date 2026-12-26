@@ -10,10 +10,12 @@ const points = [
   { x: 0.59, y: 0.79 },
 ]
 
-function room(t) {
+function room(t, screen, portrait = false) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const root = Object.assign(new EventTarget(), {
     dataset: {},
+    closest: () => screen,
+    parentElement: screen && { dataset: { view: 'world' } },
     querySelector: () => null,
     querySelectorAll: () => [],
     removeAttribute: (name) => {
@@ -46,8 +48,13 @@ function room(t) {
     observe() {}
     disconnect() {}
   }
-  const matchMedia = () => Object.assign(new EventTarget(), { matches: false })
-  const document = Object.assign(new EventTarget(), { hidden: false, documentElement: { dataset: {} } })
+  const matchMedia = (query) =>
+    Object.assign(new EventTarget(), { matches: portrait && query === '(max-aspect-ratio: 2/3)' })
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    documentElement: { dataset: {} },
+    querySelector: () => null,
+  })
   const globals = {
     Worker,
     ResizeObserver: Observer,
@@ -96,6 +103,94 @@ function room(t) {
     tick: (ms) => t.mock.timers.tick(ms),
   }
 }
+
+test('pinching resizes the GL projection, but panning or a duplicate frame never reallocates it', (t) => {
+  const screen = new EventTarget()
+  const { root, sent, view, visible } = room(t, screen)
+  function project(height, detail) {
+    screen.fieldCamera = { plant: { height }, detail }
+    screen.dispatchEvent(new CustomEvent('field-camera', { detail: screen.fieldCamera }))
+  }
+  assert.equal(root.dataset.fieldScale, '')
+  project(405.9, false)
+  project(720.3, true)
+  project(720.4, true)
+  project(720, true)
+  visible(false)
+  visible(true)
+  project(409.9, false)
+  const heights = () => sent.filter((row) => row.type === 'options').map((row) => row.height)
+  assert.deepEqual(heights(), [406, 720, 720, 720, 410])
+  view.dispose()
+  assert.equal(root.dataset.fieldScale, undefined)
+  project(1573, true)
+  assert.deepEqual(heights(), [406, 720, 720, 720, 410])
+})
+
+test('a rush mounts incrementally and a new fit cannot resurrect superseded buttons', (t) => {
+  const frames = new Map()
+  let key = 0
+  globalThis.requestAnimationFrame = (fn) => {
+    frames.set(++key, fn)
+    return key
+  }
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id)
+  t.after(() => {
+    delete globalThis.requestAnimationFrame
+    delete globalThis.cancelAnimationFrame
+  })
+  const { render, message, captures, view } = room(t, new EventTarget(), true)
+  const owners = Array.from({ length: 150 }, (_, i) => ({ ...first, id: String(i) }))
+  function fit(items, height) {
+    const next = render(items, { ...world, height })
+    message('surface', {
+      ...next,
+      points: items.map((_, i) => ({ x: i / 200, y: height / 10000 })),
+      diameter: 2.5,
+    })
+  }
+  function next() {
+    const [id, fn] = frames.entries().next().value
+    frames.delete(id)
+    fn()
+  }
+  fit(owners.slice(0, 130), 3110)
+  const firstSlice = captures.at(-1).layout
+  assert.equal(firstSlice.hanging.length, 12)
+  // React has not committed the current buttons. Give the input handler
+  // a frame before appending more, and resume as soon as the strip lands.
+  next()
+  assert.equal(captures.length, 1)
+  view.decorate({
+    treeKey: 'world',
+    items: firstSlice.positions.map(({ item, point }) => ({ ...item, entry: {}, point })),
+    diameter: firstSlice.diameter,
+  })
+  next()
+  assert.equal(captures.at(-1).layout.hanging.length, 24)
+  fit(owners, 6110)
+  assert.equal(frames.size, 1)
+  // Even if no further commits arrive, a bounded wait must drain the queue.
+  for (let i = 0; frames.size && i < 50; i++) next()
+  assert.equal(frames.size, 0)
+  const all = captures.at(-1).layout
+  assert.deepEqual(all.hanging, owners)
+  for (const [i, p] of all.positions.entries()) {
+    assert.equal(p.item, owners[i])
+    assert.equal(p.point.y, 0.611)
+  }
+  assert.ok(
+    captures.every(
+      (sample, i) => !i || sample.layout.hanging.length > captures[i - 1].layout.hanging.length,
+    ),
+  )
+  fit(owners.slice(0, 2), 120)
+  assert.equal(captures.at(-1).layout.hanging.length, 2)
+  fit(owners, 7110)
+  assert.equal(frames.size, 1)
+  view.dispose()
+  assert.equal(frames.size, 0)
+})
 
 test('worker hooks retain author identity across unplaced inventory and out-of-order results', (t) => {
   const { render, message, captures, events, tick } = room(t)

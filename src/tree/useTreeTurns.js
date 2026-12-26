@@ -25,14 +25,18 @@ export function createTurns(socket, treeId, failed) {
     frame = null
     const changes = []
     const animate = motionAllowed()
+    // Busy layout callbacks can leave this frame's timestamp well behind
+    // delivery. Keep the throw on its original clock, including its endpoint.
+    now = Math.max(now, performance.now())
     for (const [id, row] of easing) {
       const t = animate ? Math.max(0, Math.min(1, (now - row.start) / row.duration)) : 1
+      if (!t) continue
       if (t === 1) easing.delete(id)
       const value = t === 1 ? row.to : (row.to - row.arc * (1 - t) ** row.power + 360) % 360
       changes.push([id, value])
     }
     send(changes)
-    if (easing.size) frame = requestAnimationFrame(tick)
+    if (easing.size && frame == null) frame = requestAnimationFrame(tick)
   }
   function change(rows, snapshot) {
     // Animate the short arc across the rear seam on other people's screens.
@@ -60,7 +64,7 @@ export function createTurns(socket, treeId, failed) {
         })
     }
     send(instant)
-    if (easing.size && !frame) frame = requestAnimationFrame(tick)
+    if (easing.size && frame == null) frame = requestAnimationFrame(tick)
   }
   function stop(id) {
     clearTimeout(returns.get(id))
@@ -90,7 +94,7 @@ export function createTurns(socket, treeId, failed) {
       return () => {
         session.dispose()
         session = null
-        cancelAnimationFrame(frame)
+        if (frame != null) cancelAnimationFrame(frame)
         frame = null
         for (const timer of returns.values()) clearTimeout(timer)
         returns.clear()
@@ -146,13 +150,13 @@ export function useTreeTurns(socket, treeId, fail) {
 // A stable element index avoids searching a crowded tree on every move.
 export function bindTurnLayer(root, view, turns) {
   const buttons = new Map()
-  let alias
+  let alias, heldYaw, observer
   function apply(rows) {
-    const changed = []
-    for (const [itemId, angle] of rows) {
-      const id = itemId === alias ? 'preview' : itemId
+    if (!rows.length) return
+    // Start the worker before updating the DOM for a whole room's turns.
+    view?.turn(rows)
+    for (const [id, angle] of rows) {
       const node = buttons.get(id)
-      if (!node) continue
       const value = Math.round(angle) % 360
       if (value) {
         const label = String(value)
@@ -164,28 +168,73 @@ export function bindTurnLayer(root, view, turns) {
         delete node.dataset.turn
         node.style.removeProperty('--glass-yaw')
       }
-      changed.push([id, angle])
     }
-    if (changed.length) view?.turn(changed)
   }
-  const dispose = turns.subscribe(apply)
+  const unsubscribe = turns.subscribe((rows) => {
+    if (alias == null && rows.every(([id]) => buttons.has(id))) return apply(rows)
+    const changed = []
+    for (const row of rows) {
+      const [id, angle] = row
+      if (id === alias) {
+        if (buttons.has('preview')) changed.push(['preview', angle])
+      } else if (buttons.has(id)) changed.push(row)
+    }
+    apply(changed)
+  })
+
+  function attach(node, changed, refresh = false) {
+    const id = node.dataset?.ornament
+    if (!id || (!refresh && buttons.get(id) === node)) return
+    buttons.set(id, node)
+    const angle = id === 'preview' ? heldYaw || turns.angle(alias) : turns.angle(id)
+    if (angle || node.dataset.turn != null || id === 'preview') changed.push([id, angle])
+  }
+
+  // Both the tree and its portrait key buttons by id directly under the
+  // root. Growth changes hooks, not buttons. Only inspect new children,
+  // including when React replaces a button without changing the layout.
+  function reconcile(records, preview) {
+    if (!records.length && !preview) return
+    const changed = []
+    for (const { removedNodes, addedNodes } of records) {
+      for (const node of removedNodes) {
+        const id = node.dataset?.ornament
+        if (node.parentNode !== root && buttons.get(id) === node) buttons.delete(id)
+      }
+      for (const node of addedNodes) if (node.parentNode === root) attach(node, changed)
+    }
+    if (preview && buttons.get('preview') === preview) attach(preview, changed, true)
+    apply(changed)
+  }
   return {
-    dispose,
+    dispose() {
+      observer?.disconnect()
+      buttons.clear()
+      unsubscribe?.()
+    },
     collect(preview, bagYaw = 0) {
+      const refresh = alias !== preview || heldYaw !== bagYaw
+      alias = preview
+      heldYaw = bagYaw
+      if (observer) {
+        // Layout effects run before the mutation callback in this task.
+        reconcile(observer.takeRecords(), refresh && buttons.get('preview'))
+        return
+      }
       const changed = []
       const next = new Set()
+      let direct = root.nodeType === 1
       for (const node of root.querySelectorAll('[data-ornament]')) {
         const id = node.dataset.ornament
         next.add(id)
-        if (buttons.get(id) !== node || (id === 'preview' && alias !== preview)) {
-          buttons.set(id, node)
-          const itemId = id === 'preview' ? preview : id
-          const angle = id === 'preview' && bagYaw ? bagYaw : turns.angle(itemId)
-          if (angle || node.dataset.turn != null || id === 'preview') changed.push([itemId, angle])
-        }
+        direct &&= node.parentNode === root
+        attach(node, changed, refresh && id === 'preview')
       }
       for (const id of buttons.keys()) if (!next.has(id)) buttons.delete(id)
-      alias = preview
+      if (direct && globalThis.MutationObserver?.prototype?.takeRecords) {
+        observer = new MutationObserver((records) => reconcile(records))
+        observer.observe(root, { childList: true })
+      }
       apply(changed)
     },
   }

@@ -139,6 +139,8 @@ small {
   background: #19295a var(--village) center center/cover no-repeat;
 }
 .game:not(.loading) {
+  /* All HUD layers are inside the same explicitly sized viewport. */
+  contain: layout size style;
   background-image: none;
 }
 .game > :is(.village, .parade, .falling-snow) {

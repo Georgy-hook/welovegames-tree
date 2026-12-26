@@ -12,26 +12,32 @@ export const growthDelay = (elapsed) => Math.max(0, Math.min(280, wavePeriod - e
 export const canHoldGrowth = (pose, height, count) =>
   pose != null && pose < height && count <= treeLimit(pose)
 
-export function useSharedGrowth(key, height, items) {
-  const dense = key === 'world' && height >= mature && items.length >= 60
-  const [pose, setPose] = useState(null)
-  const last = useRef(-Infinity)
-  const hold = dense && canHoldGrowth(pose, height, items.length)
+// At the start of a rush the first few feeds often arrive without
+// ornaments. Always show the first one, then let its zoom breathe. A
+// shipment needing new hooks interrupts the wait, as does a reset.
+export function useSharedGrowth(key, height, items, crowded) {
+  const follow = key === 'world' && (crowded || (height >= mature && items.length >= 60))
+  const last = useRef(null)
+  const [wake, show] = useState(null)
+  const pose = last.current
+  const hold =
+    follow &&
+    wake !== height &&
+    canHoldGrowth(pose?.height, height, items.length) &&
+    growthDelay(performance.now() - pose.at) > 0
   useLayoutEffect(() => {
-    if (!dense) {
-      last.current = -Infinity
-      if (pose != null) setPose(null)
+    if (!follow) {
+      last.current = null
       return
     }
-    if (height === pose) return
-    const commit = () => {
-      if (pose != null) last.current = performance.now()
-      setPose(height)
+    const previous = last.current
+    if (previous?.height === height) return
+    if (!hold) {
+      last.current = { height, at: previous ? performance.now() : -Infinity }
+      return
     }
-    const wait = hold && growthDelay(performance.now() - last.current)
-    if (!wait) return commit()
-    const timer = setTimeout(commit, wait)
+    const timer = setTimeout(() => show(height), growthDelay(performance.now() - previous.at))
     return () => clearTimeout(timer)
-  }, [dense, hold, height, pose])
-  return hold ? pose : height
+  }, [follow, hold, height])
+  return hold ? pose.height : height
 }

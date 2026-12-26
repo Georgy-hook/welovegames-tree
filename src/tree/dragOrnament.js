@@ -6,6 +6,7 @@ const holding = new WeakMap()
 const dragSlop = (event) => (event.pointerType === 'mouse' ? 5 : 9)
 const holdDelay = 310
 const stopDelay = 95
+const turnInterval = 1000 / 60 - 1
 
 // Measure in CSS px/ms on the pointer's own clock, independent of paint rate.
 // Accumulate tiny or closely spaced samples before dividing. A duplicate
@@ -64,7 +65,7 @@ export function holdDrag(
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
   let mode = null
-  let frame, previous
+  let frame, previous, turnStamp, turnSent
   let elapsed = 0,
     moved = false
   let latest = down
@@ -110,7 +111,11 @@ export function holdDrag(
     frame = undefined
     if (events.signal.aborted) return
     if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
-    if (mode === 'turn') return onTurn(latest.clientX - down.clientX, down)
+    if (mode === 'turn') {
+      turnStamp = latest.timeStamp
+      turnSent = performance.now()
+      return onTurn(latest.clientX - down.clientX, down)
+    }
     const dt = previous == null ? 1 / 60 : Math.max(0.001, Math.min(0.05, (now - previous) / 1000))
     const camera = moved && autoPan?.(latest, dt, elapsed)
     if (events.signal.aborted) return
@@ -130,10 +135,29 @@ export function holdDrag(
     if (e.pointerId !== id) return
     // A mouse can return from outside the window after an unobserved up.
     if (down.pointerType === 'mouse' && e.buttons != null && !(e.buttons & 1)) return cancel()
+    // Chromium sends the same physical sample again on the next aligned
+    // pointermove. Don't apply that sample twice or rewind a newer turn.
+    if (
+      latest !== down &&
+      e.timeStamp <= latest.timeStamp &&
+      (latest.type === 'pointerrawupdate' || e.type === 'pointerrawupdate')
+    )
+      return
     latest = e
     if (mode !== 'drag') velocity?.(e)
     if (!mode) return choose(e)
     moved ||= Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop
+    // A worker can render while this window is busy. Deliver a fresh
+    // sample immediately after a frame interval, but still merge bursts
+    // (including old events arriving together after a long task).
+    if (
+      mode === 'turn' &&
+      e.timeStamp - turnStamp >= turnInterval &&
+      performance.now() - turnSent >= turnInterval
+    ) {
+      if (frame != null) cancelAnimationFrame(frame)
+      return draw()
+    }
     if (frame == null) frame = requestAnimationFrame(draw)
   }
   function end(e) {
@@ -163,6 +187,9 @@ export function holdDrag(
     } else if (mode === 'drag') onRelease(e)
   }
   window.addEventListener('pointermove', move, listen)
+  if (turnOnly && onTurn && down.pointerType === 'touch' && 'onpointerrawupdate' in window) {
+    window.addEventListener('pointerrawupdate', move, { ...listen, passive: true })
+  }
   window.addEventListener('pointerup', end, listen)
   window.addEventListener(
     'pointercancel',
@@ -201,7 +228,15 @@ export function holdDrag(
     },
     listen,
   )
-  window.addEventListener('resize', cancel, listen)
+  // A mobile toolbar can resize the viewport during a swipe. The turn
+  // uses CSS pixels from the press and does not depend on branch bounds.
+  window.addEventListener(
+    'resize',
+    () => {
+      if (mode !== 'turn' && !(onTurn && turnOnly)) cancel()
+    },
+    listen,
+  )
   window.addEventListener('pagehide', cancel, listen)
   window.addEventListener(
     'blur',

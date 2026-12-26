@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { projection, reframe, viewingFrame } from '../src/tree/cameraMath.js'
-import { fieldProjection } from '../src/tree/fieldCamera.js'
+import { fieldProjection, projectField, watchField } from '../src/tree/fieldCamera.js'
 
 const layouts = [
   [390, 844, 0, 219, 484, 0],
@@ -104,4 +104,88 @@ test('tinsel has a centred overview and keeps its own fit across a pinch', () =>
     assert.ok(zoomed.span > 0)
     assert.deepEqual(reframe(zoomed, 0, at), overview)
   }
+})
+
+test('the frame tracks size and position independently and stops following a retired view', (t) => {
+  const visual = new EventTarget()
+  globalThis.window = Object.assign(new EventTarget(), { visualViewport: visual })
+  let resized
+  const watched = new Set()
+  globalThis.ResizeObserver = class {
+    constructor(sync) {
+      resized = sync
+    }
+    observe(node) {
+      watched.add(node)
+    }
+    disconnect() {
+      watched.clear()
+    }
+  }
+  t.after(() => {
+    delete globalThis.window
+    delete globalThis.ResizeObserver
+  })
+  const rail = { getBoundingClientRect: () => ({ width: 60, right: 95 }) }
+  const game = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 800 }),
+    querySelector: () => rail,
+  }
+  let box = { left: 110, top: 90, width: 1060, height: 550 }
+  const view = { parentElement: game, getBoundingClientRect: () => box }
+  let frame
+  const stop = watchField(view, (space) => {
+    frame = space?.viewport
+  })
+  assert.deepEqual(watched, new Set([game, view, rail]))
+  assert.deepEqual(frame, box)
+  for (const target of [window, visual]) {
+    for (const type of ['scroll', 'resize']) {
+      box = { ...box, left: box.left + 3, top: box.top - 10 }
+      target.dispatchEvent(new Event(type))
+      assert.deepEqual(frame, box)
+    }
+  }
+  box = { ...box, width: 0 }
+  resized()
+  assert.equal(frame, undefined)
+  box = { ...box, width: 880 }
+  resized()
+  assert.deepEqual(frame, box)
+  stop()
+  assert.equal(watched.size, 0)
+  box = { ...box, top: 80 }
+  visual.dispatchEvent(new Event('resize'))
+  window.dispatchEvent(new Event('scroll'))
+  assert.equal(frame.top, 50)
+})
+
+test('camera moves only direct scenery layers, including snow enabled mid-zoom', () => {
+  const game = new EventTarget()
+  const layer = (name) => ({
+    style: {},
+    matches: (selectors) => selectors.split(',').includes('.' + name),
+  })
+  const view = Object.assign(layer('view'), { parentElement: game })
+  const village = layer('village')
+  const snow = layer('falling-snow')
+  const parade = layer('parade')
+  game.firstElementChild = village
+  village.nextElementSibling = view
+  view.nextElementSibling = parade
+  const space = {
+    viewport: { left: 0, top: 219, width: 390, height: 484 },
+    area: { left: 0, top: 0, width: 390, height: 844 },
+    rail: { width: 290, right: 295 },
+  }
+  const ratio = 390 / 484
+  projectField(view, projection(ratio, 110), space)
+  assert.equal(village.style.transform, 'none')
+  village.nextElementSibling = snow
+  snow.nextElementSibling = view
+  projectField(view, projection(ratio, 110, { size: 1.45 }), space)
+  assert.equal(view.style.transform, undefined)
+  assert.match(village.style.transform, /^translate3d/)
+  assert.equal(snow.style.transform, village.style.transform)
+  assert.equal(parade.style.transform, village.style.transform)
 })

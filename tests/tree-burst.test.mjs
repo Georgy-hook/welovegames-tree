@@ -9,6 +9,9 @@ for (const multiMap of [false, true])
       multiMap +
       ')',
     (t) => {
+      // Exercise the same warmup without requestIdleCallback on the
+      // threaded path. Only the worker timer may continue between frames.
+      const threaded = multiMap
       const idle = new Set()
       globalThis.requestIdleCallback = (callback) => {
         idle.add(callback)
@@ -19,7 +22,19 @@ for (const multiMap of [false, true])
         delete globalThis.requestIdleCallback
         delete globalThis.cancelIdleCallback
       })
+      if (threaded) {
+        delete globalThis.requestIdleCallback
+        delete globalThis.cancelIdleCallback
+        t.mock.timers.enable({ apis: ['setTimeout'] })
+        globalThis.DedicatedWorkerGlobalScope = class {}
+        globalThis.self = new DedicatedWorkerGlobalScope()
+        t.after(() => {
+          delete globalThis.DedicatedWorkerGlobalScope
+          delete globalThis.self
+        })
+      }
       function runIdle() {
+        if (threaded) return t.mock.timers.tick(24)
         assert.equal(idle.size, 1)
         const [callback] = idle
         idle.delete(callback)
@@ -96,8 +111,13 @@ for (const multiMap of [false, true])
       runIdle()
       runIdle()
       assert.deepEqual(warmed, ['texture', main])
-      assert.equal(idle.size, 1)
+      if (!threaded) assert.equal(idle.size, 1)
       view.dispose()
+      if (threaded) {
+        renderer.info.programs.at(-1).isReady = () => true
+        t.mock.timers.tick(1000)
+        assert.deepEqual(warmed, ['texture', main])
+      }
       assert.equal(idle.size, 0)
       assert.equal(live.size, 0)
       assert.equal(scene.children.length, 0)

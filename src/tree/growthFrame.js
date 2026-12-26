@@ -37,7 +37,8 @@ export function useGrowthFrame(ref, key, height, size, detail) {
     if (!grow) return
     node.dataset.growing = ''
     next.from = from
-    const zoom = node.animate([{ scale: from / size }, { scale: 1 }], {
+    const base = node.hasAttribute('data-field-scale') ? size : 1
+    const zoom = node.animate([{ scale: (base * from) / size }, { scale: base }], {
       duration: 480,
       easing: 'ease',
     })

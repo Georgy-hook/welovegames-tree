@@ -92,23 +92,22 @@
 .hanging[data-shape='violet'] > .bauble-live {
   --pending-glass: url('/art/hooks/violet.webp');
 }
-/* Before the curved print is uploaded, use the same local master at
-   the same size, with no second set of lazy image loads or filter layers.
-   Painted prints share the queued request with the renderer. Starting a
-   background URL here would bypass its six slots for every unique design.
-   The solid glass remains visible while the print is in flight. */
-.game
-  .view
-  .hanging[data-solid]:not([data-projected])
-  > .bauble-live:not([data-src^='/api/paint/'])::after {
-  content: '';
+/* A short wait for a cached GL frame shouldn't construct and then
+   tear down a wire and a picture layer for every arriving ornament.
+   Match the very same decal box on the already mounted native face. */
+.game .view .hanging.fitted-glass > .bauble-live::before {
+  content: none;
+}
+.game .view .hanging.fitted-glass:not([data-solid]) > .bauble-live:not([data-src^='/api/paint/']) {
+  background: var(--art) center / contain no-repeat;
+}
+.game .view .hanging[data-solid]:not([data-projected]) > .bauble-live:not([data-src^='/api/paint/']) {
   position: absolute;
   left: 50%;
   top: var(--print-y);
   width: var(--print-size);
   height: var(--print-size);
   translate: -50% -50%;
-  display: block;
   background: var(--art) center / contain no-repeat;
 }
 /* The orthographic glass already casts a shadow. Don't project a second
@@ -117,6 +116,17 @@
   perspective: none;
   filter: none;
   contain: layout size style;
+}
+/* These handles already have their final layout box. The forthcoming
+   worker frame only replaces the hanging loop with the solid mesh. */
+.game .view .hanging.fitted-glass:not(.preview) {
+  contain: layout size style;
+  filter: none;
+  perspective: none;
+  transition: none;
+}
+.game .view .hanging.fitted-glass > .bauble-live {
+  transform-style: flat;
 }
 /* Only a single picture remains here. A nested 3D plane can resample
    a stationary fallback as an adjacent animated image changes frame. */

@@ -670,7 +670,8 @@ export function createView(
   let shadowModel,
     wasRocking = false
   let lastPose = -Infinity,
-    animating = false
+    animating = false,
+    turnPending = false
   function step(now) {
     frame = null
     if (disposed || hidden() || !loaded || (!pending && !fir.prior)) return
@@ -726,6 +727,10 @@ export function createView(
       }
       if (fitting?.waiting) return
       const effect = transition
+      // Do not wait for the next 30 Hz growth or swing pose to show a
+      // turn. Merge the samples into a single draw at most once per 60 Hz
+      // frame. The camera, particles and easing stay on the same clock.
+      const interval = 1000 / (turnPending ? 60 : 30) - 1
       let growthFraction = 1
       if (effect) {
         effect.start ??= now
@@ -734,7 +739,7 @@ export function createView(
           settle()
         } else {
           // Limit the full-resolution pass, particularly on high-DPI phones.
-          if (now - effect.last < 1000 / 30 - 1) {
+          if (now - effect.last < interval) {
             frame = requestAnimationFrame(step)
             return
           }
@@ -758,10 +763,11 @@ export function createView(
           )
           frame = requestAnimationFrame(step)
         }
-      } else if (animating && now - lastPose < 1000 / 30 - 1) {
+      } else if (animating && now - lastPose < interval) {
         schedule()
         return
       }
+      turnPending = false
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
       const rocking = presents.update(now, fir.prior, dayMode, uniforms)
@@ -888,7 +894,9 @@ export function createView(
     schedule,
     cue: (detail) => reactToScene({ detail }),
     swing: fittings.swing,
-    turn: fittings.turn,
+    turn(rows) {
+      if (fittings.turn(rows)) turnPending = true
+    },
     gift: presents.tap,
     decorate(next) {
       fittings.decorate(next)

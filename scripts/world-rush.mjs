@@ -15,6 +15,8 @@ async function until(ready, description) {
 // Every command uses a real session, socket, transaction and acknowledgement.
 // Only the isolated child created by load.mjs can be targeted.
 export async function worldRush({ url, clients, stats }) {
+  if (process.argv.includes('--gestures') && !process.argv.includes('--busy-phone'))
+    throw Error('--gestures requires --busy-phone for the touch viewport and threaded tree')
   const count = clients.length
   const clientsById = new Map(clients.map((c) => [c.id, c]))
   const capacity = treeLimit(110 + count * 20)
@@ -123,6 +125,7 @@ export async function worldRush({ url, clients, stats }) {
     }
     const boundaries = []
     const burst = async (round, spread = 0) => {
+      browser?.gestures?.wave(round)
       const start = now()
       const a = actions.length,
         f = full.length
@@ -152,6 +155,7 @@ export async function worldRush({ url, clients, stats }) {
       assert(reference.items.length <= treeLimit(height))
       assert.equal(new Set(reference.items.map((item) => item.id)).size, copies.size)
       await browser?.check(reference, start)
+      await browser?.gestures?.wait()
       for (const item of reference.items) assert.deepEqual(item, copies.get(item.id))
       for (const c of clients) assert.deepEqual(c.world, reference)
       console.log({

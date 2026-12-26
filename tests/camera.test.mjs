@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projection, reframe, visibleBand, wheelScale } from '../src/tree/cameraMath.js'
+import { projection, reframe, viewingFrame, visibleBand, wheelScale } from '../src/tree/cameraMath.js'
 import { cameraInput } from '../src/tree/cameraInput.js'
 import { visiblePosition } from '../src/tree/layout.js'
 
@@ -65,14 +65,15 @@ test('wheel units are normalized, with native browser shortcuts left alone', () 
     assert.equal(wheelScale({ ...wheel, [modifier]: true }), 1)
 })
 
-function controls(t, selected = false) {
+function controls(t, selected = false, viewport, height = 1760, raw = false) {
   globalThis.window = new EventTarget()
+  if (raw) window.onpointerrawupdate = null
   globalThis.document = Object.assign(new EventTarget(), {
     documentElement: { dataset: { motion: 'off' } },
   })
   globalThis.cancelAnimationFrame = clearTimeout
   const view = Object.assign(new EventTarget(), {
-    dataset: {},
+    dataset: raw ? { view: 'world' } : {},
     closest: () => null,
     querySelector: () => null,
     getBoundingClientRect: () => ({ top: 0, left: 0, width: 400, height: 600 }),
@@ -80,12 +81,13 @@ function controls(t, selected = false) {
       this.captured = id
     },
   })
-  let pose = projection(2 / 3, 1760, { size: 1.2, page: 0.5 })
+  let pose = projection(2 / 3, height, { size: 1.2, page: 0.5 })
   const input = cameraInput(
     view,
     selected,
     () => pose,
     (next) => (pose = next),
+    viewport,
   )
   t.after(() => {
     input.dispose()
@@ -105,12 +107,41 @@ function controls(t, selected = false) {
       },
       options,
     )
-    const target = ['pointermove', 'pointerup', 'pointercancel'].includes(type) ? window : view
+    if (options.stamp != null) Object.defineProperty(e, 'timeStamp', { value: options.stamp })
+    const target = ['pointerrawupdate', 'pointermove', 'pointerup', 'pointercancel'].includes(type)
+      ? window
+      : view
     target.dispatchEvent(e)
     return e
   }
-  return { view, input, fire, read: () => pose }
+  return {
+    view,
+    input,
+    fire,
+    read: () => pose,
+    feed(height) {
+      pose = viewingFrame(pose.ratio, height, pose, false)
+    },
+  }
 }
+
+test('raw moves work before a paint without letting aligned duplicates rewind the lens', (t) => {
+  const { fire, read } = controls(t, false, undefined, 1760, true)
+  const initial = read()
+  fire('pointerdown')
+  fire('pointerrawupdate', { clientX: 87, stamp: 12 })
+  const first = read()
+  assert.ok(first.side > initial.side)
+  assert.ok(fire('pointermove', { clientX: 87, stamp: 12 }).defaultPrevented)
+  fire('pointerrawupdate', { clientX: 55, stamp: 36 })
+  const second = read()
+  assert.ok(second.side > first.side)
+  fire('pointermove', { clientX: 60, stamp: 30 })
+  assert.equal(read(), second)
+  fire('pointerup')
+  fire('pointerrawupdate', { clientX: 123, stamp: 55 })
+  assert.equal(read(), second)
+})
 
 test('a second finger takes over from an ornament without a stray tap or pan', (t) => {
   const { fire, read, input } = controls(t)
@@ -201,4 +232,95 @@ test('dragging empty space pans on both axes, with slop and a clean cancel', (t)
   assert.equal(read().side, 0)
   input.keys({ key: 'PageDown', target: view, preventDefault() {} })
   assert.equal(read().page, 0)
+})
+
+test('pinch, pan and wheel follow the measured viewport and keep the zoom during a feed', (t) => {
+  let frame = { top: 70, left: 20, width: 400, height: 600 }
+  const { view, read, fire, feed } = controls(t, false, () => frame, 110)
+  let reads = 0
+  view.getBoundingClientRect = () => {
+    reads++
+    return frame
+  }
+  const second = { pointerId: 9, isPrimary: false }
+  const first = read()
+  fire('pointerdown')
+  fire('pointerdown', { ...second, clientX: 240 })
+  feed(8400)
+  fire('pointermove', { ...second, clientX: 270 })
+  const pinched = reframe(first, 1.5, { x: 160 / 400, y: 180 / 600 }, { x: 175 / 400, y: 180 / 600 })
+  assert.deepEqual(read(), pinched)
+  frame = { ...frame, left: 15, top: 60 }
+  fire('pointermove', { ...second, clientX: 276 })
+  const shifted = reframe(
+    pinched,
+    (1.5 * 156) / 150,
+    { x: 175 / 400, y: 180 / 600 },
+    { x: 183 / 400, y: 190 / 600 },
+  )
+  assert.deepEqual(read(), shifted)
+  fire('pointerup', second)
+  fire('pointerup')
+  fire('pointerdown')
+  fire('pointermove', { clientX: 80 })
+  const panned = reframe(
+    shifted,
+    shifted.size,
+    { x: 105 / 400, y: 190 / 600 },
+    { x: 65 / 400, y: 190 / 600 },
+  )
+  assert.deepEqual(read(), panned)
+  fire('pointerup')
+  fire('wheel', { deltaY: 20 })
+  assert.deepEqual(
+    read(),
+    reframe(panned, panned.size * wheelScale({ deltaY: 20 }), { x: 105 / 400, y: 190 / 600 }),
+  )
+  assert.equal(reads, 0)
+})
+
+test('panning against an edge consumes input without rendering the same pose again', (t) => {
+  const { read, fire } = controls(t)
+  fire('pointerdown')
+  fire('pointermove', { clientX: -980, clientY: 1170 })
+  const corner = read()
+  assert.equal(corner.page, 1)
+  assert.equal(corner.side, corner.travel)
+  for (let i = 0; i < 80; i++) {
+    assert.ok(fire('pointermove', { clientX: -990 - i, clientY: 1180 + i }).defaultPrevented)
+    assert.equal(read(), corner)
+  }
+  fire('pointermove', { clientX: 111 })
+  assert.notEqual(read(), corner)
+  fire('pointerup')
+  assert.ok(fire('click', { detail: 1 }).defaultPrevented)
+})
+
+test('drag auto-pan skips hit tests at rest and respects both controls and the empty margin', (t) => {
+  const frame = { left: 20, top: 70, width: 400, height: 600, right: 420, bottom: 670 }
+  const { view, fire, input, read } = controls(t, false, () => frame)
+  const game = {}
+  view.parentElement = game
+  view.contains = (el) => el === view
+  let hits = 0
+  let under = view
+  document.elementFromPoint = () => {
+    hits++
+    return under
+  }
+  input.claim(fire('pointerdown'))
+  const drag = (clientX) => input.autoPan({ pointerId: 7, clientX, clientY: 370 }, 1 / 60, 1)
+  assert.equal(drag(220), null)
+  assert.equal(hits, 0)
+  under = {}
+  assert.equal(drag(416), null)
+  assert.equal(hits, 1)
+  under = view
+  const edge = drag(416)
+  assert.ok(edge.side > 0)
+  under = game
+  assert.ok(drag(460).side > edge.side)
+  assert.equal(read().page, 0.5)
+  fire('pointerup')
+  assert.equal(drag(416), null)
 })

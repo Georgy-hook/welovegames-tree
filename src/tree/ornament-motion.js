@@ -126,6 +126,14 @@ export function catchOrnament(node, point) {
 export function useTreeMotion(ref, key, model, topper) {
   const prior = useRef({ key, model, topper })
   const sharedWave = useRef(-Infinity)
+  const rippleFrame = useRef(null)
+  useLayoutEffect(
+    () => () => {
+      if (rippleFrame.current !== null) cancelAnimationFrame(rippleFrame.current)
+      rippleFrame.current = null
+    },
+    [key],
+  )
   useLayoutEffect(() => watchGlassChime(ref.current), [ref, key])
   useLayoutEffect(() => watchGlassContacts(ref.current), [ref, key])
   useLayoutEffect(() => watchBreeze(ref.current, windAt), [ref, key])
@@ -159,8 +167,38 @@ export function useTreeMotion(ref, key, model, topper) {
       if (model.height > old.model.height) {
         const toys = root.querySelectorAll('.hanging:not(.preview)')
         const stride = Math.max(1, Math.ceil(toys.length / 24))
+        const wave = key === 'world' && toys.length >= 60
+        const hits = []
         for (let i = 0; i < toys.length; i += stride) {
-          nudge(toys[i], parseFloat(toys[i].style.left) < 50 ? -0.85 : 0.85)
+          const toy = toys[i]
+          if (!wave) nudge(toy, parseFloat(toy.style.left) < 50 ? -0.85 : 0.85)
+          else {
+            const p = hitPosition(toy, {
+              x: parseFloat(toy.style.left) / 100,
+              y: parseFloat(toy.style.top) / 100,
+            })
+            hits.push({ toy, at: Math.max(0, (0.9 - p.y) * 825), speed: p.x < 0.5 ? -0.85 : 0.85 })
+          }
+        }
+        // Follow the same 660 ms light sweep up the tree. Starting all
+        // pendulums in one React commit delayed input on a crowded phone.
+        if (hits.length) {
+          if (rippleFrame.current !== null) cancelAnimationFrame(rippleFrame.current)
+          hits.sort((a, b) => a.at - b.at)
+          const start = performance.now()
+          let i = 0
+          function follow() {
+            rippleFrame.current = null
+            if (document.hidden || !motionAllowed() || root.querySelector('.mutation-reveal')) return
+            const elapsed = performance.now() - start
+            if (elapsed > 850) return
+            while (i < hits.length && hits[i].at <= elapsed) {
+              const { toy, speed } = hits[i++]
+              if (toy.parentNode === root && !toy.matches(':active')) nudge(toy, speed)
+            }
+            if (i < hits.length) rippleFrame.current = requestAnimationFrame(follow)
+          }
+          rippleFrame.current = requestAnimationFrame(follow)
         }
       }
     } else if (topper !== old.topper) {

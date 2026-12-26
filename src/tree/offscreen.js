@@ -90,7 +90,7 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     if (pendingLayout && !document.hidden)
       deadline = setTimeout(() => {
         pendingLayout = false
-        if (!disposed) capture(null)
+        if (!disposed) resetHooks()
       }, 2200)
   }
   function guard() {
@@ -122,26 +122,42 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   const send = (msg, transfer) => {
     if (!disposed) worker.postMessage(msg, transfer)
   }
-  function options() {
+  // Scale one shared frame while zooming. Keep the GL back buffer at
+  // the projected resolution even when its CSS layout box is constant.
+  const game = root.closest?.('.game')
+  const shared = root.parentElement?.dataset.view === 'world'
+  const projectedHeight = () =>
+    shared && game?.fieldCamera ? Math.round(game.fieldCamera.plant.height) : null
+  let lastHeight
+  function options(height = projectedHeight() ?? canvas.clientHeight) {
+    lastHeight = height
     return {
       hidden: document.hidden,
       motion: motionAllowed(),
       narrow: narrow.matches,
       dpr: devicePixelRatio,
-      height: canvas.clientHeight,
+      height,
     }
   }
   const prefer = () => send({ type: 'options', ...options() })
   const media = new MutationObserver(prefer)
-  const size = new ResizeObserver(prefer)
+  function resize(height) {
+    if (height && height !== lastHeight) send({ type: 'options', ...options(height) })
+  }
+  const size = new ResizeObserver(([entry]) => {
+    resize(projectedHeight() ?? Math.round(entry.contentRect.height))
+  })
+  if (shared) game?.addEventListener('field-camera', () => resize(projectedHeight()), listen)
   function dispose() {
     if (disposed) return
     disposed = true
     if (frame) cancelAnimationFrame(frame)
+    if (pendingHooks != null) cancelAnimationFrame(pendingHooks)
     clearTimeout(deadline)
     clearTimeout(timeout)
     events.abort()
     size.disconnect()
+    if (shared) delete root.dataset.fieldScale
     media.disconnect()
     cue?.abort()
     for (const button of gifts.values()) button.removeAttribute('data-rocking')
@@ -157,6 +173,50 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     fail()
   }
 
+  // Mounting a whole row of ornaments can cost several frames of
+  // style/layout on a phone. Keep every existing handle, then append new
+  // groups in branch order. Refit and turn messages still use exact IDs.
+  let shown = 0,
+    pendingHooks
+  function resetHooks() {
+    if (pendingHooks != null) cancelAnimationFrame(pendingHooks)
+    pendingHooks = undefined
+    shown = 0
+    capture(null)
+  }
+  function mountHooks(sample, items) {
+    if (pendingHooks != null) cancelAnimationFrame(pendingHooks)
+    pendingHooks = undefined
+    const { points, diameter, leader } = sample
+    const positions = points.map((point, i) => ({ point, item: items[i] }))
+    const stamp = { model, leader, revision, hasGlass }
+    let pending = 0
+    function reveal() {
+      pendingHooks = undefined
+      if (disposed) return
+      // A transition can still be rendering the previous strip when the
+      // next animation frame arrives. Do not accumulate multiple strips in
+      // that commit while the player is steering the camera.
+      const phone = shared && narrow.matches && items.length >= 60
+      if (phone && shown < items.length && shown > (lastItems?.length ?? 0) && pending++ < 3) {
+        pendingHooks = requestAnimationFrame(reveal)
+        return
+      }
+      pending = 0
+      shown = Math.min(items.length, shown + (phone ? 12 : 20))
+      const complete = shown === items.length
+      capture({
+        ...stamp,
+        layout: {
+          positions: complete ? positions : positions.slice(0, shown),
+          diameter,
+          hanging: complete ? items : items.slice(0, shown),
+        },
+      })
+      if (!complete) pendingHooks = requestAnimationFrame(reveal)
+    }
+    reveal()
+  }
   const loaded = new Set()
   const hasGlass = (shape) => !disposed && loaded.has(shape)
   worker.addEventListener(
@@ -190,16 +250,9 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
           if (data.revision !== revision || (data.points && data.batch !== batch)) break
           pendingLayout = false
           clearTimeout(deadline)
-          if (!data.points) return capture(null)
+          if (!data.points) return resetHooks()
           if (data.points.length !== hanging.length) return fallback()
-          const positions = data.points.map((point, i) => ({ point, item: hanging[i] }))
-          capture({
-            model,
-            leader: data.leader,
-            layout: { positions, diameter: data.diameter, hanging },
-            revision,
-            hasGlass,
-          })
+          mountHooks(data, hanging)
           break
         }
       }
@@ -258,6 +311,11 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     const setup = { type: 'init', ...options(), graphics: webglOptions }
     const offscreen = canvas.transferControlToOffscreen()
     canvas.dataset.worker = ''
+    if (shared) {
+      root.dataset.fieldScale = ''
+      if (game?.fieldCamera)
+        game.dispatchEvent(new CustomEvent('field-camera', { detail: game.fieldCamera }))
+    }
     worker.postMessage({ ...setup, canvas: offscreen }, [offscreen])
   } catch (error) {
     dispose()

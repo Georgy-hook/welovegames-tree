@@ -214,7 +214,15 @@ try {
   expect(delta, 'displacement of a refitted button, in CSS pixels').toBeLessThan(0.5)
   await page.setViewportSize({ width: 1152, height: 720 })
   await expect
-    .poll(() => canvas.evaluate((c) => Math.abs(c.height - 1.2 * devicePixelRatio * c.clientHeight)))
+    // The backing buffer follows the displayed tree, including its
+    // compositor scale. The layout box stays the same during a pinch.
+    .poll(() =>
+      canvas.evaluate((c) => {
+        const height = c.getBoundingClientRect().height
+        const target = Math.min(2048, Math.max(512, 1.2 * devicePixelRatio * height))
+        return Math.abs(c.height - target)
+      }),
+    )
     .toBeLessThan(2)
   await ready(true)
   // Keep the worker's own canvas for a single visit to test a real WebGL

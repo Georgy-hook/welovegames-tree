@@ -99,14 +99,39 @@ export function measureField(view) {
   return { viewport, area: game.getBoundingClientRect(), rail: rail.getBoundingClientRect() }
 }
 
+// Size changes arrive from ResizeObserver. A keyboard or safe-area change
+// can also move an unchanged frame relative to the pointer's client pixels.
+export function watchField(view, change) {
+  const game = view.parentElement
+  const rail = game.querySelector(':scope > .rail')
+  const sync = () => change(measureField(view))
+  sync()
+  const observer = new ResizeObserver(sync)
+  observer.observe(view)
+  observer.observe(game)
+  if (rail) observer.observe(rail)
+  const events = new AbortController()
+  const options = { signal: events.signal, passive: true }
+  for (const target of [window, window.visualViewport]) {
+    target?.addEventListener('resize', sync, options)
+    target?.addEventListener('scroll', sync, options)
+  }
+  return () => {
+    events.abort()
+    observer.disconnect()
+  }
+}
+
 export function projectField(view, camera, space) {
   if (!space) return
   const game = view.parentElement
   const field = fieldProjection(camera, space.viewport, space.area, space.rail)
   const { x, y, scale } = field
   const transform = scale === 1 ? 'none' : `translate3d(${x}px,${y}px,0) scale(${scale})`
-  for (const layer of game.querySelectorAll(':scope > :is(.village,.parade,.falling-snow)')) {
-    layer.style.transform = transform
+  // Only siblings move. Snow can be toggled mid-zoom. Never walk into
+  // the hundreds of individual ornaments, UI elements and snowflakes.
+  for (let layer = game.firstElementChild; layer; layer = layer.nextElementSibling) {
+    if (layer.matches('.village,.parade,.falling-snow')) layer.style.transform = transform
   }
   game.fieldCamera = field
   game.dispatchEvent(new CustomEvent('field-camera', { detail: field }))

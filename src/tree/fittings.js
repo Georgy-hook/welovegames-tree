@@ -220,10 +220,17 @@ const neutral = new THREE.Color(0xffffff)
 // the driver synchronously. Finish one ready program per idle slot. Some
 // browsers and renderers expose no idle callback or program diagnostics.
 function warmUniforms(renderer, first) {
-  if (first == null || !globalThis.requestIdleCallback) return
+  if (first == null) return
   const pending = renderer.info.programs.slice(first)
+  if (!pending.length) return
+  // Dedicated workers have no requestIdleCallback. Spread program setup
+  // across worker tasks so the first gesture doesn't pay for every query.
+  const worker =
+    typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof DedicatedWorkerGlobalScope
+  if (!worker && !globalThis.requestIdleCallback) return
+  const queue = worker ? (task) => setTimeout(task, 24) : requestIdleCallback
   const deadline = performance.now() + 1000
-  let idle = requestIdleCallback(prepare)
+  let idle = queue(prepare)
   let checkTexture = true
   function prepare() {
     try {
@@ -237,12 +244,12 @@ function warmUniforms(renderer, first) {
           else pending.push(program)
         }
       }
-      if (pending.length && performance.now() < deadline) idle = requestIdleCallback(prepare)
+      if (pending.length && performance.now() < deadline) idle = queue(prepare)
     } catch (error) {
       console.warn('Ornament shader warmup unavailable', error)
     }
   }
-  return () => cancelIdleCallback(idle)
+  return () => (worker ? clearTimeout(idle) : cancelIdleCallback(idle))
 }
 
 // Both detail levels use the same three shader variants: tinted glass,
@@ -349,6 +356,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       shadowDue = true
       schedule()
     }, 110)
+    return true
   }
   const batches = new Map()
   const tops = new Map()

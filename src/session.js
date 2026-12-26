@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
+import { liveParser } from './burstDecoder.js'
 import { listenState, bagRowsVersion } from '../shared/bag-delta.mjs'
 import { expandWorld, burstVersion } from '../shared/bursts.mjs'
 import { rememberWorld } from './tree/turnIndex.js'
@@ -424,6 +425,7 @@ export function useSession(t, notify) {
           // Keep the handshake callback intact so live deltas and the
           // one-use cursor survive the addition of the per-tab identifier.
           auth: sessionAuth(initial.me.id, worldCursor, initial.world, actionId()),
+          parser: globalThis.Worker ? liveParser : undefined,
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))

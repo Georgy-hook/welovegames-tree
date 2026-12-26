@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, startTransition, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { hud, meter } from '../session.js'
 import { motionAllowed } from '../motion.js'
@@ -244,11 +244,14 @@ function FeedMark({ treeKey, height, ownHeight, lang, reduced, blocked, plant })
     // Additional world packets only refresh the text in the current render.
     // Avoid a synchronous second commit or restarting the lamp animation.
     if (next?.at === old?.reading?.at) return
-    show(
+    const mark =
       next && now < next.until
         ? { ...next, treeKey, root: motionAllowed() && !reduced ? plant?.current : null }
-        : null,
-    )
+        : null
+    // A spectator can receive the first 100 ornaments in the same frame.
+    // The label may yield to a touch without postponing the live reading.
+    if (treeKey === 'world' && mark) startTransition(() => show(mark))
+    else show(mark)
   }, [treeKey, height, ownHeight, blocked, plant])
   const until = reading?.until
   useLayoutEffect(() => {

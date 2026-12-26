@@ -127,7 +127,8 @@ test('a live tree reuses unchanged artwork and follows one moving hook out of 15
   projects.mock.resetCalls()
   const loads = schedules
   view.decorate({ ...shared, items: structuredClone(items) })
-  view.turn([[19, 90]])
+  assert.equal(view.turn([[19, 90]]), true, 'a visible turn can draw on the next display frame')
+  assert.ok(!view.turn([[19, 90]]), 'a duplicate angle should not ask for an extra frame')
   draw(10)
   const repeated = {
     lookups: lookup.mock.callCount(),

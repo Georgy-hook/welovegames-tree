@@ -62,7 +62,7 @@ function Scene({ ctx }) {
   const { height, seed, species, color, secondary, crown, tips, tinsel, tinselKey, tinselHidden } = tree
   const threading = ctx.threading && !shared && !guest
   const key = guest?.id || (shared ? 'world' : 'my')
-  const sharedHeight = useSharedGrowth(key, height, tree.items)
+  const sharedHeight = useSharedGrowth(key, height, tree.items, world.online >= 60)
   const model = useMemo(
     () => ({
       ...growth({
@@ -130,11 +130,11 @@ function Scene({ ctx }) {
     panTo,
     style,
     clipTop,
-  } = useCamera(view, height, key, threading ? 'tinsel' : ctx.screening, {
+  } = useCamera(view, sharedHeight, key, threading ? 'tinsel' : ctx.screening, {
     selected: !!selected,
     disabled: busy || !!ctx.topperChoice,
   })
-  useGrowthFrame(ref, key, height, size, detail)
+  useGrowthFrame(ref, key, sharedHeight, size, detail)
   const showSpot = useRef(reveal)
   showSpot.current = reveal
   const openPanel = useRef(open)
@@ -298,11 +298,33 @@ function Scene({ ctx }) {
     () => (crowded ? new Set(tree.items.map((item) => motif(lookup(item)))) : null),
     [crowded, tree.items, lookup],
   )
+  // Don't append preload links to the document head during a growth
+  // commit. Native images share the exact same request mode as CSS and
+  // the worker's bridge. Keep one warm reference per visible local URL.
+  const [backup, setBackup] = useState(null)
+  const warming = useRef(new Map())
+  useEffect(() => () => warming.current.clear(), [])
+  useEffect(() => {
+    const images = warming.current
+    for (const url of images.keys()) if (!upcoming?.has(url)) images.delete(url)
+    if (!upcoming) return
+    for (const url of upcoming) {
+      if (images.has(url) || !/^\/(?:art|tree)\//.test(url)) continue
+      const image = new Image()
+      image.decoding = 'async'
+      image.fetchPriority = 'high'
+      images.set(url, image)
+      image.onerror = () => {
+        if (images.get(url) !== image) return
+        React.startTransition(() => setBackup((old) => new Set([...(old ?? []), url])))
+      }
+      image.src = url
+    }
+  }, [upcoming])
   const dense = community || fitted.length >= 60
   // Glass can arrive before the first gift. A local print can then share
   // the exact image being decoded for the curved mesh. On a stalled or
   // failed print, restore the independent 2D copy with its own retry path.
-  const [backup, setBackup] = useState(null)
   const glass = crowded && surface?.hasGlass
   const recovery = useRef(0)
   useEffect(() => {
@@ -315,29 +337,18 @@ function Scene({ ctx }) {
     recovery.current ||= performance.now() + 4000
     let timer
     function check() {
-      const waiting = root.querySelectorAll('.hanging:not([data-projected]) > .bauble-live')
-      const pending = new Set()
-      let painted = false
-      for (const {
-        dataset: { src },
-      } of waiting) {
-        pending.add(src)
-        painted ||= src.startsWith('/api/paint/')
-      }
-      // A catalog print already has a visible CSS copy. Give the worker
-      // one extra second to catch a batch before building duplicate images.
-      // Keep the original deadline for custom drawings and absent meshes.
-      if (
-        pending.size &&
-        performance.now() < recovery.current + 1000 &&
-        !painted &&
-        !root.querySelector('.hanging:not([data-solid])')
-      ) {
-        timer = setTimeout(check, Math.ceil(recovery.current + 1000 - performance.now()))
-        return
-      }
       recovery.current = 0
-      if (pending.size) setBackup((old) => new Set([...(old ?? []), ...pending]))
+      // An unprojected catalog print already has the full native face.
+      // Keep the retry path for missing meshes, broken downloads and
+      // custom drawings. Healthy CSS images need no duplicate <img>.
+      const pending = new Set()
+      for (const el of root.querySelectorAll('.hanging:not([data-projected]) > .bauble-live')) {
+        const { src } = el.dataset
+        const image = warming.current.get(src)
+        if (!image?.naturalWidth || !el.parentElement.hasAttribute('data-solid')) pending.add(src)
+      }
+      if (pending.size)
+        React.startTransition(() => setBackup((old) => new Set([...(old ?? []), ...pending])))
     }
     timer = setTimeout(check, Math.max(0, recovery.current - performance.now()))
     return () => clearTimeout(timer)
@@ -447,6 +458,7 @@ function Scene({ ctx }) {
         },
       }
       const bauble = artFor(entry, shape)
+      if (home && bauble.type === 'span') attrs.className += ' fitted-glass'
       return (own || community) && !selected && !threading ? (
         <button
           {...attrs}
@@ -603,21 +615,20 @@ function Scene({ ctx }) {
     const y = limit((e.clientY - r.top) / r.height, 0.17, 0.87)
     return { x: limit((e.clientX - r.left) / r.width, 0.5 - reach(y), 0.5 + reach(y)), y }
   }
-  // A turn is relative to the finger, not to the needles. New gifts and
-  // growth must not interrupt a swipe. Rehanging, however, requires the
-  // same set of available branches until release.
+  // A turn follows the finger even if growth or resizing changes the
+  // camera. Rehanging needs both the original branches and camera.
   useLayoutEffect(() => {
     if (!gesture.current) return
     if (turningId.current && tree.items.some((item) => item.id === turningId.current)) return
     gesture.current()
     gesture.current = null
-  }, [model, tree.items])
+  }, [model, tree.items, size, detail])
   useLayoutEffect(() => {
     return () => {
       gesture.current?.()
       gesture.current = null
     }
-  }, [turns, own, selected, choosing, threading, size, detail])
+  }, [turns, own, selected, choosing, threading])
   useLayoutEffect(() => {
     if (!landed.current || moving) return
     const { id, owner } = landed.current
@@ -721,7 +732,7 @@ function Scene({ ctx }) {
       turnOnly: !own,
       onTurn(dx) {
         turningId.current = id
-        root.dataset.turning = ''
+        if (e.pointerType !== 'touch' && !('turning' in root.dataset)) root.dataset.turning = ''
         turns.preview(id, degrees(dx))
       },
       onTurnEnd(dx, _down, velocity) {

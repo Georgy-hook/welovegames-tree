@@ -62,17 +62,26 @@ function Powder({ row }) {
     // Expose the same village snow under the front edge of each parcel.
     // The rear pockets stop at the silhouette of the parcel in front.
     const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
+    let placedField, placedScale
     function place() {
       const field = game.fieldCamera
+      // ResizeObserver and field-camera can describe the very same zoom.
+      const scaled = plant.hasAttribute('data-field-scale')
+      if (field && (field.detail || scaled) && field === placedField && placedScale === scaled) return
+      placedField = field
+      placedScale = scaled
       // Growing from a smaller size uses the final frame's geometry.
       // fieldCamera has it already, including the origin of the map.
-      const projected = field && (field.detail || plant.hasAttribute('data-growing'))
+      const projected = field && (field.detail || scaled || plant.hasAttribute('data-growing'))
       const area = projected
         ? { left: 0, top: 0, width: field.mapWidth, height: field.mapHeight }
         : game.getBoundingClientRect()
       const box = projected ? field.plant : plantedBounds(plant)
       const { x: mapX = 0, y: mapY = 0, scale = 1 } = field ?? {}
-      const unit = box.height / 100
+      // During a shared gesture the plant is a fixed view-height layer.
+      // Express the patch and the matching panorama sample in its local units.
+      const k = field && scaled ? Number(plant.style.getPropertyValue('--size')) || 1 : 1
+      const unit = box.height / (100 * k)
       row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
         const halfFace = width * packages[shape].depth * 0.5
         const reach = 0.59 * width
@@ -84,10 +93,11 @@ function Powder({ row }) {
           else max = Math.min(max, other.x - other.width * 0.47)
         }
         const cx = (min + max) / 2
-        const px = box.width / 2 + unit * cx
+        const px = box.width / (2 * k) + unit * cx
         const slope = shape === 'Round' ? 0 : -Math.tan(yaw) * Math.sin(pitch)
         const py =
-          box.height - unit * (bottom - halfFace * Math.sin(pitch) + width * 0.018 - slope * (cx - x))
+          box.height / k -
+          unit * (bottom - halfFace * Math.sin(pitch) + width * 0.018 - slope * (cx - x))
         const rim = rims[i]
         rim.place(
           px,
@@ -96,10 +106,10 @@ function Powder({ row }) {
           width * unit * 0.235,
           0.94,
           0,
-          box.left - area.left + px - mapX,
-          box.top - area.top + py - mapY,
-          area.width * scale,
-          area.height * scale,
+          (box.left - area.left - mapX) / k + px,
+          (box.top - area.top - mapY) / k + py,
+          (area.width * scale) / k,
+          (area.height * scale) / k,
         )
         // Rotate around the contact patch, not around the tree's top left.
         if (slope) rim.el.style.transform += ' rotate(' + Math.atan(slope) + 'rad)'
@@ -112,7 +122,7 @@ function Powder({ row }) {
     // finish before sampling the actual box, including interrupted zooms.
     // Observing a new row already schedules its first pre-paint placement.
     function request() {
-      if (game.fieldCamera?.detail) return place()
+      if (game.fieldCamera?.detail || plant.hasAttribute('data-field-scale')) return place()
       observer.unobserve(plant)
       observer.observe(plant)
     }

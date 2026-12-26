@@ -278,7 +278,7 @@
   .game
     .view
     .hanging[data-turn][data-solid]:not([data-projected])
-    > .bauble-live:not([data-src^='/api/paint/'])::after {
+    > .bauble-live:not([data-src^='/api/paint/']) {
     --front: max(0, var(--turn-cos));
     left: calc(50% + var(--ink-travel, 24%) * var(--turn-sin));
     scale: calc(var(--front) * var(--front)) 1;

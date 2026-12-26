@@ -220,10 +220,15 @@ export async function watchWorld(url, cookie, stats) {
         new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
       )
     }
-    await page.routeWebSocket(
-      (ws) => new URL(ws).host !== new URL(url).host,
-      (ws) => ws.close(),
-    )
+    // Avoid Playwright's injected WebSocket shim when measuring native
+    // input. It relays even local packets via the busy load generator.
+    // The test server disables Twitch and DNS is restricted to loopback.
+    if (!process.argv.includes('--native-socket')) {
+      await page.routeWebSocket(
+        (ws) => new URL(ws).host !== new URL(url).host,
+        (ws) => ws.close(),
+      )
+    }
     const errors = []
     const meters = new Map()
     await page.addInitScript(installFirMeter)
@@ -311,8 +316,12 @@ export async function watchWorld(url, cookie, stats) {
     if (!softwareRenderer)
       assert(hardwareRenderer(initial.renderer), 'Unverified tree renderer: ' + initial.renderer)
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))
+    const gestures = process.argv.includes('--gestures')
+      ? await (await import('./world-gestures.mjs')).watchGestures(page, fir, stats)
+      : null
     let expected
     return {
+      gestures,
       async check({ height, contribution, items }, started) {
         await page.waitForFunction(
           ({ height, contribution, count }) => {
@@ -446,6 +455,7 @@ export async function watchWorld(url, cookie, stats) {
           assert.equal(full.printedAtEnd, expected.length)
           assert.equal(full.solidAtEnd, expected.length)
         }
+        await gestures?.report()
         if (process.argv.includes('--capture')) {
           await page.screenshot({ path: 'work/world-qa/' + (phone ? 'phone' : 'desktop') + '.png' })
         }
