@@ -83,9 +83,10 @@ function Reward({ item, entry, t, prize = false, cover, hint = false, onPreview,
   const shape = frameShape(item)
   return (
     <div className={prize ? 'reward prize' : 'reward'} data-tier={entry.rarity} data-cover={cover}>
-      {entry.painted ? (
+      {entry.painted || !prize ? (
         <Painting
-          key={entry.key}
+          key={item.id}
+          item={item}
           entry={entry}
           shape={shape || 'classic'}
           ctx={ctx}

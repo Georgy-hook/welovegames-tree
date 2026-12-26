@@ -1,7 +1,7 @@
 import { IdentityCard } from '../profile/Identity'
 import { FlipIcon } from '../FlipIcon'
 import { hud, meter } from '../session'
-import { Bauble, shapeNames } from './Bauble'
+import { shapeNames } from './Bauble'
 import { ArtVisibility } from './ArtVisibility'
 import { Painting } from './PaintPreview'
 import './ornament-author.css'
@@ -37,13 +37,15 @@ export default function OrnamentAuthor({ ctx, id, visit }) {
         </p>
       )}
       <div className="row ornament-story">
-        {entry.painted ? (
-          <Painting ctx={ctx} entry={entry} shape={item.shape} />
-        ) : (
-          <Bauble entry={entry} shape={item.shape} />
-        )}
+        <Painting ctx={ctx} entry={entry} item={item} shape={item.shape || 'classic'} />
         <div className="grow">
-          <h3>{ctx.guest && shapeNames[item.shape] ? t(...shapeNames[item.shape]) : entry.name}</h3>
+          <h3>
+            {entry.name}
+            {ctx.guest &&
+              item.shape !== 'classic' &&
+              shapeNames[item.shape] &&
+              ' · ' + t(...shapeNames[item.shape])}
+          </h3>
           {distance && (
             <small>
               {t(

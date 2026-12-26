@@ -1,20 +1,23 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { Rotate3D, ScanLine, Maximize2 } from 'lucide-react'
+import { Ban, Brush, Eraser, Hand, LocateFixed, Maximize2 } from 'lucide-react'
 import { PAINT_SIZE, PAINT_WIDTH } from '../../shared/paint.mjs'
 import { glassControls } from '../tree/glassControls.js'
 import { surfaceDraft } from './surfaceDraft.js'
 import { glassStroke, indexGlass } from './surfaceBrush.js'
 
+const weight = (pen, pressure) => (pen && pressure > 0 ? 0.55 + 0.9 * Math.min(1, pressure) : 1)
+const erasing = (tool, event) => tool.eraser || (event.pointerType === 'pen' && event.button === 5)
+
 function bindBrush(view, texture, host, settings, draft) {
+  const cursor = host.querySelector('[data-paint-cursor]')
   const ctx = texture.getContext('2d', { willReadFrequently: true })
-  let shape, index, last, stroke, pen, radius
+  let shape, index, last, stroke, pen, radius, erase
   function sample(point, pressure) {
     if (!point) {
       last = null
       return
     }
-    const weight = pen && pressure > 0 ? 0.55 + 0.9 * Math.min(1, pressure) : 1
-    point.radius = radius * weight
+    point.radius = radius * weight(pen, pressure)
     // Do not bridge two disconnected pieces at a silhouette or a deep notch.
     stroke.line(last && last.distanceToSquared(point) < 0.0225 ? last : point, point)
     last = point
@@ -23,8 +26,30 @@ function bindBrush(view, texture, host, settings, draft) {
     if (stroke?.flush()) view.refresh(now)
   }
   return glassControls(host.querySelector(':scope > canvas'), view, {
-    disabled: () => settings().disabled || host.dataset.render !== '3d',
+    disabled: () => settings().disabled || settings().ink.loading || host.dataset.render !== '3d',
     turning: () => settings().turning,
+    // Project the same world-space diameter used by glassStroke. The
+    // element lives beside the canvas, never in the exported texture.
+    cursor(p, inside, event, pressed) {
+      if (!p) {
+        if (cursor.dataset.paintCursor !== 'hidden') cursor.dataset.paintCursor = 'hidden'
+        return
+      }
+      const tool = settings()
+      const rubber = stroke ? erase : erasing(tool, event)
+      const stylus = stroke ? pen : event.pointerType === 'pen' && !rubber
+      const r = stroke ? radius : (tool.size + (rubber ? 2 : 0)) / PAINT_WIDTH
+      cursor.style.width = (200 * r * weight(stylus, p.pressure)) / (view.span ?? 1.09) + '%'
+      cursor.style.left = 100 * p.x + '%'
+      cursor.style.top = 100 * p.y + '%'
+      const state = inside ? 'inside' : 'outside'
+      const icon = inside ? (rubber ? 'eraser' : 'brush') : pressed ? 'stop' : 'rotate'
+      if (cursor.dataset.paintCursor !== state) cursor.dataset.paintCursor = state
+      if (cursor.dataset.tool !== icon) cursor.dataset.tool = icon
+      cursor.toggleAttribute('data-touch', event.pointerType === 'touch')
+      cursor.toggleAttribute('data-below', p.y < 0.25)
+      cursor.toggleAttribute('data-left', p.x > 0.8)
+    },
     start(hit, p, e) {
       const current = settings()
       if (!draft.begin()) return false
@@ -32,7 +57,7 @@ function bindBrush(view, texture, host, settings, draft) {
         index = indexGlass(view.geometry)
         shape = current.shape
       }
-      const erase = current.eraser || (e.pointerType === 'pen' && e.button === 5)
+      erase = erasing(current, e)
       pen = e.pointerType === 'pen' && !erase
       radius = (current.size + (erase ? 2 : 0)) / PAINT_WIDTH
       stroke = glassStroke(index, ctx, current.color, erase)
@@ -56,13 +81,13 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
     texture = useRef(null),
     live = useRef(null),
     settings = useRef(props)
-  const { t, owner, shape, day, disabled, turning, turn, eraser, ink, zoom } = props
-  const [unavailable, fail] = useState(false)
+  const { t, owner, shape, day, disabled, turning, eraser, ink, zoom, fail, unavailable } = props
   const [retry, reload] = useState(0)
   useLayoutEffect(() => {
     const prev = settings.current
     settings.current = props
-    if (props.disabled || prev.shape !== props.shape) live.current?.controls?.finish()
+    if (props.disabled || prev.shape !== props.shape || prev.turning !== props.turning)
+      live.current?.controls?.finish()
   })
   useLayoutEffect(() => {
     const canvas = texture.current
@@ -83,7 +108,20 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
   }, [owner])
   useImperativeHandle(ref, () => {
     const { undo, redo, clear, discard } = live.current.draft
-    return { undo, redo, clear, discard }
+    return {
+      undo,
+      redo,
+      clear,
+      discard,
+      face(degrees) {
+        const view = live.current?.viewer
+        if (view) view.turn((degrees * Math.PI) / 180, view.angle.pitch)
+      },
+      get yaw() {
+        const angle = live.current?.viewer?.angle.yaw ?? 0
+        return (360 + Math.round((angle * 180) / Math.PI)) % 360
+      },
+    }
   }, [owner])
   useLayoutEffect(() => {
     const session = live.current
@@ -115,13 +153,17 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
       session.viewer?.dispose()
       session.viewer = session.controls = null
     }
-  }, [owner, retry])
+  }, [owner, retry, fail])
   useLayoutEffect(() => {
     live.current.viewer?.update({ shape, day, live: true, surface: true }, texture.current)
   }, [shape, day])
   const label = t(
-    'Рисуй по стеклу. Стрелки поворачивают шарик, Home возвращает к виду спереди.',
-    'Paint the glass. Use the arrow keys to rotate and Home for the front view.',
+    'Рисуй по стеклу. Стрелки поворачивают шарик, Home возвращает вид спереди.',
+    'Paint the glass. Arrow keys turn the ornament, Home resets.',
+  )
+  const hint = t(
+    'Чтобы повернуть шарик, потяни фон или зажми пробел либо правую кнопку мыши. На телефоне тяни двумя пальцами.',
+    'To rotate, drag the background, hold Space or right-drag. On a touchscreen use two fingers.',
   )
   const reset = t('Вид спереди', 'Front view')
   const preview = t('Рассмотреть шарик', 'Enlarge preview')
@@ -129,7 +171,15 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
     <div className="paint-room paint-stage" data-turn={turning || undefined} hidden={disabled}>
       <canvas hidden data-paint-texture="" ref={texture} width={PAINT_WIDTH} height={PAINT_SIZE} />
       <div key={retry} ref={host} data-surface-editor="" data-render="art" data-yaw="0">
-        <canvas aria-label={label} tabIndex={disabled ? -1 : 0} />
+        <canvas aria-label={label} aria-description={hint} tabIndex={disabled ? -1 : 0} />
+        <span data-paint-cursor="hidden" aria-hidden="true" style={{ '--ink-color': props.color }}>
+          <span>
+            <Brush size={15} />
+            <Eraser size={15} />
+            <Ban size={15} />
+            <Hand size={15} />
+          </span>
+        </span>
       </div>
       {unavailable ? (
         <div className="paint-retry" role="status">
@@ -151,7 +201,7 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
       ) : (
         <span className="glass-tip" aria-live="polite">
           {turning
-            ? t('Поверни и выбери кисть', 'Turn, then pick the brush')
+            ? t('Потяни шарик для поворота', 'Drag the ornament to rotate')
             : eraser
               ? t('Проведи по краске', 'Drag to erase')
               : t('Рисуй прямо на шарике', 'Paint right on the glass')}
@@ -168,20 +218,6 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
         <Maximize2 size={16} aria-hidden />
       </button>
       <button
-        className="glass-turn"
-        data-paint-turn=""
-        aria-pressed={turning}
-        disabled={ink.drawing || unavailable}
-        onClick={() => turn(!turning)}
-        title={t(
-          'Крути шарик мышью или пальцем. Можно зажать пробел.',
-          'Drag to rotate. You can also hold Space.',
-        )}
-      >
-        <Rotate3D aria-hidden size={20} />
-        {t('Крутить', 'Rotate')}
-      </button>
-      <button
         className="glass-front"
         data-paint-front=""
         title={reset}
@@ -189,8 +225,7 @@ const SurfaceEditor = forwardRef(function SurfaceEditor(props, ref) {
         disabled={ink.drawing || unavailable}
         onClick={() => live.current?.viewer?.turn(0, 0)}
       >
-        <ScanLine aria-hidden size={18} />
-        {t('Спереди', 'Front')}
+        <LocateFixed aria-hidden size={20} />
       </button>
     </div>
   )

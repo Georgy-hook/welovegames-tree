@@ -335,6 +335,7 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
   const decorations = useMemo(
     () => ({
       topper,
+      turns: ctx.turns,
       items: mounted.map(({ item, point }) => ({
         id: item.id,
         shape: item.shape || 'classic',
@@ -344,7 +345,7 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
       diameter,
       surface,
     }),
-    [topper, mounted, lookup, diameter, surface],
+    [topper, mounted, lookup, diameter, surface, ctx.turns],
   )
   const cm = t(' см', ' cm')
   const given = Math.max(0, Math.floor((height - from) / 10))

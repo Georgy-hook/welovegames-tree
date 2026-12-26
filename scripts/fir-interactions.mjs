@@ -245,7 +245,7 @@ async function seeGuest(url, key) {
   await expect(guest.locator('.view .winter-star')).toHaveAttribute('data-solid', 'gold')
   if (key) await styleOnTree(guest, key)
   else await expect(guest.locator('.view canvas[data-tinsel]')).toHaveCount(0)
-  await expect(guest.locator('.view button.hanging')).toHaveCount(0)
+  await expect(guest.locator('.view button.hanging[aria-keyshortcuts~="F2"]')).toHaveCount(0)
   await guest.locator('.growth').tap()
   await expect(guest.locator('.modal-tree')).toBeVisible()
   await expect(guest.locator('.tinsel-open')).toHaveCount(0)

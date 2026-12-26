@@ -85,3 +85,14 @@
     transition: opacity 70ms ease-out;
   }
 }
+
+.game .view:not([data-placing]) button.hanging {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.game .view .plant[data-turning],
+.game .view .plant[data-turning] button.hanging {
+  cursor: grabbing;
+}

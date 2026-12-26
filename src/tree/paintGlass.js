@@ -1,4 +1,5 @@
 import {
+  Color,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -12,13 +13,13 @@ import { motionAllowed } from '../motion.js'
 import { webglOptions } from '../webglOptions.js'
 import { printMaterial, projectPrint, surfaceMaterial } from './decal.js'
 import { surfaceGeometry } from './surfaceGeometry.js'
-import { loadBaubles, localCopy, release } from './fittings.js'
+import { loadDetail, localCopy, release } from './fittings.js'
 import { createReflections } from './reflections.js'
 
 // A single, resizable viewport for the whole editing session. Glass, UVs,
 // shader, reflections and lighting match the ornament hanging on the tree.
 export async function preparePreview(host, signal, onFailure) {
-  const library = await loadBaubles()
+  const library = await loadDetail()
   if (signal.aborted || !library) return
   const canvas = host.querySelector(':scope > canvas')
   const context = canvas.getContext('webgl2', webglOptions)
@@ -37,6 +38,7 @@ export async function preparePreview(host, signal, onFailure) {
   scene.add(holder, sun, rim, new HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
 
   const glassParts = []
+  const hits = []
   const ray = new Raycaster()
   let yaw = 0,
     pitch = 0,
@@ -53,8 +55,10 @@ export async function preparePreview(host, signal, onFailure) {
     texture,
     source
   let visible = true,
-    motion = false,
+    aspect = 1,
+    animated = false,
     dirty = false
+  const cap = navigator.deviceMemory <= 4 ? 832 : 1152
   const reflection = createReflections(schedule)
   const resize = new ResizeObserver(schedule)
   const visibility =
@@ -94,15 +98,18 @@ export async function preparePreview(host, signal, onFailure) {
     dirty = true
     if (!disposed && !frame && visible && !document.hidden) frame = requestAnimationFrame(draw)
   }
-  function changeShape(name) {
+  function changeShape(name, ratio) {
     const template = library.getObjectByName('Orb_' + name)
     if (!template) throw Error('Missing ornament shape')
     clearShape()
     glass = localCopy(template)
     glass.traverse((part) => {
+      if (part.isMesh) glassParts.push(part)
       if (part.material?.name?.startsWith('Glass')) {
+        if (name === 'classic' && (props.key === 'toy1' || props.key === 'toy2')) {
+          part.material.color.multiply(new Color(props.key === 'toy1' ? 0xff2354 : 0x349dff))
+        }
         reflection.coat(part.material)
-        glassParts.push(part)
       }
     })
     holder.add(glass)
@@ -114,7 +121,10 @@ export async function preparePreview(host, signal, onFailure) {
       source = null
       uploaded = false
     }
-    const pieces = surface ? surfaceGeometry(template, name) : projectPrint(template, name, 1, true)
+    aspect = ratio
+    const pieces = surface
+      ? surfaceGeometry(template, name)
+      : projectPrint(template, name, aspect, !!props.painted)
     for (const geometry of pieces) {
       const mesh = new Mesh(geometry, print)
       mesh.renderOrder = 2
@@ -126,11 +136,14 @@ export async function preparePreview(host, signal, onFailure) {
     frame = 0
     if (disposed || !visible || document.hidden || !props) return
     try {
-      if (dirty) motion = !props.surface && !props.reduced && motionAllowed()
-      if (motion) frame = requestAnimationFrame(draw)
-      if (!dirty && motion && now - last < 1000 / 30 - 1) return
+      // A static ornament costs no frames between input events. Only a
+      // visible animated emote needs periodic texture uploads.
+      if (dirty)
+        animated = !!texture && props.source?.includes('/animated/') && !props.reduced && motionAllowed()
+      if (animated) frame = requestAnimationFrame(draw)
+      if (!dirty && animated && now - last < 1000 / 20 - 1) return
       if (dirty) {
-        const edge = Math.min(640, Math.round(host.clientWidth * Math.max(1.5, devicePixelRatio)))
+        const edge = Math.min(cap, Math.round(host.clientWidth * Math.max(2, devicePixelRatio)))
         if (!edge) {
           cancelAnimationFrame(frame)
           frame = 0
@@ -140,7 +153,10 @@ export async function preparePreview(host, signal, onFailure) {
           size = edge
           renderer.setSize(size, size, false)
         }
-        if (shape !== props.shape || surface !== !!props.surface) changeShape(props.shape)
+        const ratio =
+          !props.surface && texture?.naturalHeight ? texture.naturalWidth / texture.naturalHeight : 1
+        if (shape !== props.shape || surface !== !!props.surface || ratio !== aspect)
+          changeShape(props.shape, ratio)
         reflection.select(props.day)
         // Keep the last complete upload while the next dab is decoding.
         // A cleared drawing immediately returns to unprinted glass.
@@ -162,15 +178,8 @@ export async function preparePreview(host, signal, onFailure) {
         ink.visible = !!source
         dirty = false
       }
-      const phase = motion ? now * 0.001 : 0
-      if (surface) pose()
-      else
-        holder.rotation.set(
-          -0.115 + 0.028 * Math.sin(phase * 1.35),
-          0.195 * Math.sin(phase * 0.94),
-          0.045 * Math.sin(phase * 1.8),
-          'ZXY',
-        )
+      if (animated && source) print.map.needsUpdate = true
+      pose()
       renderer.render(scene, camera)
       if (host.dataset.render !== '3d') host.dataset.render = '3d'
       last = now
@@ -193,11 +202,14 @@ export async function preparePreview(host, signal, onFailure) {
     get geometry() {
       return ink.children.map((piece) => piece.geometry)
     },
+    get span() {
+      return (camera.right - camera.left) / camera.zoom
+    },
     get angle() {
       return { yaw, pitch }
     },
     turn(x, y) {
-      if (disposed || !props?.surface) return
+      if (disposed || !props) return
       yaw = x % (2 * Math.PI)
       pitch = Math.max(-Math.PI / 2 + 0.115, Math.min(Math.PI / 2 + 0.115, y))
       pose()
@@ -205,18 +217,19 @@ export async function preparePreview(host, signal, onFailure) {
       const vertical = Math.round((pitch * 180) / Math.PI)
       host.dataset.yaw = String(horizontal)
       host.dataset.pitch = String(vertical)
-      props.onFront?.(!horizontal && !vertical)
+      props.onYaw?.((horizontal + 360) % 360)
       schedule()
     },
     hit(x, y) {
       if (!surface || disposed || shape !== props.shape || x < 0 || y < 0 || x > 1 || y > 1) return
-      // Only the indexed Blender shell is pickable. The wire is never a
-      // target and the fine gold filigree still occludes the finished ink.
+      // Test the nearest surface, including the fittings. When looking
+      // down through the loop no ink should land behind the metal cap.
       holder.updateMatrixWorld(true)
       camera.updateMatrixWorld()
       ray.setFromCamera({ x: x * 2 - 1, y: 1 - y * 2 }, camera)
-      const point = ray.intersectObjects(glassParts, false)[0]?.point
-      if (point) return holder.worldToLocal(point)
+      hits.length = 0
+      const first = ray.intersectObjects(glassParts, false, hits)[0]
+      if (first?.object.material.name.startsWith('Glass')) return holder.worldToLocal(first.point)
     },
     refresh(now) {
       if (disposed) return

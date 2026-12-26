@@ -888,6 +888,7 @@ export function createView(
     schedule,
     cue: (detail) => reactToScene({ detail }),
     swing: fittings.swing,
+    turn: fittings.turn,
     gift: presents.tap,
     decorate(next) {
       fittings.decorate(next)

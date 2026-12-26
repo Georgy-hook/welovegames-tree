@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { Float32BufferAttribute } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { shapes } from '../shared/baubles.mjs'
-import { frontProjection, watchThumbnail } from '../src/tree/surfaceThumbnail.js'
+import { frontProjection, projectionTables, watchThumbnail } from '../src/tree/surfaceThumbnail.js'
 
 // Two triangles with a shared edge. Tests inspect source texture addresses,
 // never a generated picture or a browser surface.
@@ -44,7 +44,7 @@ test('the nearest glass wins regardless of mesh order and a transparent front ne
   assert.deepEqual(Array.from(frontProjection([seam], 8, 8).slice(0, 8)), [13, 14, 15, 16, 1, 2, 3, 4])
 })
 
-test('projected glass and a hidden or unmounted native fallback never start a second render', (t) => {
+test('only visible fallbacks turn, coalescing live updates and keeping the same canvas', async (t) => {
   const queue = new Map()
   t.mock.method(globalThis, 'setTimeout', (callback) => {
     queue.set(callback, true)
@@ -62,8 +62,21 @@ test('projected glass and a hidden or unmounted native fallback never start a se
       else delete globalThis[name]
     }
   })
-  let update, intersect
+  let update, intersect, nextFrame
   install('WebGL2RenderingContext', class {})
+  install('requestAnimationFrame', (work) => {
+    assert.equal(nextFrame, undefined)
+    nextFrame = work
+    return 1
+  })
+  install('cancelAnimationFrame', () => {
+    nextFrame = undefined
+  })
+  function flush() {
+    const work = nextFrame
+    nextFrame = undefined
+    work()
+  }
   install(
     'IntersectionObserver',
     class {
@@ -81,7 +94,9 @@ test('projected glass and a hidden or unmounted native fallback never start a se
       constructor(notify) {
         update = notify
       }
-      observe() {}
+      observe(node, options) {
+        assert.ok(options.attributeFilter.includes('data-turn'))
+      }
       disconnect() {
         update = null
       }
@@ -89,14 +104,34 @@ test('projected glass and a hidden or unmounted native fallback never start a se
   )
   const image = Object.assign(new EventTarget(), { complete: true, naturalWidth: 768 })
   for (const preview of [true, false]) {
+    let active
+    const turns = []
+    const canvas = {
+      width: 112,
+      remove: () => {
+        active = null
+      },
+    }
+    const load = async () => (source, shape, large, yaw, previous) => {
+      assert.equal(source, image)
+      assert.equal(shape, 'heart')
+      assert.equal(large, preview)
+      assert.equal(previous, active)
+      turns.push(yaw)
+      return canvas
+    }
     const attributes = new Set(['data-solid', 'data-projected'])
     const parent = { dataset: { render: '3d' }, hasAttribute: (name) => attributes.has(name) }
     const selector = preview ? '[data-paint-preview]' : '.hanging, .fir-sample'
     const host = {
       previousElementSibling: image,
       closest: (name) => (name === selector ? parent : null),
+      append(node) {
+        assert.ok(!active)
+        active = node
+      },
     }
-    const leave = watchThumbnail(host, 'heart')
+    const leave = watchThumbnail(host, 'heart', load)
     intersect(host, true)
     assert.equal(queue.size, 0)
     parent.dataset.render = 'art'
@@ -116,12 +151,75 @@ test('projected glass and a hidden or unmounted native fallback never start a se
     attributes.clear()
     update()
     assert.equal(queue.size, 1)
+    const [start] = queue.keys()
+    queue.clear()
+    start()
+    await Promise.resolve()
+    flush()
+    assert.deepEqual(turns, [0])
+    assert.equal(active, canvas)
+    if (!preview) {
+      for (const angle of [1, 359, 22, 89, 90]) {
+        parent.dataset.turn = String(angle)
+        update()
+      }
+      flush()
+      assert.deepEqual(turns, [0, 90])
+      delete parent.dataset.turn
+      update()
+      flush()
+      assert.deepEqual(turns, [0, 90, 0])
+      parent.dataset.turn = '180'
+      update()
+      assert.ok(nextFrame)
+    }
+    parent.dataset.render = '3d'
+    attributes.add('data-projected')
+    update()
+    assert.equal(nextFrame, undefined)
+    assert.equal(active, null)
+    assert.equal(canvas.width, 0)
     leave()
     image.dispatchEvent(new Event('load'))
     intersect(host, true)
     assert.equal(update, null)
     assert.equal(queue.size, 0)
   }
+})
+
+test('positive yaw shows the left, the back seam, then the right on all supplied glass shapes', async () => {
+  const { surfaceGeometry } = await import('../src/tree/surfaceGeometry.js')
+  const bytes = await readFile(new URL('../public/tree/baubles.glb', import.meta.url))
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+  let builds = 0
+  const project = projectionTables((shape) => {
+    builds++
+    return surfaceGeometry(scene.getObjectByName('Orb_' + shape), shape)
+  })
+  for (const shape of shapes) {
+    const view = (angle) => project(shape, 112, 192, angle)
+    const center = (angle) => ((view(angle)[66 * 112 + 56] - 1) % 384) / 384
+    const front = view(0)
+    const snapshot = front.slice()
+    assert.ok(Math.abs(center(0) - 0.5) < 0.02, shape)
+    assert.ok(Math.abs(center(90) - 0.25) < 0.02, shape)
+    assert.ok(view(180)[66 * 112 + 56], shape)
+    assert.ok(center(180) < 0.02 || center(180) > 0.98, shape)
+    assert.ok(Math.abs(center(270) - 0.75) < 0.02, shape)
+    assert.deepEqual(view(-90).slice(), view(270), shape)
+    assert.equal(view(360), front)
+    assert.equal(view('invalid'), front)
+    assert.deepEqual(front, snapshot)
+  }
+  // The working array is recycled even across shapes, never returned as
+  // the resting view or retained once per degree.
+  const rotating = project('round', 112, 192, 1)
+  const count = (map) => map.reduce((n, pixel) => n + (pixel > 0), 0)
+  const roundArea = count(rotating)
+  for (let angle = 1; angle < 360; angle++) assert.equal(project('classic', 112, 192, angle), rotating)
+  assert.ok(count(project('classic', 112, 192, 90)) < roundArea * 0.6)
+  assert.ok(count(project('round', 112, 192, 90)) > roundArea * 0.98)
+  assert.equal(builds, shapes.length)
 })
 
 test('all seven shipped forms preserve the front hemisphere, poles and orientation at both sizes', async () => {

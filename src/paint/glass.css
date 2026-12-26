@@ -80,27 +80,99 @@
 .paint-stage [data-surface-editor] > canvas[data-turning] {
   cursor: grabbing;
 }
-.game .paint-stage :is(.glass-turn, .glass-front) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 14px;
-  padding: 2px 12px;
-  min-height: 40px;
-  right: 10px;
-  bottom: 10px;
-  background: #101f3bf0;
+.game .paint-stage button.glass-front {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  right: 6px;
+  bottom: 6px;
+  background: #101f3bd9;
 }
-.game .paint-stage .glass-turn {
-  left: 10px;
-  right: auto;
+.paint-stage:not([data-turn]) [data-surface-editor] > canvas:not([data-turning], [data-grab]) {
+  filter: drop-shadow(0 0 1.4px #a5faff) drop-shadow(0 5px 5px #03234e70);
 }
-.game .paint-stage .glass-turn[aria-pressed='true'] {
-  background: #ffca62;
-  color: #462300;
-  border-color: #ffea9b;
-  box-shadow: inset 0 -3px 0 #f59036;
+.paint-stage:not([data-turn]):has([data-paint-cursor='outside'])
+  [data-surface-editor]
+  > canvas:not([data-turning], [data-grab]) {
+  filter: drop-shadow(0 0 2px #ffc785) drop-shadow(0 5px 5px #03234e70);
+}
+.paint-shop .paint-stage:has([data-paint-cursor]:not([data-paint-cursor='hidden'])),
+.paint-shop .paint-stage:has([data-paint-cursor]:not([data-paint-cursor='hidden'])) canvas {
+  cursor: none;
+}
+[data-paint-cursor='hidden'] {
+  display: none;
+}
+[data-paint-cursor] {
+  --edge: var(--ink-color);
+  position: absolute;
+  z-index: 1;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--edge),
+    0 0 0 2.5px white,
+    0 0 0 3.5px #081830bd;
+  pointer-events: none;
+}
+[data-paint-cursor][data-tool='eraser'] {
+  --edge: #c9caff;
+  outline: 1px dashed #283365;
+}
+[data-paint-cursor='outside'] {
+  --edge: #ff986f;
+  outline: 1px dashed #882823;
+}
+[data-paint-cursor] > span {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: calc(50% + 7px);
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  color: white;
+  background: #0b1c39e8;
+  border: 2px solid var(--edge);
+  box-shadow: 0 2px 5px #08183066;
+}
+[data-paint-cursor='outside'] > span {
+  background: #823125;
+}
+[data-paint-cursor][data-touch] > span {
+  bottom: calc(100% + 31px);
+}
+[data-paint-cursor][data-left] > span {
+  left: auto;
+  right: calc(50% + 7px);
+}
+[data-paint-cursor][data-below] > span {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+[data-paint-cursor][data-below][data-touch] > span {
+  top: calc(100% + 18px);
+  margin-inline: 21px;
+}
+[data-paint-cursor] svg {
+  display: none;
+}
+[data-paint-cursor][data-tool='brush'] .lucide-brush,
+[data-paint-cursor][data-tool='eraser'] .lucide-eraser,
+[data-paint-cursor][data-tool='rotate'] .lucide-hand,
+[data-paint-cursor][data-tool='stop'] .lucide-ban {
+  display: block;
+}
+.paint-stage:has([data-paint-cursor][data-tool='stop']) {
+  border-color: #ff916b;
+  outline: 2px dashed #ff986f;
+  outline-offset: -4px;
+  cursor: not-allowed;
 }
 .paint-stage .glass-tip {
   pointer-events: none;
@@ -140,8 +212,11 @@
   gap: 9px;
 }
 .paint-shop[data-medium='glass'] .paint-tools button {
-  width: 17%;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
   max-width: 54px;
+  padding: 0;
 }
 .paint-shop[data-medium='glass'] .paint-palette {
   margin-inline: 1px;
@@ -203,18 +278,11 @@
     left: 6px;
     padding: 4px 8px;
   }
-  .game .paint-stage :is(.glass-turn, .glass-front) {
-    bottom: 6px;
-    min-height: 35px;
-    gap: 4px;
-    padding: 1px 9px;
-    font-size: 13px;
-  }
-  .game .paint-stage .glass-front {
-    right: 6px;
-  }
-  .game .paint-stage .glass-turn {
-    left: 6px;
+  .game .paint-stage button.glass-front {
+    width: 36px;
+    height: 36px;
+    bottom: 4px;
+    right: 4px;
   }
   .paint-shop[data-medium='glass'] .paint-sheet {
     gap: clamp(4px, 0.75dvh, 7px);
@@ -301,13 +369,6 @@
   .paint-stage .glass-tip {
     display: none;
   }
-  .game .paint-stage :is(.glass-turn, .glass-front) {
-    width: 34px;
-    min-height: 33px;
-    font-size: 0;
-    gap: 0;
-    padding: 0;
-  }
 }
 @media (max-height: 480px) and (min-width: 520px) {
   .paint-shop[data-medium='glass'][data-mode='edit'] {
@@ -344,11 +405,11 @@
   .paint-stage .glass-tip {
     display: none;
   }
-  .game .paint-stage :is(.glass-turn, .glass-front) {
-    min-height: 31px;
+  .game .paint-stage button.glass-front {
+    width: 34px;
+    height: 34px;
     bottom: 4px;
-    font-size: 12px;
-    padding: 0 6px;
+    right: 4px;
   }
   .paint-shop[data-medium='glass'] .paint-stage > [data-surface-editor] {
     width: min(100%, 100cqh - 40px);

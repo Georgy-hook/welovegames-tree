@@ -74,6 +74,7 @@ try {
     'music/gramophone.glb',
     'music/gramophone.meshopt.glb',
     'tree/baubles.glb',
+    'tree/baubles-detail.glb',
     'tree/baubles-small.glb',
     'tree/toppers.glb',
     ...['gold', 'ice', 'ruby', 'moon', 'aurora', 'crown', 'community'].map(

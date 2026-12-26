@@ -127,7 +127,30 @@ try {
   await sendGifts(90, 150)
   await ready(true)
   await cards.nth(59).focus()
-  await feed(100)
+  // Rotate a burst of copies during a refit on the worker. A turn must
+  // preserve the hit boxes and all already decoded texture layers.
+  const turns = new Map()
+  const keep = await cards.nth(59).elementHandle()
+  await Promise.all([
+    feed(100),
+    ...clients.map(async (client, i) => {
+      const copy = copies.find((item) => item.authorId === people[i + 40].id)
+      const degree = i + 63
+      turns.set(copy.id, degree)
+      const watching = await client.timeout(5000).emitWithAck('turn:watch', 'world')
+      expect(watching.ok).toBeTruthy()
+      const answer = await client.timeout(5000).emitWithAck('turn:set', 'world', copy.id, degree)
+      expect(answer.ok).toBeTruthy()
+    }),
+  ])
+  async function checkTurns() {
+    await expect
+      .poll(async () => cards.evaluateAll((ns) => ns.map((n) => Number(n.dataset.turn ?? 0))))
+      .toEqual(copies.map((item) => turns.get(item.id) ?? 0))
+  }
+  await checkTurns()
+  expect(await cards.nth(59).evaluate((b, prev) => b === prev, keep)).toBe(true)
+  await keep.dispose()
   // The held height can arrive 280 ms later and the growth wave itself
   // lasts 860 ms. Check focus both during and after that animation.
   await expect(cards.nth(59)).toBeFocused()
@@ -185,6 +208,7 @@ try {
   await expect(cards).toHaveCount(0)
   await switchTabs([1])
   await ready(true)
+  await checkTurns()
   const fresh = await centers()
   const delta = Math.max(...fresh.flatMap((row, i) => row.map((n, j) => Math.abs(n - refitted[i][j]))))
   expect(delta, 'displacement of a refitted button, in CSS pixels').toBeLessThan(0.5)
@@ -251,7 +275,7 @@ try {
   await tapAuthor()
   expect(errors).toEqual([])
   console.log(
-    'Crowded tree passed: 40→90→150 authors and shapes, 100 live feeds, touch, gift, keyboard, rapid switches, rotation, worker context loss, local fallback without multi-draw. Max drift in CSS pixels:',
+    'Crowded tree passed: 40→90→150 authors and shapes, 100 live feeds, 110 live turns, touch, gift, keyboard, rapid switches, rotation, worker context loss, local fallback without multi-draw. Max drift in CSS pixels:',
     delta,
   )
 } finally {

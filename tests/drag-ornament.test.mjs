@@ -5,7 +5,7 @@ import { growth } from '../src/tree/growth.js'
 import { arrange } from '../src/tree/layout.js'
 import { branchPoint } from '../server/placement.mjs'
 
-function pointer(t, pointerType = 'touch') {
+function pointer(t, pointerType = 'touch', callbacks = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const log = []
   globalThis.window = new EventTarget()
@@ -36,17 +36,171 @@ function pointer(t, pointerType = 'touch') {
     target.dispatchEvent(event)
     return event
   }
-  const press = () =>
+  const press = (nativeEvent) =>
     holdDrag(
-      { ...props, currentTarget: root },
+      { ...props, currentTarget: root, nativeEvent },
       {
         onPick: (p) => log.push('pick ' + p.clientX),
         onMove: (p) => log.push('preview ' + p.clientX),
         onRelease: (p) => log.push('release ' + p.clientX),
         onCancel: () => log.push('cancel'),
+        ...callbacks,
       },
     )
   return { root, log, fire, cancel: press(), press }
+}
+
+function turningPointer(t, pointerType = 'touch', options = {}) {
+  const device = pointer(t, pointerType, {
+    onTurn: (dx, down) => device.log.push(['turn', dx, down.clientX]),
+    onTurnEnd: (dx, down) => device.log.push(['end', dx, down.clientX]),
+    ...options,
+  })
+  return device
+}
+
+test('a quick horizontal drag turns in CSS pixels from the press and never lifts or pans', (t) => {
+  const { root, log, fire } = turningPointer(t, 'mouse', { autoPan: assert.fail })
+  fire('pointermove', { clientX: 104, buttons: 1 })
+  assert.deepEqual(log, [])
+  fire('pointermove', { clientX: 105, clientY: 212, buttons: 1 })
+  assert.equal(root.captured, 7)
+  assert.ok(!('holding' in root.dataset))
+  fire('pointermove', { clientX: 125, buttons: 1 })
+  fire('pointermove', { clientX: 92, clientY: 270, buttons: 1 })
+  t.mock.timers.tick(320)
+  fire('pointermove', { clientX: 87, buttons: 1 })
+  fire('pointerup', { clientX: 71 })
+  fire('pointerup', { clientX: 85 })
+  t.mock.timers.tick(20)
+  assert.deepEqual(log, [
+    ['turn', 5, 100],
+    ['turn', -8, 100],
+    ['end', -29, 100],
+  ])
+  assert.equal(root.captured, null)
+  assert.equal(fire('click', { detail: 0 }).defaultPrevented, false)
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, false)
+})
+
+test('a flick with only a final pointerup can turn or rehang without requesting capture', (t) => {
+  const { root, log, fire, press } = turningPointer(t)
+  fire('pointerup', { pointerId: 9, clientX: 160 })
+  fire('pointerup', { clientX: 72, clientY: 209 })
+  assert.deepEqual(log, [['end', -28, 100]])
+  assert.equal(fire('click', { detail: 1, pointerId: 9 }).defaultPrevented, false)
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+  fire('pointerdown')
+  press()
+  fire('pointerup', { clientX: 113, clientY: 180 })
+  t.mock.timers.tick(400)
+  assert.deepEqual(log, [['end', -28, 100], 'pick 100', 'release 113'])
+  assert.equal(root.captured, undefined)
+})
+
+test('a vertical start or a 310 ms hold lets the owner rehang horizontally', (t) => {
+  const { root, log, fire, press } = turningPointer(t)
+  fire('pointermove', { clientX: 103, clientY: 220 })
+  assert.equal(root.dataset.holding, '')
+  fire('pointerup', { clientX: 168 })
+  fire('pointerdown')
+  press()
+  fire('pointermove', { clientX: 108 })
+  t.mock.timers.tick(309)
+  assert.equal(root.captured, null)
+  t.mock.timers.tick(1)
+  assert.equal(root.captured, 7)
+  fire('pointermove', { clientX: 59 })
+  fire('pointerup', { clientX: 55 })
+  assert.deepEqual(log, [
+    'pick 100',
+    'preview 103',
+    'release 168',
+    'pick 100',
+    'preview 108',
+    'release 55',
+  ])
+})
+
+test('a late hold timer still respects the native press time and a delayed horizontal release', (t) => {
+  const { fire, press, log, cancel } = turningPointer(t)
+  cancel()
+  const down = fire('pointerdown')
+  Object.defineProperty(down, 'timeStamp', { value: down.timeStamp - 311 })
+  press(down)
+  fire('pointerup', { clientX: 142 })
+  t.mock.timers.tick(400)
+  assert.deepEqual(log, ['cancel', 'pick 100', 'release 142'])
+})
+
+test('without an onTurn handler the original drag path wins even with turn options', (t) => {
+  const { fire, log } = pointer(t, 'mouse', { turnOnly: true, onTurnEnd: assert.fail })
+  fire('pointermove', { clientX: 125, buttons: 1 })
+  fire('pointerup', { clientX: 138 })
+  assert.deepEqual(log, ['pick 100', 'preview 125', 'release 138'])
+})
+
+test('a shared or guest ornament keeps author taps and permits a turn even after a hold', (t) => {
+  const { root, log, fire, press } = turningPointer(t, 'touch', { turnOnly: true })
+  t.mock.timers.tick(700)
+  fire('pointermove', { clientX: 108 })
+  fire('pointerup', { clientX: 108 })
+  assert.deepEqual(log, [])
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, false)
+  fire('pointerdown')
+  press()
+  t.mock.timers.tick(500)
+  fire('pointermove', { clientX: 91 })
+  fire('pointerup', { clientX: 79 })
+  assert.deepEqual(log, [
+    ['turn', -9, 100],
+    ['end', -21, 100],
+  ])
+  assert.ok(!('holding' in root.dataset))
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+  fire('pointerdown')
+  press()
+  fire('pointermove', { clientY: 189 })
+  fire('pointerup', { clientX: 180, clientY: 189 })
+  assert.deepEqual(log.slice(2), ['cancel'])
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+})
+
+test('a second finger cancels the turn and leaves both touch events available for pinch', (t) => {
+  const { root, log, fire, press } = turningPointer(t)
+  fire('pointermove', { clientX: 111 })
+  fire('pointermove', { clientX: 125 })
+  const other = { pointerId: 8, isPrimary: false }
+  assert.equal(fire('pointerdown', other).defaultPrevented, false)
+  assert.equal(root.captured, null)
+  assert.equal(fire('pointermove', other).defaultPrevented, false)
+  assert.equal(fire('pointermove', { clientX: 161 }).defaultPrevented, false)
+  fire('pointerup', other)
+  fire('pointerup')
+  t.mock.timers.tick(400)
+  assert.deepEqual(log, [['turn', 11, 100], 'cancel'])
+  fire('pointerdown')
+  press()
+  fire('pointerup')
+  assert.equal(fire('click', { detail: 1 }).defaultPrevented, false)
+})
+
+for (const reason of ['pointercancel', 'lostpointercapture', 'blur', 'modal', 'unmount']) {
+  test(reason + ' cancels a queued turn exactly once, with no release or click', (t) => {
+    const { root, log, fire, cancel } = turningPointer(t, 'mouse')
+    fire('pointermove', { clientX: 86, buttons: 1 })
+    fire('pointermove', { clientX: 53, buttons: 1 })
+    if (reason === 'unmount') cancel()
+    else if (reason === 'modal') root.closest = () => root
+    else fire(reason, {}, reason === 'lostpointercapture' ? root : window)
+    fire('pointerup', { clientX: 36 })
+    cancel()
+    t.mock.timers.tick(400)
+    assert.deepEqual(log, [['turn', -14, 100], 'cancel'])
+    assert.equal(root.captured, null)
+    assert.equal(fire('click', { detail: 1 }).defaultPrevented, true)
+  })
 }
 
 test('small finger drift keeps a normal click and never captures the ornament', (t) => {

@@ -78,8 +78,12 @@ function area(geometry) {
   return total
 }
 
-test('Both levels of all seven glass meshes wrap continuously, including both poles and concave tips', async () => {
-  for (const library of [full, await readLibrary('baubles-small')]) {
+test('All three levels of all seven glass meshes wrap continuously, including both poles and concave tips', async () => {
+  for (const library of [
+    full,
+    await readLibrary('baubles-small'),
+    await readLibrary('baubles-detail'),
+  ]) {
     for (const shape of shapes) {
       const template = library(shape)
       const originals = []

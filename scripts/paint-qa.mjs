@@ -51,7 +51,7 @@ async function fingerprint(canvas) {
   })
 }
 
-async function stroke(page, canvas, mobile, { from = 0.3, to = 0.7, at = 0.5 } = {}) {
+async function stroke(page, canvas, mobile, { from = 0.3, to = 0.7, at = 0.5, inspect } = {}) {
   await canvas.scrollIntoViewIfNeeded()
   await expect(canvas).toBeInViewport({ ratio: 0.98 })
   const box = await canvas.boundingBox()
@@ -62,11 +62,13 @@ async function stroke(page, canvas, mobile, { from = 0.3, to = 0.7, at = 0.5 } =
     const touch = await page.context().newCDPSession(page)
     try {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      if (inspect) await inspect('start')
       for (let i = 1; i <= 5; i++)
         await touch.send('Input.dispatchTouchEvent', {
           type: 'touchMove',
           touchPoints: [{ x: x + ((end - x) * i) / 5, y }],
         })
+      if (inspect) await inspect('move')
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } finally {
       await touch.detach()
@@ -74,8 +76,13 @@ async function stroke(page, canvas, mobile, { from = 0.3, to = 0.7, at = 0.5 } =
   } else {
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(end, y, { steps: 6 })
-    await page.mouse.up()
+    try {
+      if (inspect) await inspect('start')
+      await page.mouse.move(end, y, { steps: 6 })
+      if (inspect) await inspect('move')
+    } finally {
+      await page.mouse.up()
+    }
   }
 }
 
@@ -171,6 +178,7 @@ async function drawAndHang(origin, friend) {
     const guest = q('.view [data-ornament="' + friend.item.id + '"]')
     await guest.tap()
     await expect(q('.modal-ornament [data-paint-preview]')).toBeVisible()
+    await turnPreview(page, true)
     await use('.modal-ornament [data-paint-original]')
     await expect(q('.modal-ornament .paint-original')).toHaveAttribute('src', paintUrl(friend.item.key))
     const gap = await q('.modal-ornament .paint-original').evaluate((img) => {
@@ -197,6 +205,11 @@ async function drawAndHang(origin, friend) {
   await page.evaluate(() => document.fonts.ready)
   const empty = await fingerprint(canvas)
   expect(empty.center[3]).toBe(0)
+  await expect(q('[data-paint-turn], [data-paint-front], [data-paint-cursor]')).toHaveCount(0)
+  if (!mobile) {
+    await turnPreview(page, false)
+    expect(await fingerprint(canvas)).toEqual(empty)
+  }
   await use('[data-paint-shape=heart]')
   await expect(heart).toHaveAttribute('aria-pressed', 'true')
   await expect(q('.paint-room')).toHaveAccessibleName(mobile ? 'Preview · Heart' : 'Примерка · Сердце')
@@ -214,7 +227,19 @@ async function drawAndHang(origin, friend) {
   await use('[data-paint-zoom]')
   if (!mobile) await expect(q('[data-paint-confirm]')).toBeDisabled()
   await use('[data-paint-edit]')
+  await expect(q('[data-paint-zoom]')).toBeFocused()
   expect(me().coins).toBe(starting)
+  await stroke(page, canvas, mobile, {
+    from: 0.73,
+    to: 1.04,
+    at: 0.38,
+    inspect: async (phase) => {
+      if (phase === 'move') await expect(canvas).toHaveAttribute('data-past-edge', '1')
+    },
+  })
+  await expect(canvas).not.toHaveAttribute('data-past-edge')
+  await use('[data-paint-undo]')
+  await expect.poll(() => fingerprint(canvas)).toEqual(empty)
   await stroke(page, canvas, mobile)
   await expect(q('[data-paint-undo]')).toBeEnabled()
   const ink = await fingerprint(canvas)
@@ -315,9 +340,11 @@ async function drawAndHang(origin, friend) {
   if (mobile) await buy.tap()
   else await buy.press('Enter')
   await expect(q('[data-paint-confirm]')).toBeEnabled()
+  await turnPreview(page, mobile)
   if (mobile) await use('[data-paint-edit]')
   else await page.keyboard.press('Escape')
   await expect(q('[data-paint-confirm]')).toHaveCount(0)
+  await expect(buy).toBeFocused()
   await expect.poll(() => fingerprint(canvas)).toEqual(ink)
   await use('[data-paint-buy]')
   const confirm = q('[data-paint-confirm]')
@@ -340,6 +367,7 @@ async function drawAndHang(origin, friend) {
   }
   await expect(q('[data-paint-hang]')).toBeVisible()
   await expect(q('[data-paint-bag]')).toBeVisible()
+  if (!mobile) await turnPreview(page, false)
   if (seen) {
     expect(seen.purchases).toHaveLength(1)
     expect(seen.receipts).toEqual(seen.purchases)
@@ -455,15 +483,124 @@ async function surfacePixels(texture) {
   return data
 }
 
-async function turnPreview(page, touch) {
+async function iconOnly(button) {
+  await expect(button).toHaveAccessibleName(/\S/)
+  await expect(button).toHaveText('')
+  await expect(button.locator('svg').first()).toBeVisible()
+}
+
+async function turnedBy(host, degrees) {
+  await expect
+    .poll(async () => Math.abs(Math.abs(Number(await host.getAttribute('data-yaw'))) - degrees))
+    .toBeLessThanOrEqual(3)
+}
+
+// Drag straight away, without selecting a tool or clicking to activate the viewer.
+async function turnPreview(page, touch, keyboard = false) {
   const preview = page.locator('[data-paint-preview][data-render="3d"]:visible')
   const canvas = preview.locator(':scope > canvas')
+  const reset = page.locator('[data-view-front]:visible')
   await expect(canvas).toBeVisible({ timeout: 12500 })
-  await expect(preview).toHaveAttribute('data-yaw', /^-?\d+$/)
-  const angle = await preview.getAttribute('data-yaw')
-  await stroke(page, canvas, touch, { from: 0.31, to: 0.69, at: 0.56 })
-  await expect(preview).toHaveAttribute('data-yaw', /^-?\d+$/)
-  await expect(preview).not.toHaveAttribute('data-yaw', angle)
+  await expect(canvas).toHaveAccessibleName(/\S/)
+  await expect(preview).toHaveAttribute('data-yaw', '0')
+  await stroke(page, canvas, touch, { from: 0.1, to: 0.9, at: 0.56 })
+  await turnedBy(preview, 180)
+  await expect(page.locator('[data-view-back]')).toHaveCount(0)
+  await iconOnly(reset)
+  await expect(reset).toHaveAttribute('title', /^(Вид спереди|Front view)$/)
+  await expect(reset).toHaveAccessibleName(await reset.getAttribute('title'))
+  await expect(reset).toBeInViewport({ ratio: 0.98 })
+  if (keyboard) {
+    await canvas.press('ArrowDown')
+    await expect(preview).toHaveAttribute('data-pitch', '15')
+  }
+  if (touch) await reset.tap()
+  else await reset.click()
+  await expect(preview).toHaveAttribute('data-yaw', '0')
+  await expect(preview).toHaveAttribute('data-pitch', '0')
+  if (keyboard) {
+    await canvas.press('Shift+ArrowLeft')
+    await canvas.press('Shift+ArrowLeft')
+    await turnedBy(preview, 180)
+    await canvas.press('Home')
+    await expect(preview).toHaveAttribute('data-yaw', '0')
+  }
+}
+
+async function glassTools(page, canvas) {
+  const tools = page.locator('.paint-tools')
+  const brush = tools.locator('[data-paint-brush]')
+  const erase = tools.locator('[data-paint-eraser]')
+  const turn = tools.locator('[data-paint-eraser] + [data-paint-turn]')
+  const slider = page.locator('.paint-size input[type=range]')
+  const sizeIcon = page.locator('.paint-size svg')
+  await iconOnly(turn)
+  await expect(turn).toHaveAccessibleName(/Hand/i)
+  await iconOnly(page.locator('[data-paint-front]'))
+  await expect(sizeIcon).toBeVisible()
+  await expect(sizeIcon).toHaveAccessibleName('Brush')
+  await expect(slider).toHaveAccessibleName(/brush/i)
+  const size = await slider.inputValue()
+  await erase.tap()
+  await expect(sizeIcon).toHaveAccessibleName('Eraser')
+  await expect(slider).toHaveAccessibleName(/eraser/i)
+  const rubber = await slider.inputValue()
+  await turn.tap()
+  await expect(turn).toHaveAttribute('aria-pressed', 'true')
+  await expect(erase).toHaveAttribute('aria-pressed', 'false')
+  await expect(sizeIcon).toHaveAccessibleName('Eraser')
+  await canvas.hover()
+  await expect(page.locator('[data-paint-cursor]')).toHaveAttribute('data-paint-cursor', 'hidden')
+  await slider.press('ArrowRight')
+  await expect(slider).toHaveValue(String(Number(rubber) + 1))
+  await expect(erase).toHaveAttribute('aria-pressed', 'true')
+  await expect(turn).toHaveAttribute('aria-pressed', 'false')
+  await slider.press('ArrowLeft')
+  await expect(slider).toHaveValue(rubber)
+  await brush.tap()
+  await expect(slider).toHaveValue(size)
+  await expect(brush).toHaveAttribute('aria-pressed', 'true')
+  await expect(sizeIcon).toHaveAccessibleName('Brush')
+}
+
+async function brushBoundary(page, canvas, texture) {
+  const cursor = page.locator('.paint-stage [data-paint-cursor]')
+  const state = (value) => expect(cursor).toHaveAttribute('data-paint-cursor', value)
+  const empty = await fingerprint(texture)
+  const box = await canvas.boundingBox()
+  const hover = (u) => page.mouse.move(box.x + u * box.width, box.y + 0.56 * box.height)
+  await hover(0.5)
+  await state('inside')
+  await hover(0.975)
+  await state('outside')
+  await expect(cursor).toBeVisible()
+  await page.locator('[data-paint-brush]').hover()
+  await state('hidden')
+  // Starting in the background selects rotation for the whole gesture.
+  await stroke(page, canvas, false, {
+    from: 0.975,
+    to: 0.575,
+    at: 0.56,
+    inspect: () => state('hidden'),
+  })
+  await turnedBy(page.locator('[data-surface-editor]'), 90)
+  await canvas.press('Home')
+  await expect(page.locator('[data-paint-undo]')).toBeDisabled()
+  expect(await fingerprint(texture)).toEqual(empty)
+
+  // Keep the contact held as it crosses the silhouette. Releasing it must
+  // dismiss the cursor and make a single undo restore the entire canvas.
+  await stroke(page, canvas, true, {
+    from: 0.5,
+    to: 0.975,
+    at: 0.56,
+    inspect: (phase) => state(phase === 'start' ? 'inside' : 'outside'),
+  })
+  await state('hidden')
+  await expect(page.locator('[data-paint-buy]')).toBeEnabled()
+  await page.locator('[data-paint-undo]').tap()
+  await expect.poll(() => fingerprint(texture)).toEqual(empty)
+  await expect(page.locator('[data-paint-undo]')).toBeDisabled()
 }
 
 async function drawOnGlass(origin) {
@@ -500,7 +637,12 @@ async function drawOnGlass(origin) {
       )
       .toBeLessThanOrEqual(1)
     await expect(canvas).toBeInViewport({ ratio: 0.98 })
-    for (const button of [q('[data-paint-turn]'), q('[data-paint-eraser]'), dialog.locator('.close')])
+    for (const button of [
+      q('[data-paint-turn]'),
+      q('[data-paint-eraser]'),
+      q('[data-paint-front]'),
+      dialog.locator('.close'),
+    ])
       await button.tap({ trial: true })
   }
   await page.goto(origin)
@@ -512,6 +654,10 @@ async function drawOnGlass(origin) {
   await expect(host).toHaveAttribute('data-yaw', '0')
   await expect(buy).toBeDisabled()
   await expect(q('[data-paint-undo]')).toBeDisabled()
+  await glassTools(page, canvas)
+  await brushBoundary(page, canvas, texture)
+  await expect(host).toHaveAttribute('data-yaw', '0')
+  await expect(buy).toBeDisabled()
   await q('.paint-palette').getByRole('button', { name: 'Cherry' }).click()
   const line = { from: 0.39, to: 0.61, at: 0.56 }
   await stroke(page, canvas, false, line)
@@ -522,13 +668,17 @@ async function drawOnGlass(origin) {
   await canvas.press('ArrowLeft')
   await expect(host).toHaveAttribute('data-yaw', '0')
   await use('[data-paint-turn]')
-  await stroke(page, canvas, false, { from: 0.1, to: 0.9, at: 0.56 })
-  await expect
-    .poll(async () => Math.abs(Math.abs(Number(await host.getAttribute('data-yaw'))) - 180))
-    .toBeLessThanOrEqual(3)
+  await stroke(page, canvas, false, {
+    from: 0.1,
+    to: 0.9,
+    at: 0.56,
+    inspect: () => expect(q('[data-paint-cursor]')).toHaveAttribute('data-paint-cursor', 'hidden'),
+  })
+  await turnedBy(host, 180)
   expect(await fingerprint(texture)).toEqual(front)
   await layout(320, 480)
   await layout(320, 568)
+  await turnedBy(host, 180)
   await use('[data-paint-brush]')
   await q('.paint-palette').getByRole('button', { name: 'Ice' }).tap()
   await stroke(page, canvas, true, line)
@@ -605,23 +755,36 @@ async function drawOnGlass(origin) {
   await expect(glass).toHaveAttribute('aria-pressed', 'true')
   await expect(canvas).toBeVisible({ timeout: 12500 })
   await expect.poll(() => fingerprint(texture)).toEqual(both)
+  await canvas.press('ArrowRight')
+  await buy.tap()
+  await expect(q('[data-paint-preview]')).toHaveAttribute('data-yaw', '15')
+  await q('[data-paint-preview] > canvas').press('ArrowRight')
+  await use('[data-paint-edit]')
+  await expect(host).toHaveAttribute('data-yaw', '30')
+  await canvas.press('Home')
   await buy.tap()
   await turnPreview(page, true)
+  await q('[data-paint-preview] > canvas').press('Shift+ArrowLeft')
   expect(me().coins).toBe(initial.coins)
   expect(me().items).toEqual(initial.items)
   await use('[data-paint-confirm]')
   await expect(q('[data-paint-hang]')).toBeEnabled()
+  await expect(q('[data-paint-preview]')).toHaveAttribute('data-yaw', '270')
+  await q('[data-view-front]').tap()
+  await turnPreview(page, true)
   const bought = me().items.filter((item) => isSurface(item.key))
   expect(bought).toHaveLength(1)
   const [item] = bought
   expect(item).toMatchObject({ shape: 'round', x: null })
   await use('[data-paint-hang]')
+  await expect(q('.view .hanging.preview')).toHaveAttribute('data-turn', '270')
   await expect(q('.view .hanging.preview .bauble[data-surface] .bauble-face')).toHaveAttribute(
     'src',
     paintUrl(item.key),
   )
   await use('.place')
   const file = await checkTree(page, item)
+  await expect(q('.view [data-ornament="' + item.id + '"]')).toHaveAttribute('data-turn', '270')
   const saved = await sharp(file).ensureAlpha().raw().toBuffer()
   expect(saved.equals(pixels), 'The purchased wrap differs from the original texture').toBe(true)
   expect(me().coins).toBe(initial.coins - 450)
@@ -643,13 +806,12 @@ async function drawOnGlass(origin) {
     'The visitor received different glass artwork',
   ).toBe(true)
   await guest.locator('.view [data-ornament="' + item.id + '"]').click()
-  await turnPreview(guest, false)
-  const detail = guest.locator('.ornament-story [data-paint-preview]')
+  await expect(guest.locator('.ornament-story [data-paint-preview]')).toHaveAttribute('data-yaw', '270')
   await guest.locator('[data-view-front]').click()
-  await expect(detail).toHaveAttribute('data-yaw', '0')
-  await guest.locator('[data-view-back]').click()
-  await expect(detail).toHaveAttribute('data-yaw', '180')
+  await turnPreview(guest, false, true)
+  const detail = guest.locator('.ornament-story [data-paint-preview]')
   await guest.locator('[data-paint-original]').click()
+  await expect(guest.locator('[data-view-front]')).toBeHidden()
   await expect(guest.locator('.paint-wrap .paint-original')).toHaveAttribute('src', paintUrl(item.key))
   // A device without WebGL must see the front projection and be able
   // to unfold both sides without downloading a second version.
@@ -658,10 +820,11 @@ async function drawOnGlass(origin) {
   })
   await guest.reload()
   const hanging = guest.locator('.view [data-ornament="' + item.id + '"]')
+  await expect(hanging).toHaveAttribute('data-turn', '270')
   await expect(hanging.locator('canvas.bauble-surface')).toBeVisible({ timeout: 12500 })
   await hanging.click()
   await expect(detail.locator('canvas.bauble-surface')).toBeVisible({ timeout: 12500 })
-  await expect(guest.locator('[data-view-back]')).toBeHidden()
+  await expect(guest.locator('[data-view-front]')).toBeHidden()
   await guest.locator('[data-paint-original]').click()
   await expect(guest.locator('.paint-wrap .paint-original')).toHaveAttribute('src', paintUrl(item.key))
   await guest.close()
@@ -694,6 +857,8 @@ async function fullBag(origin) {
   await expect(
     p.locator('[data-paint-preview][data-render=art] .bauble-star .bauble-face'),
   ).toBeVisible()
+  await expect(p.locator('[data-view-front]')).toBeHidden()
+  await expect(p.locator('[data-paint-turn], [data-paint-cursor]')).toHaveCount(0)
   await expect(p.locator('[data-paint-buy]')).toHaveCount(0)
   await p.locator('[data-paint-room]').click()
   await expect(p.locator('.modal-bag .bag-hint')).toContainText('500 / 500')
@@ -718,7 +883,7 @@ try {
   expect(errors).toEqual([])
   console.log(
     process.argv.includes('--glass')
-      ? 'Glass passed: front, back, seam, touch, rotation, drafts, purchase, placement, visitor'
+      ? 'Glass passed: cursor, edges, hand tool, six shapes, seam, touch, rotation, drafts, purchase, placement, visitor'
       : 'Paint passed: glass, paper, RU/EN mouse and touch, rotation, draft, undo/redo, funds, lost receipt, 3D placement, bag, reload, visitor, shared copy, stream visibility, 2D and full bag',
   )
 } finally {

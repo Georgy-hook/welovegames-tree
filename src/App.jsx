@@ -45,6 +45,7 @@ import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
 import { useDuckGuide, FirstSteps, AlbumLink, isTreeLink } from './guide/FirstSteps'
 import BagTip from './guide/BagTip'
+import { useTreeTurns } from './tree/useTreeTurns'
 import { useVisits } from './social/useVisits'
 import { readyLantern } from '../shared/clearing.mjs'
 import { Clearing, LanternPanel } from './tree/Clearing'
@@ -231,6 +232,18 @@ export default function App() {
   }, [milestone])
   const [read, seen] = useState()
   const { me, world, chat } = data || {}
+  const turns = useTreeTurns(socket, me && (guest?.id || (shared ? 'world' : me.id)), (code) => {
+    if (code === 'ITEM' || code === 'TARGET')
+      notify(t('Эта игрушка уже не на вашей ветке.', 'This ornament is no longer on your branch.'))
+    else if (code === 'RATE')
+      notify(
+        t(
+          'Слишком много поворотов. Попробуйте через пару секунд.',
+          'Wait a moment before turning again.',
+        ),
+      )
+    else notify(t('Не удалось сохранить поворот шарика.', 'Could not save the rotation.'))
+  })
   const duck = useDuckGuide(me, stream, reduced)
   useEffect(() => {
     if (duck.step === 'decorate' && !navigator.connection?.saveData) Inventory.preload()
@@ -548,6 +561,7 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    turns,
     decorateGuide: !guest && !visiting && !shared && status === 'online' ? duck.decorateGuide : null,
     lab,
     giftSounds,
@@ -589,6 +603,7 @@ export default function App() {
     day,
     theme: (v) => change(v ? 'day' : 'night'),
     async act(payload) {
+      if (payload.id && turns.treeId === me.id) turns.flush(payload.id)
       const result = await act(payload)
       if (currentModal.current === modal) confirmedFx(payload, result)
       return result
@@ -695,7 +710,7 @@ export default function App() {
       />,
     ],
     ornament: [
-      guest ? t('Авторский шарик', 'Hand-painted ornament') : t('Кто повесил?', 'Who hung it?'),
+      guest ? t('Игрушка на ёлке', 'Tree ornament') : t('Кто повесил?', 'Who hung it?'),
       <OrnamentAuthor ctx={ctx} id={extra} visit={inContext(visit)} />,
     ],
     prize: [

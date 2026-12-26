@@ -96,17 +96,24 @@ function bounds(data, name) {
   return { lo, hi }
 }
 
-test('Both levels of detail use the same seven silhouettes and pivot at the wire', async () => {
+test('All three levels of detail use the same seven silhouettes and pivot at the wire', async () => {
   const full = await glb('baubles')
   const compact = await glb('baubles-small')
+  const studio = await glb('baubles-detail')
   for (const shape of shapes) {
     const name = 'Orb_' + shape
     const a = bounds(full, name)
     const b = bounds(compact, name)
+    const c = bounds(studio, name)
+    assert.ok(Math.abs(c.hi[1]) < 0.004)
+    assert.ok(Math.abs(c.lo[1] + 1) < 0.004)
     assert.ok(Math.abs(a.hi[1]) < 0.004)
     assert.ok(Math.abs(a.lo[1] + 1) < 0.004)
     for (const k of ['lo', 'hi'])
-      for (const i of [0, 1, 2]) assert.ok(Math.abs(a[k][i] - b[k][i]) < 0.045, name)
+      for (const i of [0, 1, 2]) {
+        assert.ok(Math.abs(a[k][i] - b[k][i]) < 0.045, name)
+        assert.ok(Math.abs(a[k][i] - c[k][i]) < 0.02, name)
+      }
   }
   const triangles = (data) =>
     data.meshes.reduce(
@@ -114,6 +121,7 @@ test('Both levels of detail use the same seven silhouettes and pivot at the wire
       0,
     )
   assert.ok(triangles(compact) < triangles(full) * 0.35)
+  assert.ok(triangles(studio) > triangles(full) * 2)
 })
 
 test('All seven sockets fit above the leader and settle below the snowy tips without crossing the frame', async () => {

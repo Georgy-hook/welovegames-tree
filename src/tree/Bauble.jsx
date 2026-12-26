@@ -130,7 +130,7 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
   )
 }
 
-function TwitchFace({ entry, dense }) {
+function TwitchFace({ entry, dense, readable }) {
   const [{ retry, revision }, setAttempt] = useState(printConnection.attempt)
   const source = entry.image
   const still = entry.staticImage || source.replace('/animated/', '/static/')
@@ -138,6 +138,7 @@ function TwitchFace({ entry, dense }) {
   // image requests in different modes bypass the browser's in-flight cache.
   // Animated faces stay native. A CDN without CORS gets a plain image retry.
   const projected = !source.includes('/animated/')
+  const cors = projected ? !retry : readable
   const url = retry && !projected ? still : source
   useEffect(() => {
     if (!retry) return
@@ -178,7 +179,7 @@ function TwitchFace({ entry, dense }) {
       alt=""
       key={revision + '/' + retry}
       data-animated={!projected && !retry ? '' : undefined}
-      crossOrigin={projected && !retry ? 'anonymous' : undefined}
+      crossOrigin={cors ? 'anonymous' : undefined}
       fetchPriority={dense ? 'low' : undefined}
       ref={dense ? assign : undefined}
       src={dense ? undefined : url}
@@ -197,6 +198,7 @@ export const Bauble = memo(function Bauble({
   lazy,
   onPaintError,
   onPaintLoad,
+  readable,
 }) {
   const style = shapes.includes(shape) ? shape : 'classic'
   const framed = style !== 'classic'
@@ -230,6 +232,7 @@ export const Bauble = memo(function Bauble({
         entry={entry}
         dense={dense}
         shape={style}
+        readable={readable}
         surface={surface}
         lazy={lazy}
         onPaintError={onPaintError}

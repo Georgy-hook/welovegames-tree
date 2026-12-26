@@ -163,11 +163,33 @@
   cursor: grabbing;
 }
 .game .paint-room button.glass-reset {
-  left: 6px;
+  left: 7px;
   right: auto;
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 2px 3px #ffffff28,
+    0 2px 5px #06183252;
+}
+.game .paint-room button.glass-reset:is(:focus-visible, :hover) {
+  background: #243e69;
+  color: #ffdc81;
+}
+.game [data-preview-source] {
+  display: none !important;
+}
+/* The keyboard ring follows the frame. An outline on the square canvas
+   itself cuts two straight lines through the workshop background. */
+.game .paint-room :is([data-paint-preview], [data-surface-editor]) > canvas:focus-visible {
+  outline: none;
+}
+.game .paint-room:has(canvas:focus-visible) {
+  outline: 2px solid #ffdc81;
+  outline-offset: -3px;
 }
 .game .paint-room:not(:has([data-orbit][data-render='3d'])) button.glass-reset {
   display: none;
@@ -177,12 +199,22 @@
   aspect-ratio: 2;
 }
 .game .paint-room:has([data-orbit]) > .paint-model {
-  width: min(96%, 100cqh - 38px);
-  top: calc(50% - 17px);
+  width: min(96%, 99cqh);
+  top: 50%;
 }
-@media (max-height: 460px) {
+.game .paint-room:has([data-paint-original]) > .paint-model {
+  width: min(96%, 100cqh - 36px);
+  top: calc(50% - 16px);
+}
+@container (height < 172px) {
   .game .paint-room button.glass-reset {
-    font-size: 0;
-    gap: 0;
+    left: 3px;
+    bottom: 3px;
+    min-height: 28px;
+    width: 30px;
+    height: 30px;
+  }
+  .game .paint-room button.glass-reset svg {
+    width: 17px;
   }
 }

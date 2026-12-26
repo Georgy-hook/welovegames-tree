@@ -183,6 +183,11 @@ export function inkSurface(canvas, owner, settings) {
     const x = ((event.clientX - bounds.left) * PAINT_SIZE) / bounds.width
     const y = ((event.clientY - bounds.top) * PAINT_SIZE) / bounds.height
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    const outside = x < 0 || y < 0 || x >= PAINT_SIZE || y >= PAINT_SIZE
+    if (outside !== !!canvas.dataset.pastEdge) {
+      if (outside) canvas.dataset.pastEdge = '1'
+      else delete canvas.dataset.pastEdge
+    }
     const prev = line.points.at(-1)
     if (prev && (prev[0] - x) ** 2 + (prev[1] - y) ** 2 < 0.25) return
     const pressure = line.pen && event.pressure > 0 ? Math.min(event.pressure, 1) : (prev?.[2] ?? 0.5)
@@ -253,6 +258,7 @@ export function inkSurface(canvas, owner, settings) {
     if (e?.type === 'pointerup') sample(e, canvas.getBoundingClientRect())
     flush()
     const id = line.id
+    delete canvas.dataset.pastEdge
     line = null
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     commit(history.push(snapshot(ctx)))

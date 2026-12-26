@@ -102,6 +102,16 @@
   height: 100%;
   cursor: crosshair;
 }
+.paint-paper:has(canvas[data-past-edge]) {
+  outline: 3px dashed #ff6a54;
+  outline-offset: -3px;
+  box-shadow:
+    0 0 0 2px #fff1de,
+    0 0 10px 3px #be2c30a1;
+}
+.paint-paper canvas[data-past-edge] {
+  cursor: not-allowed;
+}
 .paint-prompt {
   position: absolute;
   inset: 0;
@@ -184,6 +194,10 @@
   color: var(--muted);
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+.paint-size > svg {
+  flex: none;
+  color: var(--ink);
 }
 .paint-size span:last-child {
   min-width: 2ch;

@@ -55,6 +55,10 @@ test('paint receipts are private for 24 hours, bind the original drawing and can
     [{ price: '450' }, /PAINT_PRICE/],
     [{ price: undefined }, /PAINT_PRICE/],
     [{ shape: 'classic' }, /INVALID/],
+    [{ yaw: -1 }, /INVALID/],
+    [{ yaw: 360 }, /INVALID/],
+    [{ yaw: 0.1 }, /INVALID/],
+    [{ yaw: '1' }, /INVALID/],
     [{ shape: undefined }, /INVALID/],
     [{ shape: 'invalid' }, /INVALID/],
     [{ requestId: undefined }, /INVALID/],
@@ -89,6 +93,7 @@ test('paint receipts are private for 24 hours, bind the original drawing and can
   for (const changed of [
     { ...a, shape: 'star' },
     { ...a, image: 'bogus' },
+    { ...a, yaw: 90 },
   ]) {
     await assert.rejects(purchase(s, id, changed), /INVALID/)
     assert.throws(() => s.act(id, changed, first), /INVALID/)
@@ -318,4 +323,21 @@ test('only a confirmed 2:1 glass canvas can receive a surface key and a surface 
   s.act(receiver, { type: 'sell', id: made.id })
   assert.equal(s.me(receiver).coins, before + 225)
   assert.deepEqual(s.painting(resource(made)), bytes)
+})
+
+test('The selected front is private in the bag, survives a lost receipt and is applied at first placement', async (t) => {
+  const s = setup(t)
+  const { id } = s.login().result
+  s.reward(id, PAINT_PRICE - 150)
+  const a = { ...action(), yaw: 87 }
+  const toy = (await purchase(s, id, a)).result
+  assert.equal(s.paintReceipt(id, a.requestId).bagYaw, 87)
+  assert.deepEqual((await purchase(s, id, a)).result, toy)
+  await assert.rejects(purchase(s, id, { ...a, yaw: 88 }), /INVALID/)
+  assert.deepEqual(s.turnAngles(id), [])
+  assert.equal(s.me(id).items.at(-1).bagYaw, 87)
+  const placed = s.act(id, { type: 'place', id: toy.id, x: 0.5, y: 0.55 })
+  assert.deepEqual(placed.turn, [id, toy.id, 87])
+  assert.deepEqual(s.turnAngles(id), [[toy.id, 87]])
+  assert.equal('bagYaw' in s.tree(id).items[0], false)
 })

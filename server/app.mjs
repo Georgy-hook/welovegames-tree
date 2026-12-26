@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
 import { isPaintUrl } from '../shared/paint.mjs'
 import { attachArcadeRanks } from './arcade-ranks.mjs'
+import { attachTurns } from './turns.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
 import {
@@ -204,6 +205,7 @@ export function createGameServer({
       else if (events.world || events.decor.has(id)) mark(id, 'growth')
       else mark(id)
     }
+    if (events.turn) publishTurn(...events.turn)
     if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
     // Give every transport the same lead time, even if a last-second
@@ -681,6 +683,12 @@ export function createGameServer({
         }
       }
     })
+  })
+  const publishTurn = attachTurns(io, {
+    store,
+    allow,
+    signal: lifetime.signal,
+    session: (socket) => store.session(token(socket.request)),
   })
   const announceRecord = attachArcadeRanks(io, { store, allow, signal: lifetime.signal })
   attachGames(io, {

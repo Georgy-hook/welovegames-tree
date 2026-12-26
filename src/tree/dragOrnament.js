@@ -1,11 +1,15 @@
 import { visibleBand } from './cameraMath.js'
 
-// Keep the normal button click until the press becomes a lift. Capture on the
-// stable plant, not on the temporary ornament button replaced by the preview.
+// Keep the normal button click until a lift or a turn claims the press.
+// The plant survives even when a preview replaces the ornament button.
 const holding = new WeakMap()
 const dragSlop = (event) => (event.pointerType === 'mouse' ? 5 : 9)
+const holdDelay = 310
 
-export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }) {
+export function holdDrag(
+  event,
+  { onPick, onMove, onRelease, onCancel, autoPan, onTurn, onTurnEnd, turnOnly = false },
+) {
   const root = event.currentTarget
   const down = event.nativeEvent || event
   if (!down.isPrimary || down.button !== 0 || holding.has(root)) return null
@@ -13,28 +17,46 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }
   const slop = dragSlop(down)
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
-  let lifted = false
+  let mode = null
   let frame, previous
   let elapsed = 0,
     moved = false
   let latest = down
-  const timer = setTimeout(lift, 310)
+  const timer = onTurn && turnOnly ? undefined : setTimeout(() => begin('drag'), holdDelay)
   holding.set(root, cancel)
 
-  function lift() {
-    if (lifted || events.signal.aborted) return
+  // Only the first movement beyond tap slop picks the axis. Once a drag
+  // starts (including after a hold), it can travel in any direction.
+  function choose(e, released = false) {
+    const dx = e.clientX - down.clientX
+    const dy = e.clientY - down.clientY
+    if (Math.hypot(dx, dy) < slop) return
+    moved = true
+    // A busy frame can delay the hold timer past the input event.
+    const held = e.timeStamp - down.timeStamp >= holdDelay
+    if (onTurn && (turnOnly || !held) && Math.abs(dx) > Math.abs(dy)) return begin('turn', released)
+    if (onTurn && turnOnly) return cancel()
+    begin('drag', released)
+  }
+  function begin(action, released = false) {
+    if (mode || events.signal.aborted) return
     clearTimeout(timer)
     if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
-    lifted = true
-    try {
-      root.setPointerCapture(id)
-      if (root.hasPointerCapture && !root.hasPointerCapture(id)) return cancel()
-    } catch {
-      return cancel()
+    mode = action
+    // A fast flick may arrive as a single pointerup, too late to capture.
+    if (!released) {
+      try {
+        root.setPointerCapture(id)
+        if (root.hasPointerCapture && !root.hasPointerCapture(id)) return cancel()
+      } catch {
+        return cancel()
+      }
     }
-    root.dataset.holding = ''
-    if (onPick(down) === false) return cancel()
-    draw()
+    if (mode === 'drag') {
+      if (!released) root.dataset.holding = ''
+      if (onPick(down) === false) return cancel()
+    }
+    if (!released) draw()
   }
   // Continue while held against a moving edge even without pointermove.
   // A stationary long press alone must never start scrolling.
@@ -42,6 +64,7 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }
     frame = undefined
     if (events.signal.aborted) return
     if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
+    if (mode === 'turn') return onTurn(latest.clientX - down.clientX, down)
     const dt = previous == null ? 1 / 60 : Math.max(0.001, Math.min(0.05, (now - previous) / 1000))
     const camera = moved && autoPan?.(latest, dt, elapsed)
     if (events.signal.aborted) return
@@ -62,21 +85,14 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }
     // A mouse can return from outside the window after an unobserved up.
     if (down.pointerType === 'mouse' && e.buttons != null && !(e.buttons & 1)) return cancel()
     latest = e
+    if (!mode) return choose(e)
     moved ||= Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop
-    if (!lifted) {
-      if (!moved) return
-      lift()
-    } else if (frame == null) frame = requestAnimationFrame(draw)
+    if (frame == null) frame = requestAnimationFrame(draw)
   }
   function end(e) {
     if (e.pointerId !== id) return
     if (!root.isConnected || root.closest('[inert],[data-modal]')) return cancel()
-    // Fast flicks may have no intermediate move event.
-    if (!lifted && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop) {
-      // The pointer is already up, so requesting capture would throw.
-      lifted = true
-      if (onPick(down) === false) return cancel()
-    }
+    if (!mode) choose(e, true)
     finish(e)
   }
   function cancel() {
@@ -91,9 +107,10 @@ export function holdDrag(event, { onPick, onMove, onRelease, onCancel, autoPan }
     delete root.dataset.steering
     delete root.dataset.holding
     if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id)
-    if (!replaced && (lifted || !e)) swallowClick(id, !e)
+    if (!replaced && (mode || !e)) swallowClick(id, !e)
     if (!e) onCancel()
-    else if (lifted) onRelease(e)
+    else if (mode === 'turn') (onTurnEnd ?? onTurn)(e.clientX - down.clientX, down)
+    else if (mode === 'drag') onRelease(e)
   }
   window.addEventListener('pointermove', move, listen)
   window.addEventListener('pointerup', end, listen)

@@ -1,4 +1,4 @@
-import { Brush, Eraser, Moon, Sun, Undo2, Redo2, Trash2, Check, Pipette } from 'lucide-react'
+import { Brush, Eraser, Hand, Moon, Sun, Undo2, Redo2, Trash2, Check, Pipette } from 'lucide-react'
 
 const colors = [
   ['#152241', 'Чернила', 'Ink'],
@@ -21,7 +21,19 @@ function Tool({ title, icon: Icon, ...rest }) {
   )
 }
 
-export function ToolBar({ t, pad, ink, eraser, erase, dark, paper, surface, turning }) {
+export function ToolBar({
+  t,
+  pad,
+  ink,
+  eraser,
+  erase,
+  dark,
+  paper,
+  surface,
+  turning,
+  turn,
+  unavailable,
+}) {
   return (
     <div className="paint-tools" role="group" aria-label={t('Инструменты', 'Tools')}>
       <Tool
@@ -38,7 +50,20 @@ export function ToolBar({ t, pad, ink, eraser, erase, dark, paper, surface, turn
         aria-pressed={!turning && eraser}
         onClick={() => erase(turning || !eraser)}
       />
-      {!surface && (
+      {surface ? (
+        <Tool
+          data-paint-turn=""
+          aria-label={t('Рука · повернуть шарик', 'Hand · rotate ornament')}
+          title={t(
+            'Рука · тяни шарик. Можно крутить и правой кнопкой или с пробелом.',
+            'Hand · drag to rotate. You can also right-drag or hold Space.',
+          )}
+          icon={Hand}
+          aria-pressed={turning}
+          disabled={ink.drawing || unavailable}
+          onClick={() => turn(!turning)}
+        />
+      ) : (
         <Tool
           title={dark ? t('Светлая бумага', 'Light paper') : t('Тёмная бумага', 'Dark paper')}
           icon={dark ? Sun : Moon}
@@ -99,10 +124,11 @@ export function Palette({ color, pick, t }) {
 }
 
 export function BrushSize({ t, size, resize, eraser }) {
+  const Icon = eraser ? Eraser : Brush
   const caption = eraser ? t('Ластик', 'Eraser') : t('Кисть', 'Brush')
   return (
     <label className="paint-size">
-      <span>{caption}</span>
+      <Icon role="img" aria-label={caption} size={18} strokeWidth={2.4} />
       <input
         type="range"
         min="4"

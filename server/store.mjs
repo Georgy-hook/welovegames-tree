@@ -189,6 +189,10 @@ function fingerprint(action, tinsel) {
     // mid-checkout. Bind the new format to the prepared image and receipt.
     const fields = [action.type, action.requestId, action.image, action.shape, action.price]
     if (action.surface) fields.push(true)
+    if (action.yaw !== undefined) {
+      check(Number.isInteger(action.yaw) && action.yaw >= 0 && action.yaw < 360)
+      if (action.yaw) fields.push(action.yaw)
+    }
     return hash(JSON.stringify(fields))
   }
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
@@ -365,6 +369,8 @@ export function createStore(
     'CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, nickname TEXT UNIQUE, twitchId TEXT UNIQUE, data TEXT NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS avatars(id TEXT PRIMARY KEY, image BLOB);' +
       'CREATE TABLE IF NOT EXISTS paintings(id TEXT PRIMARY KEY, image BLOB NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS ornament_turns(item TEXT PRIMARY KEY,tree TEXT NOT NULL,degree INTEGER NOT NULL CHECK(degree BETWEEN 1 AND 359)) WITHOUT ROWID;' +
+      'CREATE INDEX IF NOT EXISTS turns_tree ON ornament_turns(tree,degree);' +
       'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, player TEXT, expires INTEGER);' +
       'CREATE TABLE IF NOT EXISTS offers(id TEXT PRIMARY KEY, seller TEXT, buyer TEXT, expires INTEGER, data TEXT);' +
       'CREATE INDEX IF NOT EXISTS incoming ON offers(buyer); CREATE INDEX IF NOT EXISTS outgoing ON offers(seller);' +
@@ -493,17 +499,53 @@ export function createStore(
     sharedTree = undefined
   }
   const copyItems = (items) => items.map((item) => ({ ...item }))
-  function tree(id) {
+  function hanging(id) {
     refreshCaches()
     let items = trees.get(id)
     if (!items) {
       const p = load(id)
       if (!p) return
-      items = p.items.filter((i) => i.x !== null)
+      items = p.items.filter((i) => i.x != null)
       if (trees.size >= 512) trees.delete(trees.keys().next().value)
       trees.set(id, items)
     }
-    return { ...player(id), items: copyItems(items) }
+    return items
+  }
+  function tree(id) {
+    const items = hanging(id)
+    return items && { ...player(id), items: copyItems(items) }
+  }
+
+  // Only hanging items live in this index. A loose toy keeps its orientation
+  // in the private bag. Public snapshots and item tags never include angles.
+  const readAngles = sql('SELECT item,degree FROM ornament_turns WHERE tree=?')
+  readAngles.setReturnArrays(true)
+  function turnAngles(treeId) {
+    check(typeof treeId === 'string' && treeId.length > 0 && treeId.length <= 64)
+    check(treeId === 'world' || players.has(treeId), 'TARGET')
+    return readAngles.all(treeId)
+  }
+  function setTurn(id, treeId, itemId, degree) {
+    check(typeof itemId === 'string' && itemId.length > 0 && itemId.length <= 64)
+    check(Number.isInteger(degree) && degree >= 0 && degree <= 359)
+    check(players.has(id), 'SESSION')
+    const world = treeId === 'world'
+    check(treeId === id || world, 'TARGET')
+    // Authorize while holding the same short lock as a sale, gift or theft.
+    // Reuse the cached item arrays, without cloning 150 decorations per turn.
+    return transact(() => {
+      const items = world ? currentWorld().items : hanging(id)
+      check(
+        items?.some((item) => item.id === itemId && (!world || item.authorId === id)),
+        'ITEM',
+      )
+      const result = degree
+        ? sql(`INSERT INTO ornament_turns(item,tree,degree) VALUES(?,?,?)
+                ON CONFLICT(item) DO UPDATE SET degree=excluded.degree,tree=excluded.tree
+                WHERE degree<>excluded.degree OR tree IS NOT excluded.tree`).run(itemId, treeId, degree)
+        : sql('DELETE FROM ornament_turns WHERE item=?').run(itemId)
+      return result.changes !== 0
+    }).result
   }
   function offers(id) {
     return sql('SELECT data FROM offers WHERE seller=? OR buyer=?').all(id, id).map(read)
@@ -915,6 +957,15 @@ export function createStore(
         owner.decorRevision = (owner.decorRevision ?? 0) + 1
         events.ornamentChanged = owner.id
       }
+      // Keep removals, transfers and copies atomic with the inventory edit.
+      // The socket layer receives one optional change only after commit.
+      function detachTurn(owner, i, sold = false) {
+        if (i.x == null) return
+        const row = sql('DELETE FROM ornament_turns WHERE item=? RETURNING degree').get(i.id)
+        if (!row) return
+        if (!sold) i.bagYaw = row.degree
+        events.turn = [owner.id, i.id, 0]
+      }
       function contribute(i) {
         // Copy on write. Feed changes only the counters, share appends one
         // JSON object. Still persist the entire snapshot inside BEGIN IMMEDIATE.
@@ -924,13 +975,24 @@ export function createStore(
         if (i) {
           const world = { ...stats, items }
           check(!treeSpace(world).full, 'WORLD_FULL')
+          const { bagYaw, ...original } = i
           const copy = {
-            ...i,
+            ...original,
             id: uuid(),
             authorId: p.id,
             authorName: p.name,
             placedHeight: stats.height,
             ...findRoom(world),
+          }
+          const degree =
+            bagYaw ?? sql('SELECT degree FROM ornament_turns WHERE item=?').get(i.id)?.degree
+          if (degree) {
+            sql('INSERT INTO ornament_turns(item,tree,degree) VALUES(?,?,?)').run(
+              copy.id,
+              'world',
+              degree,
+            )
+            events.turn = ['world', copy.id, degree]
           }
           events.worldItems = true
           items = Object.freeze([...items, Object.freeze(copy)])
@@ -1116,7 +1178,7 @@ export function createStore(
           check(picture?.id === id && picture.signature === paintSignature, 'PAINT')
           pay(PAINT_PRICE)
           const art = (a.surface ? 's' : '') + uuid()
-          result = add(p, { ...item('paint_' + art), shape: a.shape })
+          result = add(p, { ...item('paint_' + art), shape: a.shape, ...(a.yaw && { bagYaw: a.yaw }) })
           sql('INSERT INTO paintings(id,image) VALUES(?,?)').run(art, picture.bytes)
           break
         }
@@ -1139,6 +1201,7 @@ export function createStore(
         case 'sell': {
           const i = owned()
           if (i.x != null) changeDecor(p)
+          detachTurn(p, i, true)
           const custom = isPaint(i.key)
           p.coins += Math.floor((custom ? PAINT_PRICE : catalog.get(i.key).price) / 2)
           // Only the original can travel between players. A shared copy
@@ -1157,6 +1220,11 @@ export function createStore(
           check(a.shape === undefined || shapes.includes(a.shape))
           const point = branchPoint(p, i, a)
           check(point, 'BRANCH_BUSY')
+          if (i.x == null && i.bagYaw) {
+            sql('INSERT INTO ornament_turns(item,tree,degree) VALUES(?,?,?)').run(i.id, id, i.bagYaw)
+            events.turn = [id, i.id, i.bagYaw]
+            delete i.bagYaw
+          }
           // Older clients move an ornament without specifying a new shape.
           const shapeChanged = a.shape !== undefined && i.shape !== a.shape
           if (!point.sameHook || shapeChanged)
@@ -1175,6 +1243,7 @@ export function createStore(
         case 'remove': {
           const i = owned()
           if (i.x != null) changeDecor(p)
+          detachTurn(p, i)
           unplace(i)
           break
         }
@@ -1207,6 +1276,7 @@ export function createStore(
           p.giftsLeft--
           p.items.splice(p.items.indexOf(i), 1)
           if (i.x != null) changeDecor(p)
+          detachTurn(p, i)
           add(t, unplace(i))
           save(t)
           break
@@ -1220,6 +1290,7 @@ export function createStore(
           const i = pick(eligible)
           t.items.splice(t.items.indexOf(i), 1)
           if (i.x != null) changeDecor(t)
+          detachTurn(t, i)
           result = add(p, unplace(i))
           save(t)
           break
@@ -1325,6 +1396,8 @@ export function createStore(
     player,
     uniqueSeed: ({ id, seed }) => seeds.get(seed) === id,
     tree,
+    turnAngles,
+    setTurn,
     me,
     world,
     worldView,

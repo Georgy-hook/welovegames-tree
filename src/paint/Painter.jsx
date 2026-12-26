@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Coins } from '../Wardrobe'
 import { Maximize2, Box, StickyNote } from 'lucide-react'
 import { BAG_CAPACITY } from '../../shared/limits.mjs'
@@ -68,17 +68,22 @@ function usePanel(box, { review, done, edit, saving, exit, pad, drawing }) {
       dialog.removeEventListener('keydown', keys)
     }
   })
-  const previous = useRef(false)
+  const previous = useRef(null)
   useLayoutEffect(() => {
     if (!done && !review && !previous.current) return
-    previous.current = true
     const el = box.current
     el.closest('.dialog').scrollTop = 0
-    const main = el.querySelector(
-      done ? '[data-paint-bag]' : review ? '[data-paint-edit]' : '[data-paint-buy]',
-    )
-    ;(main || el.querySelector('[data-paint-brush]'))?.focus({ preventScroll: true })
+    const target = done ? '[data-paint-bag]' : review ? '[data-paint-edit]' : previous.current
+    const main =
+      el.querySelector(target + ':enabled') || el.querySelector('.paint-tools [aria-pressed="true"]')
+    main?.focus({ preventScroll: true })
+    if (!done && !review) previous.current = null
   }, [review, done, box])
+  return (event) => {
+    previous.current = event.currentTarget.hasAttribute('data-paint-zoom')
+      ? '[data-paint-zoom]'
+      : '[data-paint-buy]'
+  }
 }
 
 export default function Painter({ ctx, initial, socket }) {
@@ -95,10 +100,17 @@ export default function Painter({ ctx, initial, socket }) {
     return prefs.getItem(modeKey) !== 'paper'
   })
   const [turning, turn] = useState(false)
+  const front = useRef(0)
+  const rememberYaw = useCallback((degrees) => {
+    front.current = degrees
+  }, [])
+  const [unavailable, fail] = useState(false)
   function changeMode(glass) {
     if (glass === surface || ink.drawing || saving) return
     setInk({ image: '', loading: true })
     setSurface(glass)
+    front.current = 0
+    fail(false)
     prefs.setItem(modeKey, glass ? 'glass' : 'paper')
     erase(false)
   }
@@ -127,8 +139,24 @@ export default function Painter({ ctx, initial, socket }) {
   const [review, ask] = useState(false)
   const { bought, saving, purchase, checking, failed, verify } = useCheckout(ctx, socket, pad, ink, form)
   const done = !!bought
-  const edit = () => ask(false)
-  usePanel(box, { review, done, edit, saving, exit: () => open(null), pad, drawing: ink.drawing })
+  const edit = () => {
+    if (surface) pad.current?.face(front.current)
+    ask(false)
+  }
+  const remember = usePanel(box, {
+    review,
+    done,
+    edit,
+    saving,
+    exit: () => open(null),
+    pad,
+    drawing: ink.drawing,
+  })
+  function preview(event) {
+    remember(event)
+    if (surface) front.current = pad.current?.yaw ?? 0
+    ask(true)
+  }
   const editing = !review && !done
   const item = done && me.items.find((i) => i.id === bought.id)
   const shape = done ? item?.shape || bought.shape : form
@@ -184,20 +212,15 @@ export default function Painter({ ctx, initial, socket }) {
           : t('Рисуй бесплатно.', 'Draw for free.'))
       )
     }
-    if (review && surface)
-      return t(
-        'На ветке шарик будет виден спереди. Рисунок после покупки изменить нельзя.',
-        'The front will face out on the tree. You can’t edit the artwork after buying it.',
-      )
     if (review)
       return t(
-        'После покупки можно менять форму, а рисунок останется таким же. На ёлке его увидят другие игроки.',
-        'You can change the shape later. The artwork is final and will be visible to others on your tree.',
+        'Поверни шарик нужной стороной к себе. После покупки можно менять форму, но не рисунок.',
+        'Turn the side you want to show toward you. You can change the shape later. The artwork is final.',
       )
     if (surface)
       return ink.image && !ink.drawing
         ? t('Черновик сохранён в этом браузере', 'Draft saved in this browser')
-        : t('Потяни за фон, чтобы повернуть шарик', 'Drag the background to rotate')
+        : t('Крути шарик за фон или двумя пальцами', 'Drag the background or use two fingers')
     if (ink.drawing)
       return t('На стекле останутся только штрихи', 'Only your strokes appear on the glass')
     return ink.image
@@ -206,7 +229,7 @@ export default function Painter({ ctx, initial, socket }) {
   }
   const confirm = (event) => {
     if (event.detail > 1 || saving || full || need > 0 || !ready || !review || done) return
-    purchase()
+    purchase(front.current)
   }
 
   return (
@@ -246,13 +269,13 @@ export default function Painter({ ctx, initial, socket }) {
           shape={form}
           onChange={setInk}
           disabled={!editing || saving}
-          {...{ t, day, color, eraser, turning, turn, ink }}
+          {...{ t, day, color, eraser, turning, unavailable, fail, ink }}
           size={eraser ? rubber : size}
-          zoom={() => ask(true)}
+          zoom={preview}
         />
       )}
       <div className="paint-sheet">
-        <ToolBar {...{ t, pad, ink, eraser, erase, dark, paper, surface, turning }} />
+        <ToolBar {...{ t, pad, ink, eraser, erase, dark, paper, surface, turning, turn, unavailable }} />
         {!surface && (
           <div className="paint-paper" data-dark={dark || undefined}>
             <DrawingPad
@@ -284,7 +307,15 @@ export default function Painter({ ctx, initial, socket }) {
             tint(value)
           }}
         />
-        <BrushSize {...{ t, eraser }} size={eraser ? rubber : size} resize={eraser ? rub : resize} />
+        <BrushSize
+          {...{ t, eraser }}
+          size={eraser ? rubber : size}
+          resize={(value) => {
+            turn(false)
+            if (eraser) rub(value)
+            else resize(value)
+          }}
+        />
       </div>
       {(!surface || !editing) && (
         <div
@@ -292,7 +323,12 @@ export default function Painter({ ctx, initial, socket }) {
           role="group"
           aria-label={t('Примерка', 'Preview') + ' · ' + t(...shapeNames[shape])}
         >
-          <PaintPreview key={done ? 'ready' : 'draft'} {...{ entry, shape, day, reduced, t }} />
+          <PaintPreview
+            key={done ? 'ready' : 'draft'}
+            {...{ entry, shape, day, reduced, t }}
+            initialYaw={done ? (item?.bagYaw ?? bought.bagYaw ?? 0) : front.current}
+            onYaw={done ? undefined : rememberYaw}
+          />
           {editing && (
             <button
               className="paint-zoom"
@@ -300,7 +336,7 @@ export default function Painter({ ctx, initial, socket }) {
               title={t('Рассмотреть шарик', 'Enlarge preview')}
               aria-label={t('Рассмотреть шарик', 'Enlarge preview')}
               disabled={ink.drawing || ink.loading}
-              onClick={() => ask(true)}
+              onClick={preview}
             >
               <Maximize2 size={16} aria-hidden />
             </button>
@@ -411,7 +447,7 @@ export default function Painter({ ctx, initial, socket }) {
                 className="paint-action honey"
                 data-paint-buy=""
                 disabled={!ready}
-                onClick={() => ask(true)}
+                onClick={preview}
               >
                 {t('Создать', 'Create')} <Coins value={PAINT_PRICE} />
               </button>

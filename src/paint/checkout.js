@@ -11,6 +11,8 @@ function read(key) {
       record &&
       /^[a-f0-9-]{32,36}$/.test(record.requestId) &&
       paintShapes.includes(record.shape) &&
+      (record.yaw === undefined ||
+        (Number.isInteger(record.yaw) && record.yaw >= 0 && record.yaw < 360)) &&
       (record.surface === undefined || typeof record.surface === 'boolean') &&
       typeof record.image === 'string' &&
       Date.now() - record.at >= 0 &&
@@ -77,7 +79,7 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
     }
   }, [socket, status, key, pending, retry, pad, ink.loading])
 
-  async function purchase() {
+  async function purchase(yaw = 0) {
     if (
       lock.current ||
       pending ||
@@ -97,12 +99,14 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
     const previous = unconfirmed.current
     const record =
       previous?.shape === shape &&
+      (previous.yaw ?? 0) === yaw &&
       !!previous.surface === !!ink.surface &&
       previous.image === ink.image &&
       Date.now() - previous.at < day
         ? previous
         : {
             requestId: actionId(),
+            ...(yaw && { yaw }),
             shape,
             image: ink.image,
             ...(ink.surface && { surface: true }),
@@ -119,6 +123,7 @@ export function useCheckout({ me, act, status }, socket, pad, ink, shape) {
         image: ink.image,
         ...(ink.surface && { surface: true }),
         shape,
+        ...(record.yaw && { yaw: record.yaw }),
         price: PAINT_PRICE,
         requestId: record.requestId,
       })

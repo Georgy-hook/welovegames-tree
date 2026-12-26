@@ -236,6 +236,9 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
       }
       send({ type: 'render', revision, input, day, snow, batch, anchors })
     },
+    turn(rows) {
+      send({ type: 'turn', rows })
+    },
     decorate(next) {
       if (!next || next.treeKey !== 'world') return
       glass.collect(next)
@@ -385,6 +388,9 @@ export function runFirWorker(createView, scope = self) {
         break
       case 'stop':
         cue?.abort()
+        break
+      case 'turn':
+        view.turn(data.rows)
         break
       case 'swing':
         view.swing({ ...data, start: data.start - performance.timeOrigin })

@@ -43,6 +43,7 @@ function Scene({ ctx }) {
   const {
     me,
     world,
+    turns,
     open,
     day,
     act,
@@ -164,6 +165,7 @@ function Scene({ ctx }) {
   const [moving, setMoving] = useState(null)
   const drag = own && !selected && moving?.model === model ? moving : null
   const gesture = useRef(null)
+  const turningId = useRef(null)
   const landed = useRef(null)
   const { positions, diameter, nearest, start, blocked, suggest, alternative } = useMemo(
     () =>
@@ -267,7 +269,8 @@ function Scene({ ctx }) {
         id: 'preview',
         point: drag?.point ?? seat,
         carried: !!drag?.point,
-        source: drag?.item.id,
+        source: ghostItem.id,
+        bagYaw: ghostItem.bagYaw,
         shape: ghostShape,
         entry: lookup(ghostItem),
       },
@@ -275,16 +278,18 @@ function Scene({ ctx }) {
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
   const sceneGhost = drag?.floating ? null : ghost
+  const carriedYaw = drag?.frame ? Math.round(turns.angle(drag.item.id)) % 360 : 0
   const decorations = useMemo(
     () => ({
       treeKey: key,
+      turns,
       crowded,
       topper: shared && !guest ? 'community' : topper,
       items: sceneGhost ? [...fitted, sceneGhost] : fitted,
       diameter,
       surface,
     }),
-    [key, shared, guest, topper, fitted, sceneGhost, diameter, surface, crowded],
+    [key, shared, guest, topper, fitted, sceneGhost, diameter, surface, crowded, turns],
   )
   // Do not wait for a placement round trip to start downloading local
   // artwork. Hover previews, remote emotes and the warm-up queue stay separate.
@@ -364,6 +369,16 @@ function Scene({ ctx }) {
     // Keep the entire community collection at one Tab stop. Copy order stays
     // stable when the tree grows or other players send more ornaments.
     const current = targets.findIndex(({ id }) => id === lastCopy)
+    const authors = community ? new Map(tree.items.map((item) => [item.id, item.authorId])) : null
+    function turnKey(event, id) {
+      if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+      if (!['Home', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return false
+      event.preventDefault()
+      const angle = turns.angle(id)
+      const next = event.key === 'Home' ? 0 : angle + (event.key === 'ArrowLeft' ? -15 : 15)
+      turns.release(id, next, own || authors?.get(id) === me.id)
+      return true
+    }
     function browse(event, index) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       const count = targets.length
@@ -379,13 +394,13 @@ function Scene({ ctx }) {
     }
     const hint = community
       ? t(
-          'Стрелки влево и вправо выбирают игрушку. Enter покажет автора.',
-          'Use Left and Right to select an ornament. Press Enter to see who hung it.',
+          'Стрелки выбирают игрушку, с Shift поворачивают. Enter покажет автора.',
+          'Use arrow keys to select, Shift and arrows to turn, Enter to see the author.',
         )
       : own
         ? t(
-            'Потяните шарик к краю поляны, чтобы сдвинуть камеру. F2 позволяет перевесить его с клавиатуры. Enter откроет рюкзак.',
-            'Drag to the edge of the clearing to pan. Press F2 to move with the keyboard or Enter to open your bag.',
+            'Проведите вбок или нажмите Shift со стрелками для поворота. Удерживайте или нажмите F2, чтобы перевесить. Enter откроет рюкзак.',
+            'Swipe sideways or use Shift and arrows to turn. Hold or press F2 to move. Enter opens your bag.',
           )
         : undefined
     const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
@@ -400,8 +415,10 @@ function Scene({ ctx }) {
         title: fresh
           ? t('Новая игрушка · ', 'New ornament · ') + entry.name
           : own
-            ? entry.name + ' · ' + t('Потяните, чтобы перевесить', 'Drag to move')
-            : entry.name,
+            ? entry.name +
+              ' · ' +
+              t('Вбок — повернуть, зажать — перевесить', 'Swipe sideways to turn, hold to move')
+            : entry.name + ' · ' + t('Проведите вбок, чтобы повернуть', 'Swipe sideways to turn'),
         onPointerEnter: (event) => {
           if (event.pointerType !== 'mouse') return
           const p = home ? hitPosition(event.currentTarget, point) : point
@@ -415,16 +432,17 @@ function Scene({ ctx }) {
           key={id}
           type="button"
           tabIndex={community && index !== Math.max(current, 0) ? -1 : 0}
-          onKeyDown={
-            community
-              ? (event) => browse(event, index)
-              : (event) => {
-                  if (event.key !== 'F2' || event.repeat) return
-                  event.preventDefault()
-                  edit.current(id)
-                }
+          onKeyDown={(event) => {
+            if (turnKey(event, id)) return
+            if (community) return browse(event, index)
+            if (event.key !== 'F2' || event.repeat) return
+            event.preventDefault()
+            edit.current(id)
+          }}
+          aria-keyshortcuts={
+            (community ? 'ArrowLeft ArrowRight Home End' : 'F2') +
+            ' Shift+ArrowLeft Shift+ArrowRight Shift+Home'
           }
-          aria-keyshortcuts={community ? 'ArrowLeft ArrowRight Home End' : 'F2'}
           aria-description={hint}
           onFocus={(event) => {
             if (community) rememberCopy(id)
@@ -442,13 +460,15 @@ function Scene({ ctx }) {
         >
           {bauble}
         </button>
-      ) : !own && !community && entry.painted ? (
+      ) : !own && !community ? (
         <button
           {...attrs}
           key={id}
           type="button"
           aria-haspopup="dialog"
           aria-label={attrs.title}
+          aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+Home"
+          onKeyDown={(event) => turnKey(event, id)}
           onClick={(event) => {
             tapOrnament(event.currentTarget, point)
             openPanel.current('ornament', id)
@@ -456,22 +476,27 @@ function Scene({ ctx }) {
         >
           {bauble}
         </button>
-      ) : own || community ? (
+      ) : (
         <button {...attrs} key={id} type="button" inert>
           {bauble}
         </button>
-      ) : (
-        <span
-          {...attrs}
-          key={id}
-          role={fresh ? 'img' : undefined}
-          aria-label={fresh ? attrs.title : undefined}
-        >
-          {bauble}
-        </span>
       )
     })
-  }, [targets, artFor, buttonSize, own, community, !!selected, threading, t, lastCopy, newIds])
+  }, [
+    targets,
+    artFor,
+    buttonSize,
+    own,
+    community,
+    !!selected,
+    threading,
+    t,
+    lastCopy,
+    newIds,
+    turns,
+    me.id,
+    community && tree.items,
+  ])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -557,14 +582,21 @@ function Scene({ ctx }) {
     const y = limit((e.clientY - r.top) / r.height, 0.17, 0.87)
     return { x: limit((e.clientX - r.left) / r.width, 0.5 - reach(y), 0.5 + reach(y)), y }
   }
-  // Keep the grab independent of the bag picker. A pending placement is the
-  // only network command in the gesture, and it keeps the original item id.
+  // A turn is relative to the finger, not to the needles. New gifts and
+  // growth must not interrupt a swipe. Rehanging, however, requires the
+  // same set of available branches until release.
+  useLayoutEffect(() => {
+    if (!gesture.current) return
+    if (turningId.current && tree.items.some((item) => item.id === turningId.current)) return
+    gesture.current()
+    gesture.current = null
+  }, [model, tree.items])
   useLayoutEffect(() => {
     return () => {
       gesture.current?.()
       gesture.current = null
     }
-  }, [model, tree.items, own, selected, choosing, threading, size, detail])
+  }, [turns, own, selected, choosing, threading, size, detail])
   useLayoutEffect(() => {
     if (!landed.current || moving) return
     const { id, owner } = landed.current
@@ -619,7 +651,6 @@ function Scene({ ctx }) {
     // transfers to a drag only when a decoration actually claims the pointer.
     if (
       threading ||
-      !own ||
       selected ||
       choosing ||
       busy ||
@@ -643,7 +674,7 @@ function Scene({ ctx }) {
     const rect = toy?.getBoundingClientRect()
     const grip = rect && gripOffset(e, rect)
     const onGlass = grip && Math.hypot(grip.x, grip.y) <= rect.width / 2
-    if (!onGlass && tree.tinsel?.turns && pullTinsel(e, button)) {
+    if (own && !onGlass && tree.tinsel?.turns && pullTinsel(e, button)) {
       claim(e)
       return
     }
@@ -658,8 +689,23 @@ function Scene({ ctx }) {
       if (target.point) brush?.(target.point, performance.now())
       return target
     }
+    const original = turns.angle(id)
+    const degrees = (dx) => original + (dx * 180) / Math.max(92, rect.width * 1.6)
+    turningId.current = own ? null : id
     gesture.current = holdDrag(e, {
       autoPan,
+      turnOnly: !own,
+      onTurn(dx) {
+        turningId.current = id
+        root.dataset.turning = ''
+        turns.preview(id, degrees(dx))
+      },
+      onTurnEnd(dx) {
+        gesture.current = null
+        turningId.current = null
+        delete root.dataset.turning
+        turns.release(id, degrees(dx), own || (community && item.authorId === me.id))
+      },
       onPick(down) {
         const placement = arrange(tree.items, height, item, model)
         if (!placement.start) return false
@@ -682,6 +728,11 @@ function Scene({ ctx }) {
       },
       onCancel() {
         gesture.current = null
+        if (turningId.current === id) {
+          turningId.current = null
+          delete root.dataset.turning
+          turns.cancel(id)
+        }
         setMoving(null)
       },
     })
@@ -702,13 +753,13 @@ function Scene({ ctx }) {
     const box = root.getBoundingClientRect()
     if (!box.width || !box.height) return
     const toys = root.querySelectorAll('.hanging[data-ornament]')
-    // Guest prints are inspectable. Other guest ornaments just swing.
+    // A close tap is also an inspection on a guest's branch.
     const radius = guest ? Math.max(17, box.width * diameter * 0.005) : 17
     const id = nearbyOrnament(toys, targets, box, e.clientX, e.clientY, radius)
     if (id != null) {
       const index = targets.findIndex((target) => target.id === id)
       tapOrnament(toys[index], targets[index].point)
-      if (own || community || targets[index].entry.painted) open(own ? 'bag' : 'ornament', id)
+      open(own ? 'bag' : 'ornament', id)
       return
     }
     const x = (e.clientX - box.left) / box.width
@@ -735,6 +786,7 @@ function Scene({ ctx }) {
     wait(true)
     try {
       await act({ type: 'place', id: selected.id, x: preview.x, y: preview.y, shape })
+      if (selected.bagYaw) turns.placed(selected)
       if (activeSelection.current !== request) return
       if (returning.current) returning.current.confirmed = true
       const cheered = ctx.decorateGuide?.placed(selected.id)
@@ -961,7 +1013,8 @@ function Scene({ ctx }) {
           className="drag-float fir-sample"
           data-visible={drag.floating || undefined}
           data-cancel={drag.outside || undefined}
-          style={drag.frame}
+          data-turn={carriedYaw || undefined}
+          style={carriedYaw ? { ...drag.frame, '--glass-yaw': carriedYaw + 'deg' } : drag.frame}
         >
           <Bauble entry={ghost.entry} shape={ghostShape} />
         </div>
@@ -1155,6 +1208,7 @@ export default React.memo(
     a.topperChoice === b.topperChoice &&
     a.screening === b.screening &&
     a.me === b.me &&
+    a.turns === b.turns &&
     a.shared === b.shared &&
     (!a.shared ||
       (a.world.items === b.world.items &&

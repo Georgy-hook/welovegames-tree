@@ -1,3 +1,4 @@
+import { bindTurnLayer } from './useTreeTurns.js'
 import { webglOptions } from '../webglOptions.js'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
@@ -173,6 +174,12 @@ function TreeView({
   }, [failure, fallbackOnly])
   useEffect(() => {
     if (fallbackOnly) return
+    // Keep thumbnails and the tree on the same renderer when WebGL is
+    // restricted. A shimmed getContext can still return a partial adapter.
+    if (!globalThis.WebGL2RenderingContext) {
+      setView(null)
+      return
+    }
     const started = connection.current
     let disposed = false,
       active
@@ -284,6 +291,22 @@ function TreeView({
   useLayoutEffect(() => {
     view?.decorate(decorations)
   }, [decorations, view])
+  const turnLayer = useRef(null)
+  const turns = decorations?.turns
+  useLayoutEffect(() => {
+    if (!turns) return
+    const root = canvas.current.parentElement.parentElement
+    const layer = bindTurnLayer(root, view, turns)
+    turnLayer.current = layer
+    return () => {
+      layer.dispose()
+      turnLayer.current = null
+    }
+  }, [turns, view])
+  useLayoutEffect(() => {
+    const held = decorations?.items?.at(-1)
+    turnLayer.current?.collect(held?.id === 'preview' ? held.source : undefined, held?.bagYaw)
+  }, [decorations, view, turns])
   const copies = threaded ? items : null
   useLayoutEffect(() => {
     view?.render(model.seed ?? seed, model, day, snow, color, secondary, copies)

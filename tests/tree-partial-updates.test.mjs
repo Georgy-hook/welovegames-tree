@@ -270,3 +270,24 @@ test('Simultaneous swings arriving in reverse order include both endpoints in th
   draw(84)
   for (const a of matrices) assert.deepEqual(a.array, before)
 })
+
+test('Turning one of 150 ornaments changes only its three matrices without reloading art', async (t) => {
+  const { view, draw, matrices, requests, shadows } = await fixture(t)
+  const id = 113
+  const resting = matrices[0].array.slice()
+  view.turn([[String(id), 90]])
+  draw(50)
+  for (const a of matrices) {
+    assert.deepEqual(a.updateRanges, [{ start: id * 16, count: 16 }])
+    const offset = id * 16
+    assert.deepEqual(a.array.slice(0, offset), resting.slice(0, offset))
+    assert.notDeepEqual(a.array.slice(offset, offset + 16), resting.slice(offset, offset + 16))
+    assert.deepEqual(a.array.slice(offset + 16), resting.slice(offset + 16))
+    assert.deepEqual(a.array, matrices[0].array)
+  }
+  view.turn([[String(id), 0]])
+  draw(76)
+  for (const a of matrices) assert.deepEqual(a.array, resting)
+  assert.equal(requests.length, 1)
+  assert.equal(shadows.length, 1)
+})

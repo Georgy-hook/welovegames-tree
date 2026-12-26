@@ -263,7 +263,12 @@ export function discardBufferedActions(socket) {
       // A round belongs to one connection. In particular a queued start
       // would create a hidden game after we have discarded its local run.
       const name = packet.data?.[0]
-      return name !== 'act' && !(typeof name === 'string' && name.startsWith('game:'))
+      return (
+        name !== 'act' &&
+        name !== 'turn:watch' &&
+        name !== 'turn:set' &&
+        !(typeof name === 'string' && name.startsWith('game:'))
+      )
     })
 }
 

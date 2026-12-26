@@ -226,3 +226,79 @@
   --glass-height: 100%;
   --glass-top: 0%;
 }
+
+/* The glass and the print turn around the hook's local Y axis. Preserve
+   sway, scale and keyboard focus on the parent. Native GIFs keep playing
+   on top of a solid GL body, so they follow the same turn as a 2D face. */
+@supports (opacity: cos(0deg)) {
+  :is(.hanging, .fir-sample)[data-turn]:not([data-projected]) > .bauble {
+    --turn-cos: cos(var(--glass-yaw, 0deg));
+    --turn-sin: sin(var(--glass-yaw, 0deg));
+    --turn-width: hypot(var(--turn-cos), calc(var(--turn-sin) * var(--side-depth, 1)));
+  }
+  :is(.hanging, .fir-sample)[data-turn] > .bauble-classic {
+    --side-depth: 0.48;
+    --ink-travel: 15%;
+  }
+  :is(.hanging, .fir-sample)[data-turn] > .bauble-drop {
+    --ink-travel: 19%;
+  }
+  :is(.hanging, .fir-sample)[data-turn] > .bauble-facet {
+    --side-depth: 0.76;
+    --ink-travel: 18%;
+  }
+  :is(.hanging, .fir-sample)[data-turn] > .bauble-star {
+    --side-depth: 0.61;
+    --ink-travel: 13%;
+  }
+  :is(.hanging, .fir-sample)[data-turn] > .bauble-heart {
+    --side-depth: 0.56;
+    --ink-travel: 15%;
+  }
+  .game
+    :is(.hanging, .fir-sample)[data-turn]:not([data-solid], [data-projected])
+    > .bauble
+    > :is(.bauble-glass, .bauble-ring) {
+    transform: scaleX(var(--turn-width));
+  }
+  .game
+    :is(.hanging, .fir-sample)[data-turn]:not([data-solid], [data-projected])
+    > .bauble:not(.bauble-classic)
+    > .surface-host:not(:empty) {
+    mask: var(--glass-outline) center / calc(100% * var(--turn-width)) 100% no-repeat;
+  }
+  .game
+    :is(.hanging, .fir-sample)[data-turn]:not([data-solid], [data-projected])
+    > .bauble:not([data-surface])
+    > img.bauble-face,
+  .game
+    :is(.hanging, .fir-sample)[data-turn][data-solid]:not([data-projected])
+    > .bauble
+    > img.bauble-face:not([data-print-error]),
+  .game
+    .view
+    .hanging[data-turn][data-solid]:not([data-projected])
+    > .bauble-live:not([data-src^='/api/paint/'])::after {
+    --front: max(0, var(--turn-cos));
+    left: calc(50% + var(--ink-travel, 24%) * var(--turn-sin));
+    scale: calc(var(--front) * var(--front)) 1;
+    opacity: clamp(0, calc(4 * var(--front)), 1);
+  }
+
+  /* A stock toy in its original shape has no separate shell. As the face
+   turns away, reveal the same metal hoop as other classic ornaments. */
+  .game
+    :is(.hanging, .fir-sample)[data-turn]:not([data-turn='0'], [data-solid], [data-projected])
+    > .bauble-classic:not(.bauble-emote)::after {
+    content: '';
+    position: absolute;
+    top: 12%;
+    left: 6%;
+    translate: none;
+    width: 88%;
+    height: 88%;
+    background: url(/hud/hanger.webp) center / contain no-repeat;
+    transform: scaleX(var(--turn-width));
+    opacity: clamp(0, calc(1.6 - 1.6 * var(--turn-cos)), 1);
+  }
+}
