@@ -49,9 +49,13 @@ function load(kind) {
   return libraries.get(kind)
 }
 
+// The editor reuses the loaded Blender library, never the main scene's
+// live meshes, angle, texture, shader state or renderer.
+export const loadBaubles = () => load('baubles')
+
 // A disposable copy keeps a closed stage preview out of the cached GLB's
 // WebGL event listeners, without re-parsing or decoding the library.
-function localCopy(template) {
+export function localCopy(template) {
   const copy = template.clone()
   copy.traverse((mesh) => {
     if (!mesh.isMesh) return
@@ -62,7 +66,7 @@ function localCopy(template) {
   return copy
 }
 
-function release(copy) {
+export function release(copy) {
   copy?.removeFromParent()
   copy?.traverse((mesh) => {
     if (!mesh.isMesh) return

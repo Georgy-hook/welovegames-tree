@@ -5,7 +5,9 @@ import { useServerTime } from '../Clock'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
 import Visits, { visitScene } from './Visits.jsx'
-import { stacks, priority, frameShape } from '../collection'
+import { frameShape, previewReady } from '../collection'
+import { giftSlots, selectedGift } from './gifts'
+import { PaintPreview } from './PaintPreview'
 import { Bauble, shapeNames } from '../tree/Bauble'
 import { fallback } from '../session'
 import { IdentityCard, StyledName } from '../profile/Identity'
@@ -142,17 +144,13 @@ const Board = memo(function Board({
 
 function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
   const [selected, select] = useState(null)
-  const slots = useMemo(() => stacks(me.items), [me.items])
-  const item =
-    selected &&
-    slots.find(
-      ({ item: i }) =>
-        i.id === selected.id &&
-        frameShape(i) === frameShape(selected) &&
-        (i.x == null) === (selected.x == null) &&
-        i.shared === selected.shared,
-    )?.item
-  const label = (i) => toy(i).name + (frameShape(i) ? ' · ' + t(...shapeNames[i.shape]) : '')
+  const [previewed, markPreview] = useState(null)
+  const slots = useMemo(() => giftSlots(me.items, toy), [me.items, toy])
+  const chosen = selectedGift(slots, selected)
+  const item = chosen?.item
+  const ready = previewReady(chosen?.entry, previewed)
+  const label = ({ item, entry }) =>
+    entry.name + (frameShape(item) ? ' · ' + t(...shapeNames[item.shape]) : '')
   const action = useRef(null)
   useEffect(() => {
     if (selected) action.current?.scrollIntoView({ block: 'nearest' })
@@ -170,46 +168,61 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
         {t('Подарков осталось', 'Gifts left')} · {me.giftsReset <= now ? 3 : me.giftsLeft}
       </small>
       <div className="soc-toys">
-        {[...slots]
-          .sort(
-            (a, b) =>
-              priority(toy(a.item)) - priority(toy(b.item)) ||
-              Number(a.item.x != null) - Number(b.item.x != null),
+        {slots.map((slot, index) => {
+          const { item: i, entry, count } = slot
+          const name =
+            label(slot) +
+            (entry.painted && slots[1]?.entry.painted ? ' · ' + (index + 1) : '') +
+            (i.x != null ? t(' (на ёлке)', ' (on tree)') : '') +
+            (i.shared ? t(' · копия уже на общей ёлке', ' · already shared') : '')
+          return (
+            <button
+              key={i.id}
+              data-gift-item={i.id}
+              data-painted={entry.painted || undefined}
+              title={name}
+              aria-label={name}
+              aria-pressed={i === item}
+              disabled={busy}
+              onClick={() => select(i)}
+            >
+              {entry.painted ? (
+                <PaintPreview entry={entry} shape={i.shape} t={t} size={44} lazy />
+              ) : frameShape(i) ? (
+                <Bauble entry={entry} shape={i.shape} size={44} />
+              ) : (
+                <img alt="" src={entry.image} loading="lazy" onError={fallback} />
+              )}
+              {i.x != null && <img className="gift-placed" alt="" src="/art/my-tree.webp" />}
+              {count > 1 && <b className="copies">×{count}</b>}
+            </button>
           )
-          .map(({ item: i, count }) => {
-            const name =
-              label(i) +
-              (i.x != null ? t(' (на ёлке)', ' (on tree)') : '') +
-              (i.shared ? t(' · копия уже на общей ёлке', ' · already shared') : '')
-            return (
-              <button
-                key={i.id}
-                title={name}
-                aria-label={name}
-                aria-pressed={i === item}
-                disabled={busy}
-                onClick={() => select(i)}
-              >
-                {frameShape(i) ? (
-                  <Bauble entry={toy(i)} shape={i.shape} size={44} />
-                ) : (
-                  <img alt="" src={toy(i).image} loading="lazy" onError={fallback} />
-                )}
-                {i.x != null && <img className="gift-placed" alt="" src="/art/my-tree.webp" />}
-                {count > 1 && <b className="copies">×{count}</b>}
-              </button>
-            )
-          })}
+        })}
       </div>
       {item && (
         <span className="soc-gift-label" key={item.id}>
-          {label(item)} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
-          <small>
-            {t('Кому', 'To')} · <bdi>{recipient.name}</bdi>
-          </small>
+          {chosen.entry.painted && (
+            <PaintPreview
+              entry={chosen.entry}
+              shape={item.shape}
+              t={t}
+              size={66}
+              onPreview={markPreview}
+            />
+          )}
+          <span>
+            {label(chosen)} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
+            <small>
+              {chosen.entry.painted ? t('Оригинал получит', 'Original goes to') : t('Кому', 'To')} ·{' '}
+              <bdi>{recipient.name}</bdi>
+            </small>
+            {chosen.entry.painted && item.shared && (
+              <small>{t('Копия останется на общей ёлке.', 'The copy stays on the shared tree.')}</small>
+            )}
+          </span>
         </span>
       )}
-      <button ref={action} className="btn" disabled={!item || busy} onClick={() => send(item)}>
+      <button ref={action} className="btn" disabled={!item || busy || !ready} onClick={() => send(item)}>
         {item ? t('Отправить подарок', 'Send gift') : t('Выберите игрушку', 'Choose an ornament')}
       </button>
     </>
@@ -351,8 +364,8 @@ function Profile({
             <div ref={options} className="soc-box">
               <span>
                 {t(
-                  'Забрать у соседа случайную игрушку? Следующая кража через три часа.',
-                  'Take a random ornament? You’ll have to wait three hours to steal again.',
+                  'Забрать случайную игрушку? Рисунки украсть нельзя. Следующая кража через три часа.',
+                  'Take a random ornament? Painted ornaments are protected. You can steal again in three hours.',
                 )}
               </span>
               <button
@@ -382,7 +395,7 @@ export default function Social({
   me: account,
   clockOffset = 0,
   players,
-  catalog,
+  lookup: toy,
   act,
   open,
   lang,
@@ -436,17 +449,11 @@ export default function Social({
   const fromPinned = useRef(false)
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const find = useMemo(() => (inVisits ? null : directory(players)), [players, inVisits])
-  const catalogMap = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
   const inspect = useCallback((id, pinned = false) => {
     fromPinned.current = pinned
     setSelected(id)
     setNotice(null)
   }, [])
-  function toy(i) {
-    const entry = catalogMap.get(i?.key)
-    if (!entry) return { key: i.key, name: t('Игрушка', 'Ornament'), image: '/art/toy1.webp' }
-    return entry
-  }
   const incoming = me.offers.filter((o) => o.to === me.id).length
 
   useEffect(() => {

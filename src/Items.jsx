@@ -3,10 +3,22 @@ import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { TinselCollection } from './tree/TinselCollection'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
+import { PAINT_PRICE } from '../shared/paint.mjs'
+import { PaintOffer } from './paint/PaintOffer'
 import { HOURLY_COINS } from '../shared/draw.mjs'
 import { art, fallback, meter } from './session'
-import { collectionIndex, frameShape, inventoryIndex, rarityName, slotKey } from './collection'
+import {
+  bagCatalog,
+  collectionIndex,
+  frameShape,
+  inventoryIndex,
+  previewReady,
+  rarityName,
+  slotKey,
+} from './collection'
 import { Bauble, shapeNames } from './tree/Bauble'
+import { PaintPreview } from './social/PaintPreview'
+import { Painting } from './tree/PaintPreview'
 import { Wardrobe, Pic, Coins } from './Wardrobe'
 import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
@@ -39,11 +51,15 @@ export function Toy({ entry, size = 56, eager = false }) {
 }
 function OwnedToy({ item, entry, t }) {
   const shape = frameShape(item)
-  if (!shape) return <Toy entry={entry} />
+  if (!shape && !entry.painted) return <Toy entry={entry} />
   return (
     <span className="bag-frame">
-      <Bauble entry={entry} shape={shape} />
-      <span className="sr-only">{t(...shapeNames[shape])}</span>
+      {entry.painted ? (
+        <PaintPreview entry={entry} shape={shape || 'classic'} t={t} lazy />
+      ) : (
+        <Bauble entry={entry} shape={shape} />
+      )}
+      {shape && <span className="sr-only">{t(...shapeNames[shape])}</span>}
     </span>
   )
 }
@@ -63,11 +79,19 @@ function PrizeStars({ rarity }) {
   )
 }
 
-function Reward({ item, entry, t, prize = false, cover, hint = false }) {
+function Reward({ item, entry, t, prize = false, cover, hint = false, onPreview, ctx }) {
   const shape = frameShape(item)
   return (
     <div className={prize ? 'reward prize' : 'reward'} data-tier={entry.rarity} data-cover={cover}>
-      {shape ? (
+      {entry.painted ? (
+        <Painting
+          key={entry.key}
+          entry={entry}
+          shape={shape || 'classic'}
+          ctx={ctx}
+          onPreview={onPreview}
+        />
+      ) : shape ? (
         <Bauble entry={entry} shape={shape} />
       ) : (
         <Toy entry={entry} size={prize ? 124 : 104} eager={prize} />
@@ -172,6 +196,7 @@ function Filters({ t, shelf, shop }) {
             <option value="free">{t('Свободны', 'In bag')}</option>
             <option value="placed">{t('На ёлке', 'On tree')}</option>
             <option value="copies">{t('Повторы', 'Duplicates')}</option>
+            <option value="painted">{t('Рисунки', 'Painted')}</option>
           </>
         )}
         <option value="local">{t('Классика', 'Classic')}</option>
@@ -188,10 +213,21 @@ function Filters({ t, shelf, shop }) {
     </div>
   )
 }
-function Empty({ t, reset, guide }) {
+function Empty({ t, reset, guide, paint }) {
   return (
     <div className="stack">
-      {!guide && <small role="status">{t('Таких игрушек нет.', 'No ornaments match.')}</small>}
+      {!guide && (
+        <small role="status">
+          {paint
+            ? t('Здесь появятся игрушки с рисунками.', 'Your painted ornaments will appear here.')
+            : t('Таких игрушек нет.', 'No ornaments match.')}
+        </small>
+      )}
+      {paint && (
+        <button className="btn soft" onClick={paint}>
+          {t('Нарисовать игрушку', 'Paint an ornament')}
+        </button>
+      )}
       <button
         className="textbtn"
         data-duck-suggest={guide ? '' : undefined}
@@ -243,6 +279,7 @@ const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspe
   return (
     <button
       data-item={i.id}
+      data-painted={e.painted || undefined}
       data-duck-suggest={suggested ? '' : undefined}
       className="product-card"
       onClick={(event) => inspect(i.id, event.currentTarget)}
@@ -357,11 +394,17 @@ export function Shop({ ctx, initial }) {
   }
   useLayoutEffect(() => {
     const dialog = panel.current?.closest('.dialog')
-    if (!dialog || (!initial?.key && !initial?.previewed)) return
+    if (!dialog || (!initial?.key && !initial?.previewed && !initial?.painting)) return
     dialog.scrollTop = initial.scroll || 0
     // Wait until the modal has set its own initial focus.
     const frame = requestAnimationFrame(() => {
       if (document.activeElement !== dialog) return
+      if (initial.painting) {
+        const studio = dialog.querySelector('[data-paint-open]')
+        studio?.focus({ preventScroll: true })
+        studio?.scrollIntoView({ block: 'nearest' })
+        return
+      }
       if (initial.previewed) {
         const selected = dialog.querySelector('[data-tinsel-choice][aria-pressed="true"]')
         selected?.scrollIntoView({ block: 'center' })
@@ -423,6 +466,25 @@ export function Shop({ ctx, initial }) {
             delivered(null)
             set('draw')
           }}
+        />
+      )}
+      {(tab === 'supplies' || tab === 'toys') && (
+        <PaintOffer
+          owner={me.id}
+          t={t}
+          price={PAINT_PRICE}
+          compact={tab === 'toys'}
+          disabled={busy}
+          enter={() =>
+            open('paint', {
+              tab,
+              painting: true,
+              query: shelf.query,
+              filter: shelf.filter,
+              sort: shelf.sort,
+              scroll: panel.current?.closest('.dialog')?.scrollTop,
+            })
+          }
         />
       )}
       {full && tab !== 'tops' && tab !== 'tinsel' && (
@@ -561,19 +623,28 @@ export function Inventory({ ctx, initial }) {
   const current = shared ? worldSpace : ownSpace
   const section = initial?.tab ?? initial
   const [tab, set] = useState(section === 'tops' || section === 'tinsel' ? section : 'toys')
-  const [id, select] = useState(tab === 'toys' ? initial || null : null),
+  const [id, select] = useState(tab === 'toys' && typeof initial === 'string' ? initial : null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
   const item = id == null ? null : me.items.find((i) => i.id === id),
-    entry = lookup(item)
+    entry = item && lookup(item)
+  const [previewed, markPreview] = useState(null)
+  const ready = previewReady(entry, previewed)
+  const sale = item ? Math.floor(entry.price / 2) : 0
   const browsing = !item && tab === 'toys'
-  const shelf = useShelf(ctx, browsing)
+  const catalog = useMemo(
+    () => (browsing ? bagCatalog(ctx.catalog, me.items, lookup) : ctx.catalog),
+    [browsing, ctx.catalog, me.items, lookup],
+  )
+  const shelf = useShelf({ catalog, me }, browsing)
   const index = useMemo(() => browsing && inventoryIndex(me.items), [browsing, me.items])
   const slots = useMemo(
     () => (index ? index(shelf.results, shelf.filter) : []),
     [index, shelf.results, shelf.filter],
   )
   const guide = !shared && !confirm && ctx.decorateGuide
+  const canPaint =
+    !guide && shelf.filter === 'painted' && !shelf.query.trim() && me.items.length < BAG_CAPACITY
   // Match a real, visible stack. A full tree can still be rearranged.
   const suggestion =
     guide && browsing
@@ -627,11 +698,10 @@ export function Inventory({ ctx, initial }) {
       if (type === 'share') notify(t('Копия теперь на общей ёлке!', 'Added a copy to the shared tree!'))
       if (type === 'sell') {
         markSold(true)
-        const amount = Math.floor(entry.price / 2)
         const unit = { one: 'монета', few: 'монеты', many: 'монет' }[
-          new Intl.PluralRules('ru').select(amount)
+          new Intl.PluralRules('ru').select(sale)
         ]
-        notify('+' + amount + ' ' + t(unit, 'coins'))
+        notify('+' + sale + ' ' + t(unit, 'coins'))
       }
       if (type === 'remove') notify(t('Игрушка в рюкзаке', 'Back in your bag'))
       ask(false)
@@ -665,14 +735,33 @@ export function Inventory({ ctx, initial }) {
         <ArrowLeft size={17} />
         {t('Все игрушки', 'All ornaments')}
       </button>
-      <Reward item={item} entry={entry} t={t} hint={!guide && !shared && !confirm && !blocked} />
+      <Reward
+        item={item}
+        entry={entry}
+        t={t}
+        ctx={ctx}
+        onPreview={markPreview}
+        hint={!entry.painted && !guide && !shared && !confirm && !blocked}
+      />
+      {entry.painted && !confirm && (
+        <small className="copy-hint">
+          {t('Оригинал нельзя украсть.', 'The original can’t be stolen.')}
+        </small>
+      )}
       {guide && <BagTip guide={guide} t={t} item={item} full={ownSpace.full} />}
       {confirm ? (
         <>
           <p>
-            {item.x !== null
-              ? t('Снять с ёлки и продать?', 'Take this off your tree and sell it?')
-              : t('Продать одну игрушку?', 'Sell one ornament?')}
+            {entry.painted
+              ? item.x !== null
+                ? t('Снять с ёлки и продать оригинал?', 'Take the original off your tree and sell it?')
+                : t('Продать оригинал?', 'Sell the original?')
+              : item.x !== null
+                ? t('Снять с ёлки и продать?', 'Take this off your tree and sell it?')
+                : t('Продать одну игрушку?', 'Sell one ornament?')}
+            {entry.painted &&
+              item.shared &&
+              t(' Копия останется на общей ёлке.', ' The copy stays on the shared tree.')}
           </p>
           <div className="sale-choice">
             <button
@@ -686,8 +775,8 @@ export function Inventory({ ctx, initial }) {
             >
               {t('Оставить', 'Keep')}
             </button>
-            <button className="btn danger grow" disabled={busy} onClick={() => change('sell')}>
-              {t('Продать', 'Sell')} <Coins value={Math.floor(entry.price / 2)} />
+            <button className="btn danger grow" disabled={busy || !ready} onClick={() => change('sell')}>
+              {t('Продать', 'Sell')} <Coins value={sale} />
             </button>
           </div>
         </>
@@ -732,7 +821,7 @@ export function Inventory({ ctx, initial }) {
               space={worldSpace}
               shared
               soft={!shared}
-              busy={busy}
+              busy={busy || !ready}
               onClick={() => change('share')}
             >
               <Pic name="forest" />
@@ -747,8 +836,13 @@ export function Inventory({ ctx, initial }) {
               )}
             </small>
           )}
-          <button ref={sell} className="textbtn center" disabled={busy} onClick={() => ask(true)}>
-            {t('Продать за', 'Sell for')} <Coins value={Math.floor(entry.price / 2)} />
+          <button
+            ref={sell}
+            className="textbtn center"
+            disabled={busy || !ready}
+            onClick={() => ask(true)}
+          >
+            {t('Продать за', 'Sell for')} <Coins value={sale} />
           </button>
         </>
       )}
@@ -834,8 +928,13 @@ export function Inventory({ ctx, initial }) {
             />
           </div>
           {!slots.length &&
-            (me.items.length ? (
-              <Empty t={t} reset={shelf.reset} guide={guide} />
+            (me.items.length || shelf.filter === 'painted' ? (
+              <Empty
+                t={t}
+                reset={shelf.reset}
+                guide={guide}
+                paint={canPaint ? () => open('paint', 'bag') : undefined}
+              />
             ) : guide ? null : (
               <p>
                 {t(
@@ -847,7 +946,7 @@ export function Inventory({ ctx, initial }) {
           <div className="spread">
             <small>
               {t('В коллекции', 'Collected')} · {shelf.owned.size} /{' '}
-              {ctx.catalog.filter((e) => !e.hidden || shelf.owned.has(e.key)).length}
+              {catalog.filter((e) => !e.hidden || shelf.owned.has(e.key)).length}
             </small>
             <button className="textbtn" onClick={() => open('games')}>
               <Pic name="play" />
@@ -864,7 +963,7 @@ export function Prize({ ctx, item }) {
     e = lookup(item)
   const live = me.items.find((i) => i.id === item.id)
   const cover = !item.shop ? 'gift' : item.shop.key === 'box' ? 'box' : undefined
-  const reward = <Reward item={live || item} entry={e} t={t} prize cover={cover} />
+  const reward = <Reward ctx={ctx} item={live || item} entry={e} t={t} prize cover={cover} />
   const actions = (
     <>
       {live ? (

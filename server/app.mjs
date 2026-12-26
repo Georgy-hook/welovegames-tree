@@ -6,6 +6,7 @@ import { gzip } from 'node:zlib'
 import { Server } from 'socket.io'
 import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
+import { isPaintUrl } from '../shared/paint.mjs'
 import { attachArcadeRanks } from './arcade-ranks.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
@@ -130,6 +131,8 @@ export function createGameServer({
   const connected = new Map()
   // Keep profile commits in arrival order across tabs, including asynchronous photo uploads.
   const profileQueue = new Map()
+  // Separate from avatar uploads so a photo cannot block a receipt lookup.
+  const paintQueue = new Map()
   const store = createStore(dbPath, extras, (id) => connected.has(id), now, percent, {
     population: () => connected.size,
     mutagenRoll,
@@ -394,6 +397,22 @@ export function createGameServer({
     if (!p) return res.status(404).json({ error: 'TARGET' })
     res.json(p)
   })
+  app.get(/^\/api\/paint\//, (req, res) => {
+    if (!isPaintUrl(req.path)) return res.sendStatus(404)
+    const id = req.path.slice('/api/paint/'.length, -'.webp'.length)
+    // A UUID always names the same WebP. Revalidate it to retire sold
+    // designs without reading the full BLOB on a conditional cache hit.
+    res.set('ETag', '"' + id + '"')
+    const fresh = req.fresh
+    const bytes = fresh ? undefined : store.painting(id)
+    if (fresh ? !store.hasPainting(id) : !bytes) {
+      res.removeHeader('ETag')
+      return res.status(404).end()
+    }
+    res.set('Cache-Control', 'public, no-cache, must-revalidate')
+    if (fresh) return res.status(304).end()
+    res.type('image/webp').send(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+  })
   app.get('/api/avatar/:id', (req, res) => {
     const id = req.params.id
     if (store.player(id)?.style.portrait && store.session(token(req)) !== id) return res.sendStatus(404)
@@ -599,24 +618,43 @@ export function createGameServer({
         if (typeof reply === 'function' && allow('labClock:' + id, 8, 10)) reply(now())
       })
     }
+    // Only the account owning a receipt can recover it. The original socket
+    // may have lost its ACK after commit, even if its sibling is already here.
+    s.on('paint:receipt', async (requestId, reply) => {
+      if (typeof requestId === 'function') return requestId({ ok: false, error: 'INVALID' })
+      if (typeof reply !== 'function') return
+      try {
+        check(allow('paint:receipt:' + id, 12, 10), 'RATE')
+        const pending = paintQueue.get(id)
+        if (pending) await pending
+        check(s.connected && store.session(sid) === id, 'SESSION')
+        reply({ ok: true, result: store.paintReceipt(id, requestId) })
+      } catch (e) {
+        reply({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
+      }
+    })
     s.on('act', async (a, callback) => {
       const ack = typeof callback === 'function' ? callback : () => {}
-      let turn
+      let turn, queue
       try {
         check(a && typeof a.type === 'string')
         check(allow('actions:' + id, 30, 3), 'RATE')
         if (a.type === 'chat') check(allow('chat:' + id, 3, 6) && allow('global:chat', 60, 3), 'RATE')
-        let avatar
-        if (a.type === 'profile') {
-          check(allow('profile:' + id, 4, 10), 'RATE')
-          const previous = profileQueue.get(id)
+        let upload
+        if (a.type === 'profile' || a.type === 'paint') {
+          const painting = a.type === 'paint'
+          check(allow(a.type + ':' + id, painting ? 6 : 4, 10), 'RATE')
+          queue = painting ? paintQueue : profileQueue
+          const previous = queue.get(id)
           turn = Promise.withResolvers()
-          profileQueue.set(id, turn.promise)
+          queue.set(id, turn.promise)
           if (previous) await previous
-          if (a.avatar !== undefined && a.avatar !== '') avatar = await convertAvatar(a.avatar)
+          check(s.connected, 'SESSION')
+          if (painting) upload = await store.preparePaint(id, a)
+          else if (a.avatar !== undefined && a.avatar !== '') upload = await convertAvatar(a.avatar)
         }
         check(s.connected && store.session(sid) === id, 'SESSION')
-        const events = store.act(id, a, avatar, publish)
+        const events = store.act(id, a, upload, publish)
         const me = publish(events, id)
         if (events.ids.has(a.target) && ['give', 'steal', 'offer', 'vote'].includes(a.type)) {
           io.to(a.target).emit('notice', a.type)
@@ -638,7 +676,7 @@ export function createGameServer({
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
       } finally {
         if (turn) {
-          if (profileQueue.get(id) === turn.promise) profileQueue.delete(id)
+          if (queue.get(id) === turn.promise) queue.delete(id)
           turn.resolve()
         }
       }

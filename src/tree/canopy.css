@@ -68,9 +68,39 @@
 .game [data-solid][data-projected] > .bauble {
   opacity: 0;
 }
+/* The worker can report a cached mesh before it has drawn the first
+   instance. Cover that frame with the same compact glass used for a
+   native bauble. These six small images are reused across every design. */
+.game .hanging:not([data-solid]) > .bauble-live[data-src^='/api/paint/'] {
+  background: var(--pending-glass, url('/hud/hanger.webp')) center bottom / 86% 86% no-repeat;
+}
+.hanging[data-shape='round'] > .bauble-live {
+  --pending-glass: url('/art/hooks/round.webp');
+}
+.hanging[data-shape='heart'] > .bauble-live {
+  --pending-glass: url('/art/hooks/heart.webp');
+}
+.hanging[data-shape='facet'] > .bauble-live {
+  --pending-glass: url('/art/hooks/facet.webp');
+}
+.hanging[data-shape='star'] > .bauble-live {
+  --pending-glass: url('/art/hooks/star.webp');
+}
+.hanging[data-shape='drop'] > .bauble-live {
+  --pending-glass: url('/art/hooks/drop.webp');
+}
+.hanging[data-shape='violet'] > .bauble-live {
+  --pending-glass: url('/art/hooks/violet.webp');
+}
 /* Before the curved print is uploaded, use the same local master at
-   the same size, with no second set of lazy image loads or filter layers. */
-.game .view .hanging[data-solid]:not([data-projected]) > .bauble-live::after {
+   the same size, with no second set of lazy image loads or filter layers.
+   Painted prints share the queued request with the renderer. Starting a
+   background URL here would bypass its six slots for every unique design.
+   The solid glass remains visible while the print is in flight. */
+.game
+  .view
+  .hanging[data-solid]:not([data-projected])
+  > .bauble-live:not([data-src^='/api/paint/'])::after {
   content: '';
   position: absolute;
   left: 50%;

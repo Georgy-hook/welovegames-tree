@@ -11,6 +11,7 @@ import { Genes } from '../social/Common'
 import Tree from './Tree'
 import { Topper, useCanopy, useSurface } from './Canopy'
 import { Bauble } from './Bauble'
+import { ArtVisibility } from './ArtVisibility'
 import { growth } from './growth'
 import { arrange } from './layout'
 import { crownFor, growthScale, stageFor, stages } from './stages'
@@ -265,7 +266,7 @@ function TrimChoices({ ctx, trim, saved, compare, original }) {
 }
 
 export default function TreeInfo({ ctx, initial, trimKey }) {
-  const { tree, day, snow, setSnow, t, lang, lookup } = ctx
+  const { tree, day, snow, setSnow, t, lang, treeLookup: lookup } = ctx
   const owner = !ctx.shared && !ctx.guest
   const equipped = lightKey(tree.lights) || defaultLights
   const [choice, choose] = useState(() => (owner && initial !== equipped ? lightKey(initial) : null))
@@ -499,6 +500,7 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
               )}
             </div>
           )}
+          <ArtVisibility ctx={ctx} />
           <div className="fir-snow">
             <label htmlFor="fir-snow-level">
               <img src={art('snow')} width="30" height="30" alt="" />

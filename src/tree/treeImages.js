@@ -1,3 +1,4 @@
+import { isPaintUrl } from '../../shared/paint.mjs'
 import { remoteArt } from './remoteArt.js'
 
 const type = 'tree-image'
@@ -61,6 +62,24 @@ export function reflectionOptions(narrow) {
     imageOrientation: 'flipY',
   }
 }
+// The game camera is capped at 2048px. Even on the largest ornament
+// a 0.55-wide print spans <100px. Keep the 384px original in the editor
+// and cards. 150 distinct 192px glass prints use ~28 MiB with mipmaps.
+export async function paintBitmap(source) {
+  const options = bitmapOptions('print')
+  try {
+    return await createImageBitmap(source, {
+      ...options,
+      resizeWidth: 192,
+      resizeHeight: 192,
+      resizeQuality: 'high',
+    })
+  } catch {
+    // Older mobile engines can support transfer but reject resizing.
+    return createImageBitmap(source, options)
+  }
+}
+
 function bitmapOptions(kind, url) {
   if (kind === 'reflection') return reflectionOptions(!url.endsWith('-wide.webp'))
   return {
@@ -84,10 +103,11 @@ function download({ kind, url, anonymous }) {
   const image = new Image()
   image.decoding = 'async'
   const print = kind === 'print'
-  if (kind === 'wrap' || (print && (anonymous || !/^\/(art|tree)\//.test(url)))) {
+  const painted = print && isPaintUrl(url)
+  if (kind === 'wrap' || (print && (anonymous || (!painted && !/^\/(art|tree)\//.test(url))))) {
     image.crossOrigin = 'anonymous'
-    if (print) image.fetchPriority = 'low'
   }
+  if (print && (painted || image.crossOrigin)) image.fetchPriority = 'low'
   let leave
   const promise = new Promise((resolve, reject) => {
     image.onerror = () => reject(new Error('Tree image unavailable'))
@@ -98,7 +118,7 @@ function download({ kind, url, anonymous }) {
       if (image.decode) image.decode().then(() => resolve(image), reject)
       else resolve(image)
     }
-    if (print && /^https?:/.test(url)) leave = remoteArt.load(image, url, image.onerror)
+    if (painted || (print && /^https?:/.test(url))) leave = remoteArt.load(image, url, image.onerror)
     else image.src = url
   })
   function cancel() {
@@ -144,7 +164,9 @@ export function serveTreeImages(worker) {
           ? job.users > 1
             ? source.slice(0)
             : source
-          : await createImageBitmap(source, bitmapOptions(kind, url))
+          : kind === 'print' && isPaintUrl(url)
+            ? await paintBitmap(source)
+            : await createImageBitmap(source, bitmapOptions(kind, url))
       if (!pending.has(id)) return value.close?.()
       worker.postMessage({ type, id, value }, [value])
     } catch {

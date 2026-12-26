@@ -1,12 +1,15 @@
 import { IdentityCard } from '../profile/Identity'
 import { FlipIcon } from '../FlipIcon'
 import { hud, meter } from '../session'
-import { Bauble } from './Bauble'
+import { Bauble, shapeNames } from './Bauble'
+import { ArtVisibility } from './ArtVisibility'
+import { Painting } from './PaintPreview'
 import './ornament-author.css'
 
 export default function OrnamentAuthor({ ctx, id, visit }) {
-  const { world, players, me, t, lookup, visiting } = ctx
-  const item = world.items.find((i) => i.id === id)
+  const { world, players, me, t, treeLookup: lookup, visiting } = ctx
+  const host = ctx.guest || world
+  const item = host.items.find((i) => i.id === id)
   if (!item)
     return (
       <p role="status">
@@ -16,9 +19,9 @@ export default function OrnamentAuthor({ ctx, id, visit }) {
 
   // A nickname can change hands. Only the player's public id identifies their tree.
   const self = item.authorId === me.id
-  const author = self ? me : players.find((p) => p.id === item.authorId)
+  const author = ctx.guest || (self ? me : players.find((p) => p.id === item.authorId))
   const entry = lookup(item)
-  const grown = item.placedHeight > 0 ? world.height - item.placedHeight : 0
+  const grown = item.placedHeight > 0 ? host.height - item.placedHeight : 0
   const distance = grown > 0 && meter(grown, t)
   return (
     <div className="stack ornament-author">
@@ -34,9 +37,13 @@ export default function OrnamentAuthor({ ctx, id, visit }) {
         </p>
       )}
       <div className="row ornament-story">
-        <Bauble entry={entry} shape={item.shape} />
+        {entry.painted ? (
+          <Painting ctx={ctx} entry={entry} shape={item.shape} />
+        ) : (
+          <Bauble entry={entry} shape={item.shape} />
+        )}
         <div className="grow">
-          <h3>{entry.name}</h3>
+          <h3>{ctx.guest && shapeNames[item.shape] ? t(...shapeNames[item.shape]) : entry.name}</h3>
           {distance && (
             <small>
               {t(
@@ -47,7 +54,8 @@ export default function OrnamentAuthor({ ctx, id, visit }) {
           )}
         </div>
       </div>
-      {author && (
+      {entry.painted && <ArtVisibility ctx={ctx} />}
+      {author && !ctx.guest && (
         <button type="button" className="btn" disabled={!!visiting} onClick={() => visit(author.id)}>
           <FlipIcon className="ui-icon" name="my-tree" src={hud('my-tree')} />
           {self ? t('К своей ёлке', 'View my tree') : t('К ёлке игрока', 'Visit their tree')}

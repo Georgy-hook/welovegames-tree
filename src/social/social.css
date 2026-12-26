@@ -527,6 +527,22 @@ section.social {
 .soc-toys button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 3px var(--accent);
 }
+.soc-toys .paint-unavailable {
+  display: block;
+  font-size: 11px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.soc-gift-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.soc-gift-label small {
+  display: block;
+  margin-top: 2px;
+}
 .soc-toys img {
   width: 72%;
   height: 72%;

@@ -416,8 +416,8 @@ export function About({ ctx: { t, open, lang } }) {
       <h3>{t('Правила', 'Rules')}</h3>
       <p>
         {t(
-          'Не спамьте, не оскорбляйте игроков и не выдавайте себя за других. Не публикуйте личные данные. За три часа можно подарить три игрушки и украсть одну. Украсть могут даже игрушку с ветки. Обмен генами проходит только с согласия получателя.',
-          'No spam, harassment, impersonation or sharing personal information. Every three hours you can give away three ornaments and steal one. Even ornaments on branches can be stolen. The recipient must approve a gene trade.',
+          'Не спамьте, не оскорбляйте игроков и не выдавайте себя за других. Не публикуйте личные данные. За три часа можно подарить три игрушки и украсть одну. Украсть могут даже игрушку с ветки. Авторские шарики защищены от кражи. Обмен генами проходит только с согласия получателя.',
+          'No spam, harassment, impersonation or sharing personal information. Every three hours you can give away three ornaments and steal one. Even ornaments on branches can be stolen. Hand-painted ornaments are safe from theft. The recipient must approve a gene trade.',
         )}
       </p>
       <h3>{t('Что видно другим', 'What others see')}</h3>
@@ -425,6 +425,12 @@ export function About({ ctx: { t, open, lang } }) {
         {t(
           'Другие игроки видят ваш ник, аватар, ёлку, сообщения, место в рейтинге и лучшие результаты в мини-играх. На общей ёлке видно, кто повесил игрушку. При выборе мутации видны только общие итоги сбора и голосования. Всё это может попасть в эфир. В игровом чате храним последние 50 сообщений. Чат Twitch работает по правилам Twitch.',
           'Others can see your name, avatar, tree, rank, mini-game records, messages and the ornaments you hang on the shared tree. Mutation rounds show the total doses and vote counts only. These may appear on stream. We keep the last 50 game chat messages. Twitch chat follows Twitch’s rules.',
+        )}
+      </p>
+      <p>
+        {t(
+          'Черновик рисунка остаётся в этом браузере. После покупки сервер хранит рисунок, а изображение доступно по прямой ссылке. Рисунок на ветке увидят гости, на общей ёлке его может увидеть весь чат.',
+          'Drawing drafts stay in this browser. Once you buy the ornament, the server stores your art. Anyone with the image link can view it. Guests see it on your branches and the whole chat can see it on the community tree.',
         )}
       </p>
       <h3>{t('Вход и сохранение', 'Signing in and saving')}</h3>

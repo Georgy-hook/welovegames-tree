@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { isPaint, paintEntry } from '../shared/paint.mjs'
 import { WORLD_TREE } from '../shared/ornaments.mjs'
 import { mutationFor } from '../shared/world-lab.mjs'
 import { Plus, WifiOff } from 'lucide-react'
@@ -70,6 +71,7 @@ const WorldLab = deferred(() => import('./tree/WorldLab'))
 const Social = deferred(() => import('./social/Social'))
 const Discoveries = deferred(() => import('./guide/Discoveries'))
 const Studio = deferred(() => import('./profile/Studio'))
+const Painter = deferred(() => import('./paint/Painter'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
 
 export default function App() {
@@ -123,9 +125,40 @@ export default function App() {
     [data?.catalog, lang, reduced],
   )
   const byKey = useMemo(() => new Map(catalog.map((entry) => [entry.key, entry])), [catalog])
-  const lookup = useCallback((i) => byKey.get(i?.key) || catalog[0], [byKey, catalog])
+  // Do not register unique artwork in the shop, loot rolls or arcade deck.
+  // Cache by key across live guest snapshots, bounded even over a long stream.
+  const lookup = useMemo(() => {
+    const prints = new Map()
+    return (i) => {
+      const key = i?.key
+      const stock = byKey.get(key)
+      if (stock || !isPaint(key)) return stock || catalog[0]
+      if (!prints.has(key)) {
+        if (prints.size >= BAG_CAPACITY + 300) prints.delete(prints.keys().next().value)
+        prints.set(key, paintEntry(key, t))
+      }
+      return prints.get(key)
+    }
+  }, [byKey, catalog, t])
   const [socialTitle, setSocialTitle] = useState('')
   const [stream] = useState(() => new URLSearchParams(location.search).get('stream') === '1')
+  // A fresh stream link should never open straight onto unreviewed drawings.
+  // Choose per viewing mode, without changing the owner’s inventory or art.
+  const [inkSetting, setInkSetting] = usePreference(
+    stream ? 'tree-art-stream' : 'tree-art',
+    stream ? ['off', 'on'] : ['on', 'off'],
+  )
+  const showArt = inkSetting === 'on'
+  const treeLookup = useMemo(() => {
+    if (showArt) return lookup
+    const plain = new WeakMap()
+    return (item) => {
+      const entry = lookup(item)
+      if (!entry?.painted) return entry
+      if (!plain.has(entry)) plain.set(entry, { ...entry, image: '' })
+      return plain.get(entry)
+    }
+  }, [showArt, lookup])
   const [pinned, pin] = useState(stream && window.innerWidth > 1040)
   const chatToggle = useRef(null)
   const focusChatToggle = useRef(false)
@@ -581,6 +614,9 @@ export default function App() {
     shared,
     catalog,
     lookup,
+    treeLookup,
+    showArt,
+    toggleArt: () => setInkSetting(showArt ? 'off' : 'on'),
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = kind && {
@@ -607,6 +643,10 @@ export default function App() {
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={{ ...ctx, setTicketWallet }} initial={extra} />],
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} draft={extra} />],
+    paint: [
+      t('Мастерская', 'Art studio'),
+      <Painter key={me.id} ctx={ctx} initial={extra} socket={socket} />,
+    ],
     studio: [t('Примерочная', 'Dressing room'), <Studio ctx={ctx} initial={extra} />],
     discoveries: [t('Находки Ути', 'Ducky’s finds'), <Discoveries ctx={ctx} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
@@ -655,7 +695,7 @@ export default function App() {
       />,
     ],
     ornament: [
-      t('Кто повесил?', 'Who hung it?'),
+      guest ? t('Авторский шарик', 'Hand-painted ornament') : t('Кто повесил?', 'Who hung it?'),
       <OrnamentAuthor ctx={ctx} id={extra} visit={inContext(visit)} />,
     ],
     prize: [
@@ -976,10 +1016,12 @@ export default function App() {
             if (inspected) tryMutation(inspected)
             else if (kind === 'trimPreview')
               open('shop', { tab: 'tinsel', tinselKey: extra, previewed: true })
+            else if ((kind === 'games' || kind === 'bag') && extra?.paint) open('paint', extra.paint)
             else if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)
             else if (kind === 'studio' && extra?.discoveries) open('discoveries')
             else if (kind === 'studio' && extra?.shop) open('shop')
+            else if (kind === 'paint') extra === 'bag' ? open('bag') : open('shop', extra)
             else open(null)
           }}
           title={panels[kind][0]}

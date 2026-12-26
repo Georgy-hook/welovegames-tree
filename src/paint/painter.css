@@ -1,0 +1,693 @@
+.game .shade.modal-paint {
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+.game .modal-paint .dialog {
+  width: min(100%, 786px);
+  padding: 0 clamp(12px, 2.4vw, 24px) 20px;
+}
+.game .modal-paint .dialog > header > h2 {
+  width: min(80%, 306px);
+  padding-inline: 5%;
+}
+.game .shade.modal-paint .dialog > header > .close {
+  top: 50%;
+  margin-top: -22px;
+}
+.paint-shop {
+  --p-gap: 12px;
+  --p-size: clamp(240px, calc(100dvh - 270px), 352px);
+  display: grid;
+  grid-template-areas: 'sheet room' 'sheet forms' 'sheet summary';
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: var(--p-gap) 22px;
+  min-width: 0;
+}
+.paint-shop > * {
+  min-width: 0;
+}
+.paint-sheet {
+  grid-area: sheet;
+  width: 100%;
+  justify-self: center;
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--p-gap);
+}
+.paint-tools,
+.paint-size,
+.paint-palette,
+.paint-summary,
+.paint-actions,
+.paint-cost,
+.paint-tools button,
+.paint-palette button,
+.paint-palette label,
+.paint-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.paint-tools {
+  gap: 6px;
+  justify-content: space-between;
+}
+.paint-tools button {
+  background: var(--tile);
+  border-radius: 14px;
+  width: 44px;
+  height: 42px;
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 2px 0 #ffffff17,
+    0 2px 1px #041e4c30;
+}
+.paint-tools button:disabled {
+  opacity: 0.42;
+}
+.paint-tools button[aria-pressed='true'] {
+  color: #502506;
+  background: #ffca62;
+  border-color: #ffed9c;
+  box-shadow:
+    inset 0 -3px 1px #f59839,
+    0 2px 3px #110c283d;
+}
+.paint-tools [data-paint-undo] {
+  margin-left: auto;
+}
+.paint-paper {
+  justify-self: center;
+  width: min(100%, var(--p-size));
+  aspect-ratio: 1;
+  background: #fffaf0;
+  color: #524337;
+  position: relative;
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 2px #dfb272,
+    0 3px 0 2px #71351270,
+    0 6px 12px #020e2e38;
+}
+.paint-paper[data-dark] {
+  background: #102036;
+  color: #ffeab9;
+}
+.paint-paper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.paint-prompt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  pointer-events: none;
+  user-select: none;
+  font-size: clamp(17px, 2.6vw, 20px);
+  font-weight: 900;
+  gap: 3px;
+  text-align: center;
+}
+.paint-prompt img {
+  width: 26%;
+  margin-bottom: 4px;
+}
+.paint-prompt small {
+  font-size: 13px;
+  font-weight: 800;
+  max-width: 90%;
+  opacity: 0.82;
+  text-wrap: balance;
+}
+.paint-paper:has([data-paint-loading]) .paint-prompt {
+  display: none;
+}
+.paint-palette {
+  justify-content: space-between;
+  margin-top: 1px;
+}
+.paint-palette button,
+.paint-palette label {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  color: white;
+  height: 36px;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.paint-palette :is(button, label)::before {
+  content: '';
+  position: absolute;
+  background: var(--swatch);
+  width: 79%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #fff9;
+  box-shadow:
+    0 2px 2px #0e254850,
+    inset 0 -3px 0 #121b4b1f;
+}
+.paint-palette :is(button[aria-pressed='true'], label[data-custom], label:focus-within)::before {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--gold);
+}
+.paint-palette label:not([data-custom])::before {
+  background: var(--tile);
+}
+.paint-palette :is(button, label) svg {
+  position: relative;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #10203c) drop-shadow(0 0 1px #10203c);
+}
+.game .modal-paint .dialog .paint-palette input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  cursor: pointer;
+}
+.paint-size {
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.paint-size span:last-child {
+  min-width: 2ch;
+  color: var(--ink);
+  text-align: right;
+}
+.game .modal-paint .dialog .paint-size input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  min-height: 30px;
+  cursor: pointer;
+  accent-color: var(--gold);
+}
+.paint-forms {
+  grid-area: forms;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.paint-forms > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.paint-forms strong {
+  color: var(--gold);
+  font-weight: 900;
+}
+.paint-forms > div {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  gap: 5px;
+}
+.paint-forms button {
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  width: 100%;
+  min-width: 0;
+  height: 56px;
+}
+.paint-forms button[aria-pressed='true'] {
+  border-color: #ffe6a1;
+  box-shadow:
+    0 0 0 1px #ffbd5e,
+    inset 0 0 12px #efa53c61;
+}
+.paint-forms button img {
+  display: block;
+  width: 100%;
+  height: 48px;
+  transition: transform 0.23s ease-out;
+  filter: drop-shadow(0 2px 2px #07123542);
+}
+.paint-forms button[aria-pressed='true'] img {
+  transform: scale(1.13);
+}
+.paint-summary {
+  grid-area: summary;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  text-align: center;
+  font-size: 14px;
+}
+.paint-cost,
+.paint-cost > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.paint-cost {
+  color: var(--muted);
+  column-gap: 18px;
+  line-height: 1.13;
+}
+.paint-cost .coins {
+  color: var(--gold);
+}
+.paint-actions {
+  gap: 8px;
+  width: 100%;
+}
+.paint-action {
+  background: url('/guide/blue.webp') center / 100% 100% no-repeat;
+  color: #fff;
+  text-shadow: 0 1px 2px #0c1749;
+  padding: 6px 14px 2px;
+  height: 59px;
+  width: min(100%, 235px);
+  font-weight: 900;
+  font-size: 18px;
+  border-radius: 28px;
+  gap: 8px;
+}
+.paint-action.honey {
+  background-image: url('/guide/honey.webp');
+  color: #492707;
+  text-shadow: 0 1px 1px #ffefb0;
+}
+.paint-action:disabled {
+  opacity: 0.72;
+  filter: saturate(0.6);
+}
+.paint-shop .coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.paint-shop .coins img {
+  width: 21px;
+  height: 21px;
+  filter: drop-shadow(0 1px 1px #39170880);
+}
+.paint-help {
+  color: var(--muted);
+  text-wrap: balance;
+  font-size: 13px;
+}
+.paint-shop:not([data-mode='edit']) {
+  grid-template-areas: 'room' 'summary';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: clamp(210px, calc(100dvh - 356px), 392px) auto;
+  max-width: 586px;
+  margin: auto;
+  padding-bottom: 6px;
+  gap: 16px;
+}
+.paint-shop:not([data-mode='edit']) .paint-sheet {
+  display: none;
+}
+.game .modal-paint .dialog:has(.paint-shop:not([data-mode='edit'])) {
+  width: min(100%, 638px);
+}
+.paint-shop:not([data-mode='edit']) .paint-summary {
+  gap: 12px;
+}
+.paint-shop:not([data-mode='edit']) .paint-summary h3 {
+  color: var(--gold);
+  font-size: 22px;
+  line-height: 1.13;
+  text-wrap: balance;
+}
+.paint-shop:not([data-mode='edit']) .paint-summary p {
+  max-width: 430px;
+  line-height: 1.3;
+  text-wrap: balance;
+  font-size: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off'])
+    .paint-shop:is([data-mode='done'], [data-mode='review'])
+    .paint-summary {
+    animation: paint-intro 0.33s ease-out both;
+  }
+}
+@keyframes paint-intro {
+  from {
+    transform: translateY(7px);
+    opacity: 0.2;
+  }
+}
+@media (max-height: 650px), (max-width: 680px) {
+  .game .modal-paint .dialog {
+    padding: 0 12px 12px;
+  }
+  .game .modal-paint .dialog > header {
+    min-height: 0;
+    padding: 2px 0 6px;
+  }
+  .game .modal-paint .dialog > header > h2 {
+    height: 46px;
+    font-size: 19px;
+    width: 232px;
+    padding-top: 6px;
+  }
+  .paint-shop {
+    --p-gap: 7px;
+    column-gap: 14px;
+    --p-size: clamp(206px, calc(100dvh - 226px), 352px);
+  }
+  .paint-tools button {
+    height: 37px;
+    width: 40px;
+  }
+  .paint-palette button,
+  .paint-palette label {
+    height: 31px;
+  }
+  .paint-tools {
+    gap: 4px;
+  }
+  .paint-sheet {
+    gap: 8px;
+  }
+  .paint-forms button {
+    height: 46px;
+    border-radius: 14px;
+  }
+  .paint-forms button img {
+    height: 40px;
+  }
+  .paint-shop .paint-room {
+    min-height: 138px;
+  }
+  .paint-action {
+    height: 52px;
+    font-size: 16px;
+  }
+  .paint-summary {
+    gap: 3px;
+  }
+  .paint-cost {
+    font-size: 13px;
+  }
+  .paint-help {
+    font-size: 12px;
+  }
+}
+@media (max-width: 680px) and (min-height: 481px), (max-width: 519px) {
+  .game .modal-paint .dialog {
+    width: min(434px, 100%);
+    padding-inline: 13px;
+  }
+  .paint-shop[data-mode='edit'] {
+    --p-size: min(100%, clamp(194px, calc(72dvh - 229px), 365px));
+    --p-gap: clamp(5px, 1.1dvh, 12px);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-areas: 'room forms' 'sheet sheet' 'summary summary';
+    grid-template-rows: clamp(102px, 16.5dvh, 156px) auto auto;
+    column-gap: 11px;
+  }
+  .paint-shop .paint-room {
+    min-height: 0;
+    border-radius: 20px;
+  }
+  .paint-shop .paint-room > div {
+    width: min(85%, 93cqh);
+    top: 46%;
+  }
+  .paint-forms > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .paint-forms button {
+    height: clamp(38px, 6.1dvh, 55px);
+  }
+  .paint-forms button img {
+    height: clamp(35px, 5.6dvh, 48px);
+  }
+  .paint-forms > span {
+    font-size: 13px;
+  }
+  .paint-tools button {
+    height: clamp(35px, 5.1dvh, 44px);
+    width: 14%;
+  }
+  .paint-tools {
+    gap: 5px;
+  }
+  .paint-tools [data-paint-undo] {
+    margin-left: auto;
+  }
+  .paint-sheet {
+    gap: clamp(5px, 1dvh, 10px);
+  }
+  .paint-shop[data-mode='edit'] .paint-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 2px 5px;
+  }
+  .paint-shop[data-mode='edit'] .paint-help {
+    grid-column: span 2;
+  }
+  .paint-shop[data-mode='edit'] .paint-cost {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px 5px;
+    line-height: 1.04;
+  }
+  .paint-shop[data-mode='edit'] .paint-cost > span:not(.coins) {
+    grid-column: span 2;
+    gap: 4px;
+  }
+  .paint-shop[data-mode='edit'] .paint-action {
+    font-size: 16px;
+    gap: 5px;
+    padding-inline: 10px;
+    height: clamp(46px, 6.7dvh, 57px);
+  }
+  .paint-shop .coins img {
+    width: 18px;
+    height: 18px;
+  }
+  .paint-shop:not([data-mode='edit']) {
+    grid-template-rows: clamp(148px, min(calc(100dvh - 321px), 78vw), 365px) auto;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-actions {
+    gap: 4px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-action {
+    font-size: 15px;
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary h3 {
+    font-size: 19px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary p {
+    font-size: 14px;
+  }
+}
+@media (max-width: 355px), (max-height: 665px) and (max-width: 680px) {
+  .game .modal-paint .dialog > header > h2 {
+    font-size: 16px;
+    height: 40px;
+  }
+  .paint-shop[data-mode='edit'] {
+    --p-size: clamp(155px, calc(80dvh - 260px), 292px);
+    --p-gap: 5px;
+  }
+  .paint-forms {
+    gap: 3px;
+  }
+  .paint-forms > span {
+    font-size: 12px;
+  }
+  .paint-sheet {
+    gap: 5px;
+  }
+  .paint-shop[data-mode='edit'] .paint-cost {
+    font-size: 12px;
+    gap: 2px 4px;
+  }
+  .paint-shop[data-mode='edit'] .paint-action {
+    font-size: 14px;
+  }
+  .paint-palette button,
+  .paint-palette label {
+    height: 28px;
+  }
+  .game .modal-paint .dialog .paint-size input {
+    min-height: 24px;
+  }
+}
+@media (max-height: 480px) and (min-width: 520px) {
+  .game .shade.modal-paint {
+    padding-block: max(6px, var(--safe-top)) max(6px, var(--safe-bottom));
+  }
+  .game .modal-paint .dialog {
+    width: min(100%, 730px);
+    padding: 0 14px 8px;
+  }
+  .game .modal-paint .dialog > header {
+    min-height: 0;
+    padding: 0 0 3px;
+  }
+  .game .modal-paint .dialog > header > h2 {
+    height: 39px;
+    font-size: 16px;
+  }
+  .game .shade.modal-paint .dialog > header > .close {
+    margin-top: -19px;
+    width: 37px;
+    height: 37px;
+  }
+  .paint-shop[data-mode='edit'] {
+    --p-size: clamp(142px, calc(100dvh - 171px), 298px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'sheet room' 'sheet forms' 'sheet summary';
+    column-gap: 14px;
+    row-gap: 4px;
+  }
+  .paint-sheet {
+    gap: 4px;
+  }
+  .paint-tools button {
+    height: 32px;
+    width: 35px;
+    border-radius: 11px;
+  }
+  .paint-shop[data-mode='edit'] .paint-cost {
+    display: flex;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .paint-shop .coins img {
+    width: 16px;
+    height: 16px;
+  }
+  .paint-palette button,
+  .paint-palette label {
+    height: 28px;
+  }
+  .game .modal-paint .dialog .paint-size input {
+    min-height: 23px;
+  }
+  .paint-prompt img {
+    width: 22%;
+  }
+  .paint-prompt small {
+    font-size: 11px;
+  }
+  .paint-shop .paint-room {
+    min-height: 78px;
+    border-radius: 16px;
+  }
+  .paint-forms {
+    gap: 1px;
+  }
+  .paint-forms > span {
+    font-size: 12px;
+  }
+  .paint-forms button {
+    height: clamp(32px, 10dvh, 47px);
+    border-radius: 11px;
+  }
+  .paint-forms button img {
+    height: clamp(29px, 9dvh, 42px);
+  }
+  .paint-shop[data-mode='edit'] .paint-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 1px 5px;
+  }
+  .paint-shop[data-mode='edit'] .paint-help {
+    grid-column: 1/-1;
+    font-size: 11px;
+  }
+  .paint-shop .paint-action {
+    height: 43px;
+    font-size: 13px;
+    padding: 4px 8px 1px;
+    gap: 3px;
+  }
+  .paint-shop:not([data-mode='edit']) {
+    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1fr);
+    grid-template-areas: 'room summary';
+    grid-template-rows: minmax(180px, min(100dvh - 78px, 290px));
+    gap: 12px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary {
+    gap: 7px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary h3 {
+    font-size: 17px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary p {
+    font-size: 13px;
+  }
+}
+
+/* Small touch screens must leave enough room for both the paper and
+   the cost. The unwrapped drawing still has the same 384px resolution. */
+@media (max-height: 539px) and (max-width: 519px),
+  (max-width: 680px) and (min-height: 481px) and (max-height: 539px) {
+  .game .shade.modal-paint {
+    padding-block: max(5px, var(--safe-top)) max(5px, var(--safe-bottom));
+  }
+  .game .modal-paint .dialog {
+    padding-bottom: 7px;
+  }
+  .paint-shop[data-mode='edit'] {
+    --p-gap: 4px;
+    --p-size: clamp(142px, calc(100dvh - 321px), 210px);
+    grid-template-rows: 84px auto auto;
+  }
+  .paint-tools button {
+    height: 31px;
+  }
+  .paint-sheet {
+    gap: 4px;
+  }
+  .paint-forms button {
+    height: 37px;
+  }
+  .paint-forms button img {
+    height: 33px;
+  }
+  .paint-forms > span {
+    display: none;
+  }
+  .paint-prompt img {
+    width: 24%;
+  }
+  .paint-prompt small {
+    font-size: 11px;
+  }
+  .paint-shop[data-mode='edit'] .paint-action {
+    height: 41px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary {
+    gap: 7px;
+  }
+  .paint-shop:not([data-mode='edit']) .paint-summary p {
+    font-size: 13px;
+  }
+}

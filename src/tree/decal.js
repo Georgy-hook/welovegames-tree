@@ -10,11 +10,25 @@ import {
   Vector3,
 } from 'three'
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
-import { inTreeWorker, treeImage } from './treeImages.js'
+import { inTreeWorker, treeImage, paintBitmap } from './treeImages.js'
+import { isPaintUrl } from '../../shared/paint.mjs'
 import { remoteArt } from './remoteArt.js'
 
 // Same local frame for projected animated images and the static print on the GLB.
-export function decalFrame(shape) {
+// Freehand ink may reach all four corners. Sizes keep the complete square
+// inside the front glass on both Blender meshes, including the narrow tip.
+const paintSizes = {
+  classic: 0.55,
+  round: 0.54,
+  drop: 0.42,
+  facet: 0.53,
+  star: 0.4,
+  heart: 0.45,
+  violet: 0.45,
+}
+export function decalFrame(shape, painted = false) {
+  if (painted && Object.hasOwn(paintSizes, shape))
+    return { y: decalFrame(shape).y, size: paintSizes[shape] }
   switch (shape) {
     case 'classic':
       return { y: -0.59, size: 0.64 }
@@ -59,8 +73,8 @@ function candidateFaces(geometry, matrix, center, extent) {
   return view
 }
 
-function project(template, shape, aspect) {
-  const { y, size } = decalFrame(shape)
+export function projectPrint(template, shape, aspect, painted = false) {
+  const { y, size } = decalFrame(shape, painted)
   // Orthographic object-fit: contain. Only clip triangles on the +Z side,
   // otherwise a second, reversed face appears through the back during a spin.
   const extent = new Vector3(size * Math.min(1, aspect), size / Math.max(1, aspect), 0.5)
@@ -120,9 +134,9 @@ function loadPrint(urls) {
   // Match the native <img> fallback's request for the game's own files.
   // Mixing CORS modes here fetches another copy on a cold mobile visit.
   // Other URLs, including Twitch and mixed retry chains, still require CORS.
-  const anonymous = !urls.every((url) => /^\/(art|tree)\//.test(url))
-  if (image && anonymous) {
-    image.crossOrigin = 'anonymous'
+  const anonymous = !urls.every((url) => /^\/(art|tree)\//.test(url) || isPaintUrl(url))
+  if (image && anonymous) image.crossOrigin = 'anonymous'
+  if (image && (anonymous || isPaintUrl(urls[0]))) {
     // Keep an entire catalogue of prints from queuing before the tree,
     // a manual guest or controls on a slow first visit.
     image.fetchPriority = 'low'
@@ -152,7 +166,7 @@ function loadPrint(urls) {
         const request = treeImage('print', url, anonymous)
         entry.leave = request.cancel
         request.promise.then(loaded, next)
-      } else if (/^https?:/.test(url) && image.addEventListener)
+      } else if ((/^https?:/.test(url) || isPaintUrl(url)) && image.addEventListener)
         entry.leave = remoteArt.load(image, url, next)
       else image.src = url
     } catch {
@@ -166,7 +180,11 @@ function loadPrint(urls) {
   }
   function loaded(source) {
     if (retired) return source.close?.()
-    entry.aspect = image ? image.naturalWidth / image.naturalHeight : source.width / source.height
+    entry.aspect =
+      source === image ? image.naturalWidth / image.naturalHeight : source.width / source.height
+    // Once a transfer-sized bitmap exists, let the original full-resolution
+    // decoder go. The inventory can still use the cached HTTP response.
+    if (image && image !== source) image.removeAttribute('src')
     entry.material = printMaterial(source)
     for (const ready of entry.waiting) ready()
     entry.waiting.clear()
@@ -177,7 +195,11 @@ function loadPrint(urls) {
       if (!image.onload) return
       if (!image.naturalWidth || !image.naturalHeight) return image.onerror()
       image.onload = image.onerror = null
-      loaded(image)
+      if (isPaintUrl(urls[index - 1]) && globalThis.createImageBitmap) {
+        // A browser that cannot instantiate a bitmap can still sample the
+        // native image directly on the main thread.
+        paintBitmap(image).then(loaded, () => loaded(image))
+      } else loaded(image)
     }
   }
   entry.dispose = () => {
@@ -212,6 +234,7 @@ export function createDecals(invalidate) {
     ]
     if (closed || !template || !urls.length) return { object, dispose: () => object.removeFromParent() }
 
+    const painted = isPaintUrl(urls[0])
     const key = JSON.stringify(urls)
     const entry = prints.get(key) ?? loadPrint(urls)
     prints.set(key, entry)
@@ -224,8 +247,12 @@ export function createDecals(invalidate) {
       const { material } = entry
       if (material) {
         const aspect = entry.aspect
-        const id = template.uuid + ':' + shape + ':' + aspect
-        patch = patches.get(id) ?? { id, users: 0, pieces: project(template, shape, aspect) }
+        const id = template.uuid + ':' + shape + ':' + aspect + (painted ? ':paint' : '')
+        patch = patches.get(id) ?? {
+          id,
+          users: 0,
+          pieces: projectPrint(template, shape, aspect, painted),
+        }
         patches.set(id, patch)
         patch.users++
         for (const piece of patch.pieces) {
@@ -235,7 +262,7 @@ export function createDecals(invalidate) {
         }
         object.visible = patch.pieces.length > 0
       }
-      invalidate(/^https?:/.test(urls[0]))
+      invalidate(painted || /^https?:/.test(urls[0]))
     }
     if (entry.material) queueMicrotask(ready)
     else entry.waiting.add(ready)

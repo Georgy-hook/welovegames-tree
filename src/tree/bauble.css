@@ -126,3 +126,39 @@
 .game .view .hanging:not(.preview) {
   filter: drop-shadow(0 1px 1px #0c151fb3) drop-shadow(1px 3px 2px #041e32a6);
 }
+
+/* Follow the transparent drawing, never the outer square of its bitmap.
+   The classic hoop has a narrower opening than its metal frame. */
+.bauble-classic[data-painted] {
+  --face: 60%;
+  --middle-y: 53%;
+}
+.game :is(.hanging, .fir-sample) > .bauble-classic[data-painted] {
+  --face: 65%;
+}
+/* Largest fully opaque squares shared by full and compact illustrations.
+   Every corner of a drawing stays on the enamel, even without WebGL. */
+.bauble-round[data-painted],
+.bauble-facet[data-painted],
+.bauble-violet[data-painted] {
+  --face: 47%;
+  --middle-y: 56.5%;
+}
+.bauble-heart[data-painted] {
+  --face: 47%;
+  --middle-y: 49.5%;
+}
+.bauble-drop[data-painted] {
+  --face: 39%;
+  --middle-y: 52.5%;
+}
+.bauble-star[data-painted] {
+  --face: 43%;
+  --middle-y: 60.5%;
+}
+.game .bauble[data-painted] > .bauble-face {
+  filter: drop-shadow(0 1px 1px #14172e8c);
+}
+.game .bauble[data-painted] > [data-print-error] {
+  visibility: hidden;
+}

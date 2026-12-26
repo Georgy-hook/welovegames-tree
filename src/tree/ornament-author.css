@@ -1,3 +1,16 @@
+.game .dialog .art-visibility {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  gap: 9px;
+}
+.art-visibility small {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  margin-top: 1px;
+  color: var(--muted);
+}
 .modal-ornament .dialog {
   max-width: 416px;
 }

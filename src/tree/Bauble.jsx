@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { printConnection, remoteArt } from './remoteArt'
 import { shapes } from '../../shared/baubles.mjs'
+import { isPaint, isPaintUrl } from '../../shared/paint.mjs'
 import { art, hud } from '../session'
 import { backupImage, retryMaster } from './ornamentPictures'
 import './bauble.css'
@@ -52,6 +53,52 @@ function PaintedFace({ entry, dense }) {
       ref={dense ? waitForBackup : undefined}
       src={src}
       onError={fallback}
+    />
+  )
+}
+
+// User artwork must never silently turn into the catalogue's red fallback.
+// Retry once the connection returns and let gift/sale controls know whether
+// the actual drawing is visible. An empty editor starts with plain glass.
+function DrawingFace({ entry, dense, lazy, onPaintError, onPaintLoad }) {
+  const src = entry.image
+  const [attempt, setAttempt] = useState(printConnection.attempt)
+  const { revision, retry } = attempt
+  const queued = dense && isPaintUrl(src)
+  useEffect(() => {
+    if (!retry) return
+    return printConnection.recover(revision, () => setAttempt(printConnection.attempt()))
+  }, [revision, retry])
+  const fail = useCallback(
+    (e) => {
+      setAttempt({ retry: 1, revision })
+      onPaintError?.(e)
+    },
+    [revision, onPaintError],
+  )
+  const assign = useCallback(
+    (node) => {
+      if (!node) return
+      const release = remoteArt.load(node, src, () => node.dispatchEvent(new Event('error')))
+      return () => release()
+    },
+    [src],
+  )
+  if (!src) return null
+  return (
+    <img
+      key={revision}
+      className="bauble-face"
+      draggable={false}
+      alt=""
+      decoding="async"
+      loading={lazy ? 'lazy' : undefined}
+      fetchPriority={dense ? 'low' : undefined}
+      ref={queued ? assign : undefined}
+      src={queued ? undefined : src}
+      data-print-error={retry ? '' : undefined}
+      onError={fail}
+      onLoad={onPaintLoad}
     />
   )
 }
@@ -115,17 +162,27 @@ function TwitchFace({ entry, dense }) {
 
 // Position and suspension live on the button. Changes to a neighbouring
 // branch shouldn't reconcile the same print and glass images again.
-export const Bauble = memo(function Bauble({ entry, shape = 'classic', size, dense }) {
+export const Bauble = memo(function Bauble({
+  entry,
+  shape = 'classic',
+  size,
+  dense,
+  lazy,
+  onPaintError,
+  onPaintLoad,
+}) {
   const style = shapes.includes(shape) ? shape : 'classic'
   const framed = style !== 'classic'
   const twitch = entry?.key?.startsWith('twitch_')
-  const Face = twitch && /^https?:/.test(entry.image) ? TwitchFace : PaintedFace
-  const ring = !framed && twitch && entry.image !== art('toy1')
+  const painted = entry?.painted || isPaint(entry?.key)
+  const Face = painted ? DrawingFace : twitch && /^https?:/.test(entry.image) ? TwitchFace : PaintedFace
+  const ring = !framed && (painted || (twitch && entry.image !== art('toy1')))
   // Gingerbread, candy cane and penguin have no eyelet in their artwork.
   const bare = !framed && ['toy4', 'toy6', 'toy7'].includes(entry?.key)
   return (
     <span
       aria-hidden="true"
+      data-painted={painted || undefined}
       className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
     >
@@ -134,11 +191,19 @@ export const Bauble = memo(function Bauble({ entry, shape = 'classic', size, den
           className="bauble-glass"
           draggable={false}
           alt=""
+          loading={lazy ? 'lazy' : undefined}
           {...(dense && backupImage(glass(style)))}
           src={glass(style)}
         />
       )}
-      <Face key={entry?.image} entry={entry} dense={dense} />
+      <Face
+        key={entry?.image}
+        entry={entry}
+        dense={dense}
+        lazy={lazy}
+        onPaintError={onPaintError}
+        onPaintLoad={onPaintLoad}
+      />
       {ring && <img className="bauble-ring" alt="" draggable={false} src={hud('hanger')} />}
     </span>
   )

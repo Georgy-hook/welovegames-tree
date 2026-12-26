@@ -10,6 +10,8 @@ import {
   settleLab,
 } from '../shared/world-lab.mjs'
 import { shapes } from '../shared/baubles.mjs'
+import { isPaint, PAINT_PRICE, PAINT_MAX, paintShapes } from '../shared/paint.mjs'
+import { renderPaint } from './paint.mjs'
 import { discoveryBit, discoveryCount } from '../shared/discoveries.mjs'
 import { defaultLights, lightClearing } from '../shared/clearing.mjs'
 import {
@@ -171,8 +173,21 @@ function sameTinsel(a, b) {
   )
 }
 
+function checkRequestId(id) {
+  check(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id))
+}
+
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
 function fingerprint(action, tinsel) {
+  if (action.type === 'paint') {
+    checkRequestId(action.requestId)
+    check(action.price === PAINT_PRICE, 'PAINT_PRICE')
+    check(paintShapes.includes(action.shape))
+    check(typeof action.image === 'string' && action.image.length <= PAINT_MAX, 'PAINT')
+    return hash(
+      JSON.stringify([action.type, action.requestId, action.image, action.shape, action.price]),
+    )
+  }
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
@@ -346,6 +361,7 @@ export function createStore(
   db.exec(
     'CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, nickname TEXT UNIQUE, twitchId TEXT UNIQUE, data TEXT NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS avatars(id TEXT PRIMARY KEY, image BLOB);' +
+      'CREATE TABLE IF NOT EXISTS paintings(id TEXT PRIMARY KEY, image BLOB NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, player TEXT, expires INTEGER);' +
       'CREATE TABLE IF NOT EXISTS offers(id TEXT PRIMARY KEY, seller TEXT, buyer TEXT, expires INTEGER, data TEXT);' +
       'CREATE INDEX IF NOT EXISTS incoming ON offers(buyer); CREATE INDEX IF NOT EXISTS outgoing ON offers(seller);' +
@@ -818,24 +834,53 @@ export function createStore(
   function settle() {
     if (now() >= nextDeadline) return cleanup()
   }
-  function act(id, a, avatar, onDeadline) {
+  function receipt(id, requestId, time) {
+    checkRequestId(requestId)
+    const row = sql('SELECT result FROM requests WHERE player=? AND id=? AND expires>?').get(
+      id,
+      requestId,
+      time,
+    )
+    return row && JSON.parse(row.result)
+  }
+  function paintReceipt(id, requestId) {
+    const record = receipt(id, requestId, now())
+    return record?.type === 'paint' ? record.result : null
+  }
+  // Sharp runs outside the SQLite write lock. Pass an opaque handle, never
+  // user-supplied bytes, and re-check the purchase inside BEGIN IMMEDIATE.
+  const paintings = new WeakMap()
+  async function preparePaint(id, a) {
+    check(a.type === 'paint')
+    const signature = fingerprint(a)
+    const cached = receipt(id, a.requestId, now())
+    if (cached) {
+      check(cached.type === 'paint' && cached.fingerprint === signature)
+      return
+    }
+    const p = load(id)
+    check(p, 'SESSION')
+    check(p.coins >= PAINT_PRICE, 'COINS')
+    check(p.items.length < BAG_CAPACITY, 'LIMIT')
+    const bytes = await renderPaint(a.image)
+    check(bytes, 'PAINT')
+    const handle = {}
+    paintings.set(handle, { id, signature, bytes })
+    return handle
+  }
+  function act(id, a, upload, onDeadline) {
     const due = settle()
     if (due) onDeadline?.(due)
     return transact((save, events) => {
       const time = now()
       const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
+      const paintSignature = a.type === 'paint' ? fingerprint(a) : undefined
       if (a.requestId !== undefined) {
-        check(typeof a.requestId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(a.requestId))
-        const cached = sql('SELECT result FROM requests WHERE player=? AND id=? AND expires>?').get(
-          id,
-          a.requestId,
-          time,
-        )
-        if (cached) {
-          const record = JSON.parse(cached.result)
+        const record = receipt(id, a.requestId, time)
+        if (record !== undefined) {
           // Receipts written by the previous version have no fingerprint.
-          if (!record?.fingerprint) return record
-          check(record.fingerprint === fingerprint(a, tinsel))
+          if (!record?.fingerprint && !paintSignature) return record
+          check(record?.fingerprint === (paintSignature ?? fingerprint(a, tinsel)))
           return record.result
         }
       }
@@ -912,8 +957,8 @@ export function createStore(
               p.avatar = ''
               sql('DELETE FROM avatars WHERE id=?').run(id)
             } else {
-              check(Buffer.isBuffer(avatar), 'AVATAR')
-              sql('INSERT OR REPLACE INTO avatars VALUES(?,?)').run(id, avatar)
+              check(Buffer.isBuffer(upload), 'AVATAR')
+              sql('INSERT OR REPLACE INTO avatars VALUES(?,?)').run(id, upload)
               p.avatar = '/api/avatar/' + id + '?v=' + uuid()
             }
           }
@@ -1063,6 +1108,15 @@ export function createStore(
           check(topperPrices.has(a.key) && p.toppers.includes(a.key), 'ITEM')
           p.topper = a.key
           break
+        case 'paint': {
+          const picture = paintings.get(upload)
+          check(picture?.id === id && picture.signature === paintSignature, 'PAINT')
+          pay(PAINT_PRICE)
+          const art = uuid()
+          result = add(p, { ...item('paint_' + art), shape: a.shape })
+          sql('INSERT INTO paintings(id,image) VALUES(?,?)').run(art, picture.bytes)
+          break
+        }
         case 'buy':
           if (a.key === 'food') {
             pay(25)
@@ -1082,7 +1136,11 @@ export function createStore(
         case 'sell': {
           const i = owned()
           if (i.x != null) changeDecor(p)
-          p.coins += Math.floor(catalog.get(i.key).price / 2)
+          const custom = isPaint(i.key)
+          p.coins += Math.floor((custom ? PAINT_PRICE : catalog.get(i.key).price) / 2)
+          // Only the original can travel between players. A shared copy
+          // remains on the community tree even when its original is sold.
+          if (custom && !i.shared) sql('DELETE FROM paintings WHERE id=?').run(i.key.slice(6))
           p.items.splice(p.items.indexOf(i), 1)
           break
         }
@@ -1153,9 +1211,11 @@ export function createStore(
         case 'steal': {
           const t = target()
           check(p.stealAt <= time, 'COOLDOWN')
-          check(t.items.length, 'EMPTY')
+          const eligible = t.items.filter((i) => !isPaint(i.key))
+          check(eligible.length, 'EMPTY')
           p.stealAt = time + 3 * HOUR
-          const [i] = t.items.splice(randomInt(t.items.length), 1)
+          const i = pick(eligible)
+          t.items.splice(t.items.indexOf(i), 1)
           if (i.x != null) changeDecor(t)
           result = add(p, unplace(i))
           save(t)
@@ -1230,8 +1290,12 @@ export function createStore(
         sql('INSERT OR REPLACE INTO requests VALUES(?,?,?,?)').run(
           id,
           a.requestId,
-          time + 60000,
-          JSON.stringify({ fingerprint: fingerprint(a, tinsel), result }),
+          time + (paintSignature ? 24 * HOUR : 60000),
+          JSON.stringify({
+            type: paintSignature ? 'paint' : undefined,
+            fingerprint: paintSignature ?? fingerprint(a, tinsel),
+            result,
+          }),
         )
       return result
     })
@@ -1277,6 +1341,10 @@ export function createStore(
       for (const id of players.keys()) roster.push(player(id))
       return roster
     },
+    preparePaint,
+    paintReceipt,
+    hasPainting: (id) => !!sql('SELECT 1 FROM paintings WHERE id=?').get(id),
+    painting: (id) => sql('SELECT image FROM paintings WHERE id=?').get(id)?.image,
     avatar: (id) => sql('SELECT image FROM avatars WHERE id=?').get(id)?.image,
     catalog: [...catalog.values()],
     close: () => db.close(),

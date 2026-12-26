@@ -72,6 +72,7 @@ const actions = {
   sell: 'coins',
   buyTopper: 'chest',
   buyTinsel: 'chest',
+  paint: 'sparkle',
   equipTinsel: 'hang',
   hideTinsel: 'bag',
   share: 'hang',

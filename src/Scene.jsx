@@ -6,6 +6,7 @@ import { Presents } from './tree/Presents'
 import { reach } from './tree/attachments'
 import { arrange, arrangeView, visiblePosition } from './tree/layout'
 import { distance2, MAX_OVERLAP } from './tree/perches'
+import { paintUrl } from '../shared/paint.mjs'
 import { treeSpace } from '../shared/ornaments.mjs'
 import { hud, meter } from './session'
 import TopperPicker from './tree/TopperPicker'
@@ -45,7 +46,7 @@ function Scene({ ctx }) {
     open,
     day,
     act,
-    lookup,
+    treeLookup: lookup,
     shared,
     guest,
     selected,
@@ -332,7 +333,8 @@ function Scene({ ctx }) {
         const src = motif(entry)
         const live =
           glass &&
-          /^\/(art|tree)\/[\w/-]+\.webp$/.test(src) &&
+          (/^\/(art|tree)\/[\w/-]+\.webp$/.test(src) ||
+            (entry.painted && src === paintUrl(entry.key))) &&
           !entry.key.startsWith('twitch_') &&
           !backup?.has(src) &&
           glass(shape)
@@ -437,6 +439,20 @@ function Scene({ ctx }) {
           }}
           aria-haspopup="dialog"
           aria-label={entry.name + author}
+        >
+          {bauble}
+        </button>
+      ) : !own && !community && entry.painted ? (
+        <button
+          {...attrs}
+          key={id}
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={attrs.title}
+          onClick={(event) => {
+            tapOrnament(event.currentTarget, point)
+            openPanel.current('ornament', id)
+          }}
         >
           {bauble}
         </button>
@@ -686,13 +702,13 @@ function Scene({ ctx }) {
     const box = root.getBoundingClientRect()
     if (!box.width || !box.height) return
     const toys = root.querySelectorAll('.hanging[data-ornament]')
-    // Guest ornaments are passive spans even in close-up.
+    // Guest prints are inspectable. Other guest ornaments just swing.
     const radius = guest ? Math.max(17, box.width * diameter * 0.005) : 17
     const id = nearbyOrnament(toys, targets, box, e.clientX, e.clientY, radius)
     if (id != null) {
       const index = targets.findIndex((target) => target.id === id)
       tapOrnament(toys[index], targets[index].point)
-      if (own || community) open(community ? 'ornament' : 'bag', id)
+      if (own || community || targets[index].entry.painted) open(own ? 'bag' : 'ornament', id)
       return
     }
     const x = (e.clientX - box.left) / box.width
@@ -1158,6 +1174,7 @@ export default React.memo(
     a.day === b.day &&
     a.snow === b.snow &&
     a.feedback === b.feedback &&
+    a.showArt === b.showArt &&
     a.catalog === b.catalog &&
     a.lang === b.lang,
 )

@@ -1,20 +1,28 @@
 import { resetHitPose, syncHitPose, setGlassMount } from './hitPose.js'
+import { isPaintUrl } from '../../shared/paint.mjs'
 import { decalFrame } from './decal.js'
 import { seatY } from './mounts.js'
 
+const fittedPaint = new WeakSet()
 function clear(node) {
   if (!node) return
   setGlassMount(node, null)
   resetHitPose(node)
   node.removeAttribute('data-solid')
+  fittedPaint.delete(node)
   node.removeAttribute('data-projected')
   node.style.removeProperty('--print-size')
   node.style.removeProperty('--print-y')
 }
 
 function show(node, shape) {
-  if (node.dataset.solid === shape) return
-  const print = decalFrame(shape)
+  const wrap = node.firstElementChild
+  const painted = wrap?.hasAttribute?.('data-painted') || isPaintUrl(wrap?.dataset?.src)
+  // Hover and drag reuse a preview button across successive designs.
+  if (node.dataset.solid === shape && fittedPaint.has(node) === painted) return
+  if (painted) fittedPaint.add(node)
+  else fittedPaint.delete(node)
+  const print = decalFrame(shape, painted)
   node.dataset.solid = shape
   node.style.setProperty('--print-size', print.size * 100 + '%')
   node.style.setProperty('--print-y', -print.y * 100 + '%')

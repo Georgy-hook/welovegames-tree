@@ -1,0 +1,79 @@
+.modal-shop .paint-offer {
+  --icon: 80px;
+  min-height: calc(var(--icon) - 6px);
+  display: grid;
+  grid-template-columns: var(--icon) minmax(0, 1fr) auto auto;
+  align-items: center;
+  text-align: left;
+  border: 2px solid #e8bc78;
+  border-radius: 24px 16px 22px 18px;
+  padding: 3px 8px 3px 11px;
+  column-gap: 6px;
+  color: #fff7da;
+  background: #102445 url('/paint/atelier.webp') center 53% / cover no-repeat;
+  box-shadow:
+    inset 0 0 0 2px #36140969,
+    0 3px 0 #40170042;
+  text-shadow:
+    0 2px 3px #041635,
+    0 1px 5px #061832;
+}
+.modal-shop .paint-offer[data-small] {
+  --icon: 64px;
+}
+.paint-offer > img {
+  margin-block: -11px;
+  width: 100%;
+  height: var(--icon);
+  transition: transform 0.28s cubic-bezier(0.15, 0.83, 0.3, 1.42);
+  filter: drop-shadow(0 3px 3px #07112c9e);
+}
+.paint-offer b {
+  display: block;
+  font-size: 19px;
+  color: #fff4bb;
+}
+.paint-offer small {
+  font-size: 14px;
+  display: block;
+  margin-top: 2px;
+  color: #edfaff;
+}
+.paint-offer .coins {
+  background: #102146db;
+  padding: 6px 10px;
+  border-radius: 30px;
+  color: #ffe27d;
+  gap: 4px;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .paint-offer:is(:hover, :focus-visible) > img {
+    transform: rotate(-9deg) scale(1.09);
+  }
+}
+@media (max-width: 480px) {
+  .modal-shop .paint-offer,
+  .modal-shop .paint-offer[data-small] {
+    --icon: clamp(50px, 16vw, 68px);
+    padding: 6px;
+    column-gap: 4px;
+    grid-template-columns: var(--icon) minmax(0, 1fr) auto;
+  }
+  .paint-offer > svg {
+    display: none;
+  }
+  .paint-offer b {
+    font-size: 16px;
+  }
+  .paint-offer small {
+    font-size: 12px;
+  }
+  .paint-offer .coins {
+    font-size: 15px;
+    padding: 5px 7px;
+  }
+  .paint-offer .coins img {
+    width: 20px;
+    height: 20px;
+  }
+}

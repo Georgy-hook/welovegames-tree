@@ -199,7 +199,15 @@ const errors = {
   VOTED: ['Вы уже голосовали за эту ёлку', 'You already voted for this tree'],
   COOLDOWN: ['Ещё рано. Проверьте таймер.', 'Check the timer and try again later.'],
   TARGET: ['Не удалось найти игрока', 'Player not found'],
-  EMPTY: ['У игрока нет игрушек', 'This player has no ornaments'],
+  EMPTY: ['Нет игрушек, которые можно украсть', 'No ornaments available to steal'],
+  PAINT: [
+    'Не получилось прочитать рисунок. Попробуйте ещё один штрих.',
+    'Couldn’t read this drawing. Try adding another stroke.',
+  ],
+  PAINT_PRICE: [
+    'Цена изменилась. Обновите страницу перед покупкой.',
+    'The price changed. Refresh before buying.',
+  ],
   LAB_TWITCH: ['Для участия войдите через Twitch.', 'Sign in with Twitch to participate.'],
   LAB_ENTRY: [
     'Войдите по нику или через Twitch и подкормите ёлку.',
@@ -240,7 +248,7 @@ const errors = {
   ],
 }
 // randomUUID is unavailable on a phone visiting a plain HTTP LAN preview.
-function actionId() {
+export function actionId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
@@ -473,16 +481,24 @@ export function useSession(t, notify) {
     try {
       const connection = socket.current
       if (!connection?.connected || readySocketId.current !== connection.id) throw Error('OFFLINE')
-      const message = { ...payload, requestId: actionId() }
+      const message = {
+        ...payload,
+        requestId: (payload.type === 'paint' && payload.requestId) || actionId(),
+      }
       const session = connection.id
       // Only retry a lost acknowledgement on the same connection. The server
-      // recognises this exact request for 60 seconds, even after the first commit.
+      // recognises this exact request for at least 60 seconds, including after commit.
       const sent = performance.now()
+      const imageUpload = payload.type === 'paint'
       let res
       try {
-        res = await connection.timeout(5200).emitWithAck('act', message)
+        res = await connection.timeout(imageUpload ? 15000 : 5200).emitWithAck('act', message)
       } catch (error) {
-        if (!connection.connected || connection.id !== session || performance.now() - sent > 15000)
+        if (
+          !connection.connected ||
+          connection.id !== session ||
+          performance.now() - sent > (imageUpload ? 25000 : 15000)
+        )
           throw error
         res = await connection.timeout(4200).emitWithAck('act', message)
       }
