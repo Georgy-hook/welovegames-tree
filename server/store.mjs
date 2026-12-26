@@ -717,7 +717,7 @@ export function createStore(
     return events
   }
   const reward = (id, coins) => settleGame(id, coins, null)
-  function cleanup() {
+  function cleanup(recovering = false) {
     const time = now()
     const result = transact((save, events) => {
       sql('DELETE FROM sessions WHERE expires<=?').run(time)
@@ -741,7 +741,10 @@ export function createStore(
       const current = currentWorld()
       const lab = current.stats.lab
       if (lab && lab.phase !== 'done' && lab.endsAt <= time) {
-        const done = settleLab(lab)
+        // A missed vote during downtime still counts. Keep its original
+        // timeline instead of scheduling a fresh premiere on every boot.
+        const done = settleLab(lab, recovering ? lab.endsAt : now(), current.stats.genome)
+        events.labClosed = true
         const donors = get('labDonors', [])
         if (done.outcome !== 'won') {
           events.labRefunds = donors
@@ -1162,7 +1165,7 @@ export function createStore(
     )
   }
   db.exec('DELETE FROM sessions WHERE player IN (SELECT id FROM players WHERE twitchId IS NOT NULL)')
-  cleanup()
+  cleanup(true)
   return {
     login,
     logout,

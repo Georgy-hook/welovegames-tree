@@ -1,0 +1,75 @@
+/* This layer moves with the planted tree, not the HUD or the background.
+   No filters on the 3D canvas, no second tree and no hit targets. */
+.mutation-reveal {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  user-select: none;
+  pointer-events: none;
+  contain: layout style;
+}
+.winter-fir[data-waiting] ~ .mutation-reveal {
+  visibility: hidden;
+}
+.mutation-reveal i {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.mutation-halo {
+  width: 43%;
+  height: 34.4%;
+  top: var(--mutation-crest);
+  left: 50%;
+  translate: -50% -50%;
+  background: radial-gradient(
+    closest-side,
+    transparent 24%,
+    color-mix(in srgb, var(--mutation-light) 68%, transparent) 41%,
+    color-mix(in srgb, var(--mutation-edge) 23%, transparent) 62%,
+    transparent
+  );
+}
+.mutation-sweep {
+  left: 6%;
+  width: 88%;
+  height: 48%;
+  top: calc(var(--mutation-crest) - 24%);
+  background: radial-gradient(
+    ellipse closest-side,
+    #fffbea88,
+    color-mix(in srgb, var(--mutation-light) 48%, transparent) 26%,
+    color-mix(in srgb, var(--mutation-edge) 17%, transparent) 55%,
+    transparent
+  );
+}
+.mutation-wash {
+  inset: 5% 1% 0;
+  background:
+    radial-gradient(
+      ellipse 28% 42% at 50% 42%,
+      color-mix(in srgb, var(--mutation-light) 57%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 49% 35% at 50% 65%,
+      color-mix(in srgb, var(--mutation-edge) 54%, transparent) 12%,
+      transparent
+    );
+}
+.mutation-reveal span i {
+  width: clamp(9px, 3.8%, 32px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: center / contain no-repeat;
+}
+/* A quiet tint identifies the same mutation without moving the tree. */
+.mutation-reveal[data-reduced] .mutation-wash {
+  opacity: 0.28;
+}
+.mutation-reveal[data-reduced] .mutation-halo {
+  opacity: 0.45;
+}
+.day .mutation-reveal {
+  opacity: 0.84;
+}

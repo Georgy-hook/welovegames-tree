@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { labView } from '../../shared/world-lab.mjs'
+import { labView, mutationFor } from '../../shared/world-lab.mjs'
 import './lab-shortcut.css'
 
 // Only the dialog needs a running clock. Wake the HUD once at the end of
@@ -27,6 +27,20 @@ export function labReady(lab, me) {
 
 export function LabShortcut({ ctx, full = false }) {
   const { lab, me, t, open } = ctx
+  if (!full && ctx.mutationActive) {
+    const winner = mutationFor(ctx.mutationWinner)
+    return (
+      <span
+        className="lab-live"
+        role="status"
+        aria-atomic="true"
+        data-lab-live={winner?.key || 'waiting'}
+      >
+        <img src="/art/syringe.webp" width={21} height={21} alt="" />
+        {winner ? t(winner.ru, winner.en) : t('Ёлка меняется…', 'Transforming…')}
+      </span>
+    )
+  }
   const tally = lab.donated + '/' + lab.goal
   const voted = me.ballot?.round === lab.round
   const label =

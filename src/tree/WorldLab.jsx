@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Check, Clock3, Trophy } from 'lucide-react'
+import { Check, Clock3, Trophy, Eye } from 'lucide-react'
 import { WORLD_TREE } from '../../shared/ornaments.mjs'
 import { MUTAGEN_CHANCE, mutationFor } from '../../shared/world-lab.mjs'
 import { Mini, Timer } from '../social/Common'
 import './world-lab.css'
 
-export default function WorldLab({ ctx }) {
+export default function WorldLab({ ctx, initial, preview }) {
   const offset = ctx.clockOffset ?? 0
   const { lab } = ctx
   const until = lab.phase === 'done' ? lab.nextAt : lab.endsAt
@@ -17,10 +17,20 @@ export default function WorldLab({ ctx }) {
     const id = setTimeout(() => wake((n) => n + 1), ms + 20)
     return () => clearTimeout(id)
   }, [until, offset, lab.phase])
-  return <Round key={lab.round} ctx={ctx} lab={lab} until={until} offset={offset} />
+  return (
+    <Round
+      key={lab.round}
+      ctx={ctx}
+      lab={lab}
+      until={until}
+      offset={offset}
+      preview={preview}
+      initial={initial?.round === lab.round ? initial.key : null}
+    />
+  )
 }
 
-function Round({ ctx, lab, until, offset }) {
+function Round({ ctx, lab, until, offset, initial, preview }) {
   const { t, me, status, open, act } = ctx
   const { round, phase, donated, goal, options, votes, outcome, winner } = lab
   const collect = phase === 'collect'
@@ -30,7 +40,7 @@ function Round({ ctx, lab, until, offset }) {
   const waiting = !done && until > 0 && until <= Date.now() + offset
   const gave = me.donatedRound === round
   const ballot = me.ballot?.round === round && me.ballot.key
-  const [picked, pick] = useState(null)
+  const [picked, pick] = useState(vote ? initial : null)
   const [busy, setBusy] = useState(false)
   // Hold all three previews at the same growth stage throughout a busy round.
   const [height] = useState(ctx.world.height)
@@ -38,6 +48,7 @@ function Round({ ctx, lab, until, offset }) {
   const collectingDoses = collect || outcome === 'expired'
   const amount = collectingDoses ? donated : total
   const chosen = ballot || (vote && picked)
+  const tryOn = picked || ballot || options[0]
   const name = (key) => {
     if (key === 'keep') return t('Оставить как есть', 'Keep the current tree')
     const form = mutationFor(key)
@@ -110,7 +121,10 @@ function Round({ ctx, lab, until, offset }) {
           )
     return picked
       ? t('Изменить голос после подтверждения нельзя.', 'Your vote is final once confirmed.')
-      : t('Выберите ёлку и подтвердите голос.', 'Choose a tree and confirm your vote.')
+      : t(
+          'Примерку видите только вы. Подтвердите свой выбор, чтобы проголосовать.',
+          'Only you see the preview. Confirm your choice to vote.',
+        )
   }
 
   function option(key) {
@@ -130,9 +144,10 @@ function Round({ ctx, lab, until, offset }) {
         data-winner={won || undefined}
         {...(vote && {
           type: 'button',
-          disabled: !canVote,
+          disabled: busy || waiting,
           'aria-pressed': selected,
-          onClick: () => pick(key),
+          'aria-label': canVote ? undefined : t('Примерить · ', 'Preview · ') + name(key),
+          onClick: () => (canVote ? pick(key) : preview(key)),
         })}
       >
         {!keep && <Mini seed={WORLD_TREE.seed} height={height} {...mutationFor(key).genome} />}
@@ -188,6 +203,18 @@ function Round({ ctx, lab, until, offset }) {
         {options.map(option)}
         {!collectingDoses && option('keep')}
       </div>
+      {vote && (
+        <button
+          type="button"
+          className="wl-try"
+          data-lab-try={tryOn}
+          disabled={busy || waiting}
+          onClick={() => preview(tryOn)}
+        >
+          <Eye size={18} aria-hidden="true" />
+          {t('Примерить на общей ёлке', 'Preview on the shared tree')}
+        </button>
+      )}
       <p role="status">{message()}</p>
       <div className="wl-actions">
         {!done && (twitchRequired ? ctx.twitchEnabled : !me.registered) ? (
@@ -211,7 +238,7 @@ function Round({ ctx, lab, until, offset }) {
             </button>
           )
         )}
-        <button className="btn soft" onClick={() => open(null)}>
+        <button className="btn soft" data-to-tree onClick={() => open(null)}>
           {t('К ёлке', 'Back to tree')}
         </button>
       </div>

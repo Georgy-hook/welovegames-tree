@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { createGameServer } from '../server/app.mjs'
 import { listenWorld } from '../src/session.js'
+import { REVEAL_LEAD_MS } from '../shared/world-lab.mjs'
 import { joinSpectators } from './spectators.mjs'
 
 const count = 300
@@ -158,6 +159,10 @@ try {
   await joinSpectators(url, [people[0]], sockets)
   observe(sockets.at(-1), first.id)
   await delivered('second tab')
+  const stamps = await Promise.all(
+    sockets.map((socket) => socket.timeout(4000).emitWithAck('lab:clock')),
+  )
+  assert.ok(stamps.every((time) => time === clock))
   const start = performance.now()
   await Promise.all([
     rejected(clients.at(-1), { ...vote, key: 'keep' }, 'LAB_VOTED'),
@@ -188,6 +193,7 @@ try {
   const done = await delivered('result')
   assert.equal(done.lab.outcome, 'won')
   assert.equal(done.lab.winner, key)
+  assert.equal(done.lab.revealAt, clock + REVEAL_LEAD_MS)
   assert.ok(done.genome && typeof done.genome === 'object')
   assert.deepEqual(done.lab.votes, tally.lab.votes)
   assert.equal(done.height, tally.height)
@@ -229,6 +235,8 @@ try {
     donated: lab.goal,
     votes: count,
     ornaments: done.items.length,
+    revealAt: done.lab.revealAt,
+    clockSamples: stamps.length,
     voteMs,
     winner: key,
     round: reset.lab.round,

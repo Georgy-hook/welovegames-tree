@@ -286,7 +286,9 @@ function measure(game, view, side, id, grouped, previous) {
   layout.pathFloor = layout.floor
   layout.pathSize = layout.size
   const remote = game.querySelector(':scope > .parade-remote')
-  const badge = remote?.hasAttribute('data-playlist') ? remote : game.querySelector(':scope > .growth')
+  const badge = remote?.hasAttribute('data-playlist')
+    ? remote
+    : game.querySelector(':scope > .growth,:scope > .lab-preview')
   const bounds = badge?.getBoundingClientRect()
   if (bounds?.width && (remote || getComputedStyle(badge).visibility === 'visible'))
     layout.growth = {

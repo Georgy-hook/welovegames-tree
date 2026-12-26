@@ -6,6 +6,11 @@ export const MUTAGEN_CHANCE = 6
 export const COLLECT_MS = 10 * 60000
 export const POLL_MS = 2 * 60000
 export const REST_MS = 5 * 60000
+// One absolute deadline for the whole room. The winner and the existing
+// ornaments reach each browser before the animation and sound start.
+export const REVEAL_LEAD_MS = 1100
+export const MUTATION_IMPACT_MS = 900
+export const MUTATION_DURATION_MS = 2700
 export const labGoal = (online) => Math.min(10, Math.max(3, Math.ceil(online / 20)))
 
 function form(key, ru, en, species, crown, color, secondary, tips) {
@@ -40,14 +45,20 @@ export const mutations = [
 ]
 export const mutationFor = (key) => mutations.find((entry) => entry.key === key)
 
+function currentForm(genome) {
+  if (!genome) return mutationFor('forest')
+  return mutations.find(({ genome: candidate }) =>
+    Object.keys(candidate).every((k) => (genome[k] ?? null) === candidate[k]),
+  )
+}
+
 function choices(round, genome) {
   const keys = []
-  const current = genome ?? mutationFor('forest').genome
+  const current = currentForm(genome)
   const start = ((round - 1) * 3) % mutations.length
   for (let i = 0; keys.length < 3; i++) {
-    const { key, genome: next } = mutations[(start + i) % mutations.length]
-    if (Object.keys(next).every((k) => (current[k] ?? null) === next[k])) continue
-    keys.push(key)
+    const candidate = mutations[(start + i) % mutations.length]
+    if (candidate !== current) keys.push(candidate.key)
   }
   return keys
 }
@@ -72,7 +83,7 @@ export function labView(world, now = Date.now()) {
   }
 }
 
-export function settleLab(lab) {
+export function settleLab(lab, settledAt = lab.endsAt, genome) {
   const ranking = Object.entries(lab.votes).sort((a, b) => b[1] - a[1])
   const total = ranking.reduce((sum, [, n]) => sum + n, 0)
   const [first, second] = ranking
@@ -92,6 +103,12 @@ export function settleLab(lab) {
     phase: 'done',
     outcome,
     winner: outcome === 'won' || outcome === 'kept' ? first[0] : null,
+    // A viewer opening the stream between the verdict and the impact
+    // needs just the prior preset, never a second copy of the tree.
+    ...(outcome === 'won' && {
+      previous: currentForm(genome)?.key,
+      revealAt: Math.trunc(settledAt) + REVEAL_LEAD_MS,
+    }),
     nextAt: lab.endsAt + REST_MS,
   }
 }

@@ -192,6 +192,9 @@ export function createGameServer({
     for (const id of events.publicIds) mark(id, events.world || events.decor.has(id))
     if (events.world) worldDirty = legacyDirty = true
     ornamentsDirty ||= events.worldItems === true
+    // Give every transport the same lead time, even if a last-second
+    // action settled the ballot just before the periodic world flush.
+    if (events.labClosed) flushWorld(true)
     if (events.message) io.emit('chat', events.message)
     for (const id of events.labRefunds ?? []) io.to(id).emit('notice', 'labRefund')
     for (const id of events.ids) {
@@ -580,7 +583,14 @@ export function createGameServer({
       if (!allow('events:' + id, 100, 2.5)) return s.disconnect(true)
       next()
     })
-    if (s.data.live) s.on('syncWorld', () => sendWorld(s, world(), null))
+    if (s.data.live) {
+      s.on('syncWorld', () => sendWorld(s, world(), null))
+      // One clock sample per vote, one retry on a slow reply. No polling, database
+      // access or room-wide replies.
+      s.on('lab:clock', (reply) => {
+        if (typeof reply === 'function' && allow('labClock:' + id, 8, 10)) reply(now())
+      })
+    }
     s.on('act', async (a, callback) => {
       const ack = typeof callback === 'function' ? callback : () => {}
       let turn

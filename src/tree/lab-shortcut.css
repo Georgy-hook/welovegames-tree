@@ -1,4 +1,20 @@
 /* Two separate, keyboard reachable actions share the height meter. */
+.game .growth.has-lab .lab-live {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  padding-inline: 4px 8px;
+  white-space: nowrap;
+  font-size: clamp(12px, 3.8vw, 15px);
+  color: #ffeda5;
+  text-shadow: 0 1px 3px #14223e;
+}
+@media (max-width: 380px), (max-height: 455px) {
+  .game .growth.has-lab .lab-live img {
+    display: none;
+  }
+}
 .game .growth.has-lab {
   max-width: calc(100% - var(--left-edge) - var(--right-edge) - 8px);
   padding: 1px 2px 1px 7px;

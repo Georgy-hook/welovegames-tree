@@ -9,9 +9,13 @@ import './canopy.css'
 
 export function useSurface(model) {
   const [sample, capture] = useState(null)
-  // During growth the established leader remains attached until a newer
-  // measurement is available. Never reuse another tree's map.
-  const surface = sameTree(sample?.model, model) ? sample : null
+  // A new crown needs a fresh GPU depth read. Keep the last fitted hooks
+  // and prints in the meantime, just as when the tree grows. This bridge
+  // is only safe on the same read-only community tree, never across owners.
+  const previous = sample?.model
+  const refitting =
+    model.treeKey === 'world' && previous?.treeKey === 'world' && previous.seed === model.seed
+  const surface = refitting || sameTree(previous, model) ? sample : null
   if (sample && !surface) capture(null)
   return { surface, capture }
 }

@@ -131,7 +131,9 @@ export function useTreeMotion(ref, key, model, topper) {
   useLayoutEffect(() => watchBreeze(ref.current, windAt), [ref, key])
   useLayoutEffect(() => {
     const root = ref.current
-    const ready = () => cascade(root, 880)
+    const ready = () => {
+      if (!root.querySelector('.mutation-reveal')) cascade(root, 880)
+    }
     root.addEventListener('fir-ready', ready)
     return () => root.removeEventListener('fir-ready', ready)
   }, [ref])
@@ -140,6 +142,7 @@ export function useTreeMotion(ref, key, model, topper) {
     prior.current = { key, model, topper }
     if (!motionAllowed()) return
     const root = ref.current
+    if (key === 'world' && root.querySelector('.mutation-reveal')) return
     if (key !== old.key) {
       // Fade the entire projection together, including the fallback renderer.
       play(root, [{ opacity: 0.45 }, { opacity: 1 }], 260)

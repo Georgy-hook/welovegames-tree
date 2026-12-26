@@ -24,6 +24,8 @@ import Scene from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
 import { useLab, labReady } from './tree/LabShortcut'
+import LabPreview from './tree/LabPreview'
+import { useMutationReveal } from './tree/useMutationReveal'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
@@ -189,11 +191,70 @@ export default function App() {
     return () => clearTimeout(handle)
   }, [milestone])
   const [read, seen] = useState()
-  const threading = modal.kind === 'tinsel'
-  const kind = threading ? null : modal.kind,
-    extra = modal.extra
   const { me, world, chat } = data || {}
   const lab = useLab(world, data?.clockOffset)
+  const threading = modal.kind === 'tinsel'
+  const previewing = modal.kind === 'labPreview'
+  const extra = modal.extra
+  const previewChoice =
+    previewing && shared && !guest && lab?.phase === 'vote' && extra.round === lab.round
+      ? extra.key
+      : null
+  const voting = previewing || modal.kind === 'worldLab'
+  const mutation = useMutationReveal({
+    lab,
+    genome: world?.genome,
+    offset: data?.clockOffset,
+    status,
+    reduced,
+    watching: shared && !guest && (!modal.kind || voting),
+  })
+  // Keep the ballot's history entry, but give the clearing the whole stage
+  // for the reveal. Any intentional navigation cancels reopening the result.
+  const pauseBallot = voting && mutation.active
+  const kind = threading || previewChoice || pauseBallot ? null : previewing ? 'worldLab' : modal.kind
+  // Looking up a gift's author should not change the tree behind the card.
+  const inspected =
+    modal.kind === 'ornament' &&
+    modal.tryOn?.round === lab?.round &&
+    lab?.phase === 'vote' &&
+    shared &&
+    !guest
+      ? modal.tryOn.key
+      : null
+  const shownGenome = mutationFor(previewChoice || inspected)?.genome ?? mutation.genome
+  const restoreLabFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!restoreLabFocus.current) return
+    restoreLabFocus.current = false
+    document.querySelector('.growth [data-lab-open]')?.focus({ preventScroll: true })
+  }, [modal])
+  function tryMutation(key) {
+    if (lab.phase !== 'vote' || (!lab.options.includes(key) && key !== 'keep')) return
+    if (!previewing) changingScreen()
+    show({ kind: 'labPreview', extra: { round: lab.round, key } })
+  }
+  function returnToVote() {
+    show({
+      kind: 'worldLab',
+      extra: previewChoice ? { round: lab.round, key: previewChoice } : undefined,
+    })
+  }
+  function closePreview() {
+    restoreLabFocus.current = true
+    open(null)
+  }
+  useEffect(() => {
+    if (!previewChoice && !pauseBallot) return
+    const back = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return
+      e.preventDefault()
+      if (previewChoice) returnToVote()
+      else open(null)
+    }
+    document.addEventListener('keydown', back)
+    return () => document.removeEventListener('keydown', back)
+  }, [previewChoice, pauseBallot, lab?.round])
   // Read once per sleigh run. Chat activity must not rerender a live board.
   const gameChat = useRef([])
   useLayoutEffect(() => {
@@ -221,7 +282,7 @@ export default function App() {
       show({})
       return
     }
-    show({ kind, extra })
+    show({ kind, extra, tryOn: kind === 'ornament' && previewChoice ? modal.extra : undefined })
   }
   // A busy shared tree can update several times between two game ticks.
   // Keep the game props stable, but return to the latest outfit draft.
@@ -247,7 +308,7 @@ export default function App() {
         pin(true)
       } else if (!wide.matches && pinned) {
         pin(false)
-        if (!kind && !selected) {
+        if (!modal.kind && !selected) {
           changingScreen()
           show({ kind: 'chat' })
         }
@@ -255,7 +316,7 @@ export default function App() {
     }
     wide.addEventListener('change', resize)
     return () => wide.removeEventListener('change', resize)
-  }, [pinned, kind, selected])
+  }, [pinned, kind, modal.kind, selected])
   function choose(i) {
     if (i) {
       festivities.pickUp()
@@ -336,11 +397,11 @@ export default function App() {
       return
     if (lab.phase === 'vote')
       notify(t('Общая ёлка · Выберите мутацию!', 'Shared tree · Vote for a mutation!'))
-    if (lab.outcome === 'won') {
-      const winner = mutationFor(lab.winner)
-      if (winner) notify(t('Общая ёлка · ', 'Shared tree · ') + winner[lang])
-    }
   }, [lab?.phase, lab?.round, status])
+  useEffect(() => {
+    if (mutation.winner && !mutation.active && !modal.kind && !selected && !visiting)
+      notify(t('Общая ёлка · ', 'Shared tree · ') + mutationFor(mutation.winner)[lang])
+  }, [mutation.winner])
   const activeItem = selected && me?.items.find((i) => i.id === selected.id)
   useEffect(() => {
     if (selected && !activeItem) {
@@ -349,9 +410,9 @@ export default function App() {
     }
   }, [selected, activeItem])
   usePanelHistory(
-    !!kind || threading || !!activeItem || !!topperChoice,
-    threading || (!kind && !!activeItem),
-    () => (threading ? open(null) : select(null)),
+    !!modal.kind || !!activeItem || !!topperChoice,
+    threading || !!previewChoice || pauseBallot || (!kind && !!activeItem),
+    () => (previewChoice ? returnToVote() : threading || pauseBallot ? open(null) : select(null)),
   )
   if (!data) {
     const message = {
@@ -447,7 +508,7 @@ export default function App() {
       open(null)
       requestScene({ id, actor })
     },
-    tree: guest || (shared ? { ...world, ...WORLD_TREE, ...world.genome } : me),
+    tree: guest || (shared ? { ...world, ...WORLD_TREE, ...shownGenome, genome: shownGenome } : me),
     reduced,
     systemReduced,
     toggleMotion: () => setMotion(reduced ? 'on' : 'off'),
@@ -489,7 +550,10 @@ export default function App() {
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = kind && {
-    worldLab: [t('Мутация общей ёлки', 'Shared tree mutation'), <WorldLab ctx={ctx} />],
+    worldLab: [
+      t('Мутация общей ёлки', 'Shared tree mutation'),
+      <WorldLab ctx={ctx} initial={extra} preview={tryMutation} />,
+    ],
     tree: [
       guest
         ? t('В гостях', 'Visiting')
@@ -583,6 +647,10 @@ export default function App() {
         ctx={{
           ...ctx,
           screening,
+          previewChoice,
+          mutationActive: mutation.active,
+          mutationReveal: mutation.reveal,
+          mutationWinner: mutation.active && mutation.winner,
           open,
           choose,
           selected: activeItem || null,
@@ -725,7 +793,16 @@ export default function App() {
             {unread && <b className="badge" />}
           </button>
         )}
-        {!valid && !threading && (
+        {previewChoice && (
+          <LabPreview
+            ctx={ctx}
+            choice={previewChoice}
+            onChoose={tryMutation}
+            onBack={returnToVote}
+            onClose={closePreview}
+          />
+        )}
+        {!valid && !threading && !previewChoice && (
           <div className="actions">
             {guest ? (
               <>
@@ -789,7 +866,8 @@ export default function App() {
             )
           }
           close={() => {
-            if (kind === 'games' && extra?.studio) open('studio', extra.studio)
+            if (inspected) tryMutation(inspected)
+            else if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)
             else if (kind === 'studio' && extra?.shop) open('shop')
             else open(null)
@@ -801,7 +879,8 @@ export default function App() {
       )}
       {milestone &&
         milestone.screen === generation.current &&
-        !kind &&
+        !modal.kind &&
+        !mutation.active &&
         !selected &&
         !guest &&
         !reconnect && (

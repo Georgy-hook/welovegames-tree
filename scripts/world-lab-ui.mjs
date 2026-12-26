@@ -84,6 +84,42 @@ async function checkDialog(page, phase, width, height) {
     .toEqual([])
 }
 
+async function panel(page, width, height) {
+  await page.setViewportSize({ width, height })
+  const bar = page.locator('[data-lab-preview]')
+  await expect(bar).toBeVisible()
+  await expect
+    .poll(
+      () =>
+        bar.evaluate((el) => {
+          const issues = []
+          const chat = document.querySelector('.chat-button, .chat-dock')
+          const rect = chat?.getBoundingClientRect()
+          for (const n of [el, ...el.querySelectorAll('button,.lp-label,.lp-meta,b')]) {
+            const r = n.getBoundingClientRect()
+            if (n.clientWidth && n.scrollWidth > n.clientWidth + 1)
+              issues.push(
+                'overflow ' + n.className + ' ' + n.tagName + ' ' + n.scrollWidth + '/' + n.clientWidth,
+              )
+            if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)
+              issues.push('bounds ' + n.tagName)
+            if (
+              n.matches('button') &&
+              rect &&
+              r.right > rect.left &&
+              r.left < rect.right &&
+              r.bottom > rect.top &&
+              r.top < rect.bottom
+            )
+              issues.push('chat covers ' + n.outerHTML.slice(0, 84))
+          }
+          return issues
+        }),
+      { message: 'preview ' + width + 'x' + height },
+    )
+    .toEqual([])
+}
+
 async function send(i, move) {
   const ack = await clients[i].timeout(4500).emitWithAck('act', move)
   expect(ack.ok, move.type + ' ' + ack.error).toBe(true)
@@ -131,18 +167,96 @@ try {
   await expect(confirm).toBeDisabled()
   await ru.locator('[data-lab-option=aurora]').tap()
   await checkDialog(ru, 'vote', 320, 568)
-  if (process.argv.includes('--capture')) await ru.screenshot({ path: 'work/ballot/ru.png' })
+  const capture = process.argv.includes('--capture')
+  if (capture) await ru.screenshot({ path: 'work/reveal/vote.png' })
+  const live = ru.locator('.view[data-view=world]')
+  const preview = ru.locator('[data-lab-preview]')
+  const back = ru.locator('[data-preview-back]')
+  const next = ru.locator('[data-preview-step=next]')
+  await send(1, { type: 'share', id: store.me(players[2].id).items[0].id })
+  await ru.locator('[data-lab-try=aurora]').tap()
+  await expect(preview).toBeFocused()
+  await expect(live).toHaveAttribute('data-tree-color', 'blue')
+  await expect(live.locator('.hanging')).toHaveCount(1)
+  await expect(live.locator('[data-top=community]')).toBeVisible()
+  for (const [width, height] of [
+    [320, 480],
+    [320, 568],
+    [360, 640],
+    [480, 320],
+    [568, 320],
+    [667, 375],
+    [844, 390],
+    [390, 844],
+  ])
+    await panel(ru, width, height)
+  await live.locator('.hanging').press('Enter')
+  await expect(ru.locator('.ornament-author')).toBeVisible()
+  await expect(live).toHaveAttribute('data-tree-color', 'blue')
+  await ru.keyboard.press('Escape')
+  await expect(preview).toHaveAttribute('data-lab-preview', 'aurora')
+  await expect(live).toHaveAttribute('data-tree-color', 'blue')
+  const before = store.world()
+  expect(before.genome).toBeUndefined()
+  await next.tap()
+  await expect(live).toHaveAttribute('data-tree-crown', 'lantern')
+  await expect(view).toHaveAttribute('data-tree-color', 'green')
+  await expect(live.locator('.hanging')).toHaveCount(1)
+  await send(2, { type: 'share', id: store.me(players[3].id).items[1].id })
+  await send(2, { type: 'feed' })
+  await expect(live.locator('.hanging')).toHaveCount(2)
+  await expect(view.locator('.hanging')).toHaveCount(2)
+  await expect(live).toHaveAttribute('data-tree-color', 'orange')
+  await next.tap()
+  await expect(live).toHaveAttribute('data-tree-crown', 'bell')
+  await next.tap()
+  await expect(preview).toHaveAttribute('data-lab-preview', 'keep')
+  await expect(live).toHaveAttribute('data-tree-color', 'green')
+  await next.tap()
+  await expect(live).toHaveAttribute('data-tree-crown', 'cascade')
+  await expect(live.locator('.hanging')).toHaveCount(2)
+  expect(store.world().lab).toEqual(before.lab)
+  expect(store.world().genome).toBeUndefined()
+  expect(store.me(players[0].id).ballot).toBeUndefined()
+  if (capture) await ru.screenshot({ path: 'work/reveal/try.png' })
+  await back.tap()
+  await expect(ru.locator('[data-lab-option=aurora]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(live).toHaveAttribute('data-tree-color', 'green')
   await confirm.tap()
   await expect(confirm).toHaveCount(0)
-  await en.locator('[data-lab-option=keep]').click()
+  // The keyboard, camera and the browser's Back stack remain independent.
+  await en.locator('[data-lab-try]').click()
+  await panel(en, 1366, 768)
+  await en.keyboard.press('ArrowRight')
+  await expect(view).toHaveAttribute('data-tree-color', 'orange')
+  await en.keyboard.press('End')
+  await expect(view).toHaveAttribute('data-tree-color', 'green')
+  await en.keyboard.press('Escape')
+  await expect(en.locator('[data-lab-option=keep]')).toHaveAttribute('aria-pressed', 'true')
+  await en.locator('[data-lab-try=keep]').click()
+  await en.goBack()
+  await expect(en.locator('[data-lab-option=keep]')).toHaveAttribute('aria-pressed', 'true')
   await en.locator('[data-lab-vote]').click()
   await expect(en.locator('[data-lab-vote]')).toHaveCount(0)
   for (const i of [1, 2]) await send(i, { type: 'labVote', round: 1, key: 'aurora' })
   await expect(ru.locator('[data-lab-option=aurora]')).toContainText('75%')
   await expect(en.locator('[data-lab-option=aurora]')).toContainText('75%')
+  await ru.locator('[data-lab-option=aurora]').tap()
+  await expect(preview).toHaveAttribute('data-preview-voted', 'true')
+  await next.tap()
+  await expect(preview).toHaveAttribute('data-lab-preview', 'citrus')
+  await expect(preview).not.toHaveAttribute('data-preview-voted', 'true')
+  await ru.locator('[data-preview-close]').tap()
+  await expect(hud).toBeFocused()
+  await expect(live).toHaveAttribute('data-tree-color', 'green')
+  await hud.tap()
+  await expect(confirm).toHaveCount(0)
+  await ru.locator('[data-lab-try=aurora]').tap()
+  await next.tap()
+  await expect(preview).toHaveAttribute('data-lab-preview', 'citrus')
+  expect(store.me(players[0].id).ballot.key).toBe('aurora')
   await en.keyboard.press('Escape')
-  await send(1, { type: 'share', id: store.me(players[2].id).items[0].id })
-  await expect(view.locator('.hanging')).toHaveCount(1)
+  await expect(view.locator('.hanging')).toHaveCount(2)
   await expect(view.locator('button[data-present]').first()).toBeVisible()
   await en.locator('.top .square').click()
   await en.locator('[data-parade]').click()
@@ -163,15 +277,25 @@ try {
       return 210 * Math.hypot(m.a, m.b)
     })
   await expect.poll(size).toBeGreaterThan(5)
-  const before = await size()
+  const sizeBefore = await size()
   clock = store.world().lab.endsAt + 1
+  await expect(preview).toHaveCount(0)
+  await expect(live.locator('.mutation-reveal')).toHaveAttribute('data-mutation', 'aurora')
+  await expect(ru.locator('.modal-worldLab')).toHaveCount(0)
+  if (capture) {
+    await ru.waitForTimeout(815)
+    await ru.screenshot({ path: 'work/reveal/light.png' })
+  }
   await expect(view).toHaveAttribute('data-tree-color', 'blue')
+  await expect(live).toHaveAttribute('data-tree-color', 'blue')
+  await expect(live.locator('.hanging')).toHaveCount(2)
+  await expect(ru.locator('[data-lab-live=aurora]')).toBeVisible()
   await expect(view).toHaveAttribute('data-tree-crown', 'cascade')
   await expect(cast).toHaveAttribute('data-companion', trio)
   const after = await size()
   await expect(view).toHaveAttribute('data-detail', /.+/)
-  expect(Math.abs(after - before)).toBeLessThan(0.5)
-  await expect(view.locator('.hanging')).toHaveCount(1)
+  expect(Math.abs(after - sizeBefore)).toBeLessThan(0.5)
+  await expect(view.locator('.hanging')).toHaveCount(2)
   await expect(view.locator('[data-top=community]')).toBeVisible()
   await expect(view.locator('button[data-present]').first()).toBeVisible()
   await checkDialog(ru, 'done', 320, 568)
@@ -235,7 +359,7 @@ try {
     locales: ['ru', 'en'],
     winner,
     refund: true,
-    rabbitSizeDelta: Math.abs(after - before),
+    rabbitSizeDelta: Math.abs(after - sizeBefore),
     faults,
   })
 } finally {

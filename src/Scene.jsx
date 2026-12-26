@@ -20,6 +20,7 @@ import { Bauble } from './tree/Bauble'
 import { motif } from './tree/mounts'
 import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
+import MutationReveal from './tree/MutationReveal'
 import { hitPosition, nearbyOrnament } from './tree/hitPose'
 import Shapes from './tree/Shapes'
 import { carriedTarget, gripOffset, holdDrag } from './tree/dragOrnament'
@@ -874,6 +875,13 @@ function Scene({ ctx }) {
               </div>
             </>
           )}
+          {community && ctx.mutationReveal && (
+            <MutationReveal
+              key={ctx.mutationReveal.round}
+              reveal={ctx.mutationReveal}
+              reduced={ctx.reduced}
+            />
+          )}
         </div>
       </div>
       {drag?.frame && (
@@ -906,7 +914,7 @@ function Scene({ ctx }) {
           anchor={star}
         />
       )}
-      {threading ? null : !selected ? (
+      {threading || ctx.previewChoice ? null : !selected ? (
         <MeterContainer
           {...(community ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
           className={community ? 'growth glass has-lab' : 'growth glass'}
@@ -995,6 +1003,10 @@ function Scene({ ctx }) {
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
+    a.previewChoice === b.previewChoice &&
+    a.mutationActive === b.mutationActive &&
+    a.mutationReveal === b.mutationReveal &&
+    a.mutationWinner === b.mutationWinner &&
     a.threading === b.threading &&
     a.threadKey === b.threadKey &&
     a.topperChoice === b.topperChoice &&
@@ -1004,7 +1016,7 @@ export default React.memo(
     (!a.shared ||
       (a.world.items === b.world.items &&
         a.world.height === b.world.height &&
-        a.world.genome === b.world.genome &&
+        a.tree.genome === b.tree.genome &&
         a.lab.round === b.lab.round &&
         a.lab.phase === b.lab.phase &&
         a.lab.goal === b.lab.goal &&

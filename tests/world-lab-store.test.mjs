@@ -8,6 +8,7 @@ import {
   COLLECT_MS,
   POLL_MS,
   REST_MS,
+  REVEAL_LEAD_MS,
   labGoal,
   labView,
   mutationFor,
@@ -242,6 +243,10 @@ for (const [outcome, ballots] of [
     assert.equal(world.contribution, before.contribution)
     const won = outcome === 'won'
     assert.equal(world.lab.winner, won ? options[0] : outcome === 'kept' ? 'keep' : null)
+    assert.equal(Object.hasOwn(world.lab, 'revealAt'), won)
+    if (won) assert.equal(world.lab.revealAt, clock.now + REVEAL_LEAD_MS)
+    assert.equal(world.lab.previous, won ? 'forest' : undefined)
+    assert.equal(published[0].labClosed, true)
     assert.deepEqual(world.genome, won ? mutationFor(options[0]).genome : undefined)
     assert.deepEqual(new Set(published[0].labRefunds), new Set(won ? [] : donors))
     for (const id of donors) assert.equal(store.me(id).mutagen, !won)
@@ -249,12 +254,14 @@ for (const [outcome, ballots] of [
     if (won) {
       store.act(ids[0], feed)
       assert.equal(store.me(ids[0]).mutagen, true)
+      assert.equal(store.world().lab.revealAt, world.lab.revealAt)
     }
     clock.now = world.lab.nextAt - 1
     assert.equal(labView(world, clock.now).phase, 'done')
     clock.now++
     const next = labView(world, clock.now)
     assert.equal(next.round, 2)
+    assert.equal(Object.hasOwn(next, 'revealAt'), false)
     assert.equal(next.donated, 0)
     assert.equal(next.endsAt, 0)
     assert.equal(new Set(next.options).size, 3)
@@ -268,6 +275,28 @@ for (const [outcome, ballots] of [
     assert.deepEqual(store.world().genome, world.genome)
   })
 }
+
+test('a new stream joining the second reveal can reconstruct the first winning tree', (t) => {
+  const { store, clock } = setup(t)
+  const ids = ['WLG1', 'WLG2', 'WLG3'].map((n) => player(store, n))
+  let previous = 'forest'
+  for (const round of [1, 2]) {
+    for (const id of ids) {
+      if (round > 1) store.act(id, feed)
+      store.act(id, { type: 'labDonate', round })
+    }
+    const lab = store.world().lab
+    const key = lab.options[0]
+    for (const id of ids) store.act(id, vote(key, round))
+    clock.now = lab.endsAt
+    store.settle()
+    const done = store.world().lab
+    assert.equal(done.previous, previous)
+    assert.equal(done.winner, key)
+    previous = key
+    clock.now = done.nextAt
+  }
+})
 
 test('three distinct alternatives rotate through every other form while the current tree is retained', () => {
   for (const { key, genome } of mutations) {
@@ -335,9 +364,14 @@ test('SQLite restores the running collection, ballots and refunds across restart
   for (const id of ids) store.act(id, { ...donate, round: 2 })
   const winner = store.world().lab.options[0]
   for (const id of ids) store.act(id, vote(winner, 2))
-  clock.now = store.world().lab.endsAt
+  const missed = store.world().lab.endsAt
+  clock.now = missed + 30000
   store = fixture.reopen()
   assert.equal(store.world().lab.outcome, 'won')
+  assert.equal(store.world().lab.revealAt, missed + REVEAL_LEAD_MS)
+  clock.now += 5000
+  store = fixture.reopen()
+  assert.equal(store.world().lab.revealAt, missed + REVEAL_LEAD_MS)
   assert.deepEqual(store.world().genome, mutationFor(winner).genome)
   for (const id of ids) assert.equal(store.me(id).mutagen, false)
 })

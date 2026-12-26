@@ -189,6 +189,31 @@
 .wl-rules {
   text-align: center;
 }
+.world-lab .wl-try {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: clamp(14px, 4.7cqw, 16px);
+  font-weight: 900;
+  background: var(--tile);
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+}
+.world-lab .wl-try:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+.world-lab .wl-try svg {
+  flex: none;
+}
+@container (max-width:330px) {
+  .world-lab[data-phase='vote'] .wl-actions:has([data-lab-vote]) [data-to-tree] {
+    display: none;
+  }
+}
 @container (max-width: 330px) {
   .wl-score > img {
     width: 34px;

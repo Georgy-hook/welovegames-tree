@@ -80,21 +80,25 @@ export function stopFx(scope) {
 
 export function playFx(
   name,
-  { scope = 'ui', rate = 1, volume = 1, pan = 0, signal, incidental = false } = {},
+  { scope = 'ui', rate = 1, volume = 1, pan = 0, signal, incidental = false, cue } = {},
 ) {
   if (!Object.hasOwn(clips, name) || !allowed(scope) || signal?.aborted || volume <= 0) return
   // A contact can immediately follow a tap on the same glass. Share the
   // sample and mixer controls, but let direct input take priority over it.
-  const key = scope + ':' + name + (incidental ? ':incidental' : '')
+  const scheduled = Number.isFinite(cue?.at)
+  const key = scope + ':' + name + (scheduled ? ':cue' : incidental ? ':incidental' : '')
   const at = performance.now()
+  const expires = scheduled ? Math.min(cue.at + (incidental ? 65 : 100), cue.deadline ?? Infinity) : 0
+  if (scheduled && at > expires) return
   if (at - (last.get(key) ?? -Infinity) < (delays[name] ?? 85)) return
-  const priority = accents[name]
-    ? 3
-    : scope === 'scene' || incidental
-      ? 0
-      : ['tap', 'pad', 'tick'].includes(name)
-        ? 1
-        : 2
+  const priority =
+    accents[name] || (scheduled && !incidental)
+      ? 3
+      : scope === 'scene' || incidental
+        ? 0
+        : ['tap', 'pad', 'tick'].includes(name)
+          ? 1
+          : 2
   if (active.size >= 6) {
     const old = Array.from(active).find((v) => v.priority < priority)
     if (!old) return
@@ -107,12 +111,22 @@ export function playFx(
   let node, gain, stereo
   const item = { scope, priority, stop }
   active.add(item)
-  const maxDelay = scope === 'scene' || incidental ? 115 : priority === 3 ? 350 : 165
+  const maxDelay = scheduled
+    ? expires - at
+    : scope === 'scene' || incidental
+      ? 115
+      : priority === 3
+        ? 350
+        : 165
   const deadline = setTimeout(stop, maxDelay)
   signal?.addEventListener('abort', stop, { once: true })
 
+  function interrupted() {
+    if (context.state !== 'running') stop()
+  }
   function dispose() {
     clearTimeout(deadline)
+    if (scheduled) context.removeEventListener?.('statechange', interrupted)
     active.delete(item)
     signal?.removeEventListener('abort', stop)
     session.release()
@@ -161,7 +175,12 @@ export function playFx(
       node.buffer = buffer
       node.playbackRate.value = Math.min(1.7, Math.max(0.63, rate))
       const bus = effectsBus(context, scope)
-      const start = context.currentTime
+      // Set future attacks on the device clock before a busy frame can
+      // block the JS thread. Never queue a new effect on a paused tab.
+      const delay = scheduled
+        ? Math.max(0, (cue.at - performance.now()) / 1000 - Math.min(0.06, context.outputLatency || 0))
+        : 0
+      const start = context.currentTime + delay
       const end = start + length / node.playbackRate.value
       gain.gain.value = (levels[name] ?? 0.69) * Math.min(volume, 1.3)
       gain.gain.setTargetAtTime(0, end - Math.min(0.016, length * 0.15), 0.003)
@@ -173,6 +192,7 @@ export function playFx(
         stereo.connect(bus)
       } else gain.connect(bus)
       node.onended = clean
+      if (scheduled) context.addEventListener?.('statechange', interrupted)
       node.start(start, offset, length)
       if (accents[name]) makeRoom(accents[name], scope)
     })

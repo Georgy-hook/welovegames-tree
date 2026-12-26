@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
+import { REVEAL_LEAD_MS } from '../shared/world-lab.mjs'
 import {
   applyWorldDelta,
   applyWorldStats,
@@ -82,6 +83,50 @@ export function clockSample(serverTime, received, tick, earlier) {
   if (earlier && age >= 0 && age < 60000 && Math.abs(received - earlier.received - age) < 250)
     return { offset: Math.max(offset, earlier.offset), received, tick }
   return { offset, received, tick }
+}
+
+// One probe per ballot. When the initial load stalls the round trip, take
+// one more sample after startup and keep the faster one. Never poll a room.
+export function labClockProbe(
+  socket,
+  apply,
+  wall = Date.now,
+  tick = () => performance.now(),
+  later = setTimeout,
+) {
+  let active, retry
+  const valid = (sample) => active === sample && socket.id === sample.id && socket.connected
+  function measure(sample, again) {
+    if (!valid(sample)) return
+    const sent = wall()
+    const begin = tick()
+    socket.timeout(REVEAL_LEAD_MS).emit('lab:clock', (error, serverTime) => {
+      if (!valid(sample)) return
+      const received = wall()
+      const elapsed = tick() - begin
+      if (!again && (error || elapsed > 80)) retry = later(() => measure(sample, true), 800)
+      if (error || !Number.isSafeInteger(serverTime) || elapsed < 0 || elapsed > REVEAL_LEAD_MS) return
+      if (Math.abs(received - sent - elapsed) > 250 || elapsed >= sample.best) return
+      sample.best = elapsed
+      apply(serverTime + elapsed / 2 - received)
+    })
+  }
+  return (lab) => {
+    const voting = lab?.phase === 'vote' && socket.connected
+    if (voting && active?.round === lab.round && active.id === socket.id) return
+    clearTimeout(retry)
+    active = voting ? { round: lab.round, id: socket.id, best: Infinity } : null
+    if (active) measure(active, false)
+  }
+}
+
+// A verdict cannot have arrived *before* it was issued. Correct a server
+// clock jump atomically with the verdict. Never rewind for a delayed packet.
+export function labRevealOffset(lab, offset, received) {
+  if (lab?.phase !== 'done' || lab.outcome !== 'won' || !Number.isSafeInteger(lab.revealAt))
+    return offset
+  const earliest = lab.revealAt - REVEAL_LEAD_MS - received
+  return Math.max(offset, earliest)
 }
 
 function sameItems(current, previous) {
@@ -249,11 +294,13 @@ export function useSession(t, notify) {
     let attempts = 0
     let blockedUntil = 0
     let baseline = Date.now() - performance.now()
+    let clockFloor = -Infinity
     const correctClock = () => {
       const wall = Date.now() - performance.now()
       const delta = wall - baseline
       if (Math.abs(delta) < 1000) return
       baseline = wall
+      clockFloor -= delta
       set((old) => (old ? { ...old, clockOffset: old.clockOffset - delta } : old))
     }
     const skewCheck = setInterval(correctClock, 5000)
@@ -321,6 +368,14 @@ export function useSession(t, notify) {
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         }))
+        let lastLab = initial.world.lab
+        const sampleClock = labClockProbe(s, (clockOffset) => {
+          if (!active) return
+          correctClock()
+          // An HTTP or socket timestamp sets a lower bound. Keep that
+          // bound independent of a possibly slow first round trip.
+          patch({ clockOffset: Math.max(clockFloor, clockOffset) })
+        })
         s.on('connect_error', (e) =>
           connect(
             e.message === 'SESSION'
@@ -334,6 +389,7 @@ export function useSession(t, notify) {
         )
         s.on('disconnect', (reason) => {
           readySocketId.current = null
+          sampleClock(null)
           discardBufferedActions(s)
           connect(reason === 'io server disconnect' ? 'expired' : 'offline')
         })
@@ -342,11 +398,13 @@ export function useSession(t, notify) {
             const stamp = clockSample(changes.serverTime, Date.now(), performance.now(), header)
             baseline = stamp.received - stamp.tick
             header = undefined
+            clockFloor = stamp.offset
             patch({ ...changes, clockOffset: stamp.offset })
           } else patch(changes)
           // The initial state follows the world and roster on every connection.
           if (changes.serverTime && readySocketId.current !== s.id) {
             readySocketId.current = s.id
+            sampleClock(lastLab)
             connect('online')
           }
         })
@@ -361,7 +419,20 @@ export function useSession(t, notify) {
         }
         listenWorld(s, initial.world, (world) => {
           online = world.online
-          patchGrowth({ world })
+          const lab = world.lab
+          const phaseChanged = lastLab?.phase !== lab?.phase || lastLab?.round !== lab?.round
+          lastLab = lab
+          if (!phaseChanged || !s.id || readySocketId.current !== s.id) return patchGrowth({ world })
+          // Don't defer the first vote or verdict behind a stream of feeds.
+          // The same render must see the corrected time and the new genome.
+          sampleClock(lab)
+          correctClock()
+          const received = Date.now()
+          set((old) => ({
+            ...old,
+            world,
+            clockOffset: labRevealOffset(lab, old.clockOffset, received),
+          }))
         })
         listenPlayers(s, (all, growthOnly) => {
           // Capture this revision before the next packet mutates the index.

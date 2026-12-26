@@ -1,0 +1,261 @@
+/* Fit the same band as the growth meter and actions. Never change the
+   camera's --floor when trying on a different tree or rotating a phone. */
+.game > .lab-preview {
+  --lp-clear: 228px;
+  --lp-tint: #ffe599;
+  position: absolute;
+  z-index: 3;
+  left: var(--left-edge);
+  right: var(--right-zone);
+  bottom: calc(var(--bottom) + 2px);
+  width: min(530px, calc(100% - var(--left-edge) - var(--right-zone) - 2 * var(--lp-clear)));
+  margin-inline: auto;
+  container: lab-preview / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 5px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  outline: none;
+}
+.lab-preview[data-tone='blue'] {
+  --lp-tint: #a4efff;
+}
+.lab-preview[data-tone='orange'] {
+  --lp-tint: #ffce85;
+}
+.lab-preview[data-tone='violet'] {
+  --lp-tint: #e6c6ff;
+}
+.lab-preview[data-tone='green'],
+.lab-preview[data-preview-voted] {
+  --lp-tint: #8bffce;
+}
+
+.lab-preview .lp-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1px;
+  padding: 3px;
+  border-color: var(--lp-tint);
+}
+.lab-preview button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.lab-preview [data-preview-step] {
+  background: #35598b;
+  color: #ffdf97;
+  box-shadow:
+    inset 0 1px 2px #c9ecff50,
+    0 1px 2px #06183d;
+}
+.lab-preview [data-preview-step] svg {
+  stroke-width: 3;
+}
+.lab-preview .close {
+  position: relative;
+  background: none;
+  padding: 3px;
+}
+.lab-preview .close-icon {
+  max-width: 38px;
+  max-height: 38px;
+}
+.lab-preview button:focus-visible,
+.lab-preview:focus-visible .lp-picker {
+  outline: 3px solid #ffd06e;
+  outline-offset: -2px;
+}
+.lp-label {
+  text-align: center;
+  line-height: 1.1;
+  touch-action: pan-y;
+}
+.lp-meta,
+.lp-meta [role='timer'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.lp-meta {
+  color: var(--lp-tint);
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.lp-meta [role='timer'] {
+  color: #ffe094;
+  gap: 3px;
+}
+.lp-label b {
+  display: block;
+  font-size: 18px;
+  text-wrap: balance;
+}
+.lab-preview [data-preview-back] {
+  width: 174px;
+  height: 60px;
+  padding: 5px 10px 0;
+  background: url(/hud/blue.webp) center / 100% 100% no-repeat;
+  color: #fff;
+  text-shadow: 0 2px 3px #001635ca;
+  font-size: 16px;
+  font-weight: 900;
+  border-radius: 18px;
+}
+.pending-blue .lab-preview [data-preview-back] {
+  background: #204783;
+  box-shadow: inset 0 0 0 2px #ffd483;
+}
+.lab-preview [data-preview-back] span:last-child {
+  display: none;
+}
+
+/* Leave the clock and chat controls reachable, including a pinned dock. */
+@media (min-width: 1241px) and (min-height: 560px) {
+  .game.with-chat > .lab-preview {
+    --lp-clear: calc(var(--chat-w) + 12px);
+  }
+}
+@media (min-width: 1401px) and (max-height: 559px) {
+  .game.with-chat > .lab-preview {
+    --lp-clear: calc(var(--lane) + var(--chat-w) + 15px);
+  }
+}
+@media (max-width: 999px) {
+  .game > .lab-preview {
+    --lp-clear: 166px;
+  }
+}
+@media (max-width: 740px) {
+  .game > .lab-preview {
+    --lp-clear: 108px;
+  }
+}
+@media (max-width: 650px) {
+  .game > .lab-preview {
+    right: calc(var(--right-zone) + var(--lp-clear));
+    width: calc(100% - var(--left-edge) - var(--right-zone) - var(--lp-clear));
+  }
+}
+@container compact-hud (max-width: 475px) {
+  .game > .lab-preview {
+    --lp-clear: 0px;
+  }
+}
+@container lab-preview (width < 504px) {
+  .lp-label b {
+    font-size: 15px;
+  }
+  .lp-meta {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .lab-preview [data-preview-back] {
+    width: 148px;
+    height: 53px;
+    font-size: 14px;
+  }
+}
+@container lab-preview (width < 466px) {
+  .lp-caption {
+    display: none;
+  }
+}
+@container lab-preview (width < 440px) {
+  .lp-label b {
+    font-size: 13px;
+  }
+  .lab-preview [data-preview-back] {
+    width: 110px;
+    height: 46px;
+  }
+  .lab-preview [data-preview-back] span:first-child {
+    display: none;
+  }
+  .lab-preview [data-preview-back] span:last-child {
+    display: inline;
+  }
+}
+@container lab-preview (width < 389px) {
+  .lp-meta {
+    gap: 2px;
+    margin-bottom: 1px;
+  }
+  .lp-meta [role='timer'] svg {
+    display: none;
+  }
+  .lp-label b {
+    font-size: 12px;
+  }
+  .lab-preview button {
+    width: 42px;
+    height: 44px;
+  }
+  .lab-preview [data-preview-back] {
+    width: 91px;
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+  .lab-preview .lp-picker {
+    padding: 1px;
+  }
+}
+@media (max-width: 540px) and (min-height: 456px) {
+  .game > .lab-preview {
+    --lp-clear: 0px;
+    max-width: 340px;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 2px 6px;
+  }
+  .game .lab-preview .lp-picker {
+    grid-column: 1 / -1;
+    padding: 2px;
+  }
+  .game .lab-preview button {
+    width: 44px;
+    height: 44px;
+  }
+  .game .lab-preview .lp-caption {
+    display: inline;
+  }
+  .game .lab-preview .lp-label b {
+    font-size: 16px;
+  }
+  .game .lab-preview .lp-meta {
+    gap: 5px;
+    margin-bottom: 2px;
+  }
+  .game .lab-preview .lp-meta [role='timer'] svg {
+    display: block;
+  }
+  .game .lab-preview [data-preview-back] {
+    grid-column: 2;
+    width: 172px;
+    height: min(57px, var(--action-h));
+    font-size: 15px;
+  }
+  .game .lab-preview [data-preview-back] span:first-child {
+    display: inline;
+  }
+  .game .lab-preview [data-preview-back] span:last-child {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .lp-label b {
+    animation: lp-select 170ms ease-out;
+  }
+  @keyframes lp-select {
+    from {
+      opacity: 0.6;
+      transform: translateY(3px);
+    }
+  }
+}
