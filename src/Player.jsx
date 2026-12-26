@@ -2,14 +2,13 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ArrowDown, ExternalLink, Play, RefreshCw, Send, Square } from 'lucide-react'
 import { art } from './session'
 import { HOURLY_COINS } from '../shared/draw.mjs'
-import { prefs } from './prefs'
 import { motionAllowed } from './motion'
 import { StyledName } from './profile/Identity'
 import './chat-guide.css'
 import './player-motion.css'
 export { Profile } from './profile/Account'
 
-export function Guide({ ctx: { t, open, me, reduced } }) {
+export function Guide({ ctx: { t, open, replayGuide, reduced } }) {
   const [{ page, direction }, go] = useState({ page: 0, direction: 1 })
   const [playing, play] = useState(!reduced)
   const [failed, fail] = useState(false)
@@ -17,40 +16,37 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
     [
       t('Подкормите ёлку', 'Feed your tree'),
       t(
-        'У вас три подкормки и три игрушки. Нажмите «Подкормить», и ваша ёлка и ёлка чата WELOVEGAMES вырастут на 10 см. Забирайте подарок каждый час.',
-        'You have three bags of food and three ornaments. Tap Feed to grow your tree and the WELOVEGAMES chat tree by 10 cm. Claim a gift every hour.',
+        'Одна подкормка даёт 10 см вашей ёлке и ёлке чата WELOVEGAMES. Каждый час можно забрать игрушку в подарок.',
+        'Feeding your tree adds 10 cm to both your tree and the WELOVEGAMES chat tree. Claim a free ornament every hour.',
       ),
       'food',
     ],
     [
       t('Выберите ветку', 'Pick a branch'),
       t(
-        '«Нарядить» → игрушка → ветка. Тесно? Нажмите «Сюда». Приближайте колёсиком или двумя пальцами. Нажмите на звезду, чтобы сменить её.',
+        'Нажмите «Нарядить» и выберите игрушку. Тесно? Нажмите «Сюда». Приближайте ёлку колёсиком или двумя пальцами.',
         'Tap Decorate, pick a toy, then tap a branch or Here. Zoom with the wheel or two fingers. Tap the star to change it.',
       ),
       'bag',
     ],
     [
-      t('Заработайте монеты', 'Earn coins'),
+      t('Где взять монеты', 'Earn coins'),
       t(
-        `Выберите одну из шести игр. Книга открывает правила, джойстик включает экранные кнопки. Каждый час в магазине вас ждут ${HOURLY_COINS} монет и бесплатный билет.`,
-        `Pick one of six games. Tap the book for rules or the joystick for controls. Every hour, visit the shop for ${HOURLY_COINS} coins and a free lottery ticket.`,
+        `В мини-играх нажмите на книгу за правилами. Джойстик включает кнопки. В магазине каждый час дают ${HOURLY_COINS} монет и билет.`,
+        `Tap the book for rules or the joystick for controls. The shop gives ${HOURLY_COINS} coins and a ticket every hour.`,
       ),
       'games',
     ],
     [
-      t('Загляните к соседям', 'Meet the neighbors'),
+      t('Ёлки друзей', 'Meet the neighbors'),
       t(
-        'Нажмите на игрушку на общей ёлке, чтобы узнать, кто её повесил. Копии отправляйте из рюкзака. В «Лидерах» можно дарить игрушки и обмениваться генами.',
-        'Tap an ornament on the shared tree to see who hung it. Send a copy of yours from the bag. Open Rankings to send gifts or trade genes.',
+        'На общей ёлке нажмите на игрушку, чтобы узнать автора. Копии отправляйте из рюкзака. Дарите игрушки в «Лидерах».',
+        'Tap a shared ornament to see who hung it. Send a copy from your bag. Give gifts in Rankings.',
       ),
       'friend',
     ],
   ]
   const last = tips.length - 1
-  useEffect(() => {
-    prefs.setItem('guide-' + me.id, '1')
-  }, [me.id])
   const step = React.useCallback(
     (direction) => {
       go((current) => {
@@ -109,7 +105,19 @@ export function Guide({ ctx: { t, open, me, reduced } }) {
         </button>
       </div>
       <div className="guide-copy" aria-live="polite" aria-atomic="true">
-        <h3 key={icon}>{title}</h3>
+        <div className="duck-replay-row">
+          <h3 key={icon}>{title}</h3>
+          <button
+            type="button"
+            className="duck-replay"
+            data-duck-replay=""
+            onClick={replayGuide}
+            aria-label={t('Подсказки Ути на ёлке', 'Ducky’s guide on the tree')}
+          >
+            <img src="/guide/duck.webp" alt="" />
+            {t('Подсказки Ути', 'Ask Ducky')}
+          </button>
+        </div>
         <p key={page}>{body}</p>
       </div>
       <div className="spread guide-actions">

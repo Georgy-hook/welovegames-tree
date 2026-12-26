@@ -160,7 +160,7 @@ try {
       await expect(find('.account-form')).toHaveAttribute('aria-busy', 'true')
     },
   )
-  await expect(find('.modal-guide')).toBeVisible()
+  await expect(find('[data-duck-tip=feed]')).toBeVisible()
   await press('Escape')
   await expect(find('.avatar')).toHaveAccessibleName('Профиль')
   await delayAction(

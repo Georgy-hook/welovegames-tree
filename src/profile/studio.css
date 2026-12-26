@@ -305,6 +305,37 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.studio .studio-choice[aria-disabled='true'] {
+  cursor: default;
+  transform: none;
+  filter: none;
+}
+/* Looking at a reward is separate from selecting it. Keep keyboard focus
+   and touch entry from the album visible even on a locked badge. */
+.studio .studio-choice[data-album]:focus:not([aria-pressed='true']) {
+  outline: 2px solid var(--gold);
+  outline-offset: -3px;
+  background-color: color-mix(in srgb, var(--gold) 9%, var(--tile));
+}
+@media (min-width: 555px) and (min-height: 541px) {
+  /* Ten regular tiles fill two rows. Use the remaining row as one
+     compact achievement with room for its progress in either language. */
+  .studio-grid .studio-choice[data-album] {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    gap: 12px;
+    padding: 6px 16px;
+  }
+  .studio-choice[data-album] .choice-pin {
+    width: 52px;
+  }
+  .studio-choice[data-album] .choice-price {
+    margin: 0 0 0 auto;
+  }
+  .studio-choice[data-album] .choice-tick {
+    left: 5px;
+  }
+}
 .choice-tick {
   position: absolute;
   right: 4px;

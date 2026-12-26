@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, LockKeyhole, RotateCcw, Shuffle, Upload } from 'lucide-react'
 import { medalCount } from '../../shared/arcade.mjs'
 import { byId, cosmetics, slots } from '../../shared/cosmetics.mjs'
+import { discoveryCount } from '../../shared/discoveries.mjs'
 import { art } from '../session'
 import { Coins } from '../Wardrobe'
 import { Portrait, StyledName, IdentityCard, labelOf } from './Identity'
@@ -26,12 +27,13 @@ const emptyLabel = {
   ink: ['Обычный', 'Default'],
 }
 const priceFor = (item, me) => (item?.price && !me.unlocked?.includes(item.id) ? item.price : 0)
-const locked = (item, medals) => (item?.medals ?? 0) > medals
+const locked = (item, medals, finds) => (item?.medals ?? 0) > medals || (item?.discoveries ?? 0) > finds
 
-function Choice({ item, slot, player, me, medals, t, active, choose, busy }) {
+function Choice({ item, slot, player, me, medals, finds, t, active, choose, busy }) {
   const id = item?.id || ''
   const price = priceFor(item, me)
-  const pending = locked(item, medals)
+  const pending = locked(item, medals, finds)
+  const album = !!item?.discoveries
   const name = item
     ? labelOf(item, t)
     : slot === 'portrait' && player.avatar
@@ -41,7 +43,7 @@ function Choice({ item, slot, player, me, medals, t, active, choose, busy }) {
     ? t('Купить за ', 'Buy for ') + price
     : (me.style?.[slot] || '') === id
       ? t('Надето', 'Equipped')
-      : item?.medals
+      : item?.medals || album
         ? t('Получено', 'Earned')
         : item?.price
           ? t('Куплено', 'Owned')
@@ -49,19 +51,23 @@ function Choice({ item, slot, player, me, medals, t, active, choose, busy }) {
   return (
     <button
       type="button"
-      disabled={busy || pending}
+      disabled={busy || (pending && !album)}
+      aria-disabled={(pending && album) || undefined}
       data-locked={pending || undefined}
+      data-album={album || undefined}
       className="studio-choice"
       data-style={id || 'default'}
       aria-description={
         pending
-          ? t('Получите медали в разных мини-играх', 'Earn medals in different mini-games')
+          ? album
+            ? t('Соберите все находки в альбоме Ути', 'Complete Ducky’s album to earn this badge')
+            : t('Получите медали в разных мини-играх', 'Earn medals in different mini-games')
           : price
             ? status
             : undefined
       }
       aria-pressed={active}
-      onClick={() => choose(id)}
+      onClick={pending ? undefined : () => choose(id)}
     >
       {active && (
         <span className="choice-tick">
@@ -90,12 +96,13 @@ function Choice({ item, slot, player, me, medals, t, active, choose, busy }) {
       >
         {name}
       </span>
-      <span className="choice-price">
+      <span className="choice-price" aria-live={album ? 'polite' : undefined}>
         {pending ? (
           <>
-            {t('Медали за мини-игры', 'Mini-game medals')}
+            {album ? t('Находки Ути', 'Ducky’s finds') : t('Медали за мини-игры', 'Mini-game medals')}
             <b>
-              <LockKeyhole aria-hidden size={13} /> {medals}/{item.medals}
+              <LockKeyhole aria-hidden size={13} /> {album ? finds : medals}/
+              {album ? item.discoveries : item.medals}
             </b>
           </>
         ) : price ? (
@@ -125,10 +132,11 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
   const savedScroll = useRef(initial.scroll ?? 0)
   const changedPhoto = avatar !== undefined && avatar !== me.avatar
   const medals = medalCount(me.arcade)
+  const finds = discoveryCount(me)
   const style = { ...me.style, ...(changedPhoto && avatar ? { portrait: '' } : {}) }
   // A draft restored after a game must still match the current player's achievements.
   for (const [key, id] of Object.entries(edits)) {
-    if (!locked(byId.get(id), medals)) style[key] = id
+    if (!locked(byId.get(id), medals, finds)) style[key] = id
   }
   const look = {
     ...me,
@@ -178,10 +186,13 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
       if (old.slot && old.slot !== slot) savedScroll.current = 0
       rack.current.scrollTop = savedScroll.current
       if (focusReward.current) {
-        const selected = rack.current.querySelector('.studio-choice[aria-pressed=true]:enabled')
-        if (selected?.dataset.style === focusReward.current) {
-          selected.scrollIntoView({ block: 'nearest' })
-          selected.focus({ preventScroll: true })
+        // The album can point to a badge without changing the saved or
+        // previewed look. Keep the progress readable before it is earned.
+        const reward = byId.get(focusReward.current)
+        if (reward?.slot === slot) {
+          const choice = rack.current.querySelector('[data-style="' + reward.id + '"]')
+          choice?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+          choice?.focus({ preventScroll: true })
         }
         focusReward.current = null
       }
@@ -234,7 +245,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
       Object.fromEntries(
         slots.map((k) => {
           const choices = shelf[k].filter(
-            (i) => !locked(i, medals) && !priceFor(i, me) && i.id !== style[k],
+            (i) => !locked(i, medals, finds) && !priceFor(i, me) && i.id !== style[k],
           )
           return [k, choices[Math.floor(Math.random() * choices.length)]?.id || '']
         }),
@@ -246,12 +257,20 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     photo(undefined)
     checkout(false)
   }
+  const backLabel = confirm
+    ? t('Изменить', 'Edit')
+    : initial.discoveries
+      ? t('Альбом', 'Album')
+      : initial.shop
+        ? t('Магазин', 'Shop')
+        : t('Профиль', 'Profile')
   function back() {
     if (confirm) {
       checkout(false)
       return
     }
-    if (initial.shop) open('shop')
+    if (initial.discoveries) open('discoveries')
+    else if (initial.shop) open('shop')
     else open('profile', initial.account)
   }
   async function save() {
@@ -298,26 +317,9 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
   return (
     <div ref={panel} aria-busy={busy} className={'studio' + (confirm ? ' is-review' : '')}>
       <div className="studio-head">
-        <button
-          className="studio-back"
-          disabled={busy}
-          onClick={back}
-          aria-label={
-            confirm
-              ? t('Изменить', 'Edit')
-              : initial.shop
-                ? t('Магазин', 'Shop')
-                : t('Профиль', 'Profile')
-          }
-        >
+        <button className="studio-back" disabled={busy} onClick={back} aria-label={backLabel}>
           <ArrowLeft size={18} />
-          <span>
-            {confirm
-              ? t('Изменить', 'Edit')
-              : initial.shop
-                ? t('Магазин', 'Shop')
-                : t('Профиль', 'Profile')}
-          </span>
+          <span>{backLabel}</span>
         </button>
         <span className="studio-balance" title={String(me.coins)}>
           <Coins
@@ -466,7 +468,7 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                   key={item?.id || 'default'}
                   player={look}
                   active={(style[slot] || '') === (item?.id || '')}
-                  {...{ item, slot, me, medals, t, choose, busy }}
+                  {...{ item, slot, me, medals, finds, t, choose, busy }}
                 />
               ))}
             </div>
@@ -503,7 +505,14 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
             aria-description={t('Заработать монеты в мини-играх', 'Earn coins in mini-games')}
             onClick={() =>
               open('games', {
-                studio: { ...initial, slot, edits, avatar, scroll: rack.current.scrollTop },
+                studio: {
+                  ...initial,
+                  slot,
+                  edits,
+                  avatar,
+                  focusReward: undefined,
+                  scroll: rack.current.scrollTop,
+                },
               })
             }
           >

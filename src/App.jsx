@@ -42,7 +42,7 @@ import { createGiftSounds } from './music/giftSounds'
 import { GiftSoundButton } from './music/GiftSoundButton'
 import { useVirtualPad } from './games/PadSwitch'
 import { watchViewport } from './viewport'
-import { prefs } from './prefs'
+import { useDuckGuide, FirstSteps, AlbumLink, isTreeLink } from './guide/FirstSteps'
 import {
   useGuestTree,
   usePreference,
@@ -64,6 +64,7 @@ const GamePanel = deferred(() => import('./games/Games'))
 const Games = React.memo(GamePanel)
 const WorldLab = deferred(() => import('./tree/WorldLab'))
 const Social = deferred(() => import('./social/Social'))
+const Discoveries = deferred(() => import('./guide/Discoveries'))
 const Studio = deferred(() => import('./profile/Studio'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
 
@@ -192,6 +193,7 @@ export default function App() {
   }, [milestone])
   const [read, seen] = useState()
   const { me, world, chat } = data || {}
+  const duck = useDuckGuide(me, stream)
   const lab = useLab(world, data?.clockOffset)
   const threading = modal.kind === 'tinsel'
   const previewing = modal.kind === 'labPreview'
@@ -270,6 +272,7 @@ export default function App() {
   }
   function open(kind, extra) {
     changingScreen()
+    if (kind === 'discoveries') duck.readAlbum()
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
@@ -331,6 +334,11 @@ export default function App() {
   function showTree(publicTree) {
     changingScreen()
     if (feedback) say('')
+    if (publicTree && duck.step) {
+      duck.skip()
+      if (duck.step === 'shared')
+        notify(t('Семь загадок от Ути ждут тебя в меню', 'Find Ducky’s seven riddles in the menu'))
+    }
     select(null)
     show({})
     home()
@@ -355,15 +363,13 @@ export default function App() {
   useEffect(() => {
     if (!me) return
     const url = new URL(location.href)
+    if (url.searchParams.get('guide') === '1') url.searchParams.delete('guide')
     const invite = url.searchParams.get('tree')?.toLowerCase()
-    const validLink = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(invite)
+    const validLink = isTreeLink(invite)
     if (validLink && invite !== me.id) visit(invite)
-    else {
-      if (invite === me.id) {
-        url.searchParams.delete('tree')
-        showTree(false)
-      }
-      if (!stream && me.registered && !prefs.getItem('guide-' + me.id)) open('guide')
+    else if (invite === me.id) {
+      url.searchParams.delete('tree')
+      showTree(false)
     }
     if (url.searchParams.has('tree') && !validLink) {
       notify(t('Ссылка на ёлку повреждена', 'Invalid tree link'))
@@ -448,6 +454,7 @@ export default function App() {
     const screen = generation.current
     try {
       const item = await act({ type })
+      duck.confirmed(type)
       if (type === 'hourly') {
         if (screen === generation.current) open('prize', item)
         else notify(t('Подарок в рюкзаке!', 'Your gift is in your bag!'))
@@ -536,10 +543,24 @@ export default function App() {
     theme: (v) => change(v ? 'day' : 'night'),
     async act(payload) {
       const result = await act(payload)
+      duck.confirmed(payload.type)
       if (currentModal.current === modal) confirmedFx(payload, result)
       return result
     },
     open: inContext(open),
+    replayGuide: inContext(() => {
+      showTree(false)
+      duck.replay()
+    }),
+    followClue: inContext((key) => {
+      if (key === 'together') showTree(true)
+      else if (key === 'arcade') open('games')
+      else if (key === 'tinsel') open('tinsel')
+      else {
+        showTree(false)
+        if (key === 'place' || key === 'shape') open('bag')
+      }
+    }),
     notify,
     choose: inContext(choose),
     selected,
@@ -569,6 +590,7 @@ export default function App() {
     shop: [t('Магазин', 'Shop'), <Shop ctx={{ ...ctx, setTicketWallet }} initial={extra} />],
     profile: [t('Профиль', 'Profile'), <Profile ctx={ctx} draft={extra} />],
     studio: [t('Примерочная', 'Dressing room'), <Studio ctx={ctx} initial={extra} />],
+    discoveries: [t('Находки Ути', 'Ducky’s finds'), <Discoveries ctx={ctx} />],
     guide: [t('Как играть', 'How to play'), <Guide ctx={ctx} />],
     chat: [t('Чат', 'Chat'), <Chat ctx={ctx} />],
     games: [
@@ -669,8 +691,17 @@ export default function App() {
       <PausedIcons value={kind === 'games'}>
         <header className="top" inert={threading}>
           <div className="identity row">
-            <button className="glass square" aria-label={t('Меню', 'Menu')} onClick={() => open('menu')}>
+            <button
+              className="glass square"
+              aria-label={
+                duck.rewardReady
+                  ? t('Меню, открыт значок Ути', 'Menu, Ducky badge unlocked')
+                  : t('Меню', 'Menu')
+              }
+              onClick={() => open('menu')}
+            >
               <FlipIcon name="menu" src={hud('menu')} />
+              {duck.rewardReady && <img className="duck-reward" src="/guide/duck.webp" alt="" />}
             </button>
             <a
               className="brand"
@@ -836,6 +867,19 @@ export default function App() {
           </div>
         )}
       </PausedIcons>
+      {duck.step &&
+        status === 'online' &&
+        !modal.kind &&
+        !valid &&
+        !guest &&
+        !visiting &&
+        !shared &&
+        !previewChoice &&
+        !topperChoice &&
+        !mutation.active &&
+        !(milestone && milestone.screen === generation.current) && (
+          <FirstSteps guide={duck} {...{ t, me, world, reduced }} />
+        )}
       {reconnect &&
         kind !== 'games' &&
         (status === 'loading' || status === 'offline' ? (
@@ -858,7 +902,10 @@ export default function App() {
           t={t}
           tools={
             kind === 'menu' ? (
-              <MixerButton t={t} onClick={() => open('audio')} />
+              <>
+                <MixerButton t={t} onClick={() => open('audio')} />
+                <AlbumLink {...{ me, t, open }} />
+              </>
             ) : (
               (kind === 'shop' || (kind === 'prize' && (!extra?.shop || extra.shop.key === 'box'))) && (
                 <GiftSoundButton t={t} enabled={effectsOn} toggle={() => setEnabled(!effectsOn)} />
@@ -869,6 +916,7 @@ export default function App() {
             if (inspected) tryMutation(inspected)
             else if (kind === 'games' && extra?.studio) open('studio', extra.studio)
             else if (kind === 'studio' && extra?.account) open('profile', extra.account)
+            else if (kind === 'studio' && extra?.discoveries) open('discoveries')
             else if (kind === 'studio' && extra?.shop) open('shop')
             else open(null)
           }}

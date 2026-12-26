@@ -1,0 +1,302 @@
+/* Keep the clearing playable behind the guide. Only the two actions take input. */
+.game > .duck-tip {
+  --medal: 100px;
+  --tip-size: 394px;
+  position: absolute;
+  z-index: 4;
+  width: min(var(--tip-size), calc(100% - var(--left-edge) - var(--right-edge) - var(--lane) - 8px));
+  display: grid;
+  grid-template-columns: min(var(--medal), 26%) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 1px;
+  color: #183352;
+  pointer-events: none;
+  user-select: none;
+  text-shadow: none;
+  overflow: visible;
+}
+.duck-tip .duck-medal {
+  width: 100%;
+  height: auto;
+  grid-area: 1/1/3/2;
+  justify-self: center;
+  transform-origin: 50% 77%;
+  filter: drop-shadow(0 3px 3px #0416356b);
+}
+.game .duck-tip p {
+  grid-area: 1/2;
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+  min-height: 94px;
+  margin: 0;
+  padding: 20px 8% 12px 10%;
+  /* The inner fill stays legible while the painted frame downloads. */
+  background:
+    url('/guide/speech.webp') center / 100% 100% no-repeat,
+    linear-gradient(#fff9eb, #fff9eb) 55% 56% / 86% 66% no-repeat;
+  color: #1e3558;
+  filter: drop-shadow(0 2px 3px #04163559);
+  text-align: left;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.18;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+.duck-tip .duck-step {
+  grid-area: 2/1;
+  z-index: 1;
+  justify-self: center;
+  align-self: end;
+  font-weight: 900;
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: #513311;
+  padding: 7px 12px 5px;
+  background:
+    url('/guide/honey.webp') center / 100% 100% no-repeat,
+    linear-gradient(#ffd35a, #ffd35a) center 58% / 72% 61% no-repeat;
+  filter: drop-shadow(0 1px 2px #04235c88);
+  white-space: nowrap;
+}
+.duck-buttons {
+  grid-area: 2/2;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 5px;
+  margin-top: -7px;
+  padding: 0 6%;
+}
+.game .duck-buttons button {
+  min-height: 46px;
+  min-width: 46px;
+  flex: 1 1 43%;
+  padding: 4px 5px 0;
+  pointer-events: auto;
+  font-size: 15px;
+  font-weight: 900;
+  border-radius: 24px;
+  line-height: 1.1;
+  text-shadow: 0 1px 3px #002376;
+  color: white;
+  --duck-fill: #114ca0;
+  background:
+    url('/guide/blue.webp') center / 100% 100% no-repeat,
+    linear-gradient(var(--duck-fill), var(--duck-fill)) center 59% / 85% 60% no-repeat;
+  filter: drop-shadow(0 2px 2px #04225a61);
+}
+.game .duck-buttons [data-duck-skip] {
+  flex-basis: 54%;
+}
+.game .duck-buttons [data-duck-next] {
+  color: #4e2a04;
+  text-shadow: 0 1px 1px #ffefa8aa;
+  --duck-fill: #ffcc67;
+  background-image: url('/guide/honey.webp'), linear-gradient(var(--duck-fill), var(--duck-fill));
+}
+.game .duck-tip[data-duck-tip='shared'] [data-duck-next] {
+  color: #fff;
+  text-shadow:
+    0 1px 3px #004c02,
+    0 1px 1px #004c02,
+    0 0 3px #004c02;
+  --duck-fill: #1c7319;
+  background-image: url('/guide/lime.webp'), linear-gradient(var(--duck-fill), var(--duck-fill));
+  padding-top: 0;
+}
+.game .duck-buttons button:is(:hover, :focus-visible) {
+  filter: brightness(1.09) drop-shadow(0 3px 4px #07194080);
+}
+.duck-buttons button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 1px;
+}
+.duck-tip .duck-arrow {
+  position: absolute;
+  left: var(--aim-x, -200vw);
+  top: var(--aim-y, -200vh);
+  translate: -50% -50%;
+  rotate: var(--aim-angle, 0deg);
+  width: min(clamp(30px, 5vw, 47px), var(--aim-max, 100px));
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #4d19027d);
+}
+.game button[data-duck-target] {
+  filter: brightness(1.08) drop-shadow(0 0 4px #fff3ad) drop-shadow(0 0 7px #ffad1799);
+}
+@media (max-width: 740px), (max-height: 540px) {
+  .game > .duck-tip {
+    --tip-size: 337px;
+    --medal: 78px;
+  }
+  .game .duck-tip p {
+    min-height: 84px;
+    font-size: 14px;
+    padding-block: 17px 11px;
+  }
+  .game .duck-buttons button {
+    font-size: 14px;
+    min-height: 43px;
+  }
+  .duck-buttons {
+    gap: 3px;
+    padding-inline: 3%;
+  }
+  .duck-tip .duck-step {
+    font-size: 12px;
+    padding: 7px 10px 5px;
+  }
+}
+@media (max-width: 390px), (max-height: 455px) {
+  .game > .duck-tip {
+    --tip-size: 304px;
+    --medal: 68px;
+  }
+  .game .duck-tip p {
+    min-height: 70px;
+    font-size: 13px;
+    padding-block: 16px 10px;
+  }
+  .game .duck-buttons button {
+    font-size: 13px;
+    min-height: 40px;
+    padding-inline: 4px;
+  }
+  .duck-tip .duck-step {
+    font-size: 12px;
+  }
+  .duck-buttons {
+    padding-inline: 1%;
+  }
+}
+@media (max-height: 385px) and (orientation: landscape) {
+  .game > .duck-tip {
+    --tip-size: 322px;
+    --medal: 63px;
+  }
+  .game .duck-tip p {
+    font-size: 13px;
+    line-height: 1.13;
+    padding-block: 14px 9px;
+    min-height: 57px;
+  }
+  .game .duck-buttons button {
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .duck-buttons {
+    margin-top: -6px;
+    padding-inline: 6%;
+  }
+}
+@container compact-hud (max-width:475px) and (max-height:340px) {
+  .game > .duck-tip {
+    --tip-size: max(195px, calc(100% - var(--left-edge) - var(--right-edge) - 2 * var(--lane) - 15px));
+    --medal: 47px;
+  }
+  .game .duck-tip p {
+    padding-block: 12px 8px;
+    line-height: 1.1;
+    font-size: 12px;
+    min-height: 47px;
+  }
+  .game .duck-buttons {
+    padding-inline: 1%;
+    margin-top: -4px;
+    gap: 2px;
+  }
+  .game .duck-buttons button {
+    font-size: 11.5px;
+    min-height: 33px;
+    padding: 3px 4px 0;
+  }
+  .duck-tip .duck-step {
+    font-size: 11px;
+    padding: 5px 8px 4px;
+    align-self: start;
+  }
+  .duck-tip .duck-medal {
+    grid-area: 1 / 1;
+  }
+}
+@container compact-hud (max-width:389px) and (max-height:340px) {
+  .game > .duck-tip {
+    --medal: 42px;
+  }
+  .game .duck-buttons {
+    grid-column: 1 / -1;
+  }
+  .game .duck-tip .duck-step {
+    align-self: end;
+    margin-bottom: 34px;
+    padding: 4px 8px;
+  }
+  .game .duck-medal {
+    align-self: start;
+  }
+}
+@media (max-width: 325px) {
+  .game > .duck-tip {
+    --medal: 61px;
+  }
+  .game .duck-tip p {
+    font-size: 13px;
+    line-height: 1.15;
+  }
+  .duck-tip .duck-step {
+    font-size: 11px;
+    padding-inline: 9px;
+  }
+  .game .duck-buttons button {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .duck-tip:not([data-still]) .duck-medal {
+    animation:
+      duck-welcome 450ms ease-out,
+      duck-wave 5s 1.5s ease-in-out infinite;
+  }
+  html:not([data-motion='off']) .duck-tip:not([data-still]) .duck-arrow {
+    animation: duck-point 1.6s ease-in-out infinite;
+  }
+  @keyframes duck-welcome {
+    0% {
+      transform: scale(0.88) rotate(-5deg);
+    }
+    62% {
+      transform: scale(1.025) rotate(3deg);
+    }
+  }
+  @keyframes duck-wave {
+    0%,
+    15%,
+    100% {
+      transform: none;
+    }
+    5% {
+      transform: translateY(-2px) rotate(-4deg);
+    }
+    10% {
+      transform: rotate(3deg);
+    }
+  }
+  @keyframes duck-point {
+    0%,
+    55%,
+    100% {
+      transform: translateX(-1px);
+    }
+    28% {
+      transform: translateX(max(-5px, -10%));
+    }
+  }
+}

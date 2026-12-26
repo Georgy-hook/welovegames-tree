@@ -34,7 +34,7 @@ try {
     await click(p, '.avatar')
     await p.locator('.field').fill(name)
     await hit(p, 'Войти по нику')
-    await expect(p.locator('.guide')).toBeVisible()
+    await expect(p.locator('[data-duck-tip=feed]')).toBeVisible()
     await close(p)
   }
   await expect(a.locator('.winter-trunk')).toHaveCount(0)

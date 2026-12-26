@@ -13,6 +13,33 @@
 | cup, games, bag, shop, fir-icon, chat, toys, box, snowman | Второй лист 3×3 |
 | ../guide/1–4.gif, ../guide/en-1–4.gif | Записи действий в игре на двух языках |
 
+## Подсказки Ути
+
+Встроенный Image Gen создал новый лист для WELOVEYOLKI на прозрачном фоне. Образец персонажа взят из нашей мини-игры [«Лови подарки»](../public/arcade/present-duck.webp). В [public/guide](../public/guide/) хранятся только шесть вырезанных деталей в WebP с альфа-каналом. Исходный лист 1536 × 1024 в сборку не входит. Текст, нажатия, направление стрелки и расположение подсказки задаёт интерфейс. Загрузка GIF начинается при открытии «Как играть».
+
+| Деталь | Файл | Границы вырезки по X и Y с исключённым правым и нижним краем |
+| --- | --- | --- |
+| Медальон и значок профиля | [duck.webp](../public/guide/duck.webp) | 40–449, 5–429 |
+| Реплика | [speech.webp](../public/guide/speech.webp) | 449–1496, 14–396 |
+| Действие | [honey.webp](../public/guide/honey.webp) | 12–759, 452–705 |
+| Пропуск, повтор и подсказка | [blue.webp](../public/guide/blue.webp) | 769–1519, 452–705 |
+| Завершение и переход к награде | [lime.webp](../public/guide/lime.webp) | 26–788, 761–1003 |
+| Указатель | [pointer.webp](../public/guide/pointer.webp) | 948–1371, 740–1013 |
+
+<details>
+<summary>Запрос для Image Gen</summary>
+
+```text
+Make ONE production-ready transparent PNG texture atlas for a cozy premium holiday casual game tutorial UI. This is a new ORIGINAL UI sprite sheet, using the single attached tiny picture only as the mascot identity reference. Keep the character unmistakable: laughing, joyful bright golden yellow rubber duck with eyes squeezed into happy arcs, glossy orange wide open beak with tongue, outstretched little wings, peeking out of red gift with gold bow. Style: detailed hand painted polished dimensional game art, clear bold silhouettes at thumbnail size, magical snow village at Christmas, pure bright jewel colors, enamel and warm polished gold edge lighting, crisp antialiased edge highlights, consistent light from upper left.
+Canvas LANDSCAPE 1536 by 1024, fully transparent empty space and transparent gutters. Exactly SIX SEPARATE NON-TOUCHING GUI cutouts laid out on strictly THREE ROWS following these rules. No other objects. ABSOLUTELY NO lettering, logos, numerals, icons inside the buttons, or words anywhere. Every cutout needs visible generous transparent margin on every side, NO elements crossing between cells. No scenery, no glow spill, no shadows on background, no checkerboard, no gridlines or dividers.
+TOP ROW occupies y 0–425. LEFT 29%: ONE perfectly round circular gold-rimmed portrait medallion centered at x220 y211 size 372x372, with teal winter blue sky interior, very close portrait of this EXACT happy duck and red present INSIDE, face fills almost entire circle, thin golden rim sprinkled with a tiny snow cap and holly garnish, very readable. RIGHT 70%: ONE wide rounded speech balloon centered x975 y212, from x470 to x1490, height around 330px, warm ivory snow white completely opaque blank writing surface with a small triangle tongue pointing LEFT at the duck, delicate dimensional thin warm gold and icy blue beveled outline, a tiny cap of snow on top right with two little holly leaves and berries only at top right. 90% of the inside must be TOTALLY EMPTY pale ivory for dark game lettering added later. Separately cut out.
+MIDDLE ROW y 455–730: TWO separate matching empty polished dimensional buttons horizontally with lots of room between, each 630px wide and 210px high. Perfectly front facing, rounded oblong puffy pillow shape with smooth bevelled gold rim and very thin dark brown outer keyline, restrained white reflection along top, clean broad BLANK label area. First at x380 y593 has a luminous honey yellow to orange enamel face, a tiny white snow cap on the top left corner only. Second at x1152 y593 has a deep sapphire ocean blue glossy enamel face for white lettering, a tiny white snow cap top left. No words, no symbols, no icons, no emblems, no bow.
+BOTTOM ROW y 766–1024: exactly TWO separate objects. Left x385 y891 a THIRD MATCHING wide blank game button (same 630x210 shape) with a bright leaf green enamel face with a thin gold bevel. Right x1150 y891 only one BIG chunky thick glossy golden yellow 3D arrow pointing RIGHT (approx 315 wide, 204 high), vivid yellow center, orange bevel, tiny white enamel highlight, crisp orange-brown outline, no circle, no badge, no button behind arrow.
+The purpose is one tightly organized usable game UI texture sheet. Keep strict alignment, all SIX pieces clearly distinct on transparent alpha, NO TYPE.
+```
+
+</details>
+
 ## Оформление версии 0.2
 
 Логотип взят из [профиля канала](BRAND.md). Смайлики загружаются [с Twitch](TWITCH.md). Все новые фоновые изображения, рамки и значки ниже созданы отдельно в Image Gen. Листы нарезаны по прозрачным промежуткам, пустые поля обрезаны по альфа-каналу. Заголовки и надписи на кнопках остаются текстом. Рамка panel растягивается по девяти областям с сохранением углов. Змейка составлена из головы, отдельных звеньев и хвоста. Её перемещение рассчитывается в [игровом цикле](GAMES.md).

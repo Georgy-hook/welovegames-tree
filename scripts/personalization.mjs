@@ -103,7 +103,7 @@ async function register(mobile) {
   await hit(
     page.getByRole('button', { name: mobile ? 'Play with this name' : 'Войти по нику', exact: true }),
   )
-  await expect(get('.guide')).toBeVisible()
+  await expect(get('[data-duck-tip=feed]')).toBeVisible()
   await close(page)
   assert.equal(read().name, name)
   async function enter(source) {

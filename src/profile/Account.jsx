@@ -45,11 +45,8 @@ export function Profile({ ctx, draft }) {
         ...(changed && avatar ? { style: { portrait: '' } } : {}),
       })
       if (!form.current) return
-      if (!me.registered && !photoOnly) open('guide')
-      else {
-        open(null)
-        notify(t('Профиль сохранён', 'Profile saved'))
-      }
+      open(null)
+      notify(t('Профиль сохранён', 'Profile saved'))
     } catch {
     } finally {
       wait(false)

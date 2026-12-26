@@ -10,6 +10,7 @@ import {
   settleLab,
 } from '../shared/world-lab.mjs'
 import { shapes } from '../shared/baubles.mjs'
+import { discoveryBit, discoveryCount } from '../shared/discoveries.mjs'
 import {
   CROWN_IDS,
   GRAFT_LIMIT,
@@ -219,6 +220,33 @@ function clean(value, min, max) {
   return s
 }
 
+const hasCustomShape = ({ shape }) => shape !== 'classic' && shapes.includes(shape)
+
+// Recover only evidence that belongs to this player. A donated or stolen
+// toy can arrive already reshaped and shared, but it always arrives unplaced.
+// Each feed added 10 cm and, like a share, one contribution point.
+function legacyDiscoveries(p) {
+  let bits = 0
+  const feeds = Math.max(0, ((p.height ?? 110) - 110) / 10)
+  if (feeds > 0) bits |= discoveryBit('feed')
+  for (const item of p.items ?? []) {
+    if (item.x == null || item.y == null) continue
+    bits |= discoveryBit('place')
+    if (hasCustomShape(item)) {
+      bits |= discoveryBit('shape')
+      break
+    }
+  }
+  // Hiding tinsel preserves its previously confirmed wrap.
+  if (p.tinsel?.turns > 0) bits |= discoveryBit('tinsel')
+  if (p.giftAt > 0) bits |= discoveryBit('gift')
+  if (kinds.some((kind) => p.arcade?.[kind]?.normal > 0 || p.arcade?.[kind]?.medal > 0))
+    bits |= discoveryBit('arcade')
+  if (p.contribution > feeds || p.voted?.length || p.donatedRound || p.ballot?.round)
+    bits |= discoveryBit('together')
+  return bits
+}
+
 const defaultStyle = Object.freeze(Object.fromEntries(slots.map((slot) => [slot, ''])))
 
 function customize(p, style, purchase = []) {
@@ -235,6 +263,10 @@ function customize(p, style, purchase = []) {
     if (!id) continue
     const option = byId.get(id)
     check(option?.slot === slot, 'ITEM')
+    if (option.discoveries != null) {
+      check(discoveryCount(p) >= option.discoveries, 'ITEM')
+      continue
+    }
     if (option.medals != null) {
       // Only server records grant these. A purchase confirmation must remain invalid.
       check(medalCount(p.arcade) >= option.medals, 'ITEM')
@@ -367,8 +399,11 @@ export function createStore(
   const read = (row) => row && JSON.parse(row.data)
   function readPlayer(row) {
     const p = read(row)
-    // Migrate on the next write, before a feed can erase the second colour.
     if (p) {
+      // Read-only visits never write a migration. Capture the old evidence
+      // before a sale or a removal erases it on the next real transaction.
+      if (!Number.isSafeInteger(p.discoveries) || p.discoveries < 0) p.discoveries = legacyDiscoveries(p)
+      // Record grafts on the next write, before a feed can erase the second colour.
       p.grafts = graftCount(p)
       if (!Array.isArray(p.tinsels)) p.tinsels = [DEFAULT_TINSEL]
       else if (!p.tinsels.includes(DEFAULT_TINSEL)) p.tinsels.unshift(DEFAULT_TINSEL)
@@ -633,6 +668,7 @@ export function createStore(
           avatar: '',
           style: { ...defaultStyle },
           unlocked: [],
+          discoveries: 0,
           twitch: false,
           registered: false,
           height: 110,
@@ -702,7 +738,10 @@ export function createStore(
         const best = scores[mode]
         const higher = kind === 'catch' || kind === 'snow'
         const better = best == null || (higher ? value > best : value < best)
-        if (better) scores[mode] = value
+        if (better) {
+          scores[mode] = value
+          p.discoveries |= discoveryBit('arcade')
+        }
         personal = { better, first: best == null, value, best: scores[mode] }
         // Pin the milestone to this award. A later win in another tab must
         // not add or remove a prize on the still-open results screen.
@@ -892,6 +931,7 @@ export function createStore(
           if (a.key !== undefined) equipTinsel(p, a.key)
           p.tinsel = tinsel
           p.tinselHidden = false
+          if (tinsel.turns > 0) p.discoveries |= discoveryBit('tinsel')
           break
         case 'labDonate':
         case 'labVote': {
@@ -928,6 +968,7 @@ export function createStore(
             next.votes = { ...lab.votes, [a.key]: lab.votes[a.key] + 1 }
           }
           changeLab(events, current, next)
+          p.discoveries |= discoveryBit('together')
           result = { round: lab.round }
           break
         }
@@ -935,6 +976,7 @@ export function createStore(
           check(p.food > 0, 'FOOD')
           p.food--
           p.height += 10
+          p.discoveries |= discoveryBit('feed')
           // A paid graft is permanent until the owner accepts a replacement.
           // Keep the original two rolls, including on an already grafted tree.
           if (percent() < 12) p.color = different(colors, p.color, p.secondary)
@@ -958,6 +1000,7 @@ export function createStore(
           check(p.giftAt <= time, 'COOLDOWN')
           p.giftAt = time + HOUR
           result = add(p, item())
+          p.discoveries |= discoveryBit('gift')
           break
         case 'hourlyCoins':
           check((p.coinsAt ?? 0) <= time, 'COOLDOWN')
@@ -1030,6 +1073,8 @@ export function createStore(
             Object.assign(item, { x: hook.x, y: hook.y, placedHeight: p.height })
           }
           Object.assign(i, { x: point.x, y: point.y, placedHeight: p.height })
+          p.discoveries |= discoveryBit('place')
+          if (hasCustomShape(i)) p.discoveries |= discoveryBit('shape')
           break
         }
         case 'remove':
@@ -1042,12 +1087,14 @@ export function createStore(
           i.shared = true
           if (i.x !== null) events.decor.add(id)
           contribute(i)
+          p.discoveries |= discoveryBit('together')
           break
         }
         case 'vote': {
           const t = target()
           check(!p.voted.includes(t.id), 'VOTED')
           p.voted.push(t.id)
+          p.discoveries |= discoveryBit('together')
           t.votes++
           save(t)
           break

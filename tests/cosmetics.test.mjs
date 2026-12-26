@@ -2,13 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
 import { createStore } from '../server/store.mjs'
 import { createGameServer } from '../server/app.mjs'
-import { cosmetics, slots } from '../shared/cosmetics.mjs'
+import { byId, cosmetics, slots } from '../shared/cosmetics.mjs'
+import { discoveryKeys } from '../shared/discoveries.mjs'
 
 const blank = Object.fromEntries(slots.map((slot) => [slot, '']))
 const paid = cosmetics.filter((c) => c.price > 0)
@@ -21,6 +22,16 @@ const purchase = pieces.filter((c) => c.price > 0).map((c) => c.id)
 const cost = pieces.reduce((sum, c) => sum + c.price, 0)
 const outfit = { type: 'profile', style, purchase }
 const single = { type: 'profile', style: { [first.slot]: first.id }, purchase: [first.id] }
+
+test('Ducky is earned from the whole album and is never listed as a purchase or medal reward', () => {
+  const reward = byId.get('d10')
+  assert.equal(reward.slot, 'badge')
+  assert.equal(reward.discoveries, discoveryKeys.length)
+  assert.ok(!Object.hasOwn(reward, 'price') && !Object.hasOwn(reward, 'medals'))
+  assert.ok(reward.ru && reward.en)
+  assert.equal(reward.image, '/guide/duck.webp')
+  assert.ok(existsSync(new URL('../public' + reward.image, import.meta.url)))
+})
 
 function setup(t) {
   const s = createStore(':memory:')
