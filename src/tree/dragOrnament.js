@@ -5,6 +5,51 @@ import { visibleBand } from './cameraMath.js'
 const holding = new WeakMap()
 const dragSlop = (event) => (event.pointerType === 'mouse' ? 5 : 9)
 const holdDelay = 310
+const stopDelay = 95
+
+// Measure in CSS px/ms on the pointer's own clock, independent of paint rate.
+// Accumulate tiny or closely spaced samples before dividing. A duplicate
+// event, a vertical move or finger jitter must not restart the idle clock.
+function turnVelocity(down) {
+  let x = down.clientX
+  let time = down.timeStamp
+  let speed = 0
+  function sample({ clientX, timeStamp, pointerId }) {
+    if (pointerId != null && pointerId !== down.pointerId) return
+    if (!Number.isFinite(clientX) || !Number.isFinite(timeStamp) || timeStamp < time) return
+    const dt = timeStamp - time
+    if (!Number.isFinite(time) || dt >= stopDelay) speed = 0
+    else {
+      const dx = clientX - x
+      if (Math.abs(dx) <= 2) return
+      if (dt < 4) {
+        if (dx * speed < 0) speed = 0
+        return
+      }
+      const next = dx / dt
+      // Forget an old direction immediately. Otherwise use a time-based
+      // average so high-rate stylus input and a 60 Hz mouse feel alike.
+      speed = speed * next <= 0 ? next : next + (speed - next) * Math.exp(-dt / 16)
+    }
+    x = clientX
+    time = timeStamp
+  }
+  return (event, released = false) => {
+    const batch = event.getCoalescedEvents?.()
+    if (batch) {
+      for (const point of batch) {
+        if (point.timeStamp <= event.timeStamp) sample(point)
+      }
+    }
+    sample(event)
+    if (!released) return
+    const age = (event.timeStamp - time) / stopDelay
+    if (!Number.isFinite(age) || age < 0 || age >= 1) return 0
+    // Let go gently after a pause, even if the last moving sample was fast.
+    const velocity = speed * (1 - age * age * (3 - 2 * age))
+    return Number.isFinite(velocity) && Math.abs(velocity) >= 0.1 ? velocity : 0
+  }
+}
 
 export function holdDrag(
   event,
@@ -15,6 +60,7 @@ export function holdDrag(
   if (!down.isPrimary || down.button !== 0 || holding.has(root)) return null
   const id = down.pointerId
   const slop = dragSlop(down)
+  const velocity = onTurn && onTurnEnd ? turnVelocity(down) : null
   const events = new AbortController()
   const listen = { capture: true, signal: events.signal }
   let mode = null
@@ -85,6 +131,7 @@ export function holdDrag(
     // A mouse can return from outside the window after an unobserved up.
     if (down.pointerType === 'mouse' && e.buttons != null && !(e.buttons & 1)) return cancel()
     latest = e
+    if (mode !== 'drag') velocity?.(e)
     if (!mode) return choose(e)
     moved ||= Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= slop
     if (frame == null) frame = requestAnimationFrame(draw)
@@ -109,8 +156,11 @@ export function holdDrag(
     if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id)
     if (!replaced && (mode || !e)) swallowClick(id, !e)
     if (!e) onCancel()
-    else if (mode === 'turn') (onTurnEnd ?? onTurn)(e.clientX - down.clientX, down)
-    else if (mode === 'drag') onRelease(e)
+    else if (mode === 'turn') {
+      const dx = e.clientX - down.clientX
+      if (onTurnEnd) onTurnEnd(dx, down, velocity(e, true))
+      else onTurn(dx, down)
+    } else if (mode === 'drag') onRelease(e)
   }
   window.addEventListener('pointermove', move, listen)
   window.addEventListener('pointerup', end, listen)

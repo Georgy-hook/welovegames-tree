@@ -33,15 +33,18 @@ export function nudge(element, velocity = 1.35, cause) {
   const length = shape === 'drop' ? 0.147 : shape === 'heart' ? 0.112 : shape === 'star' ? 0.087 : 0.102
   // A second touch changes velocity at the current angle. Read the
   // animation's clock, never layout, to interpolate the displayed pose.
+  const throwImpulse = cause?.kind === 'turn' && !cause.chain
   const prior = active.get(target)
   let initial = 0
   if (prior) {
     const index = (prior.motion.currentTime ?? 0) * 0.03
-    if (prior.motion.playState !== 'idle' && index >= 0 && index < 54) {
+    if (prior.motion.playState !== 'idle' && index >= 0 && index < prior.angles.length - 1) {
       const i = Math.floor(index)
       const delta = prior.angles[i + 1] - prior.angles[i]
       initial = prior.angles[i] + delta * (index - i)
-      velocity += delta * 30
+      // A wrist flick sets the release velocity. Don't add a second
+      // impulse from hovering over the same ornament just before grabbing.
+      if (!throwImpulse) velocity += delta * 30
     }
     prior.motion.cancel()
   }
@@ -52,9 +55,13 @@ export function nudge(element, velocity = 1.35, cause) {
   // same cancellable clock without parsing 55 invisible CSS transforms.
   const projected = element.hasAttribute?.('data-projected') || target.classList?.contains('bauble-live')
   const frames = []
-  for (let i = 0; i <= 54; i++) {
+  const samples = throwImpulse ? 36 : 54
+  const damping = throwImpulse ? 3.9 : 2.65
+  for (let i = 0; i <= samples; i++) {
     const theta =
-      i === 54 ? 0 : Math.max(-0.14, Math.min(0.14, deflection(i / 30, length, speed, 2.65, initial)))
+      i === samples
+        ? 0
+        : Math.max(-0.14, Math.min(0.14, deflection(i / 30, length, speed, damping, initial)))
     angles.push(theta)
     if (!projected)
       frames.push({
@@ -63,7 +70,7 @@ export function nudge(element, velocity = 1.35, cause) {
           'rotateZ(' + theta + 'rad) rotateY(' + theta * 1.6 + 'rad) rotateX(' + theta * 0.48 + 'rad)',
       })
   }
-  const motion = target.animate(frames, { duration: 1800, easing: 'linear' })
+  const motion = target.animate(frames, { duration: (samples * 1000) / 30, easing: 'linear' })
   active.set(target, { motion, angles })
   // Both renderers use one pendulum clock, including reversals and cancellations.
   element.dispatchEvent?.(

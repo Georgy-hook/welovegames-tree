@@ -172,7 +172,7 @@ export function Painting({ ctx: { t, day, reduced, turns }, entry, shape, onPrev
       ) : (
         <PaintPreview
           key={entry.key}
-          initialYaw={item?.bagYaw ?? (item && turns?.angle(item.id))}
+          initialYaw={item?.bagYaw ?? (item && turns?.target(item.id))}
           {...{ entry, shape, day, reduced, t }}
           onReady={ready}
           onFailed={fail}

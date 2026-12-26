@@ -16,6 +16,7 @@ import { stageFor, stages } from './tree/stages'
 import { useCamera, limit } from './tree/camera'
 import { useTreeMotion, catchOrnament, tapOrnament, tapBough } from './tree/ornament-motion'
 import { nudge } from './tree/sway'
+import { spinFromSwipe } from './tree/spin'
 import { carryGlass } from './tree/glassContacts.js'
 import { Bauble } from './tree/Bauble'
 import { motif } from './tree/mounts'
@@ -278,7 +279,7 @@ function Scene({ ctx }) {
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
   const sceneGhost = drag?.floating ? null : ghost
-  const carriedYaw = drag?.frame ? Math.round(turns.angle(drag.item.id)) % 360 : 0
+  const carriedYaw = drag?.frame ? Math.round(turns.target(drag.item.id)) % 360 : 0
   const decorations = useMemo(
     () => ({
       treeKey: key,
@@ -374,7 +375,7 @@ function Scene({ ctx }) {
       if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
       if (!['Home', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return false
       event.preventDefault()
-      const angle = turns.angle(id)
+      const angle = turns.target(id)
       const next = event.key === 'Home' ? 0 : angle + (event.key === 'ArrowLeft' ? -15 : 15)
       turns.release(id, next, own || authors?.get(id) === me.id)
       return true
@@ -420,7 +421,7 @@ function Scene({ ctx }) {
               t('Вбок — повернуть, зажать — перевесить', 'Swipe sideways to turn, hold to move')
             : entry.name + ' · ' + t('Проведите вбок, чтобы повернуть', 'Swipe sideways to turn'),
         onPointerEnter: (event) => {
-          if (event.pointerType !== 'mouse') return
+          if (event.pointerType !== 'mouse' || event.buttons || turns.animating(id)) return
           const p = home ? hitPosition(event.currentTarget, point) : point
           nudge(event.currentTarget, p.x < 0.5 ? -1.35 : 1.35)
         },
@@ -689,8 +690,11 @@ function Scene({ ctx }) {
       if (target.point) brush?.(target.point, performance.now())
       return target
     }
-    const original = turns.angle(id)
-    const degrees = (dx) => original + (dx * 180) / Math.max(92, rect.width * 1.6)
+    const scale = 180 / Math.max(92, rect.width * 1.6)
+    // A previous throw can keep moving between pointerdown and the first
+    // horizontal movement. Take over the pose the player is seeing now.
+    let original
+    const degrees = (dx) => (original ??= turns.angle(id)) + dx * scale
     turningId.current = own ? null : id
     gesture.current = holdDrag(e, {
       autoPan,
@@ -700,11 +704,13 @@ function Scene({ ctx }) {
         root.dataset.turning = ''
         turns.preview(id, degrees(dx))
       },
-      onTurnEnd(dx) {
+      onTurnEnd(dx, _down, velocity) {
         gesture.current = null
         turningId.current = null
         delete root.dataset.turning
-        turns.release(id, degrees(dx), own || (community && item.authorId === me.id))
+        const owned = own || (community && item.authorId === me.id)
+        const swing = turns.release(id, degrees(dx), owned, spinFromSwipe(velocity, scale))
+        if (swing) nudge(toy, swing, { kind: 'turn' })
       },
       onPick(down) {
         const placement = arrange(tree.items, height, item, model)

@@ -4,12 +4,15 @@ import { motionAllowed } from '../motion.js'
 
 // One subscription for the visible tree. Main canvas, detail panel and
 // portrait can share it without setting React state during a gesture.
-function createTurns(socket, treeId, failed) {
+export function createTurns(socket, treeId, failed) {
   const listeners = new Set()
   const displayed = new Map()
   const easing = new Map()
   const returns = new Map()
-  let session, frame, direct
+  let session, frame
+  // A local write publishes synchronously. Zero follows the pointer, a
+  // positive duration carries a throw. Remote writes use the short ease.
+  let localDuration
   function send(changes) {
     if (!changes.length) return
     for (const [id, value] of changes) {
@@ -21,10 +24,11 @@ function createTurns(socket, treeId, failed) {
   function tick(now) {
     frame = null
     const changes = []
+    const animate = motionAllowed()
     for (const [id, row] of easing) {
-      const t = Math.max(0, Math.min(1, (now - row.start) / row.duration))
+      const t = animate ? Math.max(0, Math.min(1, (now - row.start) / row.duration)) : 1
       if (t === 1) easing.delete(id)
-      const value = t === 1 ? row.to : (row.to - row.arc * (1 - t) ** 3 + 360) % 360
+      const value = t === 1 ? row.to : (row.to - row.arc * (1 - t) ** row.power + 360) % 360
       changes.push([id, value])
     }
     send(changes)
@@ -33,7 +37,7 @@ function createTurns(socket, treeId, failed) {
   function change(rows, snapshot) {
     // Animate the short arc across the rear seam on other people's screens.
     // A held toy must follow the pointer immediately, including a reversal.
-    if (snapshot || direct || !motionAllowed()) {
+    if (snapshot || localDuration === 0 || !motionAllowed()) {
       for (const [id] of rows) easing.delete(id)
       send(rows)
       return
@@ -46,7 +50,14 @@ function createTurns(socket, treeId, failed) {
       if (Math.abs(arc) < 1) {
         easing.delete(id)
         instant.push([id, to])
-      } else easing.set(id, { start, arc, to, duration: 110 + Math.abs(arc) * 0.8 })
+      } else
+        easing.set(id, {
+          start,
+          arc,
+          to,
+          duration: localDuration ?? 110 + Math.abs(arc) * 0.8,
+          power: localDuration ? 4 : 3,
+        })
     }
     send(instant)
     if (easing.size && !frame) frame = requestAnimationFrame(tick)
@@ -55,15 +66,18 @@ function createTurns(socket, treeId, failed) {
     clearTimeout(returns.get(id))
     returns.delete(id)
   }
-  function rotate(id, angle, commit) {
+  function rotate(id, angle, commit, duration = 0) {
     stop(id)
-    direct = true
+    localDuration = duration
     try {
       if (commit) session?.commit(id, angle)
       else session?.preview(id, angle)
     } finally {
-      direct = false
+      localDuration = undefined
     }
+    // Taking hold exactly at the previous target is a no-op for the session,
+    // yet it must still interrupt an unfinished animation on this device.
+    if (!duration && easing.delete(id)) send([[id, session.angle(id)]])
   }
   function cancel(id) {
     stop(id)
@@ -89,16 +103,25 @@ function createTurns(socket, treeId, failed) {
       return () => listeners.delete(fn)
     },
     angle: (id) => displayed.get(id) ?? 0,
+    target: (id) => session?.angle(id) ?? 0,
+    animating: (id) => easing.has(id),
     preview: (id, angle) => rotate(id, angle, false),
-    release(id, angle, owned) {
-      rotate(id, angle, owned)
+    release(id, angle, owned, spin) {
+      const glide = spin && motionAllowed() ? spin : null
+      // Pointerup can be the only sample. Start at the actual release pose,
+      // then persist the destination once, even if the player leaves immediately.
+      if (glide) rotate(id, angle, false)
+      const target = Math.round(angle) + (glide?.travel ?? 0)
+      rotate(id, target, owned, glide?.duration)
+      const moving = glide && easing.has(id) && session.angle(id) === ((target % 360) + 360) % 360
       // Let visitors read the newly exposed side before returning to the
       // author's angle. A new swipe takes over from the current orientation.
       if (!owned)
         returns.set(
           id,
-          setTimeout(() => cancel(id), 1200),
+          setTimeout(() => cancel(id), 1200 + (moving ? glide.duration : 0)),
         )
+      return moving ? glide.swing : 0
     },
     cancel,
     flush: (id) => session?.flush(id),

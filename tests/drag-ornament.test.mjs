@@ -32,7 +32,9 @@ function pointer(t, pointerType = 'touch', callbacks = {}) {
   })
   const props = { pointerId: 7, isPrimary: true, clientX: 100, clientY: 210, pointerType, button: 0 }
   const fire = (type, options = {}, target = window) => {
-    const event = Object.assign(new Event(type, { cancelable: true }), props, options)
+    const { timeStamp, ...rest } = options
+    const event = Object.assign(new Event(type, { cancelable: true }), props, rest)
+    if ('timeStamp' in options) Object.defineProperty(event, 'timeStamp', { value: timeStamp })
     target.dispatchEvent(event)
     return event
   }
@@ -58,6 +60,87 @@ function turningPointer(t, pointerType = 'touch', options = {}) {
   })
   return device
 }
+
+// Each pair gives elapsed milliseconds and signed CSS pixels from the press.
+// Deliver the whole gesture before a paint, with the last point on pointerup.
+function flicks(t) {
+  const results = []
+  const { fire, press } = turningPointer(t, 'touch', {
+    onTurnEnd: (dx, down, velocity) => results.push({ dx, down, velocity }),
+  })
+  fire('pointerup') // End the fixture's initial untimed tap.
+  return (...points) => {
+    const down = fire('pointerdown', { timeStamp: 0 })
+    press(down)
+    for (const [i, [timeStamp, dx, extra]] of points.entries()) {
+      fire(i === points.length - 1 ? 'pointerup' : 'pointermove', {
+        clientX: down.clientX + dx,
+        timeStamp,
+        ...extra,
+      })
+    }
+    assert.equal(results.length, 1)
+    const result = results.pop()
+    assert.equal(result.down, down)
+    assert.equal(result.dx, points.at(-1)[1])
+    return result.velocity
+  }
+}
+
+test('a turn measures signed CSS px/ms, including the final release and a flick with no move', (t) => {
+  const flick = flicks(t)
+  assert.equal(flick([10, 20], [20, 40], [30, 60]), 2)
+  assert.equal(flick([25, -35]), -1.4)
+  assert.equal(flick([18, 30], [30, 54], [40, 34]), -2, 'release reversed before the next paint')
+  assert.equal(flick([15, 30], [16, 20]), 0, 'too little time to infer the new direction')
+})
+
+test('coalesced turns retain a recent reversal and ignore duplicate, foreign and stale samples', (t) => {
+  const flick = flicks(t)
+  const direct = flick([12, 23], [24, 47], [34, 28], [42, 12])
+  const batch = [
+    { timeStamp: 12, clientX: 123 },
+    { timeStamp: 24, clientX: 147 },
+    { timeStamp: 10, clientX: 0 },
+    { timeStamp: 28, clientX: 500, pointerId: 8 },
+    { timeStamp: 34, clientX: 128 },
+    { timeStamp: 51, clientX: 700 },
+  ]
+  assert.ok(direct < -1.9)
+  assert.equal(flick([34, 28, { getCoalescedEvents: () => batch }], [42, 12]), direct)
+  assert.equal(flick([42, 12, { getCoalescedEvents: () => batch }]), direct)
+})
+
+test('high-rate one-pixel samples accumulate without changing the speed of a steady swipe', (t) => {
+  const flick = flicks(t)
+  const points = Array.from({ length: 32 }, (_, i) => [i + 1, -(i + 1)])
+  assert.equal(flick(...points), flick([16, -16], [32, -32]))
+  assert.equal(flick(...points), -1)
+})
+
+test('slower motion reduces inertia and a still finger fades to rest despite tiny jitter', (t) => {
+  const flick = flicks(t)
+  const fast = flick([16, 32], [32, 64])
+  const braking = flick([16, 32], [32, 48])
+  const slow = flick([16, 32], [32, 48], [48, 52], [64, 56])
+  assert.ok(fast > braking && braking > slow && slow > 0 && slow < 0.5)
+  assert.equal(flick([40, 3], [80, 6], [120, 9], [160, 12]), 0)
+  const short = flick([20, 40], [39, 39])
+  const longer = flick([20, 40], [60, 41], [84, 40])
+  assert.ok(short < 2 && short > longer && longer > 0)
+  assert.equal(flick([20, 40], [40, 41], [90, 39], [115, 41]), 0)
+  assert.equal(flick([20, 40], [180, 40]), 0)
+  assert.equal(flick([20, 40], [180, 40], [190, 25]), -1.5)
+})
+
+test('a missing, repeated or backwards clock cannot launch a turn', (t) => {
+  const flick = flicks(t)
+  assert.equal(flick([0, 60]), 0)
+  assert.equal(flick([undefined, 60]), 0)
+  assert.equal(flick([20, 40], [NaN, 45]), 0)
+  assert.equal(flick([20, 40], [19, 51]), 0)
+  assert.equal(flick([0.1, 25]), 0)
+})
 
 test('a quick horizontal drag turns in CSS pixels from the press and never lifts or pans', (t) => {
   const { root, log, fire } = turningPointer(t, 'mouse', { autoPan: assert.fail })

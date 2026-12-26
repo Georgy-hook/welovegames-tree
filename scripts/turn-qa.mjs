@@ -40,7 +40,8 @@ async function connect(origin, account, touch = false) {
     hasTouch: touch,
     reducedMotion: 'reduce',
   })
-  const c = { page, account, log: [], touch: touch && (await page.context().newCDPSession(page)) }
+  const input = await page.context().newCDPSession(page)
+  const c = { page, account, log: [], images: [], input, touch }
   clients.push(c)
   page.setDefaultTimeout(7500)
   page.on('pageerror', (err) => errors.push(err.message))
@@ -64,6 +65,7 @@ async function connect(origin, account, touch = false) {
   })
   page.on('request', (req) => {
     const { pathname } = new URL(req.url())
+    if (req.resourceType() === 'image') c.images.push(pathname)
     if (
       /^\/tree\/baubles(?:-small|-detail)?\.glb$/.test(pathname) ||
       /^\/(art\/(toy\d|hooks\/|baubles\/|snow\.|bell\.|moon\.)|tree\/star\.|api\/paint\/)/.test(pathname)
@@ -139,7 +141,7 @@ async function swipe(c, target, during, { hold = false, cancel = false } = {}) {
   const x = box.x + box.width / 2
   const y = box.y + box.height / 2
   const send = (type, dx) =>
-    touch.send('Input.dispatchTouchEvent', {
+    c.input.send('Input.dispatchTouchEvent', {
       type,
       touchPoints: dx === undefined ? [] : [{ x: x + dx, y }],
     })
@@ -187,6 +189,113 @@ async function turn(c, item, mode = 'save') {
   }
   await expect(c.page.locator('.game[data-modal], .view[data-dragging]')).toHaveCount(0)
   return degree
+}
+
+// Start listening in capture, before holdDrag handles pointerup. This keeps
+// the initial hover out of the swing check and samples only the turned button.
+function watchRelease(button) {
+  const read = () => Number(button.dataset.turn ?? 0)
+  const result = { steps: [], swing: 0 }
+  const changes = new MutationObserver(() => {
+    const degree = read()
+    if (degree !== (result.steps.at(-1) ?? result.held)) result.steps.push(degree)
+  })
+  const swing = ({ detail: { id, motion, angles, cause } }) => {
+    if (id === button.dataset.ornament && motion && cause?.kind === 'turn' && !cause.chain)
+      result.swing = Math.max(result.swing, ...angles.map(Math.abs))
+  }
+  window.addEventListener(
+    'pointerup',
+    (event) => {
+      result.pointer = event.pointerType
+      result.held = read()
+      changes.observe(button, { attributes: true, attributeFilter: ['data-turn'] })
+      button.addEventListener('fir-swing', swing)
+    },
+    { capture: true, once: true },
+  )
+  return () => {
+    changes.disconnect()
+    button.removeEventListener('fir-swing', swing)
+    return result
+  }
+}
+
+async function flick(c, item, sign, mode) {
+  const { page, input, touch, watching } = c
+  const button = hanging(c, item)
+  await expect(button).toBeInViewport({ ratio: 0.9 })
+  const box = await button.boundingBox()
+  const left = Math.round(box.x + box.width / 2)
+  const y = Math.round(box.y + box.height / 2)
+  const initial = saved(watching, item)
+  const probe = await button.evaluateHandle(watchRelease)
+  const traffic = monitor()
+  const sent = c.log.length
+  const images = clients.map(({ images }) => images.length)
+  // Input time, unlike command round trips and the GPU's frame rate, is
+  // identical for both devices. Only the time of release changes on a pause.
+  const start = Date.now()
+  const send = (step, distance, ms) => {
+    const timestamp = (start + ms) / 1000
+    const x = left + sign * distance
+    if (touch)
+      return input.send('Input.dispatchTouchEvent', {
+        type: ['touchStart', 'touchMove', 'touchEnd'][step],
+        touchPoints: step === 2 ? [] : [{ x, y }],
+        timestamp,
+      })
+    return input.send('Input.dispatchMouseEvent', {
+      type: ['mousePressed', 'mouseMoved', 'mouseReleased'][step],
+      button: 'left',
+      buttons: step === 2 ? 0 : 1,
+      clickCount: 1,
+      x,
+      y,
+      timestamp,
+    })
+  }
+  await send(0, 0, 0)
+  const dt = mode === 'gentle' ? 40 : 10
+  await send(1, 16, dt)
+  await send(1, 32, 2 * dt)
+  await send(1, 48, 3 * dt)
+  // Let the last coalesced move reach the DOM before taking the release angle.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  if (mode === 'pause') await delay(140)
+  expect(c.log.slice(sent)).toEqual([])
+  expect(saved(watching, item)).toBe(initial)
+  await send(2, 48, 3 * dt + (mode === 'pause' ? 140 : 4))
+  // The target is sent on release, not after the last animation frame.
+  await expect.poll(() => c.log[sent]?.[0], { intervals: [15, 30, 60], timeout: 500 }).toBe('turn:set')
+  const final = c.log[sent][3]
+  await committed(c, item, final, traffic)
+  const { held, steps, swing, pointer } = await probe.evaluate((read) => read())
+  await probe.dispose()
+  expect(pointer).toBe(touch ? 'touch' : 'mouse')
+  for (const [i, peer] of clients.entries()) expect(peer.images.slice(images[i])).toEqual([])
+  const travel = (from, to) => (sign * (to - from) + 360) % 360
+  expect(travel(initial, held)).toBeGreaterThan(0)
+  expect(travel(initial, held)).toBeLessThan(180)
+  if (mode === 'fast' || mode === 'gentle') {
+    const arc = travel(held, final)
+    expect(arc).toBeGreaterThan(0)
+    expect(arc).toBeLessThanOrEqual(150)
+    // Crossing zero is normal. A single jump to the final angle is not a glide.
+    const offsets = steps.map((value) => travel(held, value))
+    expect(offsets.length).toBeGreaterThan(1)
+    expect(offsets).toEqual([...offsets].sort((a, b) => a - b))
+    expect(offsets.at(-1)).toBe(arc)
+    expect(swing).toBeGreaterThan(0.001)
+    expect(swing).toBeLessThanOrEqual(0.14)
+    return arc
+  }
+  expect(final).toBe(held)
+  expect(steps).toEqual([])
+  expect(swing).toBe(0)
+  return 0
 }
 
 async function preview(c, selector, item) {
@@ -290,9 +399,25 @@ try {
   expect(await angle(a, stock)).toBe(original)
   await switchTree(a, true)
   expect(await angle(a, copy)).toBe(shared)
+  // Both clients stay on the same branches. Each owns one copy and
+  // observes the other's authoritative angle over the live connection.
+  for (const c of clients) {
+    await c.page.bringToFront()
+    const sign = c.touch ? -1 : 1
+    const toy = c.account.copy
+    await flick(c, toy, -sign, 'reduced')
+    await c.page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect(c.page.locator('html')).toHaveAttribute('data-motion', 'on')
+    await ready(c, 'world', world)
+    const gentle = await flick(c, toy, sign, 'gentle')
+    const fast = await flick(c, toy, sign, 'fast')
+    const paused = await flick(c, toy, -sign, 'pause')
+    expect(fast).toBeGreaterThan(gentle)
+    console.log(c.touch ? 'Touch' : 'Mouse', 'extra degrees for 48px', { gentle, fast, paused })
+  }
   expect(errors).toEqual([])
   console.log(
-    'Turns passed: all shapes, mouse, touch, keyboard, inspection, live copies, reload and isolation',
+    'Turns passed: all shapes, mouse, touch, glide, swing, pause, reduced motion, keyboard, inspection, live copies, reload and isolation',
   )
 } finally {
   await browser.close()
