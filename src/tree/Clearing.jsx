@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronRight, Eye } from 'lucide-react'
+import { Check, ChevronRight, Eye } from 'lucide-react'
 import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
 import { reach } from './attachments'
 import { createSnowSeat } from '../snowSeat'
@@ -199,16 +199,6 @@ export function LanternPanel({ ctx: { t, lang, me, open, act, status, notify }, 
   }
   return (
     <section className="lamplight" ref={panel}>
-      <div className="lamplight-trail">
-        <b>
-          <img alt="" src={spark} />
-          {t('Искры', 'Sparks')} <strong data-sparks={available}>{available}</strong>
-        </b>
-        <button type="button" className="textbtn" onClick={() => open('discoveries')}>
-          {earned < sparkLimit ? t('Где найти искры', 'Find sparks') : t('Находки Ути', 'Ducky’s finds')}
-          <ChevronRight size={16} />
-        </button>
-      </div>
       <div className="lamplight-row" role="group" aria-label={t('Выбери фонарь', 'Choose a lantern')}>
         {lanterns.map(({ key: k, goal: g, [lang]: label }, i) => {
           const lit = levels[i] === g
@@ -225,106 +215,146 @@ export function LanternPanel({ ctx: { t, lang, me, open, act, status, notify }, 
                 setAdded(null)
               }}
             >
-              <img src={image(k, lit)} alt="" width="224" height="224" />
-              <span>{label}</span>
-              <b>{lit ? t('Горит', 'Lit') : levels[i] + ' / ' + g}</b>
+              <span className="lamp-glass" data-lit={lit || undefined}>
+                <img src={image(k, lit)} alt="" width="224" height="224" />
+              </span>
+              <span className="lamp-caption">
+                <span>{label}</span>
+                <b>
+                  {lit ? (
+                    <>
+                      <Check size={14} strokeWidth={3.5} aria-hidden="true" />
+                      {k === me.lights ? t('На ёлке', 'On tree') : t('Горит', 'Lit')}
+                    </>
+                  ) : (
+                    levels[i] + ' / ' + g
+                  )}
+                </b>
+              </span>
             </button>
           )
         })}
       </div>
-      <div className="lamp-detail" aria-live="polite">
-        <div>
-          <strong>
-            {left
-              ? t('До огней на ёлке', 'To light your tree')
-              : current
-                ? t('Сейчас на ёлке', 'On your tree')
-                : name}
-          </strong>
-          <b data-lantern-progress={level + '/' + goal}>
-            {level}/{goal}
+      <div className="lamp-controls">
+        <div className="lamplight-trail">
+          <b>
+            <img alt="" src={spark} />
+            {t('Искры', 'Sparks left')} <strong data-sparks={available}>{available}</strong>
           </b>
-        </div>
-        <div className="lamp-slots" aria-hidden="true">
-          {Array.from({ length: goal }, (_, i) => (
-            <i key={i} data-full={i < level || undefined} />
-          ))}
-        </div>
-        <p>
-          {left ? (
-            <>
-              {added === picked && <b>{t('Искра на месте! ', 'Spark saved! ')}</b>}
-              {left === 1
-                ? t('Осталась 1 искра.', '1 more spark.')
-                : t('Осталось 2 искры.', '2 more sparks.')}
-              {t(
-                ' Зажги фонарь и получи новые огни и подкормку.',
-                ' Light the lantern for new tree lights and plant food.',
-              )}
-            </>
-          ) : (
-            t('Огни можно менять сколько угодно.', 'You can switch lights any time.')
-          )}
-        </p>
-        {failed && (
-          <p role="alert">
-            {t(
-              'Не получилось. Проверь связь и попробуй ещё раз.',
-              'Check your connection and try again.',
-            )}
-          </p>
-        )}
-      </div>
-      <div className="lamp-actions">
-        <button
-          type="button"
-          data-lantern-try=""
-          className="textbtn"
-          disabled={busy}
-          onClick={() => open('tree', key)}
-        >
-          <Eye size={18} />
-          {t('Примерить', 'Preview')}
-        </button>
-        {find ? (
-          <button type="button" className="btn" data-find-sparks="" onClick={() => open('discoveries')}>
-            {t('К находкам', 'Find sparks')}
+          <button type="button" className="textbtn" onClick={() => open('discoveries')}>
+            {t('Находки Ути', 'Ducky’s finds')}
+            <ChevronRight size={16} />
           </button>
-        ) : (
+        </div>
+        <div className="lamp-detail" aria-live="polite" aria-atomic="true">
+          <div className="lamp-slots">
+            <span aria-hidden="true">
+              {Array.from({ length: goal }, (_, i) => (
+                <img
+                  key={i}
+                  alt=""
+                  src={spark}
+                  data-full={i < level || undefined}
+                  data-arrived={(added === picked && i === level - 1) || undefined}
+                />
+              ))}
+            </span>
+            <b
+              data-lantern-progress={level + '/' + goal}
+              aria-label={t('Вложено искр', 'Sparks added') + ' ' + level + '/' + goal}
+            >
+              {level}/{goal}
+            </b>
+          </div>
+          <div className="lamp-outcome">
+            <strong>
+              {left
+                ? left === 1
+                  ? t('Осталась 1 искра', '1 more spark')
+                  : t('Осталось 2 искры', '2 more sparks')
+                : current
+                  ? t('Огни на ёлке', 'On your tree')
+                  : name}
+            </strong>
+            <p>
+              {left ? (
+                <>
+                  {added === picked && (
+                    <span className="sr-only">{t('Искра на месте! ', 'Spark saved! ')}</span>
+                  )}
+                  {t('Новые огни и 1 подкормка', 'New lights and 1 plant food')}
+                  <img alt="" src="/art/food.webp" />
+                </>
+              ) : (
+                t('Меняй огни в любое время.', 'Switch lights any time.')
+              )}
+            </p>
+          </div>
+          {failed && (
+            <p role="alert">
+              {t(
+                'Не получилось. Проверь связь и попробуй ещё раз.',
+                'Check your connection and try again.',
+              )}
+            </p>
+          )}
+        </div>
+        <div className="lamp-actions">
           <button
             type="button"
-            className="btn"
-            data-kindle=""
-            disabled={busy || status !== 'online'}
-            onClick={(e) => {
-              if (e.detail > 1) return
-              if (!left && current) open(null)
-              else apply()
-            }}
-            onKeyDown={(e) => {
-              if (e.repeat && (e.key === ' ' || e.key === 'Enter')) e.preventDefault()
-            }}
+            data-lantern-try=""
+            className="textbtn"
+            disabled={busy}
+            onClick={() => open('tree', key)}
           >
-            {busy
-              ? '…'
-              : !left
-                ? current
-                  ? t('К ёлке', 'Back to tree')
-                  : t('Включить на ёлке', 'Use on tree')
-                : left === 1
-                  ? t('Зажечь за 1 искру', 'Light for 1 spark')
-                  : t('Вложить 1 искру', 'Add 1 spark')}
+            <Eye size={18} />
+            {t('Примерить', 'Preview')}
           </button>
+          {find ? (
+            <button
+              type="button"
+              className="btn"
+              data-find-sparks=""
+              onClick={() => open('discoveries')}
+            >
+              {t('Найти искры', 'Find sparks')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              data-kindle=""
+              disabled={busy || status !== 'online'}
+              onClick={(e) => {
+                if (e.detail > 1) return
+                if (!left && current) open(null)
+                else apply()
+              }}
+              onKeyDown={(e) => {
+                if (e.repeat && (e.key === ' ' || e.key === 'Enter')) e.preventDefault()
+              }}
+            >
+              {busy
+                ? '…'
+                : !left
+                  ? current
+                    ? t('К ёлке', 'Back to tree')
+                    : t('Включить на ёлке', 'Use on tree')
+                  : left === 1
+                    ? t('Зажечь за 1 искру', 'Light for 1 spark')
+                    : t('Вложить 1 искру', 'Add 1 spark')}
+            </button>
+          )}
+        </div>
+        {earned < sparkLimit && (
+          <small>
+            {t(
+              'Первые пять находок Ути дают по искре.',
+              'Your first five finds in Ducky’s album each earn a spark.',
+            )}
+          </small>
         )}
       </div>
-      {earned < sparkLimit && (
-        <small>
-          {t(
-            'Первые пять находок Ути дают по искре.',
-            'Your first five finds in Ducky’s album each earn a spark.',
-          )}
-        </small>
-      )}
     </section>
   )
 }

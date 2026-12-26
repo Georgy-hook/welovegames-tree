@@ -37,6 +37,61 @@ async function exercise(browser, url, width, height) {
     ).toBeVisible()
     await expect(q('[data-light-option=' + key + ']')).toHaveAttribute('aria-pressed', 'true')
   }
+  async function shelf() {
+    await expect(panel.locator('.lamp-slots [data-full]')).toHaveCount(1)
+    await expect(panel.locator('.lamp-slots img')).toHaveCount(2)
+    await expect(panel.locator(ice)).toHaveAttribute('aria-pressed', 'true')
+    await expect(panel.locator('.lamp-outcome strong')).toHaveText(
+      lang === 'ru' ? 'Осталась 1 искра' : '1 more spark',
+    )
+    for (const [w, h] of mobile
+      ? [
+          [320, 568],
+          [568, 320],
+          [width, height],
+        ]
+      : [
+          [1024, 728],
+          [width, height],
+        ]) {
+      await page.setViewportSize({ width: w, height: h })
+      await expect(panel.locator('[data-find-sparks]')).toBeInViewport({ ratio: 0.99 })
+      await expect
+        .poll(
+          () =>
+            panel.evaluate((dialog) => {
+              const heading = dialog.querySelector('h2').getBoundingClientRect()
+              const row = dialog.querySelector('.lamplight-row')
+              const cuts = []
+              if (dialog.scrollWidth > dialog.clientWidth + 1) cuts.push('scroll')
+              const art = getComputedStyle(row).backgroundImage
+              if (!art.includes('showcase.webp')) cuts.push('backdrop')
+              for (const img of row.querySelectorAll('.lamp-glass img')) {
+                if (!img.complete || !img.naturalWidth) cuts.push('image')
+                const rect = img.getBoundingClientRect()
+                // The transparent square around the lantern extends beyond its pane.
+                // The visible glass is within the central 68% of the square.
+                const side = Math.min(rect.height, rect.width)
+                if (side * 0.68 > img.parentElement.clientWidth + 1) cuts.push('glass')
+                if (
+                  rect.bottom - side * 0.954 < heading.bottom &&
+                  rect.left < heading.right &&
+                  rect.right > heading.left
+                )
+                  cuts.push('heading')
+              }
+              for (const tag of dialog.querySelectorAll(
+                '.lamp-caption, .lamp-outcome, .lamp-actions button',
+              )) {
+                if (tag.scrollWidth > tag.clientWidth + 1) cuts.push(tag.className)
+              }
+              return cuts
+            }),
+          { message: 'Lantern display ' + lang + ' ' + w + '×' + h },
+        )
+        .toEqual([])
+    }
+  }
   async function partial() {
     await expect(panel.locator('[data-lantern-progress]')).toHaveText('1/2')
     await expect(panel.locator('[data-sparks]')).toHaveText('0')
@@ -99,6 +154,7 @@ async function exercise(browser, url, width, height) {
     await inspectIce()
     await press('[data-kindle]')
     await partial()
+    await shelf()
     expect(clearingStatus(me())).toEqual({ levels: [0, 1, 0], earned: 1, spent: 1, available: 0 })
     expect(me().food).toBe(food - 1)
 

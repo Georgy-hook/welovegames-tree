@@ -695,6 +695,7 @@ export default function App() {
         ctx={{
           ...ctx,
           modalOpen: !!kind,
+          visitChanges: visits.active,
           screening,
           previewChoice,
           mutationActive: mutation.active,

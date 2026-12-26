@@ -36,6 +36,9 @@ try {
     expect(reply, payload.type).toMatchObject({ ok: true })
   }
   await act({ type: 'profile', name: 'SnowGuest' })
+  const [original, toy, second] = game.store.me(id).items.map((item) => item.id)
+  // The very first visit must not mark everything already on the tree as new.
+  await act({ type: 'place', id: original, x: 0.5, y: 0.24 })
 
   const page = await browser.newPage({
     viewport: { width: 1366, height: 768 },
@@ -58,6 +61,53 @@ try {
   const entry = q('[data-visit="' + id + '"]')
   const back = q('.social > .soc-link')
   const recent = q('.soc-visit-all')
+  const replay = q('[data-visit-replay]')
+  const pulse = q('.view[data-visit-pulse]')
+  const mark = q('.view .growth-mark[data-side]')
+  const fresh = q('.view [data-ornament][data-new-ornament]')
+  async function fits(locator) {
+    await expect(locator).toBeInViewport({ ratio: 0.98 })
+    expect(
+      await locator.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      ),
+      locator.toString() + ' clipped at ' + page.viewportSize().width + 'px',
+    ).toBe(true)
+  }
+  async function quiet() {
+    await expect(
+      q('[data-visit-replay],.view[data-visit-pulse],.view .growth-mark,.view [data-new-ornament]'),
+    ).toHaveCount(0)
+  }
+  async function highlights(from, toy) {
+    await expect(pulse).toHaveCount(1)
+    const label = ['Показать изменения ещё раз', from && '+10 см', toy && 'Новых игрушек — 1']
+    await expect(replay).toHaveAccessibleName(label.filter(Boolean).join(' · '))
+    await expect(q('.growth')).toBeInViewport({ ratio: 0.99 })
+    await q('.growth-read').tap({ trial: true })
+    await fits(replay)
+    await replay.tap({ trial: true })
+    if (from) {
+      await expect(mark).toBeVisible()
+      await expect(mark).toHaveAttribute('data-from', String(from))
+      await expect(mark).toHaveAttribute('data-to', String(from + 10))
+      await expect(mark.locator('b')).toContainText('+10 см')
+      await fits(mark.locator('b'))
+      const comparison = mark.locator('small:visible')
+      if ((await mark.getAttribute('data-compact')) == null) {
+        await expect(comparison).toHaveCount(1)
+        await expect(comparison).toContainText(String(from))
+        await expect(comparison).toContainText(String(from + 10))
+        await fits(comparison)
+      } else await expect(comparison).toHaveCount(0)
+    } else await expect(mark).toHaveCount(0)
+    await expect(fresh).toHaveCount(toy ? 1 : 0)
+    if (toy) {
+      await expect(fresh).toHaveAttribute('data-ornament', toy)
+      await expect(fresh).toHaveAccessibleName(/^Новая игрушка · /)
+      expect(await fresh.evaluate((el) => getComputedStyle(el, '::before').boxShadow)).not.toBe('none')
+    }
+  }
   const close = async () => {
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -70,6 +120,7 @@ try {
     await expect(fir).toHaveAttribute('data-lights', 'honey')
     await expect(q('[data-lantern][data-lit]')).toHaveCount(0)
     await expect(badge).toHaveCount(0)
+    await quiet()
   }
   async function updates(detail) {
     await expect(badge).toHaveAttribute('data-visit-count', '1')
@@ -80,6 +131,7 @@ try {
     await expect(q('.soc-visits [data-visit]')).toHaveCount(1)
     await expect(entry).toHaveAttribute('data-updated', 'true')
     await expect(entry.locator('small')).toHaveText(detail)
+    await fits(entry.locator('small'))
     await expect(entry).toHaveAccessibleName('Посмотреть ёлку · SnowGuest · ' + detail)
     await expect(entry).toBeInViewport({ ratio: 0.98 })
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -92,6 +144,8 @@ try {
   await page.getByRole('button', { name: 'Посмотреть ёлку', exact: true }).click()
   await expect(view).toHaveAttribute('data-view', id)
   await expect(fir).toHaveAttribute('data-lights', 'honey')
+  await expect(q('.view [data-ornament="' + original + '"]')).toHaveCount(1)
+  await quiet()
   await home()
   await social.click()
   await expect(entry).toHaveAttribute('data-updated', 'false')
@@ -145,29 +199,78 @@ try {
   await expect(fir).toHaveAttribute('data-lights', 'berry')
   await expect(q('[data-lantern=berry][data-lit]')).toBeVisible()
   await expect(q('[data-clearing-open]:enabled')).toHaveCount(0)
+  await expect(q('.game.night')).toBeVisible()
+  await highlights(110)
   await home()
 
   // Only an ornament changed. It must arrive via the compact roster packet.
-  const toy = game.store.me(id).items[0].id
   await act({ type: 'place', id: toy, x: 0.5, y: 0.5 })
-  expect(game.store.tree(id).decorRevision).toBe(1)
+  expect(game.store.tree(id).decorRevision).toBe(2)
   await updates('Новый наряд')
   await entry.tap()
   await expect(view).toHaveAttribute('data-view', id)
   await expect(q('.view [data-ornament="' + toy + '"]')).toHaveCount(1)
+  await highlights(null, toy)
   // Already seen live updates must not count again after returning home.
   await act({ type: 'feed' })
   await expect(q('.growth')).toHaveAttribute('aria-label', / · 130 см · /)
   await expect(badge).toHaveCount(0)
   await home()
 
+  // Moving the old toy updates the outfit but cannot create a new ornament.
+  await act({ type: 'place', id: toy, x: 0.25, y: 0.78 })
+  expect(game.store.tree(id).decorRevision).toBe(3)
+  await updates('Новый наряд')
+  await entry.tap()
+  await expect(view).toHaveAttribute('data-view', id)
+  await expect(q('.view [data-ornament="' + toy + '"]')).toHaveCount(1)
+  await quiet()
+  await home()
+
+  // One new ornament and another 10 cm since the last visit. Replaying
+  // restores the original reading without marking the older toy as new.
+  await q('.identity .square').tap()
+  await page.getByRole('button', { name: 'День', exact: true }).tap()
+  await q('.modal-menu .close').tap()
+  await expect(q('.game.day:not([data-modal])')).toBeVisible()
+  await act({ type: 'feed' })
+  await act({ type: 'place', id: second, x: 0.72, y: 0.72 })
+  await updates('+10 см · Новый наряд')
+  await entry.tap()
+  await expect(view).toHaveAttribute('data-view', id)
+  await expect(q('.view [data-ornament]')).toHaveCount(3)
+  await highlights(130, second)
+  await expect(pulse).toHaveCount(0, { timeout: 8500 })
+  await expect(mark).toHaveCount(0)
+  await expect(fresh).toHaveAttribute('data-ornament', second)
+  await page.setViewportSize({ width: 568, height: 320 })
+  await view.press('=')
+  await expect(view).toHaveAttribute('data-detail', 'true')
+  await replay.tap()
+  await expect(q('.view[data-detail]')).toHaveCount(0)
+  await highlights(130, second)
+  await q('.actions .azure').tap()
+  await expect(q('.modal-social .look-card .look-scene')).toHaveAttribute('src', '/clearing/chalet.webp')
+  await expect(pulse).toHaveCount(0)
+  await close()
+  await highlights(130, second)
+  await home()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await social.tap()
+  await expect(entry).toHaveAttribute('data-updated', 'false')
+  await entry.tap()
+  await expect(view).toHaveAttribute('data-view', id)
+  await expect(q('.view [data-ornament]')).toHaveCount(3)
+  await quiet()
+  await home()
+
   // The new name is a visible delivery barrier for the preceding changes.
   await act({ type: 'share', id: toy })
   await act({ type: 'kindle', key: 'ice', before: 0 })
   await act({ type: 'profile', name: 'SnowGuestRenamed' })
-  expect(game.store.tree(id)).toMatchObject({ decorRevision: 1, lights: 'berry', clearing: [1, 1, 0] })
+  expect(game.store.tree(id)).toMatchObject({ decorRevision: 4, lights: 'berry', clearing: [1, 1, 0] })
   await social.tap()
-  await expect(entry).toHaveAccessibleName('Посмотреть ёлку · SnowGuestRenamed · 130 см')
+  await expect(entry).toHaveAccessibleName('Посмотреть ёлку · SnowGuestRenamed · 140 см')
   await expect(entry).toHaveAttribute('data-updated', 'false')
   await close()
   await expect(badge).toHaveCount(0)
@@ -178,7 +281,7 @@ try {
   await expect(badge).toHaveCount(0)
   expect(errors).toEqual([])
   console.log(
-    'Visits passed: keyboard, touch, reload, cancellation, growth, berry lights, decor and live updates',
+    'Visits passed: keyboard, touch, reload, cancellation, growth, berry lights, new ornaments, replay, day/night and live updates',
   )
 } finally {
   friend?.disconnect()

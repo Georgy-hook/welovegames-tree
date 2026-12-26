@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, RotateCcw } from 'lucide-react'
 import Tree from './tree/Tree'
 import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
@@ -28,6 +28,7 @@ import DuckTip from './guide/DuckTip'
 import { carriedTarget, gripOffset, holdDrag } from './tree/dragOrnament'
 import { useTinselDrag, TinselEditor } from './tree/Tinsel'
 import './tree/dragOrnament.css'
+import './tree/visit-glow.css'
 
 function styleFor(p, diameter) {
   return {
@@ -122,6 +123,7 @@ function Scene({ ctx }) {
     autoPan,
     onPage,
     zoomKeys,
+    overview,
     panTo,
     style,
     clipTop,
@@ -173,8 +175,13 @@ function Scene({ ctx }) {
   const requested = visiblePosition(cursor, size, page, detail)
   const preview = selected && !full ? nearest(requested, onPage) : null
   const community = !guest && shared
-  const MeterContainer = community ? 'div' : 'button'
-  const Readout = community ? 'button' : React.Fragment
+  const visit = guest && ctx.visitChanges?.id === key ? ctx.visitChanges : null
+  const newIds = visit?.newIds
+  const [replay, repeat] = useState(0)
+  const [visitPulse, pulse] = useState(false)
+  const splitMeter = community || !!visit
+  const MeterContainer = splitMeter ? 'div' : 'button'
+  const Readout = splitMeter ? 'button' : React.Fragment
   const [lastCopy, rememberCopy] = useState(null)
   const star = useRef(null)
   const { topperChoice, previewTopper } = ctx
@@ -381,12 +388,18 @@ function Scene({ ctx }) {
         : undefined
     const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
     return targets.map(({ id, shape, point, entry, home }, index) => {
+      const fresh = newIds?.has(id)
       const attrs = {
         className: 'hanging',
+        'data-new-ornament': fresh || undefined,
         style: home?.style ?? styleFor(point, buttonSize),
         'data-shape': shape,
         'data-ornament': id,
-        title: own ? entry.name + ' · ' + t('Потяните, чтобы перевесить', 'Drag to move') : entry.name,
+        title: fresh
+          ? t('Новая игрушка · ', 'New ornament · ') + entry.name
+          : own
+            ? entry.name + ' · ' + t('Потяните, чтобы перевесить', 'Drag to move')
+            : entry.name,
         onPointerEnter: (event) => {
           if (event.pointerType !== 'mouse') return
           const p = home ? hitPosition(event.currentTarget, point) : point
@@ -432,12 +445,17 @@ function Scene({ ctx }) {
           {bauble}
         </button>
       ) : (
-        <span {...attrs} key={id}>
+        <span
+          {...attrs}
+          key={id}
+          role={fresh ? 'img' : undefined}
+          aria-label={fresh ? attrs.title : undefined}
+        >
           {bauble}
         </span>
       )
     })
-  }, [targets, artFor, buttonSize, own, community, !!selected, threading, t, lastCopy])
+  }, [targets, artFor, buttonSize, own, community, !!selected, threading, t, lastCopy, newIds])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -761,6 +779,8 @@ function Scene({ ctx }) {
         aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown"
         onKeyDown={zoomKeys}
         data-view={key}
+        data-visit-pulse={visit && visitPulse ? '' : undefined}
+        data-many-new={newIds?.size > 14 || undefined}
         data-tree-seed={seed}
         data-tree-species={species}
         data-tree-color={color}
@@ -896,6 +916,9 @@ function Scene({ ctx }) {
           )}
         </div>
         <GrowthMark
+          visit={visit}
+          replay={replay}
+          onVisitPulse={pulse}
           ownHeight={me.height}
           plant={ref}
           treeKey={key}
@@ -909,6 +932,7 @@ function Scene({ ctx }) {
               selected ||
               threading ||
               ctx.topperChoice ||
+              ctx.visiting ||
               ctx.modalOpen ||
               ctx.status !== 'online'
             )
@@ -947,8 +971,10 @@ function Scene({ ctx }) {
       )}
       {threading || ctx.previewChoice ? null : !selected ? (
         <MeterContainer
-          {...(community ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
-          className={community ? 'growth glass has-lab' : 'growth glass'}
+          {...(splitMeter ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
+          className={
+            community ? 'growth glass has-lab' : visit ? 'growth glass has-visit' : 'growth glass'
+          }
           title={t('Стадии роста и снег', 'Growth stages and snow')}
           aria-label={
             (guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))) +
@@ -972,7 +998,7 @@ function Scene({ ctx }) {
           }
         >
           <Readout
-            {...(community
+            {...(splitMeter
               ? {
                   type: 'button',
                   className: 'growth-read',
@@ -1027,6 +1053,16 @@ function Scene({ ctx }) {
             )}
           </Readout>
           {community && <LabShortcut ctx={ctx} />}
+          {visit && (
+            <VisitReplay
+              visit={visit}
+              t={t}
+              onReplay={() => {
+                if (detail) overview()
+                repeat((n) => n + 1)
+              }}
+            />
+          )}
         </MeterContainer>
       ) : (
         <Shapes
@@ -1063,11 +1099,36 @@ function Scene({ ctx }) {
   )
 }
 
+function VisitReplay({ visit, t, onReplay }) {
+  const count = visit.newIds.size
+  const gain = visit.to > visit.from ? '+' + meter(visit.to - visit.from, t) : ''
+  const label = [
+    t('Показать изменения ещё раз', 'Show changes again'),
+    gain,
+    count > 0 && t('Новых игрушек — ', 'New ornaments — ') + count,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <button type="button" data-visit-replay="" onClick={onReplay} title={label} aria-label={label}>
+      <RotateCcw size={15} strokeWidth={2.6} aria-hidden="true" />
+      {gain && <b>{gain}</b>}
+      {count > 0 && (
+        <b>
+          <img alt="" src={hud('heart-toy')} />+{count}
+        </b>
+      )}
+    </button>
+  )
+}
+
 // Socket.IO also carries chat and leaderboard updates. They don't move any ornaments.
 export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
     a.modalOpen === b.modalOpen &&
+    a.visitChanges === b.visitChanges &&
+    a.visiting === b.visiting &&
     a.status === b.status &&
     a.previewChoice === b.previewChoice &&
     a.mutationActive === b.mutationActive &&

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef } from 'react'
-import { readVisits, recentVisits, rememberVisit, visitKey } from './visits.js'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { readVisits, recentVisits, trackVisit, visitKey } from './visits.js'
 
 export function useVisits(owner, guest, players) {
   const [version, reload] = useReducer((n) => n + 1, 0)
@@ -7,6 +7,7 @@ export function useVisits(owner, guest, players) {
   // Re-read it when leaving, before comparing the now inactive guest.
   const rows = useMemo(() => readVisits(owner), [owner, version, guest?.id])
   const current = useRef(null)
+  const [shown, show] = useState(null)
   useEffect(() => {
     if (!owner) return
     function sync(event) {
@@ -15,14 +16,16 @@ export function useVisits(owner, guest, players) {
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [owner])
-  useEffect(() => {
-    if (!guest?.id) {
-      current.current = null
-      return
-    }
-    const refresh = guest.id === current.current?.id
-    if (!refresh) current.current = { owner, id: guest.id }
-    if (current.current.owner === owner && rememberVisit(owner, guest, refresh) && !refresh) reload()
+  useLayoutEffect(() => {
+    const last = current.current
+    const next = trackVisit(last, owner, guest)
+    current.current = next
+    if (last?.active !== next?.active) show(next?.active ? { owner, active: next.active } : null)
+    if (next?.saved && next.id !== last?.id) reload()
   }, [guest, owner])
-  return useMemo(() => recentVisits(rows, players, guest?.id), [rows, players, guest?.id])
+  const active = shown && shown.owner === owner && shown.active.id === guest?.id ? shown.active : null
+  return useMemo(
+    () => ({ ...recentVisits(rows, players, guest?.id), active }),
+    [rows, players, guest?.id, active],
+  )
 }

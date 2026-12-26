@@ -3,6 +3,33 @@ import { seatY, topperHeight } from './mounts.js'
 
 const hold = 2060
 const rest = 3200
+export const visitHold = 6000
+
+// The live guest and the stored comparison arrive independently. Never attach
+// a late reading to another guest or count a decoration change as growth.
+export function visitChanged(treeKey, height, visit) {
+  return (
+    !!treeKey &&
+    treeKey !== 'my' &&
+    treeKey !== 'world' &&
+    visit?.id === treeKey &&
+    Number.isSafeInteger(height) &&
+    Number.isSafeInteger(visit.from) &&
+    Number.isSafeInteger(visit.to) &&
+    visit.from > 0 &&
+    visit.to <= height &&
+    (visit.to > visit.from || (visit.to === visit.from && visit.newIds?.size > 0))
+  )
+}
+
+// Use the same upward 80 × 100 coordinates as the glass hit areas. Include
+// the extra star and halo on new toys without reading layout for each one.
+export function glassBounds(frame, mount, fresh) {
+  const x = frame.left + frame.width * (0.5 + mount.x / 80)
+  const y = frame.top + frame.height * (1 - (mount.y - mount.size / 2) / 100)
+  const radius = ((mount.size * frame.height) / 100) * (fresh ? 0.68 : 0.56) + (fresh ? 5 : 2)
+  return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }
+}
 
 // Each private tap gets an immediate answer. Count a public rush in one
 // reading, with a quiet interval in between, instead of re-firing the flash.
@@ -55,7 +82,30 @@ export function guidePosition(frame, tree, reading, labels, keepClear) {
       (box) => l < box.right + 8 && r > box.left - 8 && t < box.bottom + 8 && b > box.top - 8,
     )
   const clearance = (bottom) => Math.max(23, tree.height * 0.106, (bottom - tree.top) * 0.44) + 7
-  for (const { w, h, compact, mid } of labels) {
+  // A return visit should retain the two readings whenever possible, even
+  // if a narrow screen requires moving the badge slightly past a tick.
+  function nearby({ w, h, compact, mid, stacked }) {
+    const aim = Math.max(sky, y - mid)
+    const rows = new Set([aim, sky])
+    for (const box of keepClear) {
+      rows.add(box.bottom + 9)
+      rows.add(box.top - h - 9)
+    }
+    const candidates = [...rows].filter((row) => row >= sky && Math.abs(row - aim) <= 96)
+    candidates.sort((a, b) => Math.abs(a - aim) - Math.abs(b - aim))
+    for (const row of candidates) {
+      const offset = row + h < tree.top - 8 ? 0 : clearance(row + h) + w / 2
+      for (const side of [1, -1]) {
+        const px = x + side * offset - w / 2
+        if (fits(px, row, px + w, row + h)) {
+          return { x: px - left, y: row - top, side: 'near', compact, stacked, rise: 0 }
+        }
+      }
+    }
+    return null
+  }
+  for (const label of labels) {
+    const { w, h, compact, mid, stacked } = label
     const row = Math.max(sky, y - mid)
     const slide = y - mid < sky ? 0 : shift
     // Allow space for the star, uppermost boughs, and an ornament hanging
@@ -67,31 +117,17 @@ export function guidePosition(frame, tree, reading, labels, keepClear) {
       const r = l + w + 13
       if (!fits(l, row, r, row + h)) continue
       const rise = slide && fits(l, row, r, row + h + slide) ? slide : 0
-      return { x: px - left, y: row - top, side: sign === 1 ? 'right' : 'left', compact, rise }
+      return { x: px - left, y: row - top, side: sign === 1 ? 'right' : 'left', compact, stacked, rise }
     }
     const above = tree.top - h - 9
     if (fits(x - w / 2, above, x + w / 2, above + h)) {
       const rise = slide && fits(x - w / 2, above, x + w / 2, above + h + slide) ? slide : 0
-      return { x: x - w / 2 - left, y: above - top, side: 'above', compact, rise }
+      return { x: x - w / 2 - left, y: above - top, side: 'above', compact, stacked, rise }
+    }
+    if (reading.visit && !compact) {
+      const alternate = nearby(label)
+      if (alternate) return alternate
     }
   }
-  // A speech bubble or the opened chat can take up the entire first
-  // row. Try a nearby free strip for the increment only. No ticks here:
-  // their screen height would no longer represent the actual tip.
-  const { w, h, mid } = labels.at(-1)
-  const aim = Math.max(sky, y - mid)
-  const rows = [aim, ...keepClear.flatMap((box) => [box.bottom + 9, box.top - h - 9])]
-  rows.sort((a, b) => Math.abs(a - aim) - Math.abs(b - aim))
-  for (const row of rows) {
-    if (row > aim + 96 || row < aim - 96) break
-    const radius = clearance(row + h)
-    const offset = row + h < tree.top - 8 ? 0 : radius + w / 2
-    for (const side of [1, -1]) {
-      const px = x + side * offset - w / 2
-      if (fits(px, row, px + w, row + h)) {
-        return { x: px - left, y: row - top, side: 'near', compact: true, rise: 0 }
-      }
-    }
-  }
-  return null
+  return nearby(labels.at(-1))
 }

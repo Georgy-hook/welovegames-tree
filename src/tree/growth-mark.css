@@ -79,6 +79,35 @@
     padding-inline: 7px;
   }
 }
+/* The crest stays clear on narrow phones. A visit can last several months,
+   so reserve enough room for both readings and keep the units together. */
+.growth-mark[data-visit-growth] small {
+  margin-top: -2px;
+  padding: 6px 9px;
+  font-size: clamp(13px, 2.15cqh, 16px);
+  line-height: 1.12;
+  color: #fffbe4;
+  background: #102a53f2;
+}
+.growth-mark[data-visit-growth] small span {
+  color: #cee6ff;
+}
+.growth-mark[data-visit-growth] small span + span {
+  color: #a4ffcd;
+}
+@container (width < 400px) {
+  .growth-mark[data-visit-growth] small {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}
+.growth-mark[data-visit-growth] .growth-stack {
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 8px;
+}
+.growth-mark[data-stacked] .growth-compare,
+.growth-mark:not([data-stacked]) .growth-stack,
 .growth-mark[data-compact] small {
   position: absolute;
   visibility: hidden;
@@ -177,6 +206,9 @@
   :root:not([data-motion='off']) .growth-mark {
     animation: height-reading var(--hold) ease-out both;
   }
+  :root:not([data-motion='off']) .growth-mark[data-visit-growth] {
+    animation-name: visit-height-reading;
+  }
   :root:not([data-motion='off']) .growth-mark > div {
     animation: height-measure 480ms ease both;
   }
@@ -185,6 +217,9 @@
   }
   :root:not([data-motion='off']) .growth-mark small {
     animation: height-compare 220ms 330ms ease-out both;
+  }
+  :root:not([data-motion='off']) .growth-mark[data-resumed] :is(div, b, small) {
+    animation: none;
   }
   :root:not([data-motion='off']) .growth-glow::before {
     animation: height-wave 830ms linear both;
@@ -210,6 +245,16 @@
   }
   70% {
     transform: scale(0.94);
+  }
+}
+@keyframes visit-height-reading {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  3%,
+  94% {
+    opacity: 1;
   }
 }
 @keyframes height-reading {

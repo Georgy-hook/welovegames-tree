@@ -100,22 +100,140 @@
   }
 }
 .game .modal-lantern .dialog {
-  width: min(100%, 520px);
+  --title-h: clamp(52px, 10dvh, 72px);
+  --shelf: clamp(200px, min(61vw, 39dvh), 330px);
+  width: min(100%, 550px);
+  color: #fffaf0;
+  background: #102455;
+  padding: 0;
+}
+.game .modal-lantern .dialog > header {
+  position: relative;
+  margin: 0 0 calc(-1 * var(--title-h));
+  height: var(--title-h);
+  min-height: var(--title-h);
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.game .modal-lantern .dialog > header .close {
+  right: 12px;
+  top: 50%;
+  translate: 0 -43%;
+  pointer-events: auto;
+}
+.game .modal-lantern .dialog > header h2 {
+  pointer-events: auto;
+  width: min(72%, 286px);
+  height: min(86%, 58px);
+  padding: 6px 6% 0;
 }
 .lamplight,
 .lamplight * {
   min-width: 0;
 }
 .lamplight {
-  --lamp-gap: clamp(6px, 1.6dvh, 14px);
+  --lamp-gap: clamp(6px, 1.3dvh, 12px);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  background: linear-gradient(to bottom, #0d2963 40%, #101e4c 88%);
+}
+.lamplight-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 4.5%;
+  background: url('/clearing/showcase.webp') center top / 100% var(--shelf) no-repeat;
+}
+.game .lamplight-row button {
+  display: grid;
+  grid-template-rows: var(--shelf) auto;
+  padding: 0;
+  border-radius: 12px;
+  color: #d5ecff;
+  font-size: clamp(13px, 3.55vw, 17px);
+  line-height: 1.13;
+  font-weight: 850;
+}
+.game .lamplight-row button:focus-visible {
+  outline: 0;
+}
+.game .lamplight-row button:focus-visible .lamp-caption {
+  outline: 2px solid #fff09e;
+  outline-offset: 2px;
+}
+.lamp-glass {
+  position: relative;
+  overflow: clip;
+  pointer-events: none;
+}
+.game .lamp-glass img {
+  display: block;
+  position: absolute;
+  bottom: 11.5%;
+  left: 50%;
+  width: auto;
+  height: min(60%, calc(86% - var(--title-h) - 7px));
+  max-width: 130%;
+  object-fit: contain;
+  object-position: center bottom;
+  translate: -50% 0;
+  transform-origin: 50% 91%;
+  filter: drop-shadow(0 4px 3px #01184587);
+}
+.game .lamp-glass[data-lit] img {
+  filter: drop-shadow(0 3px 4px #062260af) drop-shadow(0 0 10px #ffcf6d9c);
+}
+.game .lamplight-row button[aria-pressed='true'] .lamp-glass img {
+  transform: scale(1.08);
+  filter: drop-shadow(0 3px 3px #06226085) drop-shadow(0 0 2px #fffed1) drop-shadow(0 0 10px #ffdf57);
+}
+.lamp-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  align-self: stretch;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 5px 1px 3px;
+  text-shadow: 0 2px 3px #020f40;
+}
+.lamp-caption > span {
+  flex: 1;
+  max-width: 100%;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: grid;
+  place-items: center;
+}
+.lamp-caption > b {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #b7d4ff;
+  gap: 3px;
+  min-height: 17px;
+  font-size: 0.89em;
+}
+.lamp-glass[data-lit] + .lamp-caption b {
+  color: #81ffce;
+}
+.lamplight-row button[aria-pressed='true'] .lamp-caption,
+.lamplight-row button[aria-pressed='true'] .lamp-caption b {
+  color: #ffe28d;
+}
+.lamplight-row button[aria-pressed='true'] .lamp-caption > span {
+  text-shadow:
+    0 0 8px #f4ba476e,
+    0 2px 3px #020f40;
+}
+.lamp-controls {
   display: grid;
   gap: var(--lamp-gap);
-  text-align: left;
-  font-variant-numeric: tabular-nums;
+  padding: var(--lamp-gap) 5% clamp(15px, 2.4dvh, 22px);
 }
 .lamplight-trail,
 .lamplight-trail b,
-.lamp-detail > div,
 .lamp-actions,
 .duck-to-clearing {
   display: flex;
@@ -123,135 +241,269 @@
   align-items: center;
   justify-content: space-between;
 }
+.lamplight-trail {
+  padding: 2px 1%;
+  border-block: 1px solid #9edcff3b;
+  font-size: clamp(14px, 3.6vw, 16px);
+  color: #e7f2ff;
+}
 .lamplight-trail b {
-  font-size: clamp(14px, 3.8vw, 18px);
   gap: 5px;
 }
-.lamplight-trail strong,
-.lamp-detail b {
-  color: var(--gold);
+.lamplight-trail strong {
+  font-size: 1.15em;
+  color: #ffdd7d;
 }
-.game .lamplight .textbtn {
+.game .lamplight-trail .textbtn {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px;
-  line-height: 1.14;
-  font-size: clamp(13px, 3.4vw, 16px);
-}
-.lamplight-trail .textbtn {
-  min-height: 36px;
+  font-size: inherit;
+  min-height: 38px;
+  padding: 0;
+  gap: 3px;
+  color: #9feaff;
 }
 .lamplight svg {
   flex: none;
 }
-.lamplight-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 22px;
-  background:
-    linear-gradient(to bottom, #08235827 44%, #132960ef 82%, #101844 100%),
-    url(/art/night.webp) center 49% / cover;
-  padding: clamp(3px, 1vw, 8px);
-  gap: clamp(1px, 1vw, 6px);
-  box-shadow:
-    inset 0 1px 4px #020f40aa,
-    0 1px 0 var(--line);
-}
-.game .lamplight-row button {
-  display: grid;
-  grid-template-rows: clamp(92px, 18dvh, 158px) 2.25em auto;
-  align-items: center;
-  justify-items: center;
-  color: white;
-  font-size: clamp(12px, 3.2vw, 16px);
-  font-weight: 800;
-  text-shadow:
-    0 1px 4px #0e1043,
-    0 1px 1px #0e1043;
-  line-height: 1.07;
-  border-radius: 18px;
-  padding: 4px 1px 7px;
-  box-shadow: inset 0 0 0 1px transparent;
-}
-.game .lamplight-row button[aria-pressed='true'] {
-  box-shadow:
-    inset 0 0 0 2px #ffd879,
-    inset 0 0 18px #ffcd4938;
-  background: #35195752;
-  color: #fff6c1;
-}
-.lamplight-row button img {
-  width: 94%;
-  max-width: none;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  transform-origin: 50% 85%;
-  filter: drop-shadow(0 4px 3px #162c63ac);
-}
-.lamplight-row button[aria-pressed='true'] img {
-  filter: drop-shadow(0 0 7px #fff2a1ac) drop-shadow(0 3px 3px #162c6387);
-  transform: scale(1.045);
-}
-.lamplight-row button b {
-  font-weight: 900;
-  color: #ffdb78;
-}
-.lamplight-row button span {
-  padding: 0 2px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
 .lamp-detail {
   display: grid;
-  gap: 7px;
-  padding: 3px 2px 0;
-  font-size: clamp(15px, 3.6vw, 18px);
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(8px, 2.4vw, 16px);
 }
-.lamp-slots i {
-  height: 9px;
-  background: var(--tile);
-  border-radius: 10px;
-  flex: 1;
-  box-shadow:
-    0 0 0 1px var(--line),
-    inset 0 1px 2px #060e2c36;
+.lamp-slots,
+.lamp-slots > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
-.lamp-slots i[data-full] {
-  background: linear-gradient(#fff9a6, #ffbf33 66%, #f58424);
-  box-shadow:
-    0 0 0 1px #894e2b55,
-    0 0 8px #f392196b;
+.lamp-slots > span {
+  gap: 2px;
 }
-.lamp-detail p,
-.lamplight > small {
+.lamp-slots img {
+  width: clamp(23px, 6.6vw, 42px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  filter: grayscale(1) brightness(0.77);
+  opacity: 0.54;
+}
+.lamp-slots img[data-full] {
+  filter: drop-shadow(0 0 5px #ffb31e70);
+  opacity: 1;
+}
+.lamp-slots b {
+  color: #ffdd7d;
+  font-size: clamp(14px, 3.8vw, 20px);
+  margin-left: 6px;
+}
+.lamp-outcome {
+  border-left: 1px solid #9edcff42;
+  padding-left: clamp(8px, 2.4vw, 16px);
+  line-height: 1.16;
+}
+.lamp-outcome strong {
+  font-size: clamp(15px, 4.4vw, 20px);
+}
+.game .lamp-detail p,
+.lamp-controls small {
   margin: 0;
+  color: #c2dcff;
+  font-size: clamp(12px, 3.2vw, 15px);
   line-height: 1.22;
-  color: var(--muted);
 }
-.lamp-detail p {
-  font-size: clamp(14px, 3.4vw, 16px);
+.game .lamp-detail p[role='alert'] {
+  grid-column: 1/-1;
+  color: #ffe4a9;
 }
-.lamplight > small {
-  display: block;
+.lamp-outcome img {
+  width: 1.67em;
+  height: 1.67em;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.lamp-controls small {
   text-align: center;
-  font-size: clamp(12px, 3vw, 14px);
+  text-wrap: balance;
 }
-.game .lamp-actions > button {
-  min-height: 46px;
-  line-height: 1.1;
+.lamp-actions {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  gap: 6px;
+}
+.game .dialog .lamp-actions > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: clamp(46px, 8.3dvh, 70px);
+  padding: 6px 9% 3px;
+  font-size: clamp(14px, 3.65vw, 18px);
+  line-height: 1.08;
   white-space: normal;
+  font-weight: 900;
+  background: url('/guide/honey.webp') center / 100% 100% no-repeat;
+  color: #482500;
+  border: 0;
+  border-radius: 28px;
+  box-shadow: none;
+  text-shadow: 0 1px 1px #ffefa8aa;
 }
-.game .lamp-actions .btn {
-  flex: 1;
-  padding: 8px;
-  max-width: 62%;
-  font-size: clamp(14px, 3.6vw, 17px);
+.game .dialog .lamp-actions .textbtn {
+  color: white;
+  text-shadow: 0 1px 2px #09225f;
+  background-image: url('/guide/blue.webp');
 }
-.game .lamp-actions .textbtn {
-  min-width: 36%;
+.game .dialog .lamp-actions > button:is(:hover, :focus-visible):not(:disabled) {
+  filter: brightness(1.1);
+}
+.game .dialog .lamp-actions > button:active:not(:disabled) {
+  scale: 0.97;
+}
+@media (max-width: 380px), (max-height: 620px) {
+  .game .modal-lantern .dialog {
+    --title-h: 49px;
+    --shelf: clamp(158px, min(59vw, 36dvh), 226px);
+  }
+  .game .modal-lantern .dialog > header .close {
+    right: 7px;
+  }
+  .lamp-caption {
+    gap: 2px;
+  }
+  .lamp-controls {
+    padding: 5px 4% 12px;
+    gap: 6px;
+  }
+  .lamplight-trail {
+    padding-block: 0;
+  }
+  .lamp-slots {
+    flex-direction: column;
+    gap: 1px;
+  }
+  .lamp-slots b {
+    margin: 0;
+  }
+  .game .dialog .lamp-actions > button {
+    padding-inline: 6%;
+    font-size: 13px;
+  }
+  .game .lamp-actions svg {
+    display: none;
+  }
+}
+@media (max-height: 475px) and (min-width: 460px) {
+  .game .modal-lantern .dialog {
+    --title-h: 46px;
+    --shelf: clamp(144px, min(36vw, 55dvh), 230px);
+    width: min(100%, 816px);
+  }
+  .lamplight {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    align-items: center;
+  }
+  .lamplight-row {
+    align-self: start;
+    padding-inline: 2%;
+  }
+  .game .lamplight-row button {
+    font-size: clamp(12px, 2.1vw, 15px);
+  }
+  .game .modal-lantern .dialog > header {
+    justify-content: start;
+    padding-left: 9%;
+  }
+  .game .modal-lantern .dialog > header h2 {
+    width: 39%;
+    padding-inline: 1%;
+    font-size: clamp(14px, 2.5vw, 17px);
+  }
+  .game .modal-lantern .dialog > header .close {
+    right: 4px;
+  }
+  .lamp-controls {
+    gap: 6px;
+    padding: 6px 5% 10px 0;
+  }
+  .lamplight-trail {
+    margin-right: 36px;
+    font-size: 13px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .game .lamplight-trail .textbtn {
+    font-size: 13px;
+    min-height: 32px;
+  }
+  .lamp-outcome strong {
+    font-size: 14px;
+  }
+  .game .lamp-detail p,
+  .lamp-controls small {
+    font-size: 12px;
+  }
+  .lamp-detail {
+    gap: 6px;
+  }
+  .lamp-actions {
+    grid-template-columns: 1fr;
+  }
+  .game .dialog .lamp-actions > button {
+    min-height: 38px;
+    justify-self: center;
+    width: min(100%, 216px);
+  }
+}
+@media (max-height: 475px) and (min-width: 660px) {
+  .lamp-actions {
+    grid-template-columns: 0.85fr 1.15fr;
+  }
+  .lamp-controls {
+    gap: 10px;
+  }
+  .game .dialog .lamp-actions > button {
+    min-height: 47px;
+  }
+}
+@media (max-height: 450px) and (max-width: 459px) {
+  .game .modal-lantern .dialog {
+    --shelf: 121px;
+    --title-h: 41px;
+  }
+  .lamp-controls {
+    gap: 4px;
+  }
+  .game .modal-lantern .dialog > header .close {
+    height: 32px;
+    width: 32px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .lamp-glass img {
+    transition:
+      transform 0.24s ease,
+      filter 0.24s;
+  }
+  html:not([data-motion='off']) .lamp-slots [data-arrived] {
+    animation: spark-arrives 0.45s ease-out;
+  }
+  html:not([data-motion='off']) .lamp-counter {
+    animation: invite-lamp 2.6s ease-in-out 2;
+  }
+  html:not([data-motion='off']) .clearing-post[data-lit] img {
+    animation: light-lamp 0.92s ease-out;
+  }
+}
+@keyframes spark-arrives {
+  0% {
+    transform: translateY(-13px) scale(0.7) rotate(-23deg);
+  }
+  60% {
+    transform: scale(1.16) rotate(5deg);
+  }
 }
 .duck-to-clearing {
   grid-column: 1/-1;
@@ -276,131 +528,6 @@
 }
 .duck-to-clearing b {
   font-size: 24px;
-}
-@media (max-width: 380px), (max-height: 620px) {
-  .lamplight {
-    --lamp-gap: 6px;
-  }
-  .game .lamplight-row button {
-    grid-template-rows: clamp(68px, 16dvh, 92px) 2.3em auto;
-    padding-block: 2px 5px;
-  }
-  .lamp-detail {
-    gap: 4px;
-  }
-  .game .lamplight-trail .textbtn {
-    min-height: 34px;
-  }
-  .game .lamp-actions > button {
-    min-height: 44px;
-  }
-  .lamplight .lamp-actions {
-    gap: 4px;
-  }
-}
-@media (max-height: 450px) and (orientation: landscape) {
-  .game .modal-lantern .dialog {
-    width: min(100%, 790px);
-    padding-block: 8px;
-  }
-  .modal-lantern .dialog > header {
-    margin-bottom: 4px;
-  }
-  .lamplight {
-    grid-template-columns: 1.15fr 1fr;
-    column-gap: 12px;
-    align-items: center;
-  }
-  .lamplight-row {
-    grid-row: 1/4;
-    align-self: stretch;
-  }
-  .game .lamplight-row button {
-    grid-template-rows: minmax(62px, 1fr) 2.25em auto;
-    font-size: clamp(12px, 2.1vw, 15px);
-  }
-  .game .lamplight-row img {
-    max-height: 32dvh;
-  }
-  .lamplight > small {
-    grid-column: 1/-1;
-  }
-}
-@media (max-height: 400px) and (orientation: landscape) {
-  .game .modal-lantern .dialog {
-    padding: 0 10px 6px;
-  }
-  .game .modal-lantern .dialog > header {
-    min-height: 44px;
-    margin-block: 0;
-    padding: 0;
-  }
-  .game .modal-lantern .dialog > header h2 {
-    height: 44px;
-    font-size: 17px;
-  }
-  .lamplight {
-    column-gap: 7px;
-    row-gap: 4px;
-    grid-template-columns: 1fr 1.15fr;
-  }
-  .lamplight-trail b,
-  .lamplight-trail {
-    gap: 3px;
-  }
-  .lamplight-trail b {
-    font-size: 13px;
-  }
-  .game .lamplight-trail .textbtn {
-    min-height: 36px;
-    font-size: 12px;
-    padding: 0;
-    gap: 0;
-  }
-  .lamp-detail strong,
-  .lamp-detail p {
-    font-size: 13px;
-  }
-  .lamplight-row {
-    gap: 0;
-    padding: 2px;
-  }
-  .lamplight > small {
-    font-size: 12px;
-  }
-}
-@media (max-height: 460px) and (orientation: portrait) {
-  .game .modal-lantern .dialog {
-    padding: 0 10px 6px;
-  }
-  .game .modal-lantern .dialog > header {
-    min-height: 44px;
-    margin-block: 0;
-    padding: 0;
-  }
-  .game .modal-lantern .dialog > header h2 {
-    height: 44px;
-    font-size: 16px;
-  }
-  .game .lamplight-row button {
-    grid-template-rows: 54px 2.3em auto;
-  }
-  .lamp-detail p {
-    font-size: 13px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion='off']) .lamplight-row button img {
-    transition:
-      transform 0.24s ease,
-      filter 0.24s;
-  }
-  html:not([data-motion='off']) .lamp-counter {
-    animation: invite-lamp 2.6s ease-in-out 2;
-  }
-  html:not([data-motion='off']) .clearing-post[data-lit] img {
-    animation: light-lamp 0.92s ease-out;
-  }
 }
 @keyframes invite-lamp {
   30% {

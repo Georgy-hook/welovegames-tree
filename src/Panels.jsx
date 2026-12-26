@@ -430,8 +430,8 @@ export function About({ ctx: { t, open, lang } }) {
       <h3>{t('Вход и сохранение', 'Signing in and saving')}</h3>
       <p>
         {t(
-          'Сервер хранит профиль, прогресс и обмены. В браузере сохраняются настройки и cookie сеанса на 30 дней. Если очистить cookie, доступ к гостевой ёлке пропадёт. Twitch передаёт игре ID, публичный ник и аватар. Игра не отправляет сообщения в Twitch от вашего имени.',
-          'The server stores profiles, progress and trades. Your browser saves settings and a 30-day session cookie. Clearing cookies removes guest access. Twitch sign-in shares your ID, public name and avatar. The game never posts to Twitch on your behalf.',
+          'Сервер хранит профиль, прогресс и обмены. Браузер запоминает настройки и шесть последних ёлок, где вы побывали, включая высоту, оформление и номера игрушек. Cookie сеанса действует 30 дней. Если очистить cookie, доступ к гостевой ёлке пропадёт. Twitch передаёт игре ID, публичный ник и аватар. Игра не отправляет сообщения в Twitch от вашего имени.',
+          'The server stores profiles, progress and trades. Your browser saves your settings, a 30-day session cookie and the last six trees you visited, including their heights, appearance and ornament IDs. Clearing cookies removes guest access. Twitch sign-in shares your ID, public name and avatar. The game never posts to Twitch on your behalf.',
         )}
       </p>
       <p>

@@ -1,0 +1,127 @@
+/* Follow the existing projected hit surface, including glass sway and zoom.
+   The face itself may be inside the WebGL canvas, not in the fallback image. */
+.game .view .hanging[data-new-ornament] {
+  pointer-events: none;
+  border-radius: 50%;
+  box-shadow: 0 0 3px 1px #ffda7cbd;
+}
+.game .view .hanging[data-new-ornament]::after {
+  content: '';
+  position: absolute;
+  right: -9%;
+  top: -9%;
+  width: clamp(10px, 42%, 24px);
+  aspect-ratio: 1;
+  background: url('/hud/top-gold.webp') center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px #4e2912);
+}
+.game .view[data-visit-pulse] .hanging[data-new-ornament]::before {
+  content: '';
+  position: absolute;
+  inset: -4%;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 1.5px #fffbd3,
+    0 0 5px 3px #ffbb39,
+    0 0 14px 5px #ffcf528f;
+}
+.game .view[data-many-new] .hanging[data-new-ornament]::after {
+  display: none;
+}
+.game .view[data-many-new] .hanging[data-new-ornament]::before {
+  box-shadow:
+    0 0 0 1px #fff8cc,
+    0 0 4px 2px #ffc439bd;
+}
+.game .growth.has-visit {
+  gap: 5px;
+  max-width: calc(100% - var(--left-edge) - var(--right-edge) - 12px);
+  padding: 2px 3px 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.game .growth.has-visit .growth-read {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.game .growth.has-visit .growth-read > span:first-child {
+  min-width: 0;
+}
+.game .growth.has-visit .tree-votes {
+  flex: none;
+}
+.game .growth [data-visit-replay] {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 2px 13px;
+  font-size: 14px;
+  color: #fffce9;
+  background: url('/guide/blue.webp') center / 100% 100% no-repeat;
+  text-shadow:
+    0 1px 3px #001c56,
+    0 1px 2px #001c56;
+  white-space: nowrap;
+  border-radius: 22px;
+}
+.game .growth [data-visit-replay] b {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.game .growth [data-visit-replay] img {
+  width: 20px;
+  height: 20px;
+}
+.game .growth [data-visit-replay]:is(:focus-visible, :hover) {
+  filter: brightness(1.13);
+}
+@media (max-width: 600px), (max-height: 455px) {
+  .game .growth.has-visit :is(.vote-separator, .tree-votes, .stage-more) {
+    display: none;
+  }
+  .game .growth [data-visit-replay] {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 370px), (max-height: 455px) {
+  .game .growth.has-visit {
+    padding-left: 4px;
+    gap: 2px;
+  }
+  .game .growth.has-visit .growth-read img {
+    display: none;
+  }
+  .game .growth [data-visit-replay] {
+    min-height: 30px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off'])
+    .game
+    .view[data-visit-pulse]:not([data-many-new])
+    [data-new-ornament]::before {
+    animation: visit-glow 1.45s ease-in-out 4;
+  }
+  :root:not([data-motion='off'])
+    .game
+    .view[data-visit-pulse]:not([data-many-new])
+    [data-new-ornament]::after {
+    animation: visit-star 1.45s ease-in-out 4;
+  }
+}
+@keyframes visit-glow {
+  50% {
+    transform: scale(1.13);
+    opacity: 0.63;
+  }
+}
+@keyframes visit-star {
+  50% {
+    transform: scale(1.23) rotate(19deg);
+  }
+}

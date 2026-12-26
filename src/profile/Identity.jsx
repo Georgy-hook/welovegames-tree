@@ -55,7 +55,7 @@ export function StyledName({ player, t }) {
   )
 }
 
-export function IdentityCard({ player, t }) {
+export function IdentityCard({ player, t, fallbackBanner }) {
   const { banner, title, ink, badge, portrait, frame } = player.style || {}
   const scene = byId.get(banner)
   const subtitle = byId.get(title)
@@ -66,7 +66,7 @@ export function IdentityCard({ player, t }) {
         draggable="false"
         alt=""
         className="look-scene"
-        src={scene?.image || '/art/night.webp'}
+        src={scene?.image || fallbackBanner || '/art/night.webp'}
       />
       <div className="look-face" key={[portrait, frame].join(':')}>
         <Portrait player={player} />

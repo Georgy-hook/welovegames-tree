@@ -4,7 +4,7 @@ import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
 import { useServerTime } from '../Clock'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
-import Visits from './Visits.jsx'
+import Visits, { visitScene } from './Visits.jsx'
 import { stacks, priority, frameShape } from '../collection'
 import { Bauble, shapeNames } from '../tree/Bauble'
 import { fallback } from '../session'
@@ -219,6 +219,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
 function Profile({
   me,
   player,
+  backdrop,
   t,
   busy,
   run,
@@ -253,7 +254,7 @@ function Profile({
   const giftWait = !me.giftsLeft && me.giftsReset > now
   return (
     <>
-      <IdentityCard player={player} t={t} />
+      <IdentityCard player={player} t={t} fallbackBanner={backdrop} />
       <div className="soc-profile">
         <Mini {...player} />
         <div className="soc-bio">
@@ -572,6 +573,7 @@ export default function Social({
         <Profile
           {...common}
           player={selected === me.id ? me : players.find((p) => p.id === selected)}
+          backdrop={visitScene(visits?.entries?.find(({ player }) => player.id === selected)?.scene)}
           open={open}
           feedback={feedback}
           toy={toy}

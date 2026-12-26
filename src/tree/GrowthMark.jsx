@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { hud, meter } from '../session.js'
 import { motionAllowed } from '../motion.js'
 import { plantedBounds } from './bounds.js'
-import { guidePosition, nextReading } from './growthGuide.js'
+import { glassMount } from './hitPose.js'
+import { glassBounds, guidePosition, nextReading, visitChanged, visitHold } from './growthGuide.js'
 import './growth-mark.css'
 
 const avoid = [
@@ -15,6 +16,7 @@ const avoid = [
   '.chat-dock',
   '.chat-button',
   '.growth',
+  '[data-visit-replay]',
   '.hourly',
   '.rail .shortcut',
   '.actions button',
@@ -58,6 +60,7 @@ function watchSpace(node, reading) {
   const plant = view.querySelector('.plant')
   const label = node.querySelector('b')
   const values = node.querySelector('small')
+  const stacked = node.querySelector('.growth-stack')
   let pending
   function place() {
     pending = 0
@@ -77,12 +80,34 @@ function watchSpace(node, reading) {
       { w: Math.max(w, values.offsetWidth), h: h + values.offsetHeight, mid: h / 2 },
       { w, h, mid: h / 2, compact: true },
     ]
-    const spot = guidePosition(view.getBoundingClientRect(), tree, reading, labels, obstacles(host))
+    if (stacked) {
+      labels.splice(1, 0, {
+        w: Math.max(w, stacked.offsetWidth),
+        h: h + stacked.offsetHeight,
+        mid: h / 2,
+        stacked: true,
+      })
+    }
+    const frame = view.getBoundingClientRect()
+    const keepClear = obstacles(host)
+    if (reading.visit) {
+      // Only a few hooks can reach the possible rows beside the crest.
+      // Their physical mounts also cover the non-WebGL fallback.
+      const ceiling = Math.max(frame.top + 0.06 * frame.height, box.top + 0.11 * box.height)
+      for (const toy of plant.querySelectorAll('.hanging[data-ornament]:not(.preview)')) {
+        const seat = glassMount(toy)
+        if (!seat) continue
+        const rect = glassBounds(box, seat, toy.hasAttribute('data-new-ornament'))
+        if (rect.top < ceiling + labels[0].h + 108) keepClear.push(rect)
+      }
+    }
+    const spot = guidePosition(frame, tree, reading, labels, keepClear)
     if (!spot) {
       delete node.dataset.side
       return
     }
     node.dataset.side = spot.side
+    node.toggleAttribute('data-stacked', !!spot.stacked)
     node.toggleAttribute('data-compact', !!spot.compact)
     node.toggleAttribute('data-rising', spot.rise > 4)
     node.style.left = spot.x + 'px'
@@ -94,8 +119,10 @@ function watchSpace(node, reading) {
   }
   const size = new ResizeObserver(request)
   for (const el of [label, values, view, plant]) size.observe(el)
+  if (stacked) size.observe(stacked)
   const changes = new MutationObserver(request)
   changes.observe(host, { childList: true })
+  if (reading.visit) changes.observe(plant, { childList: true })
   changes.observe(view, { attributeFilter: ['data-camera', 'data-detail', 'data-page'] })
   const tip = host.querySelector('.duck-tip')
   if (tip) {
@@ -156,6 +183,8 @@ function Reading({ reading, to, lang, reduced }) {
       <div
         className="growth-mark"
         ref={mark}
+        data-visit-growth={reading.visit || undefined}
+        data-resumed={(reading.visit && reading.until - at < visitHold - 1) || undefined}
         data-from={from}
         data-to={to}
         aria-hidden="true"
@@ -165,18 +194,30 @@ function Reading({ reading, to, lang, reduced }) {
           <b>
             <img src={hud('ruler')} alt="" />+{meter(to - from, t)}
           </b>
-          <small>
+          <small className="growth-compare">
             <span>{before.endsWith(unit) ? before.slice(0, -unit.length) : before}</span>
             <span>→</span>
             {after}
           </small>
+          {reading.visit && (
+            <small className="growth-stack">
+              <span>
+                {t('Было ', 'Was ')}
+                {before}
+              </span>
+              <strong>
+                {t('Стало ', 'Now ')}
+                {after}
+              </strong>
+            </small>
+          )}
         </div>
       </div>
     </>
   )
 }
 
-export default function GrowthMark({ treeKey, height, ownHeight, lang, reduced, blocked, plant }) {
+function FeedMark({ treeKey, height, ownHeight, lang, reduced, blocked, plant }) {
   const previous = useRef(null)
   const [reading, show] = useState(null)
   useLayoutEffect(() => {
@@ -189,7 +230,7 @@ export default function GrowthMark({ treeKey, height, ownHeight, lang, reduced, 
     return () => document.removeEventListener('visibilitychange', clear)
   }, [])
   useLayoutEffect(() => {
-    if (blocked || document.hidden || (treeKey !== 'my' && treeKey !== 'world')) {
+    if (blocked || document.hidden) {
       previous.current = blocked ? null : { treeKey, height, ownHeight }
       show(null)
       return
@@ -216,4 +257,141 @@ export default function GrowthMark({ treeKey, height, ownHeight, lang, reduced, 
   }, [until])
   if (blocked || !reading || reading.treeKey !== treeKey || height <= reading.from) return null
   return <Reading key={reading.at} reading={reading} to={height} lang={lang} reduced={reduced} />
+}
+
+// A return visit gets one presentation, even when only toys changed. The
+// WebGL tree and the low-end fallback both clear data-waiting after paint.
+function VisitPulse({ visit, lang, plant, reduced, blocked, onVisitPulse }) {
+  const pulse = useRef(onVisitPulse)
+  const latest = useRef(visit.to)
+  const remaining = useRef(visitHold)
+  const [reading, show] = useState(null)
+  const { id, from, to } = visit
+  useLayoutEffect(() => {
+    pulse.current = onVisitPulse
+    latest.current = to
+  }, [onVisitPulse, to])
+  useLayoutEffect(() => {
+    if (blocked || !remaining.current) {
+      show(null)
+      return
+    }
+    const root = plant.current
+    const view = root.parentElement
+    let frame, timer, start
+    let disposed = false
+    const changes = new MutationObserver(request)
+    function pause() {
+      cancelAnimationFrame(frame)
+      frame = 0
+      if (start == null) return
+      clearTimeout(timer)
+      remaining.current = Math.max(0, remaining.current - (performance.now() - start))
+      start = null
+    }
+    function finish() {
+      pause()
+      remaining.current = 0
+      show(null)
+      dispose()
+    }
+    function dispose() {
+      disposed = true
+      pause()
+      changes.disconnect()
+      document.removeEventListener('visibilitychange', visibility)
+    }
+    function visibility() {
+      if (!document.hidden) return request()
+      pause()
+      show(null)
+    }
+    function request() {
+      if (!frame && !disposed && start == null && !document.hidden && remaining.current)
+        frame = requestAnimationFrame(begin)
+    }
+    function begin() {
+      frame = 0
+      if (
+        disposed ||
+        document.hidden ||
+        view.dataset.view !== id ||
+        view.hasAttribute('data-camera') ||
+        !root.querySelector('.winter-fir:not([data-waiting])')
+      )
+        return
+      // Switching from a different owner can leave the plant mid-resize.
+      // Wait for that transition without measuring every frame of the zoom.
+      const settling = root
+        .getAnimations?.()
+        .filter(
+          (a) =>
+            a.playState === 'running' &&
+            ['width', 'height', 'bottom', 'translate'].includes(a.transitionProperty),
+        )
+      if (settling?.length) {
+        Promise.allSettled(settling.map((a) => a.finished)).then(request)
+        return
+      }
+      start = performance.now()
+      const until = start + remaining.current
+      show({
+        visit: true,
+        arrival: latest.current,
+        from,
+        last: from,
+        at: start,
+        until,
+        root: remaining.current === visitHold && motionAllowed() ? root : null,
+      })
+      timer = setTimeout(finish, remaining.current)
+    }
+    document.addEventListener('visibilitychange', visibility)
+    changes.observe(view, { attributeFilter: ['data-camera'] })
+    const fir = root.querySelector('.winter-fir')
+    if (fir) changes.observe(fir, { attributeFilter: ['data-waiting'] })
+    request()
+    return dispose
+  }, [id, from, plant, blocked])
+  useLayoutEffect(() => {
+    if (!reading || blocked) return
+    pulse.current?.(true)
+    return () => pulse.current?.(false)
+  }, [reading, blocked])
+
+  // Leave the live region mounted before announcing the numeric comparison.
+  // Refreshes and ornament-only visits must not repeat this announcement.
+  if (blocked || to <= from) return null
+  const t = (ru, en) => (lang === 'ru' ? ru : en)
+  const before = meter(from, t),
+    after = meter(reading?.arrival ?? to, t),
+    gain = meter((reading?.arrival ?? to) - from, t)
+  return (
+    <>
+      <span className="sr-only" role="status" aria-atomic="true">
+        {reading &&
+          t(
+            'С прошлого визита ёлка выросла на ' + gain + '. Было ' + before + ', теперь ' + after + '.',
+            'Since your last visit the tree has grown by ' +
+              gain +
+              ', from ' +
+              before +
+              ' to ' +
+              after +
+              '.',
+          )}
+      </span>
+      {reading && <Reading reading={reading} to={to} lang={lang} reduced={reduced} />}
+    </>
+  )
+}
+
+export default function GrowthMark(props) {
+  const { treeKey, height, visit, replay } = props
+  if (treeKey === 'my' || treeKey === 'world') return <FeedMark {...props} />
+  if (!visitChanged(treeKey, height, visit)) return null
+  // Keep the same pulse for incoming snapshots and an explicit replay
+  // always gets a fresh six seconds, including while a previous one ran.
+  const key = JSON.stringify([treeKey, visit.from, visit.to > visit.from, replay])
+  return <VisitPulse key={key} {...props} />
 }

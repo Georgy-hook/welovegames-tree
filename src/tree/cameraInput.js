@@ -73,6 +73,11 @@ export function cameraInput(view, selected, read, commit) {
     zoom(scale, point(e, box))
   }
 
+  function overview() {
+    stop()
+    const camera = read()
+    draw(projection(camera.ratio, camera.height, null, camera.editing))
+  }
   function keys(e) {
     if (
       e.defaultPrevented ||
@@ -96,8 +101,7 @@ export function cameraInput(view, selected, read, commit) {
         : centre
       zoom(e.key === '-' ? 1 / 1.35 : 1.35, anchor)
     } else if (e.key === '0') {
-      stop()
-      draw(projection(camera.ratio, camera.height, null, camera.editing))
+      overview()
     } else if (camera.detail && !selected) {
       const moves = {
         PageUp: { page: 1, side: 0 },
@@ -199,6 +203,7 @@ export function cameraInput(view, selected, read, commit) {
   }
   return {
     keys,
+    overview,
     autoPan(event, dt, elapsed) {
       if (!read().detail || pair || consumed || !fingers.has(event.pointerId) || blocked()) return null
       const frame = view.getBoundingClientRect()
