@@ -9,15 +9,82 @@ function rest() {
   if (!users && !idle && context.state === 'running') context.suspend().catch(() => {})
 }
 
-async function load(path) {
-  const response = await fetch(path, { signal: AbortSignal.timeout?.(10000) })
-  if (!response.ok) throw new Error('Sound unavailable')
-  return context.decodeAudioData(await response.arrayBuffer())
+// On a slow connection the first gesture starts the arcade artwork and
+// the effect bank together. Time out stalled transfers, not total play time.
+// Late clicks still expire independently in the mixer.
+export async function soundBytes(path, prefix) {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  let timer = setTimeout(abort, 10000)
+  let reader
+  try {
+    const response = await fetch(path, { signal: controller.signal })
+    if (!response.ok) throw new Error('Sound unavailable')
+    if (!response.body?.getReader) return await response.arrayBuffer()
+    reader = response.body.getReader()
+    const started = performance.now()
+    const parts = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value.byteLength) continue
+      clearTimeout(timer)
+      timer = setTimeout(abort, 10000)
+      parts.push(value)
+      size += value.byteLength
+      // The winter bank starts with four tiny input sounds. On slow links
+      // decode that prefix from the same HTTP response, at most once.
+      if (prefix && size >= 12288 && performance.now() - started > 150) {
+        if (size < 131072) {
+          const head = new Uint8Array(12288)
+          let offset = 0
+          for (const part of parts) {
+            head.set(part.subarray(0, head.length - offset), offset)
+            offset += part.byteLength
+            if (offset >= head.length) break
+          }
+          prefix(head.buffer)
+        }
+        prefix = null
+      }
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const part of parts) {
+      bytes.set(part, offset)
+      offset += part.byteLength
+    }
+    return bytes.buffer
+  } finally {
+    clearTimeout(timer)
+    reader?.releaseLock()
+  }
 }
 
-export function soundSprite(path) {
-  let buffer
-  return function open() {
+export function soundSprite(path, quickInput = false) {
+  let buffer, early
+  async function load() {
+    const prefix = quickInput
+      ? (bytes) => {
+          // Some engines reject incomplete MP3s. Keep playing the complete
+          // file even if the decoder declines the optional input prefix.
+          const full = buffer
+          early = Promise.resolve()
+            .then(() => context.decodeAudioData(bytes))
+            .then(
+              (sound) => (sound.duration >= 0.75 ? sound : full),
+              () => full,
+            )
+        }
+      : null
+    try {
+      return await context.decodeAudioData(await soundBytes(path, prefix))
+    } finally {
+      early = null
+    }
+  }
+  return function open(input = false) {
     const Audio = window.AudioContext || window.webkitAudioContext
     if (!Audio || document.hidden) return
     try {
@@ -26,7 +93,7 @@ export function soundSprite(path) {
         context.addEventListener?.('statechange', rest)
       }
       const wake = context.resume()
-      buffer ??= load(path).catch(() => {
+      buffer ??= load().catch(() => {
         buffer = null
         return null
       })
@@ -36,7 +103,7 @@ export function soundSprite(path) {
       let closed = false
       return {
         context,
-        ready: Promise.all([buffer, wake]).then(
+        ready: Promise.all([(input && early) || buffer, wake]).then(
           ([sound]) => sound,
           () => null,
         ),

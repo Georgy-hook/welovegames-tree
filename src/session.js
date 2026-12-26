@@ -1,5 +1,9 @@
 import { startTransition, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
+import { listenState, bagRowsVersion } from '../shared/bag-delta.mjs'
+import { expandWorld, burstVersion } from '../shared/bursts.mjs'
+import { rememberWorld } from './tree/turnIndex.js'
+import { turnRowsVersion } from '../shared/turn-rows.mjs'
 import { REVEAL_LEAD_MS } from '../shared/world-lab.mjs'
 import {
   applyWorldDelta,
@@ -45,6 +49,9 @@ export function sessionAuth(playerId, cursor, world, arcadeTab) {
       roster: rosterVersion,
       growthRows: growthRowsVersion,
       worldRows: worldRowsVersion,
+      turnRows: turnRowsVersion,
+      bagRows: bagRowsVersion,
+      bursts: burstVersion,
     })
   }
 }
@@ -136,6 +143,7 @@ function sameItems(current, previous) {
       previous &&
       current.length === previous.length &&
       current.every((item, i) => {
+        if (item === previous[i]) return true
         const keys = Object.keys(item)
         return (
           keys.length === Object.keys(previous[i]).length &&
@@ -150,20 +158,26 @@ function sameItems(current, previous) {
 export function listenWorld(socket, initial, render) {
   let current = initial,
     syncing = false
+  rememberWorld(socket, initial.items)
   function show(world) {
     if (world === current) return
+    rememberWorld(socket, world.items)
     current = world
     render(world)
   }
   socket.on('world', (world) => {
+    if (syncing) rememberWorld(socket, current.items)
     syncing = false
     show(sameItems(world.items, current.items) ? { ...world, items: current.items } : world)
   })
-  socket.on('worldDelta', (delta) => {
+  socket.on('worldDelta', (packet) => {
     if (syncing) return
-    const world = applyWorldDelta(current, delta)
+    const delta = expandWorld(packet)
+    const world = Array.isArray(delta?.items) && applyWorldDelta(current, delta)
     if (world) return show(world)
     syncing = true
+    // Do not map the next indexed turn onto a prefix we just rejected.
+    rememberWorld(socket, null)
     socket.emit('syncWorld')
   })
   // Servers predating worldDelta can still answer this client.
@@ -265,6 +279,7 @@ export function discardBufferedActions(socket) {
       const name = packet.data?.[0]
       return (
         name !== 'act' &&
+        name !== 'syncBag' &&
         name !== 'turn:watch' &&
         name !== 'turn:set' &&
         !(typeof name === 'string' && name.startsWith('game:'))
@@ -406,7 +421,7 @@ export function useSession(t, notify) {
           discardBufferedActions(s)
           connect(reason === 'io server disconnect' ? 'expired' : 'offline')
         })
-        s.on('state', (changes) => {
+        listenState(s, (changes) => {
           if (changes.serverTime) {
             const stamp = clockSample(changes.serverTime, Date.now(), performance.now(), header)
             baseline = stamp.received - stamp.tick

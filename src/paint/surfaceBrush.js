@@ -9,10 +9,14 @@ const cell = (x) => Math.min(cells - 1, Math.max(0, Math.floor(x * cells)))
 const count = width * height
 const edge = 0.0038
 
-export function indexGlass(pieces) {
-  const xyz = new Float32Array(count * 3)
-  const heads = new Int32Array(cells ** 3).fill(-1)
-  const next = new Int32Array(count).fill(-1)
+export function indexGlass(pieces, previous) {
+  // Shape changes reuse the existing 4.5 MiB index. A stroke can only
+  // start once the previous one has been committed.
+  const xyz = previous?.xyz ?? new Float32Array(count * 3)
+  const heads = previous?.heads ?? new Int32Array(cells ** 3)
+  const next = previous?.next ?? new Int32Array(count)
+  if (previous) xyz.fill(0)
+  heads.fill(-1)
   for (const piece of pieces) {
     const { uv, position: p } = piece.attributes
     for (let a = 0; a < p.count; a += 3) {
@@ -26,6 +30,15 @@ export function indexGlass(pieces) {
         y2 = (1 - uv.getY(c)) * height
       const det = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
       if (Math.abs(det) < 1e-10) continue
+      const ax = p.getX(a),
+        ay = p.getY(a),
+        az = p.getZ(a)
+      const bx = p.getX(b),
+        by = p.getY(b),
+        bz = p.getZ(b)
+      const cx = p.getX(c),
+        cy = p.getY(c),
+        cz = p.getZ(c)
       const left = Math.ceil(Math.min(x0, x1, x2) - 0.5)
       const right = Math.floor(Math.max(x0, x1, x2) - 0.5)
       const top = Math.ceil(Math.min(y0, y1, y2) - 0.5)
@@ -39,9 +52,9 @@ export function indexGlass(pieces) {
           const s = 1 - t - u
           if (Math.min(s, t, u) < -1e-6) continue
           const i = 3 * (row * width + ((width + col) % width))
-          xyz[i] = s * p.getX(a) + t * p.getX(b) + u * p.getX(c)
-          xyz[i + 1] = s * p.getY(a) + t * p.getY(b) + u * p.getY(c)
-          xyz[i + 2] = s * p.getZ(a) + t * p.getZ(b) + u * p.getZ(c)
+          xyz[i] = s * ax + t * bx + u * cx
+          xyz[i + 1] = s * ay + t * by + u * cy
+          xyz[i + 2] = s * az + t * bz + u * cz
         }
       }
     }
@@ -57,17 +70,28 @@ export function indexGlass(pieces) {
 
 // One coverage per texel and per gesture. Moving slowly or receiving more
 // pointer samples must not make the antialiased edge thicker or more opaque.
-export function glassStroke(index, ctx, color, eraser) {
+export function glassStroke(index, ctx, color, eraser, frame, scratch = {}) {
   const { xyz, heads, next } = index
-  const pixels = ctx.getImageData(0, 0, width, height)
-  const base = pixels.data.slice()
-  const coverage = new Uint8Array(count)
+  // The committed frame includes canvas alpha rounding. Keep it immutable
+  // until commit, and reuse the editor's two work buffers across gestures.
+  const base = (frame ?? ctx.getImageData(0, 0, width, height)).data
+  const pixels = (scratch.pixels ??= ctx.createImageData(width, height))
+  const coverage = (scratch.coverage ??= new Uint8Array(count))
+  coverage.fill(0)
   const dst = pixels.data
+  dst.set(base)
   const rgb = parseInt(color.slice(1), 16)
   const red = rgb >> 16,
     green = (rgb >> 8) & 255,
     blue = rgb & 255
-  let dirty = false
+  // Split at the front meridian, so a mark across the back seam only
+  // touches two narrow strips instead of copying a full-width rectangle.
+  let top = height,
+    bottom = -1,
+    left = width,
+    right = -1,
+    leftEnd = -1,
+    rightStart = width
   function dab(i, opacity) {
     if (opacity <= coverage[i]) return
     coverage[i] = opacity
@@ -84,7 +108,15 @@ export function glassStroke(index, ctx, color, eraser) {
       dst[j + 2] = (blue * opacity + base[j + 2] * below) / alpha
       dst[j + 3] = alpha
     }
-    dirty = true
+    const y = Math.floor(i / width),
+      x = i - y * width
+    if (y < top) top = y
+    if (y > bottom) bottom = y
+    if (x < left) left = x
+    if (x > right) right = x
+    if (x < width / 2) {
+      if (x > leftEnd) leftEnd = x
+    } else if (x < rightStart) rightStart = x
   }
   function line(a, b) {
     const dx = b.x - a.x,
@@ -120,9 +152,17 @@ export function glassStroke(index, ctx, color, eraser) {
   return {
     line,
     flush() {
-      if (!dirty) return false
-      ctx.putImageData(pixels, 0, 0)
-      dirty = false
+      if (bottom < 0) return false
+      const rows = bottom - top + 1
+      if (leftEnd >= 0 && rightStart < width && rightStart - leftEnd > width / 2) {
+        ctx.putImageData(pixels, 0, 0, left, top, leftEnd - left + 1, rows)
+        ctx.putImageData(pixels, 0, 0, rightStart, top, right - rightStart + 1, rows)
+      } else {
+        ctx.putImageData(pixels, 0, 0, left, top, right - left + 1, rows)
+      }
+      top = height
+      left = rightStart = width
+      bottom = right = leftEnd = -1
       return true
     },
   }

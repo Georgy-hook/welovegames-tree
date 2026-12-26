@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { createGameServer } from '../server/app.mjs'
+import { expandBurst } from '../shared/bursts.mjs'
 import { listenWorld } from '../src/session.js'
 import { REVEAL_LEAD_MS } from '../shared/world-lab.mjs'
 import { joinSpectators } from './spectators.mjs'
@@ -23,17 +24,25 @@ let syncs = 0
 let fault
 const privateFields = /"(mutagen|donatedRound|ballot|donors|voters|ballots)"\s*:/
 function checkPublic(value) {
-  if (privateFields.test(JSON.stringify(value)))
+  if (privateFields.test(JSON.stringify(expandBurst(value))))
     fault = new Error('Public packet exposed private lab data')
 }
 
+const profiles = new WeakMap()
+function receive(socket, id, { me }) {
+  if (me?.id !== id) fault = new Error('Private state delivered to another player')
+  profiles.set(socket, me)
+}
+
 function observe(socket, id) {
-  const client = { socket, id }
+  const client = {
+    socket,
+    id,
+    get me() {
+      return profiles.get(socket)
+    },
+  }
   clients.push(client)
-  socket.on('state', ({ me }) => {
-    if (me?.id !== id) fault = new Error('Private state delivered to another player')
-    client.me = me
-  })
   socket.on('disconnect', (reason) => {
     if (reason !== 'io client disconnect') fault = new Error('Unexpected disconnect: ' + reason)
   })
@@ -102,7 +111,7 @@ try {
     store.act(person.id, { type: 'profile', name: 'LabPlayer' + i })
     return person
   })
-  await joinSpectators(url, people, sockets)
+  await joinSpectators(url, people, sockets, receive)
   sockets.forEach((socket, i) => observe(socket, people[i].id))
   const initial = await delivered('join')
   await Promise.all(clients.map((client) => act(client, { type: 'feed' })))
@@ -156,8 +165,9 @@ try {
   assert.deepEqual(voting.lab.options, lab.options)
 
   // A second tab shares the vote, but must not inflate the online count.
-  await joinSpectators(url, [people[0]], sockets)
+  await joinSpectators(url, [people[0]], sockets, receive)
   observe(sockets.at(-1), first.id)
+  assert.deepEqual(clients.at(-1).me, first.me)
   await delivered('second tab')
   const stamps = await Promise.all(
     sockets.map((socket) => socket.timeout(4000).emitWithAck('lab:clock')),

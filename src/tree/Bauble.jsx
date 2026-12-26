@@ -57,6 +57,17 @@ function PaintedFace({ entry, dense }) {
   )
 }
 
+// A whole shelf can mount in the same commit. Join one chunk request and
+// permit another attempt if that request failed while offline.
+let thumbnails
+function loadThumbnails() {
+  thumbnails ??= import('./surfaceThumbnail.js').catch((error) => {
+    thumbnails = null
+    throw error
+  })
+  return thumbnails
+}
+
 // User artwork must never silently turn into the catalogue's red fallback.
 // Retry once the connection returns and let gift/sale controls know whether
 // the actual drawing is visible. An empty editor starts with plain glass.
@@ -64,7 +75,9 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
   const src = entry.image
   const [attempt, setAttempt] = useState(printConnection.attempt)
   const { revision, retry } = attempt
-  const queued = dense && isPaintUrl(src)
+  // The face is keyed by its URL. Keep that request on the same path
+  // when neighbouring toys cross the dense-tree threshold mid-download.
+  const [queued] = useState(() => dense && isPaintUrl(src))
   useEffect(() => {
     if (!retry) return
     return printConnection.recover(revision, () => setAttempt(printConnection.attempt()))
@@ -79,6 +92,7 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
   const assign = useCallback(
     (node) => {
       if (!node) return
+      if (node.complete && node.naturalWidth && node.getAttribute('src') === src) return
       const release = remoteArt.load(node, src, () => node.dispatchEvent(new Event('error')))
       return () => release()
     },
@@ -91,7 +105,7 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
       let stop
       function connect() {
         const { revision } = printConnection.attempt()
-        import('./surfaceThumbnail.js').then(
+        loadThumbnails().then(
           ({ watchThumbnail }) => {
             if (active) stop = watchThumbnail(node, shape)
           },
@@ -118,7 +132,7 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
         alt=""
         decoding="async"
         loading={lazy ? 'lazy' : undefined}
-        fetchPriority={dense ? 'low' : undefined}
+        fetchPriority={queued ? 'low' : undefined}
         ref={queued ? assign : undefined}
         src={queued ? undefined : src}
         data-print-error={retry ? '' : undefined}

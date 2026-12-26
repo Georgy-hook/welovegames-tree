@@ -317,7 +317,16 @@ export default function App() {
     gameChat.current = chat || []
   }, [chat])
   useLayoutEffect(() => {
-    if (me?.id && !navigator.connection?.saveData) warmGames()
+    // Keep an unopened arcade out of the tree's critical path on a
+    // metered or slow link. Hover, touch and keyboard still prime it.
+    const link = navigator.connection
+    if (
+      me?.id &&
+      !link?.saveData &&
+      !['slow-2g', '2g', '3g'].includes(link?.effectiveType) &&
+      !(link?.downlink > 0 && link.downlink <= 2)
+    )
+      warmGames()
   }, [me?.id])
   function changingScreen() {
     previewTopper(null)
@@ -861,6 +870,7 @@ export default function App() {
                   : undefined
               }
               onPointerEnter={preload[k]}
+              onPointerDown={preload[k]}
               onFocus={preload[k]}
               onClick={() =>
                 open(

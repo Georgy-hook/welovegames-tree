@@ -9,6 +9,10 @@ import { createStore, check, GameError } from './store.mjs'
 import { isPaintUrl } from '../shared/paint.mjs'
 import { attachArcadeRanks } from './arcade-ranks.mjs'
 import { attachTurns } from './turns.mjs'
+import { guestTree } from './guest-tree.mjs'
+import { compressBurst } from './bursts.mjs'
+import { burstVersion } from '../shared/bursts.mjs'
+import { bagPacket, bagRowsVersion } from '../shared/bag-delta.mjs'
 import { attachGames } from './games.mjs'
 import { setupTwitch } from './twitch.mjs'
 import {
@@ -161,9 +165,22 @@ export function createGameServer({
   const liveRoom = 'world:delta'
   const rowsRoom = 'world:rows'
   const growthRoom = 'players:growth'
+  const burstRoom = 'live:bursts'
+  function multicast(room, event, data, ...rest) {
+    const rooms = io.sockets.adapter.rooms
+    const peers = rooms.get(burstRoom)?.size ?? 0
+    const compact = peers >= 4 ? compressBurst(data) : data
+    if (compact === data) return io.to(room).emit(event, data, ...rest)
+    io.to(burstRoom).emit(event, compact, ...rest)
+    if (rooms.get(room).size > peers)
+      io.to(room)
+        .except(burstRoom)
+        .emit(event, data, ...rest)
+  }
   let rosterSequence = 0
   const world = (tagged = false) => ({ ...store.worldView(tagged), online: connected.size })
-  let published = store.worldView().items.length
+  let publicItems = store.worldView().items
+  let published = publicItems.length
   let queued = 0,
     afterRush
   function broadcastWorld(current) {
@@ -174,14 +191,15 @@ export function createGameServer({
         const rooms = io.sockets.adapter.rooms
         const packedCount = rooms.get(rowsRoom)?.size || 0
         const packed = packedCount ? packWorldDelta(packet) : packet
-        if (packed === packet) io.to(liveRoom).emit('worldDelta', packet)
+        if (packed === packet) multicast(liveRoom, 'worldDelta', packet)
         else {
-          io.to(rowsRoom).emit('worldDelta', packed)
+          multicast(rowsRoom, 'worldDelta', packed)
           if (rooms.get(liveRoom).size > packedCount)
             io.to(liveRoom).except(rowsRoom).emit('worldDelta', packet)
         }
       }
     }
+    publicItems = current.items
     published = current.items.length
     queued = 0
     worldDirty = false
@@ -195,6 +213,21 @@ export function createGameServer({
       s.emit('worldDelta', s.data.rows ? packWorldDelta(packet) : packet)
     }
     s.data.cursor = current.items.length
+  }
+  // A second tab may have joined between two changes. Keep each basis on
+  // its own connection and never share private state with a spectator room.
+  function sendState(s, me, initial) {
+    if (!s.data.bagRows) return s.emit('state', { me, ...initial })
+    const packet = initial ? { me, ...initial } : bagPacket(s.data.bag, me, s.data.bagSequence + 1)
+    s.data.bagSequence = packet.bag === undefined ? 0 : s.data.bagSequence + 1
+    s.data.bag = me.items
+    s.emit('state', packet)
+  }
+  function announceState(id, me) {
+    for (const sid of io.sockets.adapter.rooms.get(id) ?? []) {
+      const s = io.sockets.sockets.get(sid)
+      if (s?.data.playerId === id) sendState(s, me)
+    }
   }
   function publish(events, ackId) {
     let self
@@ -216,7 +249,7 @@ export function createGameServer({
     for (const id of events.ids) {
       if (!connected.has(id)) continue
       const me = store.me(id, events)
-      io.to(id).emit('state', { me })
+      announceState(id, me)
       if (id === ackId) self = me
     }
     // The contributor can open the shared tree immediately after the ack.
@@ -293,7 +326,7 @@ export function createGameServer({
     const compact = rooms.get(growthRoom)?.size ?? 0
     if (compact) {
       const changes = cards.map((card) => updateCard(card, true))
-      io.to(growthRoom).emit('updates', changes, ++rosterSequence)
+      multicast(growthRoom, 'updates', changes, ++rosterSequence)
     }
     if (rooms.get(liveRoom)?.size > compact) {
       io.to(liveRoom)
@@ -394,11 +427,7 @@ export function createGameServer({
     if (old) io.in('session:' + old).disconnectSockets(true)
     res.clearCookie(cookie, { path: '/' }).json({ ok: true })
   })
-  app.get('/api/tree/:id', (req, res) => {
-    const p = store.tree(req.params.id)
-    if (!p) return res.status(404).json({ error: 'TARGET' })
-    res.json(p)
-  })
+  app.get('/api/tree/:id', guestTree(store))
   app.get(/^\/api\/paint\//, (req, res) => {
     if (!isPaintUrl(req.path)) return res.sendStatus(404)
     const id = req.path.slice('/api/paint/'.length, -'.webp'.length)
@@ -563,6 +592,7 @@ export function createGameServer({
       // The first listener catches up directly. Never advance the room past
       // an unsent share while any earlier listener is still connected.
       if (s.data.live && io.sockets.adapter.rooms.get(liveRoom)?.size === 1) {
+        publicItems = current.items
         published = current.items.length
         queued = 0
         worldDirty = false
@@ -592,13 +622,21 @@ export function createGameServer({
     }
     if (compactGrowth) {
       s.join(growthRoom)
+      // Only a member of both parent rooms can receive either batch.
+      if (s.data.rows && s.handshake.auth?.bursts === burstVersion) s.join(burstRoom)
       s.emit('players', players, rosterSequence)
       s.on('syncPlayers', () => {
         if (!allow('roster:' + id, 8, 10)) return s.disconnect(true)
         s.emit('players', store.players(), rosterSequence)
       })
     } else s.emit('players', players)
-    s.emit('state', { me: store.me(id), chat: store.chat(), serverTime: now() })
+    s.data.bagRows = s.handshake.auth?.bagRows === bagRowsVersion
+    sendState(s, store.me(id), { chat: store.chat(), serverTime: now() })
+    if (s.data.bagRows)
+      s.on('syncBag', () => {
+        if (!allow('syncBag:' + id, 8, 10) || store.session(sid) !== id) return s.disconnect(true)
+        sendState(s, store.me(id), {})
+      })
     s.on('disconnect', () => {
       const count = connected.get(id) - 1
       if (count) connected.set(id, count)
@@ -673,7 +711,7 @@ export function createGameServer({
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
         // A stale picker needs the winning layout before it can suggest another hook.
         if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY' || e.message.startsWith('GRAFT_'))
-          s.emit('state', { me: store.me(id) })
+          sendState(s, store.me(id), {})
         if (e.message === 'WORLD_FULL' || e.message.startsWith('LAB_')) sendWorld(s, world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
       } finally {
@@ -686,6 +724,7 @@ export function createGameServer({
   })
   const publishTurn = attachTurns(io, {
     store,
+    published: () => publicItems,
     allow,
     signal: lifetime.signal,
     session: (socket) => store.session(token(socket.request)),
@@ -706,7 +745,7 @@ export function createGameServer({
         setImmediate(() => {
           if (lifetime.signal.aborted || !connected.has(id)) return
           try {
-            io.to(id).emit('state', { me: store.me(id) })
+            announceState(id, store.me(id))
           } catch (retry) {
             console.error('Game profile retry failed', retry.message)
           }

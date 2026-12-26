@@ -1,3 +1,6 @@
+import { readTurn } from '../../shared/turn-rows.mjs'
+import { indexedItems } from './turnIndex.js'
+
 // A socket has one watched tree. React can mount the next view before the
 // previous view's cleanup. Flush its last key press before joining the new room.
 const owners = new WeakMap()
@@ -17,6 +20,7 @@ export function turnSession(socket, treeId, { change, failed }) {
   let disposed = false
   let ready = false
   let watchError
+  let missing = false
   let revision = 0
   let retry
 
@@ -41,9 +45,16 @@ export function turnSession(socket, treeId, { change, failed }) {
   function receive(rows, snapshot = false) {
     const dirty = new Set(snapshot ? saved.keys() : [])
     if (snapshot) saved.clear()
+    const items = treeId === 'world' ? indexedItems(socket) : null
     for (const row of rows) {
-      if (!Array.isArray(row)) continue
-      const [id, value] = row
+      const pair = readTurn(row, items)
+      if (!pair) {
+        // A missing world prefix is already being recovered by listenWorld.
+        // Re-read the angles after its authoritative snapshot, not per item.
+        if (treeId === 'world' && Number.isSafeInteger(row) && row >= 0) missing = true
+        continue
+      }
+      const [id, value] = pair
       if (!id || typeof id !== 'string' || !Number.isInteger(value) || value < 0 || value > 359) continue
       if (value) saved.set(id, value)
       else saved.delete(id)
@@ -81,8 +92,13 @@ export function turnSession(socket, treeId, { change, failed }) {
     reset('OFFLINE')
   }
 
+  function restored() {
+    if (missing && ready) watch()
+  }
+
   function watch() {
     if (disposed || !socket?.connected) return
+    missing = false
     ready = false
     watchError = undefined
     const token = ++revision
@@ -187,6 +203,7 @@ export function turnSession(socket, treeId, { change, failed }) {
     socket?.off('connect', watch)
     socket?.off('disconnect', disconnect)
     socket?.off('turn:delta', delta)
+    if (treeId === 'world') socket?.off('world', restored)
     for (const [id, row] of writes) {
       clearTimeout(row.timer)
       if (socket?.connected && row.target != null && row.target !== row.sending)
@@ -208,6 +225,7 @@ export function turnSession(socket, treeId, { change, failed }) {
     socket.on('connect', watch)
     socket.on('disconnect', disconnect)
     socket.on('turn:delta', delta)
+    if (treeId === 'world') socket.on('world', restored)
     watch()
   }
   return { angle, preview, commit, cancel, flush, placed, dispose: () => close() }

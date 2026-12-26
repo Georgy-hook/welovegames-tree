@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
+import { listenState } from '../shared/bag-delta.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { listenPlayers } from '../shared/live-tree.mjs'
 import { listenWorld, sessionAuth } from '../src/session.js'
@@ -93,8 +94,16 @@ async function run() {
       )
       const matched = clients.filter((c) => {
         const { online, offers, ...personal } = c.me
-        // The shop exposes defaults until a player first claims coins or draws.
-        const saved = { coinsAt: 0, lotteryAt: 0, lastDraw: null, ...rows.get(c.id) }
+        // Match the defaults of me() and the fixture's public lab policy.
+        // Old accounts need not have stored these until their first win.
+        const saved = {
+          coinsAt: 0,
+          lotteryAt: 0,
+          lastDraw: null,
+          mutagen: false,
+          labTwitchOnly: false,
+          ...rows.get(c.id),
+        }
         return equal(saved, personal) && equal(c.world, { ...world, online: count })
       }).length
       const chatTail = equal(kv('chat'), clients[0].chat.slice(-50))
@@ -175,10 +184,11 @@ async function benchmark(url, clients) {
         if (packet.items.some(Array.isArray)) throw Error('Packed copies reached a legacy client')
       })
     socket.onAnyOutgoing((event) => {
+      if (event === 'syncBag') throw Error('Gap in inventory updates')
       if (event === 'syncPlayers') throw Error('Gap in player updates')
       if (event === 'syncWorld') throw Error('Gap in shared tree updates')
     })
-    socket.on('state', ({ me }) => {
+    listenState(socket, ({ me }) => {
       c.me = me
       c.states++
     })

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { io } from 'socket.io-client'
+import { listenState } from '../shared/bag-delta.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { sessionAuth } from '../src/session.js'
 
@@ -47,7 +48,7 @@ export async function withNetwork(count, run, fail, wait, phone = false) {
       socket.on('disconnect', (reason) => {
         if (!controller.signal.aborted) fail(Error('Unexpected disconnect: ' + reason))
       })
-      socket.on('state', (state) => {
+      listenState(socket, (state) => {
         if (state.me) visible = state.me
         if (state.serverTime) ready.resolve()
       })

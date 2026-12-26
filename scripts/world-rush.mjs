@@ -22,6 +22,7 @@ export async function worldRush({ url, clients, stats }) {
     full = [],
     marks = [],
     copies = new Map()
+  const traffic = new Map()
   let bytes = 0,
     worldBytes = 0
   const command = (c, move) => c.socket.timeout(5200).emitWithAck('act', move)
@@ -73,6 +74,8 @@ export async function worldRush({ url, clients, stats }) {
         if (typeof packet !== 'string') return
         const n = Buffer.byteLength(packet)
         bytes += n
+        const event = packet.startsWith('2["') ? packet.slice(3, packet.indexOf('"', 3)) : 'other'
+        traffic.set(event, (traffic.get(event) || 0) + n)
         if (packet.startsWith('2["world')) worldBytes += n
       })
     }
@@ -230,6 +233,7 @@ export async function worldRush({ url, clients, stats }) {
       contribution: total,
       worldMB: +(worldBytes / 1e6).toFixed(2),
       allMB: +(bytes / 1e6).toFixed(2),
+      bytesByEvent: Object.fromEntries(traffic),
       originals: count,
       unique: copies.size,
       replays: 2,

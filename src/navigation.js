@@ -64,7 +64,7 @@ export function useGuestTree(data, status, onVisit, onFailure) {
     setVisiting(id)
     const timeout = setTimeout(() => request.abort(), 8500)
     try {
-      const tree = await fetchTree(id, request.signal)
+      const tree = await fetchTree(id, request.signal, guest?.items)
       if (request.signal.aborted || flight.current !== request) return
       view((current) => (current?.id === id ? nextGuest(current, tree) : tree))
       onVisit()
@@ -92,8 +92,8 @@ export function useGuestTree(data, status, onVisit, onFailure) {
     }
   }, [id, status, visiting])
   useEffect(() => {
-    watcher.current?.update(guest?.treeRevision, revision)
-  }, [id, status, visiting, guest?.treeRevision, revision])
+    watcher.current?.update(guest?.treeRevision, revision, guest?.items)
+  }, [id, status, visiting, guest?.treeRevision, revision, guest?.items])
   return { guest, visit, cancel, home, visiting }
 }
 

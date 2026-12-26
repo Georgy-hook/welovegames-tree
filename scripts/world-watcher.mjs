@@ -81,7 +81,7 @@ export function installFirMeter() {
 
 // Start after the initial GLB downloads. Monitor the real tab without polling
 // layout or reading pixels back from the GPU during the burst.
-function measureWorld(withGuest) {
+function measureWorld({ withGuest, profile }) {
   const view = document.querySelector('.view[data-view="world"]')
   const canvas = view.querySelector('.winter-fir canvas')
   const worker = canvas.hasAttribute('data-worker')
@@ -102,6 +102,32 @@ function measureWorld(withGuest) {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) data.tasks.push(entry.duration)
     }).observe({ type: 'longtask' })
+  }
+  if (profile && PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) {
+    data.slow = []
+    const elapsed = () => performance.timeOrigin - data.start
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const scripts = e.scripts
+          .toSorted((a, b) => b.duration - a.duration)
+          .slice(0, 3)
+          .map((s) => [
+            s.sourceURL.split('/').pop(),
+            s.sourceFunctionName || s.invoker,
+            s.sourceCharPosition,
+            Math.round(s.duration),
+            Math.round(s.forcedStyleAndLayoutDuration),
+          ])
+        data.slow.push({
+          start: Math.round(e.startTime + elapsed()),
+          duration: Math.round(e.duration),
+          style: e.styleAndLayoutStart
+            ? Math.round(e.startTime + e.duration - e.styleAndLayoutStart)
+            : 0,
+          scripts,
+        })
+      }
+    }).observe({ type: 'long-animation-frame' })
   }
   let previous
   function frame() {
@@ -267,7 +293,10 @@ export async function watchWorld(url, cookie, stats) {
       await page.locator('.parade[data-scene="keeper-tea"] canvas[data-model="keeper"]').waitFor()
       assert.equal(await page.locator('.falling-snow img').count(), snowCount(1, 390, 844))
     }
-    const initial = await page.evaluate(measureWorld, withGuest)
+    const initial = await page.evaluate(measureWorld, {
+      withGuest,
+      profile: process.argv.includes('--profile-frames'),
+    })
     let fir
     if (initial.worker) {
       for (const [worker, installed] of meters) {
@@ -349,6 +378,11 @@ export async function watchWorld(url, cookie, stats) {
         const draws = rush.draws
           .filter(([time]) => time >= rush.start && time <= end)
           .map(([, calls]) => calls)
+        if (rush.slow)
+          console.log(
+            'Longest frames',
+            JSON.stringify(rush.slow.sort((a, b) => b.duration - a.duration).slice(0, 10)),
+          )
         const { renderer, frames, tasks, errors: lost, guest } = rush
         assert.deepEqual([...errors, ...lost], [])
         assert(frames.length && draws.length, 'No WebGL frames sampled')

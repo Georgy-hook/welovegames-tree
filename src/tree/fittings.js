@@ -25,6 +25,18 @@ import { pendulumAngle } from './sway.js'
 // Share immutable Blender assets and their pending requests across the main view and
 // stage preview. Each WebGL context has its own poses, prints and shadow pass.
 const libraries = new Map()
+const ornaments = new WeakMap()
+function orb(library, shape) {
+  if (!library) return
+  let shapes = ornaments.get(library)
+  if (!shapes) ornaments.set(library, (shapes = new Map()))
+  let template = shapes.get(shape)
+  if (!template) {
+    template = library.getObjectByName('Orb_' + shape)
+    if (template) shapes.set(shape, template)
+  }
+  return template
+}
 const topNames = new Set([...toppers.map(({ key }) => key), 'community'])
 let legacyTops
 function validTop(scene, name) {
@@ -101,6 +113,13 @@ function flexWire(material) {
   return copy
 }
 
+function uploadSpan(attribute, first, last) {
+  const stride = attribute.itemSize
+  attribute.clearUpdateRanges()
+  attribute.addUpdateRange(first * stride, (last - first) * stride)
+  attribute.needsUpdate = true
+}
+
 // One draw per material and shape, even on a full shared tree. The GLB is
 // exported in hook-local space with the origin at the top of the eyelet.
 function batchFor(parent, template, capacity, reflections) {
@@ -128,7 +147,11 @@ function batchFor(parent, template, capacity, reflections) {
   const poses = []
   const tints = []
   let first = capacity,
-    last = 0
+    last = 0,
+    firstTint = capacity,
+    lastTint = 0,
+    firstWire = capacity,
+    lastWire = 0
   return {
     capacity,
     template,
@@ -137,39 +160,46 @@ function batchFor(parent, template, capacity, reflections) {
       // Server snapshots may append, remove or reorder slots even when
       // the toys themselves haven't moved.
       const recolor = tints[i] !== tint
-      if (!changed && poses[i] === pose && !recolor) return
-      poses[i] = pose
+      if (changed || poses[i] !== pose) {
+        poses[i] = pose
+        first = Math.min(first, i)
+        last = Math.max(last, i + 1)
+        parts[0].setMatrixAt(i, pose.matrix)
+      } else if (!recolor) return
       tints[i] = tint
-      first = Math.min(first, i)
-      last = Math.max(last, i + 1)
-      parts[0].setMatrixAt(i, pose.matrix)
       for (const mesh of parts) {
         const wire = mesh.geometry.attributes.wireDepth
         if (!wire && tint && recolor) {
           mesh.setColorAt(i, tint)
-          mesh.instanceColor.needsUpdate = true
+          firstTint = Math.min(firstTint, i)
+          lastTint = Math.max(lastTint, i + 1)
         }
         // The flex amount is stored as Float32. Comparing an unrounded
         // double here would reupload an unchanged wire on every swing.
         if (wire && wire.array[i] !== Math.fround(depth)) {
           wire.setX(i, depth)
-          wire.needsUpdate = true
+          firstWire = Math.min(firstWire, i)
+          lastWire = Math.max(lastWire, i + 1)
         }
       }
     },
     commit() {
       const { count } = this
       const changed = first < last || poses.length !== count
-      if (!changed) return false
+      if (!changed && !lastTint && !lastWire) return false
       poses.length = tints.length = count
       for (const mesh of parts) {
         mesh.count = count
         mesh.visible = count > 0
+        if (lastTint && mesh.instanceColor) uploadSpan(mesh.instanceColor, firstTint, lastTint)
+        if (lastWire && mesh.geometry.attributes.wireDepth)
+          uploadSpan(mesh.geometry.attributes.wireDepth, firstWire, lastWire)
       }
       uploadMatrices(parts[0], first, last)
-      first = capacity
-      last = 0
-      return true
+      first = firstTint = firstWire = capacity
+      last = lastTint = lastWire = 0
+      // Tint alone does not change the contact shadow.
+      return changed
     },
     dispose() {
       for (const mesh of parts) {
@@ -296,14 +326,20 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     shadowDue = false
   function turn(rows) {
     if (disposed) return
+    let active = false
     for (const [id, degrees] of rows) {
       const key = String(id)
       if ((yaw.get(key) ?? 0) === degrees) continue
       if (degrees) yaw.set(key, degrees)
       else yaw.delete(key)
-      turned.add(key)
+      // Angles can arrive before the first GLB. The initial fit will
+      // already include them and render its own contact map.
+      if (toys.has(key)) {
+        turned.add(key)
+        active = true
+      }
     }
-    if (!turned.size) return
+    if (!active) return
     schedule()
     // Refit the contact map once at rest rather than re-rendering every
     // shadow while a finger moves. Yaw does not move the suspension point.
@@ -322,6 +358,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     artTimer
   const prints = createPrints(group, multiMap, renderer, layer.project)
   const decals = createDecals((remote) => {
+    // One decoded image can wake every ornament in a tree. A local
+    // image can still advance a pending, delayed remote redraw.
+    if (newPrints && artTimer == null) return
     newPrints = true
     // The aligned native face is already visible. Group new GPU transfers
     // during a performance instead of redrawing the entire fir per download.
@@ -332,7 +371,13 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       (host?.parade ?? root?.ownerDocument?.querySelector('.parade[data-scene]'))
     ) {
       artTimer ??= setTimeout(schedule, 480)
-    } else schedule()
+    } else {
+      if (artTimer != null) {
+        clearTimeout(artTimer)
+        artTimer = undefined
+      }
+      schedule()
+    }
   })
   let toys = new Map()
   // Only personal trees with tinsel ask for these. Cache the measured pose
@@ -467,6 +512,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
 
   function sync(now) {
     dirty = false
+    let changed = false
     if (config?.treeKey === 'world' && config.surface && !releasePrograms)
       releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections, multiMap)
     // An empty shared tree can receive hundreds of simultaneous gifts. In
@@ -492,7 +538,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       for (const { id, shape, point, entry, carried, source } of config.items) {
         const key = String(id)
         const node = nodes.get(key)
-        const template = library.getObjectByName('Orb_' + shape)
+        const template = orb(library, shape)
         if (!template || !node) continue
         let toy = toys.get(key)
         const url = motif(entry)
@@ -513,9 +559,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
             still,
           }
         }
-        toy.node = node
-        toy.source = source
-        toy.tint =
+        const tint =
           shape !== 'classic'
             ? null
             : entry?.key === 'toy1'
@@ -523,6 +567,15 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
               : entry?.key === 'toy2'
                 ? blue
                 : neutral
+        // A fresh server snapshot may only change labels, scores or yaw.
+        // Order still matters across shapes for transparent print batches.
+        toy.reseat = toy.node !== node
+        if (toy.reseat || toy.order !== next.size || toy.source !== source || toy.tint !== tint)
+          changed = true
+        toy.order = next.size
+        toy.node = node
+        toy.source = source
+        toy.tint = tint
         if (
           !toy.mount ||
           toy.point.x !== point.x ||
@@ -532,6 +585,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           toy.diameter !== config.diameter ||
           toy.carried !== carried
         ) {
+          changed = toy.reseat = true
           const nextMount = mounting(surface, point, config.diameter)
           toy.carried = carried
           // The loose ornament lifts clear of its hook. Keep its loop with
@@ -559,6 +613,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         next.set(key, toy)
       }
     }
+    if (toys.size) changed = true
     for (const toy of toys.values()) {
       layer.clear(toy.node)
       toy.decal.dispose()
@@ -588,15 +643,16 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     for (const [shape, batch] of batches) batch.count = counts.get(shape) ?? 0
     // The garland is a CSS light layer. Never shine it through solid glass.
     coverLights(layer, toys, top)
+    return changed
   }
 
   const moved = new Set()
+  const sliding = new Set()
   let wasPulsing = false,
-    settling = false,
     transientShadow = false
   function update(now, uniforms, day, drape) {
-    const changed = dirty
-    if (changed) sync(now)
+    const snapshot = dirty
+    const changed = snapshot && sync(now)
     if (toys.size) reflections.select(day)
     const motion = animateHere()
     const wave = uniforms.wave.value
@@ -633,28 +689,32 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     }
     moved.clear()
     let refit = false,
+      adjusted = false,
       castersChanged = false
     const pulsing = !!(wave?.w && wave.w !== 3 && wave.z)
     // Keep the exact same slots while only the star, gifts or a tier of
     // needles is moving. Include the settling frame after a local pulse.
-    const all = changed || settling || pulsing || wasPulsing
-    if (all || swings.size || turned.size) {
-      // Slots stay stable between snapshots. A swing can update its own
-      // glass and loop without scanning all 150 mount points.
-      const affected = all
-        ? toys.keys()
-        : !turned.size
-          ? swings.keys()
-          : !swings.size
-            ? turned
-            : new Set([...swings.keys(), ...turned])
-      for (const id of affected) {
+    const all = changed || pulsing || wasPulsing
+    const rotating = turned.size > 0
+    const settling = sliding.size > 0
+    if (changed) sliding.clear()
+    if (all || swings.size || rotating || sliding.size) {
+      // Between snapshots a hook can slide, swing and spin at once.
+      // Update it once, including its final frame back at rest.
+      if (!all) {
+        for (const id of swings.keys()) turned.add(id)
+        for (const id of sliding) turned.add(id)
+      }
+      for (const id of all ? toys.keys() : turned) {
         const toy = toys.get(id)
         if (!toy) continue
         const { decal, shape } = toy
         if (!motion) toy.from = null
         const m = followMount(toy, now)
-        if (toy.from) moving = refit = true
+        if (toy.from) {
+          sliding.add(id)
+          moving = refit = true
+        } else if (sliding.size) sliding.delete(id)
         const swing = swings.get(id)
         const angle = swing && motion ? pendulumAngle(swing, now) : null
         if (angle == null) swings.delete(id)
@@ -670,7 +730,11 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const refitting =
           toy.lastMount !== m || toy.tilt !== tilt || (changed && pose.position.z !== m.z)
         const reposition = refitting || toy.yaw !== degrees
-        if (refitting || changed) layer.position(toy, m)
+        if (refitting) adjusted = true
+        if (refitting || toy.reseat) {
+          layer.position(toy, m)
+          toy.reseat = false
+        }
         if (reposition) {
           toy.lastMount = m
           toy.tilt = tilt
@@ -687,9 +751,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           batches.get(shape).write(toy.slot, pose, m.pin - m.z - 0.05 * m.size, toy.tint, reposition)
       }
     }
-    const rotating = turned.size > 0
     turned.clear()
-    if (changed || (moved.size && (all || !rotating || swings.size))) bodies = undefined
+    if (changed || adjusted) bodies = undefined
     // Solve the cord after evaluating the pendulums, before committing
     // the same matrices to the shell, wire and print in this frame.
     const threading = drape?.()
@@ -737,7 +800,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     // once the ornament is on its new branch (or back on cancellation).
     const transient = pulsing || swings.size > 0 || !!threading || carrying
     if (
-      (changed && !carrying && (castersChanged || !uniforms.contactDepth)) ||
+      (snapshot && !carrying && ((changed && castersChanged) || !uniforms.contactDepth)) ||
       (bodies && castersChanged && !rotating && !transient && !refit) ||
       (shadowDue && toys.size) ||
       (settling && !refit) ||
@@ -748,7 +811,6 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     }
     if (transient && (bodies || carrying) && castersChanged) transientShadow = true
     shadowDue = false
-    settling = refit
     return moving || !!threading
   }
   return {
@@ -757,7 +819,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     pendants,
     hasGlass(shape) {
       const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
-      return !disposed && !!library?.getObjectByName('Orb_' + shape)
+      return !disposed && !!orb(library, shape)
     },
     update,
     detail,
@@ -781,6 +843,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         pendulum.reset()
         for (const { motion } of swings.values()) motion?.cancel()
         swings.clear()
+        sliding.clear()
         yaw.clear()
         turned.clear()
         clearTimeout(settleTurn)
@@ -824,6 +887,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       contact.dispose()
       reflections.dispose()
       swings.clear()
+      sliding.clear()
+      yaw.clear()
+      turned.clear()
     },
   }
 }

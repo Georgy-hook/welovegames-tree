@@ -1,4 +1,5 @@
 import { CROWN_IDS } from './genes.mjs'
+import { expandBurst } from './bursts.mjs'
 
 // Shared copies are immutable and append-only. A contributor (or a new tab)
 // can already have part of a broadcast. Never re-add that overlapping prefix.
@@ -323,11 +324,13 @@ export function listenPlayers(socket, render) {
     syncing = false
     render(players, false)
   })
-  socket.on('updates', (changes, sequence) => {
+  socket.on('updates', (packet, sequence) => {
     if (syncing) return
+    const changes = expandBurst(packet)
     const batch = { negotiated: revision !== undefined, growthOnly: true, changed: false }
     if (
       !players ||
+      !Array.isArray(changes) ||
       (batch.negotiated && sequence !== revision + 1) ||
       !updatePlayers(players, changes, seeds, batch)
     ) {

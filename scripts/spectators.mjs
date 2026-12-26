@@ -1,9 +1,10 @@
 import { io } from 'socket.io-client'
+import { listenState } from '../shared/bag-delta.mjs'
 import { sessionAuth } from '../src/session.js'
 
 // Real clients for an already-populated local square. Wait for state, not just
 // the transport connection. The visiting browser is the last player to join.
-export async function joinSpectators(url, people, clients) {
+export async function joinSpectators(url, people, clients, onState) {
   // The benchmark starts once the room has filled. Let the loopback
   // listener accept each group before opening the next one.
   for (let i = 0; i < people.length; i += 30) {
@@ -17,6 +18,7 @@ export async function joinSpectators(url, people, clients) {
           extraHeaders: { Cookie: 'wlgtree=' + token, Origin: url },
         })
         clients.push(socket)
+        if (onState) listenState(socket, (packet) => onState(socket, id, packet))
         return new Promise((resolve, reject) => {
           const timer = setTimeout(() => failed(Error('Spectator timed out')), 15000)
           function done() {

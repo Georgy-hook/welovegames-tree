@@ -7,6 +7,57 @@ import { seatOnNeedles, leader } from './support.js'
 import { receiveGlass, recordGlass } from './glassLayer.js'
 import { serveTreeImages, startTreeImages } from './treeImages.js'
 
+// The same branch layout can change dozens of times during a rush. Keep
+// immutable copy metadata on the renderer. Only the changed suffix and
+// current hook coordinates cross the boundary. Never rely on array length
+// alone: a visitor can hide custom art or change trees between layouts.
+function sameFace(a, b) {
+  return (
+    a.id === b.id &&
+    a.shape === b.shape &&
+    (a.entry === b.entry ||
+      (a.entry.key === b.entry.key &&
+        a.entry.image === b.entry.image &&
+        a.entry.staticImage === b.entry.staticImage))
+  )
+}
+
+export function packFittings(items, previous) {
+  let from = 0
+  while (from < items.length && from < previous.length && sameFace(items[from], previous[from])) from++
+  const points = new Float64Array(items.length * 3)
+  const faces = []
+  for (let i = 0; i < items.length; i++) {
+    const { id, shape, point, entry } = items[i]
+    points[i * 3] = point.x
+    points[i * 3 + 1] = point.y
+    points[i * 3 + 2] = point.scale ?? NaN
+    if (i >= from)
+      faces.push({
+        id,
+        shape,
+        entry: { key: entry.key, image: entry.image, staticImage: entry.staticImage },
+      })
+  }
+  return { from, faces, points }
+}
+
+export function unpackFittings({ from, faces, points }, previous) {
+  if (from > previous.length || points.length !== (from + faces.length) * 3) return null
+  const items = new Array(from + faces.length)
+  for (let i = 0; i < items.length; i++) {
+    const { id, shape, entry } = i < from ? previous[i] : faces[i - from]
+    const scale = points[i * 3 + 2]
+    items[i] = {
+      id,
+      shape,
+      entry,
+      point: { x: points[i * 3], y: points[i * 3 + 1], scale: Number.isNaN(scale) ? undefined : scale },
+    }
+  }
+  return items
+}
+
 export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   const root = canvas.closest('.plant')
   const glass = receiveGlass(root)
@@ -21,6 +72,7 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     model,
     input,
     copies,
+    lastItems = [],
     hanging,
     batch = 0,
     revision = 0,
@@ -67,8 +119,8 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     for (const pose of data.poses) latest.poses.set(pose[0], pose)
     frame ||= requestAnimationFrame(commitGlass)
   }
-  const send = (msg) => {
-    if (!disposed) worker.postMessage(msg)
+  const send = (msg, transfer) => {
+    if (!disposed) worker.postMessage(msg, transfer)
   }
   function options() {
     return {
@@ -243,21 +295,20 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
       if (!next || next.treeKey !== 'world') return
       glass.collect(next)
       const { topper, diameter, crowded, surface } = next
-      const items = next.items.map(({ id, shape, point, entry }) => ({
-        id,
-        shape,
-        point: { x: point.x, y: point.y, scale: point.scale },
-        entry: { key: entry.key, image: entry.image, staticImage: entry.staticImage },
-      }))
-      send({
-        type: 'decorate',
-        items,
-        topper,
-        diameter,
-        crowded,
-        surface: surface?.revision,
-        parade: !!document.querySelector('.parade[data-scene]'),
-      })
+      const packed = packFittings(next.items, lastItems)
+      lastItems = next.items
+      send(
+        {
+          type: 'decorate',
+          ...packed,
+          topper,
+          diameter,
+          crowded,
+          surface: surface?.revision,
+          parade: !!document.querySelector('.parade[data-scene]'),
+        },
+        [packed.points.buffer],
+      )
     },
   }
 }
@@ -288,6 +339,7 @@ export function runFirWorker(createView, scope = self) {
     scope.close()
   }
   let view, model, revision, surface, previous, cue, anchors, batch, daylight, snow, measured
+  let fittings = []
   function settings(data) {
     const previous = host.hidden
     const moved = host.height !== data.height || host.dpr !== data.dpr
@@ -365,11 +417,16 @@ export function runFirWorker(createView, scope = self) {
         }
         break
       case 'decorate':
+        fittings = unpackFittings(data, fittings)
+        if (!fittings) return fail()
         host.parade = data.parade
         // Button coordinates refer to the readback acknowledged by React.
         // Another height may already have reached the worker in the meantime.
         view.decorate({
-          ...data,
+          items: fittings,
+          topper: data.topper,
+          crowded: data.crowded,
+          diameter: data.diameter,
           treeKey: 'world',
           surface:
             data.surface === surface?.revision

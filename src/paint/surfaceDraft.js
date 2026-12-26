@@ -86,7 +86,7 @@ export function surfaceDraft(canvas, owner, onChange, onTexture) {
     return true
   }
 
-  function commit() {
+  function commit({ refreshed = false } = {}) {
     if (disposed || !drawing) return false
     drawing = false
     const next = read()
@@ -106,7 +106,7 @@ export function surfaceDraft(canvas, owner, onChange, onTexture) {
       index = entries.length - 1
       persist(png)
     }
-    onTexture()
+    if (!refreshed) onTexture()
     report()
     return !!change
   }
@@ -167,5 +167,17 @@ export function surfaceDraft(canvas, owner, onChange, onTexture) {
   }
   onTexture()
   report()
-  return { begin, commit, undo: () => move(-1), redo: () => move(1), clear, discard, dispose }
+  return {
+    begin,
+    commit,
+    undo: () => move(-1),
+    redo: () => move(1),
+    clear,
+    discard,
+    dispose,
+    // Source pixels are read-only and valid only during the gesture.
+    get base() {
+      return drawing ? frame : null
+    },
+  }
 }

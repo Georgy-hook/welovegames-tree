@@ -128,6 +128,9 @@ export function glassControls(canvas, viewer, brush) {
     if (hit) {
       hideCursor()
       brush.cursor?.(p, true, e, true)
+      // A down followed by several moves in the same display frame
+      // should only upload the texture once. commit() also flushes taps.
+      if (!pending) frame = requestAnimationFrame(flush)
     } else orbit()
     e.preventDefault()
   }
@@ -181,7 +184,7 @@ export function glassControls(canvas, viewer, brush) {
     for (const event of e.getCoalescedEvents?.() || []) sample(point(event, box), box)
     sample(p, box, e.type === 'pointerup')
     if (e.type !== 'pointerup') brush.cursor?.(p, drag.inside, e, true)
-    if (!drag.pending && !frame) frame = requestAnimationFrame(flush)
+    if (!drag.pending && e.type !== 'pointerup' && !frame) frame = requestAnimationFrame(flush)
   }
   function release(id) {
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)

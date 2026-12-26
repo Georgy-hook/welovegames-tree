@@ -40,6 +40,13 @@ export function frontProjection(pieces, side, height, turn = 0, scratch) {
       const right = Math.min(side - 1, Math.floor(Math.max(ax, bx, cx) - 0.5))
       const top = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5))
       const bottom = Math.min(side - 1, Math.floor(Math.max(ay, by, cy) - 0.5))
+      if (left > right || top > bottom) continue
+      const ua = uv.getX(a),
+        ub = uv.getX(b),
+        uc = uv.getX(c)
+      const va = uv.getY(a),
+        vb = uv.getY(b),
+        vc = uv.getY(c)
       for (let y = top; y <= bottom; y++) {
         const dy = y + 0.5 - cy
         for (let x = left; x <= right; x++) {
@@ -47,15 +54,17 @@ export function frontProjection(pieces, side, height, turn = 0, scratch) {
           const s = ((by - cy) * dx + (cx - bx) * dy) / area
           const t = ((cy - ay) * dx + (ax - cx) * dy) / area
           const r = 1 - s - t
-          if (Math.min(s, t, r) < -1e-7) continue
+          if (s < -1e-7 || t < -1e-7 || r < -1e-7) continue
           const i = y * side + x
           const z = s * az + t * bz + r * cz
           if (z < depth[i]) continue
           depth[i] = z
-          const u = s * uv.getX(a) + t * uv.getX(b) + r * uv.getX(c)
-          const v = s * uv.getY(a) + t * uv.getY(b) + r * uv.getY(c)
-          // Repeat across the rear seam. The canvas origin is at the top.
-          const column = Math.floor((u - Math.floor(u)) * width) % width
+          const u = s * ua + t * ub + r * uc
+          const v = s * va + t * vb + r * vc
+          // Only the rear seam needs wrapping. An almost-zero negative U
+          // can round to exactly one. Keep that texel on the same row.
+          const scaled = (u < 0 || u >= 1 ? u - Math.floor(u) : u) * width
+          const column = scaled >= width ? 0 : Math.floor(scaled)
           const row = Math.max(0, Math.min(height - 1, Math.floor((1 - v) * height)))
           pixels[i] = 1 + row * width + column
         }
@@ -96,7 +105,6 @@ export function projectionTables(geometry) {
 
 const decoders = new Map()
 const frames = new Map()
-let moving
 
 // Do not import the 3D library for a stock ornament, or when the main scene
 // already has this drawing. The shared GLB is read only, no GL context here.
@@ -119,8 +127,7 @@ async function prepare() {
 
 // Reuse a pair of scratch buffers. Native downsampling keeps fine, transparent
 // brush strokes legible on a 40px button without reading the full-size bitmap.
-function decode(image, height, rotating) {
-  if (moving?.image === image && moving.height === height) return moving.pixels
+function decode(image, height) {
   const width = height * 2
   if (!decoders.has(height)) {
     const canvas = document.createElement('canvas')
@@ -131,22 +138,85 @@ function decode(image, height, rotating) {
   const context = decoders.get(height)
   context.clearRect(0, 0, width, height)
   context.drawImage(image, 0, 0, width, height)
-  const pixels = new Uint32Array(context.getImageData(0, 0, width, height).data.buffer)
-  // Retain at most the last active ink source, never the full collection.
-  if (rotating) moving = { image, height, pixels }
-  return pixels
+  return new Uint32Array(context.getImageData(0, 0, width, height).data.buffer)
 }
 
-function thumbnail(image, shape, large, table, turn, canvas) {
+// Each UUID identifies immutable bytes. Share only *after* a successful
+// native image load. A copy, a second shape or another moving ornament
+// should not force a new readback on every frame. Two full-size sources
+// or eight small ones fit in 2.25 MiB, independent of gallery size.
+export function surfaceSamples(read, budget = 2 * PAINT_SIZE * PAINT_SIZE * 4 * 2) {
+  const owners = new WeakMap()
+  const live = new Map()
+  const resident = new Map()
+  let bytes = 0
+  function evict(row) {
+    const data = resident.get(row)
+    if (!data) return
+    bytes -= data.byteLength
+    resident.delete(row)
+  }
+  function release(image) {
+    const row = owners.get(image)
+    if (!row) return
+    owners.delete(image)
+    if (--row.users) return
+    live.delete(row.key)
+    evict(row)
+  }
+  function sample(image, height) {
+    const src = image.currentSrc || image.src
+    if (!src) {
+      release(image)
+      return read(image, height)
+    }
+    let row = owners.get(image)
+    if (!row || row.height !== height || row.src !== src) {
+      if (row) release(image)
+      const key = height + '/' + src
+      row = live.get(key)
+      if (!row) {
+        row = { key, height, src, users: 0, last: 0 }
+        live.set(key, row)
+      }
+      row.users++
+      owners.set(image, row)
+    }
+    row.last = performance.now()
+    const cached = resident.get(row)
+    if (cached) return cached
+    const data = read(image, height)
+    if (data.byteLength > budget) return data
+    // Keep an active spin for a few frames, even on a 15 FPS device.
+    // The ninth source must not evict all eight others on every frame.
+    if (bytes + data.byteLength > budget) {
+      for (const other of resident.keys()) {
+        if (row.last - other.last < 100) continue
+        evict(other)
+        if (bytes + data.byteLength <= budget) break
+      }
+    }
+    if (bytes + data.byteLength <= budget) {
+      bytes += data.byteLength
+      resident.set(row, data)
+    }
+    return data
+  }
+  return { sample, release }
+}
+
+const ink = surfaceSamples(decode)
+
+export function thumbnail(image, shape, large, table, turn, canvas) {
   const side = large ? 288 : 112
   const height = large ? PAINT_SIZE : PAINT_SIZE / 2
   const map = table(shape, side, height, turn)
-  const source = decode(image, height, !!canvas)
+  const source = ink.sample(image, height)
   if (!canvas) {
     canvas = document.createElement('canvas')
     canvas.className = 'bauble-surface'
   }
-  if (canvas.width !== side) canvas.width = canvas.height = side
+  if (canvas.width !== side || canvas.height !== side) canvas.width = canvas.height = side
   const context = canvas.getContext('2d')
   if (!frames.has(side)) frames.set(side, context.createImageData(side, side))
   const frame = frames.get(side)
@@ -213,7 +283,7 @@ export function watchThumbnail(host, shape, load = loadRenderer) {
     }
     retry?.()
     retry = null
-    if (moving?.image === image) moving = null
+    ink.release(image)
     if (canvas) {
       canvas.remove()
       canvas.width = 0

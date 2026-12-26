@@ -511,9 +511,22 @@ export function createStore(
     }
     return items
   }
-  function tree(id) {
+  // Only HTTP visitors opt in. A new list is installed after decor changes
+  // or an external SQLite write. Sending [] costs less than its validator.
+  const treeTags = new WeakMap()
+  function tree(id, ifItems) {
     const items = hanging(id)
-    return items && { ...player(id), items: copyItems(items) }
+    if (!items) return
+    const snapshot = player(id)
+    if (!snapshot) return
+    if (items.length && typeof ifItems === 'string') {
+      if (!treeTags.has(items))
+        treeTags.set(items, digest('sha256', JSON.stringify([id, items]), 'base64url'))
+      snapshot.itemsTag = treeTags.get(items)
+      if (ifItems === snapshot.itemsTag) return snapshot
+    }
+    snapshot.items = copyItems(items)
+    return snapshot
   }
 
   // Only hanging items live in this index. A loose toy keeps its orientation

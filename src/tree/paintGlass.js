@@ -6,10 +6,10 @@ import {
   Mesh,
   OrthographicCamera,
   Scene,
-  Raycaster,
   WebGLRenderer,
 } from 'three'
 import { motionAllowed } from '../motion.js'
+import { glassPicker } from '../paint/glassPicker.js'
 import { webglOptions } from '../webglOptions.js'
 import { printMaterial, projectPrint, surfaceMaterial } from './decal.js'
 import { surfaceGeometry } from './surfaceGeometry.js'
@@ -38,8 +38,9 @@ export async function preparePreview(host, signal, onFailure) {
   scene.add(holder, sun, rim, new HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
 
   const glassParts = []
-  const hits = []
-  const ray = new Raycaster()
+  let pick,
+    poseDirty = true,
+    moved = false
   let yaw = 0,
     pitch = 0,
     surface = false,
@@ -71,6 +72,7 @@ export async function preparePreview(host, signal, onFailure) {
     for (const piece of ink.children) piece.geometry.dispose()
     ink.clear()
     glassParts.length = 0
+    pick = null
     release(glass)
     glass = null
   }
@@ -94,9 +96,12 @@ export async function preparePreview(host, signal, onFailure) {
     renderer.dispose()
     if (!context.isContextLost()) renderer.forceContextLoss()
   }
+  function queue() {
+    if (!disposed && !frame && visible && !document.hidden) frame = requestAnimationFrame(draw)
+  }
   function schedule() {
     dirty = true
-    if (!disposed && !frame && visible && !document.hidden) frame = requestAnimationFrame(draw)
+    queue()
   }
   function changeShape(name, ratio) {
     const template = library.getObjectByName('Orb_' + name)
@@ -131,6 +136,7 @@ export async function preparePreview(host, signal, onFailure) {
       ink.add(mesh)
     }
     shape = name
+    poseDirty = true
   }
   function draw(now) {
     frame = 0
@@ -141,7 +147,8 @@ export async function preparePreview(host, signal, onFailure) {
       if (dirty)
         animated = !!texture && props.source?.includes('/animated/') && !props.reduced && motionAllowed()
       if (animated) frame = requestAnimationFrame(draw)
-      if (!dirty && animated && now - last < 1000 / 20 - 1) return
+      const tick = animated && now - last >= 1000 / 20 - 1
+      if (!dirty && !moved && !tick && (!props.live || uploaded)) return
       if (dirty) {
         const edge = Math.min(cap, Math.round(host.clientWidth * Math.max(2, devicePixelRatio)))
         if (!edge) {
@@ -162,11 +169,6 @@ export async function preparePreview(host, signal, onFailure) {
         // A cleared drawing immediately returns to unprinted glass.
         if (props.live) {
           source = texture
-          if (!uploaded) {
-            print.map.image = texture
-            print.map.needsUpdate = true
-            uploaded = true
-          }
         } else if (!props.source) {
           source = null
           print.map.image = null
@@ -178,11 +180,19 @@ export async function preparePreview(host, signal, onFailure) {
         ink.visible = !!source
         dirty = false
       }
-      if (animated && source) print.map.needsUpdate = true
-      pose()
+      // A stroke, camera turn or animated emote changes neither the DOM
+      // size nor the environment. Avoid a forced layout during pointer input
+      // and only upload an animated image at its original preview cadence.
+      if (props.live && !uploaded) {
+        print.map.image = texture
+        print.map.needsUpdate = true
+        uploaded = true
+      } else if (tick && source) print.map.needsUpdate = true
+      if (poseDirty) pose()
       renderer.render(scene, camera)
+      moved = false
       if (host.dataset.render !== '3d') host.dataset.render = '3d'
-      last = now
+      if (tick) last = now
     } catch {
       failed()
     }
@@ -190,9 +200,12 @@ export async function preparePreview(host, signal, onFailure) {
   function pose() {
     // At rest use the centre branch's tilt. While inspecting the far side
     // pivot about the glass, not its hook, so the brush target stays put.
+    poseDirty = false
     const angle = -0.115 + pitch
     holder.rotation.set(angle, yaw, 0, 'ZXY')
     holder.position.set(0, 0.59 * (Math.cos(angle) - Math.cos(-0.115)), 0.59 * Math.sin(angle))
+    holder.updateMatrixWorld(true)
+    camera.updateMatrixWorld()
   }
   canvas.addEventListener('webglcontextlost', failed)
   document.addEventListener('visibilitychange', schedule)
@@ -210,34 +223,35 @@ export async function preparePreview(host, signal, onFailure) {
     },
     turn(x, y) {
       if (disposed || !props) return
-      yaw = x % (2 * Math.PI)
-      pitch = Math.max(-Math.PI / 2 + 0.115, Math.min(Math.PI / 2 + 0.115, y))
-      pose()
+      const nextYaw = x % (2 * Math.PI)
+      const nextPitch = Math.max(-Math.PI / 2 + 0.115, Math.min(Math.PI / 2 + 0.115, y))
+      if (nextYaw === yaw && nextPitch === pitch) return
+      yaw = nextYaw
+      pitch = nextPitch
+      moved = poseDirty = true
       const horizontal = Math.round((yaw * 180) / Math.PI) % 360
       const vertical = Math.round((pitch * 180) / Math.PI)
-      host.dataset.yaw = String(horizontal)
-      host.dataset.pitch = String(vertical)
-      props.onYaw?.((horizontal + 360) % 360)
-      schedule()
+      if (host.dataset.yaw !== String(horizontal)) {
+        host.dataset.yaw = String(horizontal)
+        props.onYaw?.((horizontal + 360) % 360)
+      }
+      if (host.dataset.pitch !== String(vertical)) host.dataset.pitch = String(vertical)
+      queue()
     },
     hit(x, y) {
       if (!surface || disposed || shape !== props.shape || x < 0 || y < 0 || x > 1 || y > 1) return
       // Test the nearest surface, including the fittings. When looking
       // down through the loop no ink should land behind the metal cap.
-      holder.updateMatrixWorld(true)
-      camera.updateMatrixWorld()
-      ray.setFromCamera({ x: x * 2 - 1, y: 1 - y * 2 }, camera)
-      hits.length = 0
-      const first = ray.intersectObjects(glassParts, false, hits)[0]
-      if (first?.object.material.name.startsWith('Glass')) return holder.worldToLocal(first.point)
+      if (poseDirty) pose()
+      pick ??= glassPicker(glassParts, holder, camera)
+      return pick(x, y)
     },
     refresh(now) {
       if (disposed) return
       uploaded = false
       // Pointer moves are already coalesced in an animation frame. Render
       // in that same frame instead of showing the brush one frame late.
-      if (now == null) return schedule()
-      dirty = true
+      if (now == null) return queue()
       if (frame) cancelAnimationFrame(frame)
       draw(now)
     },

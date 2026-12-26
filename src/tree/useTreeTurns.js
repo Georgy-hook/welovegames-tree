@@ -155,8 +155,11 @@ export function bindTurnLayer(root, view, turns) {
       if (!node) continue
       const value = Math.round(angle) % 360
       if (value) {
-        node.dataset.turn = String(value)
-        node.style.setProperty('--glass-yaw', angle + 'deg')
+        const label = String(value)
+        // The GL mesh needs sub-degree precision. The DOM thumbnail is
+        // sampled in whole degrees and shouldn't wake on a duplicate.
+        if (node.dataset.turn !== label) node.dataset.turn = label
+        if (node.dataset.projected == null) node.style.setProperty('--glass-yaw', angle + 'deg')
       } else if (node.dataset.turn != null) {
         delete node.dataset.turn
         node.style.removeProperty('--glass-yaw')

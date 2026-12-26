@@ -5,6 +5,9 @@ import { hash } from 'node:crypto'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { createStore } from '../server/store.mjs'
+import { burstVersion, expandBurst, expandWorld } from '../shared/bursts.mjs'
+import { bagRowsVersion } from '../shared/bag-delta.mjs'
+import { turnRowsVersion } from '../shared/turn-rows.mjs'
 import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import {
   growthRowsVersion,
@@ -92,6 +95,9 @@ test('an arcade tab keeps the same identity and live capabilities across transpo
       roster: rosterVersion,
       growthRows: growthRowsVersion,
       worldRows: worldRowsVersion,
+      turnRows: turnRowsVersion,
+      bagRows: bagRowsVersion,
+      bursts: burstVersion,
     })
   }
 })
@@ -223,12 +229,12 @@ async function fixture(t) {
     const tab = { socket, world: initial.world, players: new Map(), events: [], deltas: [] }
     socket.onAny((event) => tab.events.push(event))
     listenWorld(socket, initial.world, (world) => (tab.world = world))
-    socket.on('worldDelta', (delta) => tab.deltas.push(delta))
+    socket.on('worldDelta', (delta) => tab.deltas.push(expandWorld(delta)))
     socket.on('players', (rows) => {
       tab.packed = Array.isArray(rows[0])
       tab.players = new Map(unpackRoster(rows).map((p) => [p.id, p]))
     })
-    socket.on('updates', (cards) => updatePlayers(tab.players, cards))
+    socket.on('updates', (cards) => updatePlayers(tab.players, expandBurst(cards)))
     tab.open = async () => {
       tab.events.length = 0
       const ready = once(socket, 'state')

@@ -4,12 +4,24 @@ import { decalFrame } from './decal.js'
 import { seatY } from './mounts.js'
 
 const fittedPaint = new WeakSet()
+function restoreAngle(node) {
+  // While GL owns the face there is no inherited CSS transform to update.
+  // Restore its last angle in the same task as the fallback becomes visible.
+  if (node.dataset.projected != null && node.dataset.turn != null)
+    node.style.setProperty('--glass-yaw', node.dataset.turn + 'deg')
+}
+
+function project(node, visible) {
+  if (!visible) restoreAngle(node)
+  node.toggleAttribute('data-projected', visible)
+}
 function clear(node) {
   if (!node) return
   setGlassMount(node, null)
   resetHitPose(node)
   node.removeAttribute('data-solid')
   fittedPaint.delete(node)
+  restoreAngle(node)
   node.removeAttribute('data-projected')
   node.style.removeProperty('--print-size')
   node.style.removeProperty('--print-y')
@@ -45,9 +57,7 @@ export function glassLayer(root) {
         if (button.dataset.solid !== name) button.dataset.solid = name
       } else clear(button)
     },
-    project(node, visible) {
-      node.toggleAttribute('data-projected', visible)
-    },
+    project,
     position(toy, pose) {
       setGlassMount(toy.node, pose)
       syncHitPose(toy, pose)
@@ -66,17 +76,29 @@ export function glassLayer(root) {
   }
 }
 
+// The tree spans 100 vertical units. Check only the ornaments touching
+// the bulb's horizontal band, retaining the exact circular boundary.
+const band = (y) => Math.max(0, Math.min(9, Math.floor(y / 10)))
+function lightBands(toys) {
+  const rows = Array.from({ length: 10 }, () => [])
+  for (const { mount } of toys.values()) {
+    const y = mount.y - 0.58 * mount.size
+    const radius = 0.47 * Math.abs(mount.size)
+    const circle = { x: mount.x, y, r2: radius ** 2 }
+    const last = band(y + radius)
+    for (let i = band(y - radius); i <= last; i++) rows[i].push(circle)
+  }
+  return rows
+}
+
 export function coverLights(layer, toys, star) {
-  const active = [...toys.values()]
+  let rows
   layer.cover((u, v) => {
     const x = u * 0.8 - 40
     const y = 100 - v
-    return (
-      active.some(
-        ({ mount: m }) => (m.x - x) ** 2 + (m.y - 0.58 * m.size - y) ** 2 < (0.47 * m.size) ** 2,
-      ) ||
-      (!!star && y > seatY - 1 && Math.abs(x) < 2)
-    )
+    if (star && y > seatY - 1 && Math.abs(x) < 2) return true
+    rows ??= lightBands(toys)
+    return !!rows[band(y)]?.some((m) => (m.x - x) ** 2 + (m.y - y) ** 2 < m.r2)
   })
 }
 

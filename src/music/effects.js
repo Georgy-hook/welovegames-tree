@@ -2,7 +2,7 @@ import { soundSprite } from './rewardAudio.js'
 import { clips } from './fxClips.js'
 import { channelFor, channels, getMix, effectsBus, makeRoom, refreshMix, subscribeMix } from './mix.js'
 
-const open = soundSprite('/sounds/winter.mp3')
+const open = soundSprite('/sounds/winter.mp3', true)
 const active = new Set()
 const last = new Map()
 const variants = { step: ['step', 'step2', 'step3'], rustle: ['rustle', 'rustle2'] }
@@ -62,9 +62,9 @@ function allowed(scope) {
   return unlocked && mix.enabled && mix[channelFor(scope)] > 0 && globalThis.document && !document.hidden
 }
 
-function ready() {
+function ready(input) {
   if (performance.now() < retryAfter) return
-  const session = open()
+  const session = open(input)
   if (!session) return
   session.ready.then((buffer) => {
     if (!buffer) retryAfter = performance.now() + 5000
@@ -104,7 +104,8 @@ export function playFx(
     if (!old) return
     old.stop()
   }
-  const session = ready()
+  const [startTime, length] = clips[name]
+  const session = ready(startTime + length <= 0.75)
   if (!session) return
   const { context } = session
   last.set(key, at)

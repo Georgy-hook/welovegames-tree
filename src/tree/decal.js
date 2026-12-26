@@ -253,13 +253,16 @@ export function createDecals(invalidate) {
     live.add(dispose)
 
     let patch
-    function ready() {
+    function patchId() {
+      const projection = surface ? 'surface' : entry.aspect + (painted ? ':paint' : '')
+      return template.uuid + ':' + shape + ':' + projection
+    }
+    function ready(notify = true) {
       if (!live.has(dispose)) return
       const { material } = entry
       if (material) {
         const aspect = entry.aspect
-        const id =
-          template.uuid + ':' + shape + ':' + (surface ? 'surface' : aspect + (painted ? ':paint' : ''))
+        const id = patchId()
         patch = patches.get(id) ?? {
           id,
           users: 0,
@@ -276,9 +279,13 @@ export function createDecals(invalidate) {
         }
         object.visible = patch.pieces.length > 0
       }
-      invalidate(painted || /^https?:/.test(urls[0]))
+      if (notify) invalidate(painted || /^https?:/.test(urls[0]))
     }
-    if (entry.material) queueMicrotask(ready)
+    // During drag the same design changes hands between its hook and
+    // the preview. Retain the existing projection before the hook releases
+    // it and let the current bind show it without an extra frame.
+    if (entry.material && patches.has(patchId())) ready(false)
+    else if (entry.material) queueMicrotask(ready)
     else entry.waiting.add(ready)
     function dispose() {
       if (!live.delete(dispose)) return

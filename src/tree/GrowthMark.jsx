@@ -61,9 +61,7 @@ function watchSpace(node, reading) {
   const label = node.querySelector('b')
   const values = node.querySelector('small')
   const stacked = node.querySelector('.growth-stack')
-  let pending
   function place() {
-    pending = 0
     if (view.hasAttribute('data-camera') || performance.now() >= reading.until) return
     const box = plantedBounds(plant)
     const tree = {
@@ -106,7 +104,7 @@ function watchSpace(node, reading) {
       delete node.dataset.side
       return
     }
-    node.dataset.side = spot.side
+    if (node.dataset.side !== spot.side) node.dataset.side = spot.side
     node.toggleAttribute('data-stacked', !!spot.stacked)
     node.toggleAttribute('data-compact', !!spot.compact)
     node.toggleAttribute('data-rising', spot.rise > 4)
@@ -114,10 +112,17 @@ function watchSpace(node, reading) {
     node.style.top = spot.y + 'px'
     node.style.setProperty('--step', spot.rise + 'px')
   }
+  // ResizeObserver runs after layout. Reading the label in the next RAF
+  // used to force layout of up to 150 moving buttons a second time. An
+  // obstacle or page change can move the mark without changing its size,
+  // so request a fresh delivery even then. The mark is absolutely
+  // positioned and neither overlay mode resizes the measured text.
+  const size = new ResizeObserver(place)
   function request() {
-    if (!pending && !view.hasAttribute('data-camera')) pending = requestAnimationFrame(place)
+    if (view.hasAttribute('data-camera')) return
+    size.unobserve(view)
+    size.observe(view)
   }
-  const size = new ResizeObserver(request)
   for (const el of [label, values, view, plant]) size.observe(el)
   if (stacked) size.observe(stacked)
   const changes = new MutationObserver(request)
@@ -129,11 +134,7 @@ function watchSpace(node, reading) {
     size.observe(tip)
     changes.observe(tip, { attributeFilter: ['style'] })
   }
-  // Wait for the camera, guide and stage reward to finish their layout
-  // effects together. No polling of any of the tree's animated descendants.
-  request()
   return () => {
-    cancelAnimationFrame(pending)
     size.disconnect()
     changes.disconnect()
   }

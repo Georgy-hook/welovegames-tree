@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { connectFirWorker, runFirWorker } from '../src/tree/offscreen.js'
+import { connectFirWorker, runFirWorker, packFittings, unpackFittings } from '../src/tree/offscreen.js'
 
 const world = { treeKey: 'world', height: 3110, species: 'fir' }
 const first = { id: 'one', author: 'Helen', x: 0.41, y: 0.26, placedHeight: 110 }
@@ -289,4 +289,38 @@ test('the renderer uses the network status of the window fetching its assets', (
     scope.dispatchEvent(new MessageEvent('message', { data: { type, canvas } }))
   }
   assert.deepEqual(changes, ['offline', 'online'])
+})
+
+test('growth transfers only hook coordinates, with exact angles, scale, identity and art across layouts', () => {
+  let original = [],
+    stored = []
+  const frames = Array.from({ length: 150 }, (_, i) => ({
+    id: 'ball-' + i,
+    shape: i % 2 ? 'classic' : 'star',
+    entry: { key: 'toy' + i, image: '/api/paint/' + i + '.webp', staticImage: undefined },
+    point: { x: i / 179, y: 1 - i / 163, scale: i % 3 ? 0.997 : undefined },
+  }))
+  const check = (items, count) => {
+    const packet = packFittings(items, original)
+    const received = structuredClone(packet, { transfer: [packet.points.buffer] })
+    assert.equal(packet.points.byteLength, 0)
+    assert.equal(received.faces.length, count)
+    stored = unpackFittings(received, stored)
+    assert.deepEqual(stored, items)
+    original = items
+  }
+  check(frames.slice(0, 100), 100)
+  check(frames, 50)
+  const moved = frames.map((item) => ({
+    ...item,
+    point: { ...item.point, y: item.point.y + 0.00000000001 },
+  }))
+  check(moved, 0)
+  const hidden = structuredClone(moved)
+  hidden[73].entry.image = '/art/hidden.webp'
+  check(hidden, 77)
+  check(hidden.slice(0, 89), 0)
+  check([hidden[1], hidden[0]], 2)
+  check([], 0)
+  assert.equal(unpackFittings(packFittings(frames, frames), []), null)
 })

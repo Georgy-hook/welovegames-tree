@@ -1,9 +1,27 @@
-export async function fetchTree(id, signal) {
-  const response = await fetch('/api/tree/' + encodeURIComponent(id), { signal })
+// Associate the validator only with the list it described. A visit never
+// keeps a separate cache of past players or puts transport fields in React.
+const tags = new WeakMap()
+
+export async function fetchTree(id, signal, items) {
+  const known = tags.get(items)
+  const sent = known && known.id === id ? known.tag : undefined
+  const response = await fetch('/api/tree/' + encodeURIComponent(id), {
+    signal,
+    headers: sent ? { 'If-Tree-Items': sent } : undefined,
+  })
   if (!response.ok) throw Error('TREE')
   const json = await response.json()
-  if (json.id !== id || !Array.isArray(json.items) || !Number.isSafeInteger(json.treeRevision))
-    throw Error('TREE')
+  if (signal?.aborted || json.id !== id || !Number.isSafeInteger(json.treeRevision)) throw Error('TREE')
+  const tag = response.headers?.get('X-Tree-Items')
+  if (sent && !Object.hasOwn(json, 'items')) {
+    // A proxy can strip a header. Retry once without a condition rather
+    // than combining an unverified list with the new tree.
+    if (tag !== sent) return fetchTree(id, signal)
+    json.items = items
+    return json
+  }
+  if (!Array.isArray(json.items)) throw Error('TREE')
+  if (json.items.length && tag && /^[A-Za-z0-9_-]{43}$/.test(tag)) tags.set(json.items, { id, tag })
   return json
 }
 
@@ -21,7 +39,7 @@ export function watchGuestTree(id, publish) {
   let wanted = 0
   let listed = true
   let closed = false
-  let request, timer, deadline
+  let request, timer, deadline, items
   const needed = () => !listed || wanted > applied
 
   function unschedule() {
@@ -44,6 +62,7 @@ export function watchGuestTree(id, publish) {
       const newer = tree && tree.treeRevision > applied
       if (newer) {
         applied = tree.treeRevision
+        items = tree.items
         publish(tree)
       }
       // Catch up promptly while making progress. Back off on errors, old
@@ -54,7 +73,7 @@ export function watchGuestTree(id, publish) {
       active.abort()
       finish()
     }, 8000)
-    fetchTree(id, active.signal).then(finish, () => finish())
+    fetchTree(id, active.signal, items).then(finish, () => finish())
   }
   function visibility() {
     unschedule()
@@ -62,8 +81,9 @@ export function watchGuestTree(id, publish) {
   }
   document.addEventListener('visibilitychange', visibility)
   return {
-    update(current, revision) {
+    update(current, revision, visibleItems) {
       const wasListed = listed
+      if (current >= applied && visibleItems) items = visibleItems
       applied = Math.max(applied, current)
       listed = revision != null
       if (listed) wanted = Math.max(wanted, revision)
@@ -74,6 +94,7 @@ export function watchGuestTree(id, publish) {
     },
     close() {
       closed = true
+      items = undefined
       unschedule()
       clearTimeout(deadline)
       request?.abort()

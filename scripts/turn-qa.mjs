@@ -118,7 +118,12 @@ function monitor({ images = true } = {}) {
       const expected = []
       if (author && c.watching === author.watching) {
         if (c === author) expected.push(['turn:set', author.watching, item.id, degree])
-        expected.push(['turn:delta', author.watching, [[item.id, degree]]])
+        const row =
+          author.watching === 'world'
+            ? store.worldView().items.findIndex(({ id }) => id === item.id) * 360 + degree
+            : [item.id, degree]
+        if (clients.some((peer) => peer !== author && peer.watching === author.watching))
+          expected.push(['turn:delta', author.watching, [row]])
       }
       const observed = c.log.slice(start[i]).filter(([name]) => images || name !== 'image')
       expect(observed, 'Unexpected traffic on tree ' + c.watching).toEqual(expected)

@@ -155,6 +155,10 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
   const shapePools = new Map()
   const multiDraw = multiMap && renderer?.extensions?.has('WEBGL_multi_draw')
   const pools = new Map()
+  const uploads = []
+  let locations
+  let rebind = false
+  let sparseLimit = 0
   let deferred = false
   let common
 
@@ -167,6 +171,9 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
     if (pool.maps && !pool.shared) pool.material.dispose()
   }
   function bind(toys) {
+    locations = null
+    rebind = true
+    let visible = 0
     // Keep material order across shapes during a refit, when two decals
     // may pass through each other. Check for stacked legacy points too.
     const mounts = []
@@ -179,6 +186,7 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
       const pose = toy.decal.object
       project(toy.node, pose.visible)
       if (!pose.visible) continue
+      visible++
       if (toy.from) {
         crossing = true
         spatial &&= Number.isFinite(toy.from.z) && Number.isFinite(toy.mount?.z)
@@ -271,6 +279,8 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
               geometry,
               toys: [],
               indices: [],
+              first: 0,
+              end: 0,
               count: 0,
               rebindFrom: Infinity,
               shared: useCommon,
@@ -325,6 +335,71 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
         attr.needsUpdate = true
       }
     }
+    // At most one in eight visible toys. With overlapping prints or no
+    // batching, looking up each new pose can cost a walk over many meshes.
+    const meshes = pools.size + shapePools.size
+    sparseLimit = visible < 24 || !meshes ? 0 : Math.min(visible / 8, (2 * visible) / meshes)
+  }
+
+  // Only cache moving toys, and only until the next bind. A single pose
+  // can leave several patches, even within the same multi-draw mesh.
+  function locate(pose, groups, next) {
+    for (const pool of groups.values()) {
+      const { toys } = pool
+      for (let i = toys.indexOf(pose); i >= 0; i = toys.indexOf(pose, i + 1)) next = { pool, i, next }
+    }
+    return next
+  }
+
+  function movePatches(moved) {
+    locations ??= new WeakMap()
+    for (const pose of moved) {
+      let head = locations.get(pose)
+      if (head === undefined) {
+        head = locate(pose, pools, locate(pose, shapePools, null))
+        locations.set(pose, head)
+      }
+      for (let link = head; link; link = link.next) {
+        const { pool, i } = link
+        pool.mesh.setMatrixAt(i, pose.matrix)
+        if (pool.mesh.isBatchedMesh) continue
+        if (!pool.end) {
+          uploads.push(pool)
+          pool.first = i
+          pool.end = i + 1
+        } else {
+          pool.first = Math.min(pool.first, i)
+          pool.end = Math.max(pool.end, i + 1)
+        }
+      }
+    }
+    for (const pool of uploads) {
+      uploadMatrices(pool.mesh, pool.first, pool.end)
+      pool.end = 0
+    }
+    uploads.length = 0
+  }
+
+  function commitPools(moved) {
+    for (const { mesh, toys } of shapePools.values()) {
+      for (let i = 0; i < toys.length; i++) {
+        if (!moved || moved.has(toys[i])) mesh.setMatrixAt(i, toys[i].matrix)
+      }
+    }
+    for (const pool of pools.values()) {
+      const { mesh, toys, rebindFrom } = pool
+      let first = toys.length,
+        end = 0
+      for (let i = 0; i < toys.length; i++) {
+        const pose = toys[i]
+        if (i < rebindFrom && moved && !moved.has(pose)) continue
+        mesh.setMatrixAt(i, pose.matrix)
+        first = Math.min(first, i)
+        end = i + 1
+      }
+      uploadMatrices(mesh, first, end)
+      pool.rebindFrom = Infinity
+    }
   }
 
   return {
@@ -333,27 +408,18 @@ export function createPrints(group, multiMap = true, renderer, project = showPri
       return deferred
     },
     commit(moved) {
-      for (const { mesh, toys } of shapePools.values()) {
-        for (let i = 0; i < toys.length; i++) {
-          if (!moved || moved.has(toys[i])) mesh.setMatrixAt(i, toys[i].matrix)
-        }
+      // Always finish a bind first, even if the late artwork didn't move.
+      // Small trees and dense refits are faster in mesh order.
+      if (!rebind && moved && moved.size <= sparseLimit) {
+        if (moved.size) movePatches(moved)
+        return
       }
-      for (const pool of pools.values()) {
-        const { mesh, toys, rebindFrom } = pool
-        let first = toys.length,
-          end = 0
-        for (let i = 0; i < toys.length; i++) {
-          const pose = toys[i]
-          if (i < rebindFrom && moved && !moved.has(pose)) continue
-          mesh.setMatrixAt(i, pose.matrix)
-          first = Math.min(first, i)
-          end = i + 1
-        }
-        uploadMatrices(mesh, first, end)
-        pool.rebindFrom = Infinity
-      }
+      rebind = false
+      commitPools(moved)
     },
     dispose() {
+      locations = null
+      sparseLimit = 0
       for (const pool of pools.values()) release(pool)
       pools.clear()
       for (const { mesh } of shapePools.values()) {

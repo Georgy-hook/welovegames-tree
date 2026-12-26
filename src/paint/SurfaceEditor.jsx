@@ -10,6 +10,7 @@ const erasing = (tool, event) => tool.eraser || (event.pointerType === 'pen' && 
 
 function bindBrush(view, texture, host, settings, draft) {
   const cursor = host.querySelector('[data-paint-cursor]')
+  const scratch = {}
   const ctx = texture.getContext('2d', { willReadFrequently: true })
   let shape, index, last, stroke, pen, radius, erase
   function sample(point, pressure) {
@@ -54,16 +55,15 @@ function bindBrush(view, texture, host, settings, draft) {
       const current = settings()
       if (!draft.begin()) return false
       if (shape !== current.shape) {
-        index = indexGlass(view.geometry)
+        index = indexGlass(view.geometry, index)
         shape = current.shape
       }
       erase = erasing(current, e)
       pen = e.pointerType === 'pen' && !erase
       radius = (current.size + (erase ? 2 : 0)) / PAINT_WIDTH
-      stroke = glassStroke(index, ctx, current.color, erase)
+      stroke = glassStroke(index, ctx, current.color, erase, draft.base, scratch)
       last = null
       sample(hit, p.pressure)
-      flush()
       return true
     },
     sample,
@@ -71,7 +71,9 @@ function bindBrush(view, texture, host, settings, draft) {
     commit() {
       flush()
       stroke = last = null
-      draft.commit()
+      // flush() already requested the upload, including a final point
+      // arriving between the last animation frame and pointerup.
+      draft.commit({ refreshed: true })
     },
   })
 }
