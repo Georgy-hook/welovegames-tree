@@ -33,13 +33,19 @@ export function snowExposure(branches) {
     const x = tip.span * tip.x
     const z = tip.span * tip.z
     const y = tip.height + tip.span * tip.slope
+    const radius2 = (x * x + z * z) * (1 - 1e-14)
     let cover = 0
     for (const { start, end, radius, top } of groups) {
       if (top <= y || Math.abs(tip.span) > radius + 1e-10) continue
       for (let j = start; j < end; j++) {
         const other = tips[j]
         if (other === tip || (other.slope <= 0 && other.height <= y)) continue
-        const along = Math.max(0, Math.min(other.span, x * other.x + z * other.z))
+        // A ray must point toward the tip and pass within the needle
+        // width. The signed square rejects backwards rays too. Allow
+        // roundoff above and keep the exact finite segment test below.
+        const dot = x * other.x + z * other.z
+        if (radius2 > other.width2 && dot * Math.abs(dot) < radius2 - other.width2) continue
+        const along = Math.max(0, Math.min(other.span, dot))
         const distance2 = (x - along * other.x) ** 2 + (z - along * other.z) ** 2
         if (distance2 >= other.width2) continue
         const above = (other.height + other.slope * along - y) / other.needles

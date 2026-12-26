@@ -313,16 +313,33 @@ function Scene({ ctx }) {
     const root = ref.current
     // A continuous stream of gifts must not keep restarting this deadline.
     recovery.current ||= performance.now() + 4000
-    const timer = setTimeout(
-      () => {
-        recovery.current = 0
-        const waiting = root.querySelectorAll('.hanging:not([data-projected]) > .bauble-live')
-        if (waiting.length) {
-          setBackup((old) => new Set([...(old ?? []), ...Array.from(waiting, (p) => p.dataset.src)]))
-        }
-      },
-      Math.max(0, recovery.current - performance.now()),
-    )
+    let timer
+    function check() {
+      const waiting = root.querySelectorAll('.hanging:not([data-projected]) > .bauble-live')
+      const pending = new Set()
+      let painted = false
+      for (const {
+        dataset: { src },
+      } of waiting) {
+        pending.add(src)
+        painted ||= src.startsWith('/api/paint/')
+      }
+      // A catalog print already has a visible CSS copy. Give the worker
+      // one extra second to catch a batch before building duplicate images.
+      // Keep the original deadline for custom drawings and absent meshes.
+      if (
+        pending.size &&
+        performance.now() < recovery.current + 1000 &&
+        !painted &&
+        !root.querySelector('.hanging:not([data-solid])')
+      ) {
+        timer = setTimeout(check, Math.ceil(recovery.current + 1000 - performance.now()))
+        return
+      }
+      recovery.current = 0
+      if (pending.size) setBackup((old) => new Set([...(old ?? []), ...pending]))
+    }
+    timer = setTimeout(check, Math.max(0, recovery.current - performance.now()))
     return () => clearTimeout(timer)
   }, [glass, fitted])
   // Reuse immutable artwork across copies. Twitch faces retain individual
@@ -366,11 +383,14 @@ function Scene({ ctx }) {
     const item = tree.items.find((item) => item.id === id)
     if (item && own && !moving && !busy && !choosing) choose(item)
   }
+  // During a refit the renderer is still showing the previous immutable
+  // copies. Resolve authors and actions against that same list exactly once.
+  const visibleCopies = community && (hanging || tree.items)
   const ornaments = useMemo(() => {
     // Keep the entire community collection at one Tab stop. Copy order stays
     // stable when the tree grows or other players send more ornaments.
     const current = targets.findIndex(({ id }) => id === lastCopy)
-    const authors = community ? new Map(tree.items.map((item) => [item.id, item.authorId])) : null
+    const authors = visibleCopies && new Map(visibleCopies.map((item) => [item.id, item.authorId]))
     function turnKey(event, id) {
       if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
       if (!['Home', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return false
@@ -496,7 +516,7 @@ function Scene({ ctx }) {
     newIds,
     turns,
     me.id,
-    community && tree.items,
+    visibleCopies,
   ])
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)

@@ -10,7 +10,7 @@ import { createFlamingoGaze } from '../src/parade/gaze.js'
 test('both lens reflections follow the glass during a bank, a mirrored turn and a seek', async () => {
   const bytes = await readFile(new URL('../public/parade/flamingo.glb', import.meta.url))
   const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
-  dressCostume(scene, animations, 'flamingo')
+  await dressCostume(scene, animations, 'flamingo')
   const gaze = createFlamingoGaze(scene, 3.69)
   const reflect = aviatorReflections(scene)
   assert.ok(reflect)

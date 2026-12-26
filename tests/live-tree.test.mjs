@@ -4,7 +4,8 @@ import { EventEmitter, once } from 'node:events'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { applyWorldDelta, updatePlayers, worldDelta, packWorldDelta } from '../shared/live-tree.mjs'
-import { listenWorld } from '../src/session.js'
+import { listenWorld, worldFrames } from '../src/session.js'
+import { indexedItems } from '../src/tree/turnIndex.js'
 
 const empty = { height: 110, online: 2, contribution: 0, items: [] }
 const one = { ...empty, contribution: 1, items: [{ id: 'one', authorId: 'player' }] }
@@ -25,6 +26,47 @@ test('overlapping broadcasts preserve the sender’s copy, unique ids and stable
   const conflict = { ...one, items: [{ id: 'other' }] }
   assert.equal(applyWorldDelta(conflict, worldDelta(two, 1)), null)
   assert.equal(applyWorldDelta(conflict, packet), null)
+})
+
+test('spectators combine adjacent fits, keep turns current and never postpone the last gift', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const socket = new EventEmitter()
+  const shown = []
+  const frames = worldFrames((world) => shown.push(world))
+  listenWorld(socket, empty, (world, snapshot) => {
+    if (snapshot) {
+      frames.clear()
+      shown.push(world)
+    } else frames.update(world)
+  })
+  socket.emit('worldDelta', worldDelta(one, 0))
+  assert.deepEqual(shown, [one])
+  now = 30
+  t.mock.timers.tick(30)
+  socket.emit('worldDelta', worldDelta(two, 1))
+  assert.deepEqual(indexedItems(socket), two.items)
+  now = 149
+  t.mock.timers.tick(119)
+  const grown = { ...two, height: 510, contribution: 42 }
+  socket.emit('worldDelta', worldDelta(grown, 2))
+  assert.deepEqual(shown, [one])
+  now++
+  t.mock.timers.tick(1)
+  assert.deepEqual(shown, [one, grown])
+  assert.equal(shown[0].items[0], shown[1].items[0])
+
+  // An authoritative snapshot or a disconnect retires the scheduled frame.
+  frames.update({ ...grown, height: 700 })
+  socket.emit('world', empty)
+  t.mock.timers.tick(200)
+  assert.deepEqual(shown, [one, grown, empty])
+  frames.update(one)
+  frames.update(two)
+  frames.clear()
+  t.mock.timers.tick(500)
+  assert.deepEqual(shown, [one, grown, empty, one])
 })
 
 test('one resync repairs a gap without rendering partial ornaments or losing later feeds', () => {

@@ -12,7 +12,7 @@ import { graphicsStages } from '../src/parade/graphics.js'
 
 const bytes = await readFile(new URL('../public/parade/keeper.glb', import.meta.url))
 const resource = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
-dressCostume(resource.scene, resource.animations, 'keeper')
+await dressCostume(resource.scene, resource.animations, 'keeper')
 const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 20)
 camera.position.z = 8
 camera.updateMatrixWorld()
@@ -139,6 +139,22 @@ function verify({ drawing, parts }) {
     assert.deepEqual(geometry.index.array, expected)
   })
 }
+
+test('closing a scene between costume batches stops preparation before it can replace the next actor', async (t) => {
+  const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
+  const controller = new AbortController()
+  let now = 0
+  t.mock.method(performance, 'now', () => (now += 12))
+  const work = dressCostume(scene, animations, 'keeper', controller.signal)
+  controller.abort()
+  await assert.rejects(work, { name: 'AbortError' })
+  scene.traverse((node) => {
+    if (!node.isMesh) return
+    assert.ok(!node.material.isShaderMaterial)
+    node.geometry.dispose()
+    node.material.dispose()
+  })
+})
 
 test('Keeper mirrors, seeks and reuses a canvas without sharing pose or depth order across stages', () => {
   const canvas = {}

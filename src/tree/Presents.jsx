@@ -64,10 +64,13 @@ function Powder({ row }) {
     const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
     function place() {
       const field = game.fieldCamera
-      const area = field?.detail
+      // Growing from a smaller size uses the final frame's geometry.
+      // fieldCamera has it already, including the origin of the map.
+      const projected = field && (field.detail || plant.hasAttribute('data-growing'))
+      const area = projected
         ? { left: 0, top: 0, width: field.mapWidth, height: field.mapHeight }
         : game.getBoundingClientRect()
-      const box = field?.detail ? field.plant : plantedBounds(plant)
+      const box = projected ? field.plant : plantedBounds(plant)
       const { x: mapX = 0, y: mapY = 0, scale = 1 } = field ?? {}
       const unit = box.height / 100
       row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
@@ -105,15 +108,22 @@ function Powder({ row }) {
     const observer = new ResizeObserver(place)
     observer.observe(plant)
     observer.observe(game)
-    const pan = (event) => {
-      if (event.target === plant) place()
+    // While zoomed the projection is already known. Otherwise let layout
+    // finish before sampling the actual box, including interrupted zooms.
+    // Observing a new row already schedules its first pre-paint placement.
+    function request() {
+      if (game.fieldCamera?.detail) return place()
+      observer.unobserve(plant)
+      observer.observe(plant)
     }
-    game.addEventListener('field-camera', place)
+    const pan = (event) => {
+      if (event.target === plant) request()
+    }
+    game.addEventListener('field-camera', request)
     plant.addEventListener('transitionend', pan)
-    place()
     return () => {
       observer.disconnect()
-      game.removeEventListener('field-camera', place)
+      game.removeEventListener('field-camera', request)
       plant.removeEventListener('transitionend', pan)
       for (const rim of rims) rim.el.remove()
     }

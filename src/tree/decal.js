@@ -1,7 +1,8 @@
 import {
+  BufferAttribute,
   BufferGeometry,
-  Euler,
   Group,
+  Matrix3,
   Matrix4,
   Mesh,
   MeshLambertMaterial,
@@ -10,7 +11,6 @@ import {
   Texture,
   Vector3,
 } from 'three'
-import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
 import { inTreeWorker, treeImage, paintBitmap } from './treeImages.js'
 import { isPaintUrl, isSurfaceUrl } from '../../shared/paint.mjs'
 import { surfaceGeometry } from './surfaceGeometry.js'
@@ -45,34 +45,98 @@ export function decalFrame(shape, painted = false) {
   }
 }
 
-// DecalGeometry expands the whole index into position/normal pairs before
-// clipping. Reject a triangle only if all three corners lie past the same
-// box plane. Keep crossing faces in their original order for exact clipping.
-function candidateFaces(geometry, matrix, center, extent) {
+// Our print projector is always axis aligned. Transform each GLB vertex
+// once, then split triangles by index. Keep doubles until the final buffers
+// so every boundary, interpolated normal and UV agrees with DecalGeometry.
+function clipPrint(geometry, matrix, center, extent) {
   const { position, normal } = geometry.attributes
   const { index } = geometry
-  if (!index) return geometry
-  const outside = new Uint8Array(position.count)
-  const half = extent.clone().multiplyScalar(0.5).addScalar(1e-8)
-  const vertex = new Vector3()
+  const normalMatrix = new Matrix3().getNormalMatrix(matrix)
+  const p = new Vector3()
+  const n = new Vector3()
+  const vertices = []
+  const corners = []
+  const half = [extent.x / 2, extent.y / 2, extent.z / 2]
   for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i).applyMatrix4(matrix).sub(center)
-    const { x, y, z } = vertex
-    outside[i] =
-      (x > half.x ? 1 : x < -half.x ? 2 : 0) |
-      (y > half.y ? 4 : y < -half.y ? 8 : 0) |
-      (z > half.z ? 16 : z < -half.z ? 32 : 0)
+    p.fromBufferAttribute(position, i).applyMatrix4(matrix).sub(center)
+    if (normal) n.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix)
+    vertices.push(p.x, p.y, p.z, n.x, n.y, n.z)
   }
-  const faces = []
-  for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i),
-      b = index.getX(i + 1),
-      c = index.getX(i + 2)
-    if (!(outside[a] & outside[b] & outside[c])) faces.push(a, b, c)
+
+  function edge(a, b, da, db) {
+    const start = vertices.length
+    const t = da / (da - db)
+    for (let j = 0; j < 6; j++) {
+      const value = vertices[a + j]
+      vertices.push(value + t * (vertices[b + j] - value))
+    }
+    return start
   }
-  const view = new BufferGeometry().setIndex(faces).setAttribute('position', position)
-  if (normal) view.setAttribute('normal', normal)
-  return view
+
+  // Clip against +X, -X, +Y, -Y, +Z, -Z. Recurse only on splits, at
+  // most six levels. The outside corner selects Three's winding and
+  // diagonal, including its distinct split when B alone is outside.
+  function clip(a, b, c, start) {
+    for (let plane = start; plane < 6; plane++) {
+      const axis = plane >> 1
+      const sign = plane & 1 ? -1 : 1
+      const da = sign * vertices[a + axis] - half[axis]
+      const db = sign * vertices[b + axis] - half[axis]
+      const dc = sign * vertices[c + axis] - half[axis]
+      const mask = (da > 0 ? 1 : 0) | (db > 0 ? 2 : 0) | (dc > 0 ? 4 : 0)
+      const next = plane + 1
+      switch (mask) {
+        case 0:
+          continue
+        case 1: {
+          const ab = edge(a, b, da, db)
+          clip(b, c, ab, next)
+          clip(edge(a, c, da, dc), ab, c, next)
+          return
+        }
+        case 2: {
+          const ba = edge(b, a, db, da)
+          clip(ba, c, a, next)
+          clip(c, ba, edge(b, c, db, dc), next)
+          return
+        }
+        case 4: {
+          const ca = edge(c, a, dc, da)
+          clip(a, b, ca, next)
+          clip(edge(c, b, dc, db), ca, b, next)
+          return
+        }
+        case 3:
+          return clip(c, edge(c, a, dc, da), edge(c, b, dc, db), next)
+        case 5:
+          return clip(b, edge(b, c, db, dc), edge(b, a, db, da), next)
+        case 6:
+          return clip(a, edge(a, b, da, db), edge(a, c, da, dc), next)
+        case 7:
+          return
+      }
+    }
+    corners.push(a, b, c)
+  }
+  const count = index?.count ?? position.count
+  for (let i = 0; i < count; i += 3) {
+    if (index) clip(index.getX(i) * 6, index.getX(i + 1) * 6, index.getX(i + 2) * 6, 0)
+    else clip(i * 6, i * 6 + 6, i * 6 + 12, 0)
+  }
+  if (!corners.length) return
+  const points = new BufferAttribute(new Float32Array(corners.length * 3), 3)
+  const normals = normal && new BufferAttribute(new Float32Array(corners.length * 3), 3)
+  const uv = new BufferAttribute(new Float32Array(corners.length * 2), 2)
+  for (let i = 0; i < corners.length; i++) {
+    const j = corners[i]
+    points.setXYZ(i, vertices[j] + center.x, vertices[j + 1] + center.y, vertices[j + 2] + center.z)
+    uv.setXY(i, 0.5 + vertices[j] / extent.x, 0.5 + vertices[j + 1] / extent.y)
+    normals?.setXYZ(i, vertices[j + 3], vertices[j + 4], vertices[j + 5])
+  }
+  const patch = new BufferGeometry().setAttribute('position', points).setAttribute('uv', uv)
+  if (normals) patch.setAttribute('normal', normals)
+  else patch.computeVertexNormals()
+  return patch
 }
 
 export function projectPrint(template, shape, aspect, painted = false) {
@@ -81,7 +145,6 @@ export function projectPrint(template, shape, aspect, painted = false) {
   // otherwise a second, reversed face appears through the back during a spin.
   const extent = new Vector3(size * Math.min(1, aspect), size / Math.max(1, aspect), 0.5)
   const center = new Vector3(0, y, 0.25)
-  const rotation = new Euler()
   const pieces = []
   template.updateWorldMatrix(true, true)
   const local = new Matrix4().copy(template.matrixWorld).invert()
@@ -90,12 +153,8 @@ export function projectPrint(template, shape, aspect, painted = false) {
     if (!part.isMesh || !part.material?.name?.startsWith('Glass') || !part.geometry?.attributes.position)
       return
     const matrix = new Matrix4().multiplyMatrices(local, part.matrixWorld)
-    const source = new Mesh(candidateFaces(part.geometry, matrix, center, extent), part.material)
-    source.matrixWorld.copy(matrix)
-    const patch = new DecalGeometry(source, center, rotation, extent)
-    if (!patch.attributes.position.count) return
-    if (!patch.attributes.normal) patch.computeVertexNormals()
-    pieces.push(patch)
+    const patch = clipPrint(part.geometry, matrix, center, extent)
+    if (patch) pieces.push(patch)
   })
   return pieces
 }

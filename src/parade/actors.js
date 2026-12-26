@@ -108,7 +108,7 @@ function costume(material, mail) {
 // Batch rigid siblings only, once per downloaded model. A feather never
 // crosses a wing joint, and the lids, pupils and contact meshes stay
 // individually addressable. The rider's skinned meshes bypass this pass.
-function batchCostume(scene, animations, merge) {
+async function batchCostume(scene, animations, merge, signal) {
   const animated = new Set(animations.flatMap((clip) => clip.tracks.map((t) => t.name.split('.')[0])))
   const anchors = new Set(['Curved_bill_2', 'Non_slip_foot', 'Spout'])
   const batches = []
@@ -127,7 +127,15 @@ function batchCostume(scene, animations, merge) {
     for (const group of groups.values()) if (group.length > 1) batches.push(group)
   })
   const identity = new THREE.Matrix4()
+  let slice = performance.now()
   for (const group of batches) {
+    // Merging rigid props can take several frames on a phone. Keep every
+    // vertex and the original draw order. Only yield between whole groups.
+    if (performance.now() - slice > 8) {
+      await yieldToGame()
+      signal?.throwIfAborted()
+      slice = performance.now()
+    }
     const geometry = merge(
       group.map((mesh) =>
         mesh.matrix.equals(identity) ? mesh.geometry : mesh.geometry.clone().applyMatrix4(mesh.matrix),
@@ -141,12 +149,15 @@ function batchCostume(scene, animations, merge) {
   return animated
 }
 
-export function dressCostume(scene, animations, actor) {
-  const animated = batchCostume(
+export async function dressCostume(scene, animations, actor, signal) {
+  signal?.throwIfAborted()
+  const animated = await batchCostume(
     scene,
     animations,
     actor === 'keeper' ? mergeKeeperGeometry : mergeGeometries,
+    signal,
   )
+  signal?.throwIfAborted()
   const wardrobe = new Map()
   scene.traverse((node) => {
     if (!node.isMesh) return
@@ -178,13 +189,17 @@ async function modelFor(actor, signal, progress, interval) {
     revision: actor === 'keeper' ? 3 : actor === 'flamingo' ? 2 : undefined,
     interval,
   })
+  // GLTFLoader resolves the final meshes, materials and animation tracks
+  // in one microtask chain. Let that frame paint before dressing a new rig.
+  await yieldToGame()
   signal?.throwIfAborted()
   if (models.has(actor)) return models.get(actor)
   if (actor === 'georgy') {
     dressGeorgy(scene)
     prepareGeorgyBounds(scene)
   } else if (actor !== 'cloud') {
-    dressCostume(scene, animations, actor)
+    await dressCostume(scene, animations, actor, signal)
+    if (models.has(actor)) return models.get(actor)
   }
   // Only keep the bundled GLBs. Never retain the parser or request.
   const clips = actor === 'keeper' ? animations.map((clip) => keeperMixerClip(scene, clip)) : animations
@@ -219,7 +234,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     signal?.throwIfAborted()
     if (requests.get(canvas) !== ticket) throw new DOMException('Actor superseded', 'AbortError')
   }
-  if (actor === 'georgy') await yieldToGame()
+  await yieldToGame()
   checkRequest()
   // Clone transforms only. Geometry, shaders and animation data stay shared.
   const body = clone(resource.scene)
@@ -283,13 +298,16 @@ export async function createActor(canvas, actor, signal, progress, interval) {
   }
   const camera = new THREE.OrthographicCamera(-side / 2, side / 2, side / 2, -side / 2, 0.01, side * 10)
   camera.position.z = side * 4
-  if (actor === 'georgy') {
+  await yieldToGame()
+  checkRequest()
+  const stage = stages.get(canvas)
+  const cold = keeperPose && !resource.batches
+  const drawing = keeperPose ? keeperDrawing(resource, scene) : scene
+  if (cold) {
     await yieldToGame()
     checkRequest()
   }
-  const stage = stages.get(canvas)
   stage.dispose?.()
-  const drawing = keeperPose ? keeperDrawing(resource, scene) : scene
   stage.bind(drawing)
   const { renderer } = stage
   const compilation = new AbortController()
@@ -382,7 +400,11 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     if (actor === 'georgy' && !stage.warm) {
       await prepareRider(renderer, scene, camera, compilation.signal)
       stage.warm = true
-    } else await compileActor(renderer, drawing, camera, compilation.signal)
+    } else {
+      await yieldToGame()
+      checkRequest()
+      await compileActor(renderer, drawing, camera, compilation.signal)
+    }
     signal?.throwIfAborted()
     if (disposed || requests.get(canvas) !== ticket)
       throw new DOMException('Actor superseded', 'AbortError')

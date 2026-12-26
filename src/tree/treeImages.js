@@ -19,6 +19,46 @@ export function startTreeImages(scope = globalThis) {
     const { id, value } = data
     const pending = waiting.get(id)
     if (!pending) return value?.close?.()
+    if (data.blob || data.cached) {
+      // The window joins the CSS preload first. An Image -> bitmap
+      // conversion can synchronously stall the UI, so decode the same
+      // bytes on the render thread with the original upload settings.
+      const { kind, url } = pending
+      async function decode() {
+        try {
+          let blob = data.blob
+          if (!blob) {
+            // Never go to the network for an already loaded picture.
+            pending.controller = new AbortController()
+            const response = await scope.fetch(url, {
+              mode: 'same-origin',
+              cache: 'only-if-cached',
+              signal: pending.controller.signal,
+            })
+            if (!response.ok) throw new Error('Uncached tree image')
+            blob = await response.blob()
+          }
+          if (!waiting.has(id)) return
+          const bitmap = await scope.createImageBitmap(blob, bitmapOptions(kind, url))
+          if (!waiting.delete(id)) return bitmap.close()
+          pending.resolve(bitmap)
+          if (data.cached) port.postMessage({ type, id, done: true })
+        } catch {
+          if (!waiting.has(id)) return
+          try {
+            // A disabled cache or unsupported worker decoder uses the
+            // original, still-loaded Image. No second request or retry loop.
+            if (data.cached) port.postMessage({ type, id, native: true })
+            else port.postMessage({ type, id, kind, url })
+          } catch (error) {
+            waiting.delete(id)
+            pending.reject(error)
+          }
+        }
+      }
+      decode()
+      return
+    }
     waiting.delete(id)
     if (value) pending.resolve(value)
     else pending.reject(new Error('Tree resource unavailable'))
@@ -28,9 +68,10 @@ export function startTreeImages(scope = globalThis) {
 export function treeImage(kind, url, anonymous = false) {
   const id = ++serial
   const promise = new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject })
+    waiting.set(id, { resolve, reject, kind, url })
     try {
-      port.postMessage({ type, id, kind, url, anonymous })
+      const encoded = !!port.createImageBitmap && !anonymous && localTexture(kind, url)
+      port.postMessage({ type, id, kind, url, anonymous, encoded })
     } catch (error) {
       waiting.delete(id)
       reject(error)
@@ -40,6 +81,7 @@ export function treeImage(kind, url, anonymous = false) {
     const pending = waiting.get(id)
     if (!pending) return
     waiting.delete(id)
+    pending.controller?.abort()
     pending.reject(new Error('Tree image retired'))
     port.postMessage({ type, id, cancel: true })
   }
@@ -92,7 +134,25 @@ function bitmapOptions(kind, url) {
   }
 }
 
-function download({ kind, url, anonymous }) {
+// Only static first-party files can use the byte path. Twitch and user
+// drawings must stay on the shared image queue with its retry and CORS rules.
+function localTexture(kind, url) {
+  if (kind === 'print') return /^\/(?:art|tree)\/[\w/-]+\.webp$/.test(url)
+  if (kind === 'reflection') return /^\/hud\/(?:day|night)(?:-wide)?\.webp$/.test(url)
+  if (kind === 'wrap') return /^\/tree\/wrap\/[0-3]\.webp$/.test(url)
+  return false
+}
+
+function download({ kind, url, anonymous, encoded }) {
+  if (encoded && (!localTexture(kind, url) || anonymous)) throw new Error('Invalid tree texture')
+  if (encoded && kind === 'wrap') {
+    const controller = new AbortController()
+    const promise = fetch(url, { signal: controller.signal, priority: 'high' }).then((response) => {
+      if (!response.ok) throw new Error('Tree texture unavailable')
+      return response.blob()
+    })
+    return { promise, cancel: () => controller.abort() }
+  }
   if (kind === 'model') {
     if (!modelPath.test(url)) throw new Error('Invalid tree model')
     const controller = new AbortController()
@@ -116,6 +176,7 @@ function download({ kind, url, anonymous }) {
     image.onerror = () => reject(new Error('Tree image unavailable'))
     image.onload = () => {
       if (!image.naturalWidth || !image.naturalHeight) return reject(new Error('Empty image'))
+      if (encoded) return resolve(image)
       // onload can fire before decoding. Let the browser finish that work
       // asynchronously before creating the transferable texture.
       if (image.decode) image.decode().then(() => resolve(image), reject)
@@ -145,14 +206,33 @@ export function serveTreeImages(worker) {
     jobs.delete(job.key)
     job.cancel()
   }
+  async function native(id) {
+    const job = pending.get(id)
+    if (!job?.image || job.native?.has(id)) return
+    ;(job.native ??= new Set()).add(id)
+    let bitmap
+    try {
+      await job.image.decode?.()
+      if (!pending.has(id)) return
+      bitmap = await createImageBitmap(job.image, bitmapOptions(job.kind, job.url))
+      if (!pending.has(id)) return bitmap.close()
+      worker.postMessage({ type, id, value: bitmap }, [bitmap])
+    } catch {
+      bitmap?.close()
+      if (pending.has(id)) worker.postMessage({ type, id })
+    } finally {
+      release(id)
+    }
+  }
   async function receive({ data }) {
     if (data?.type !== type) return
-    const { id, kind, url, anonymous } = data
-    if (data.cancel) return release(id)
+    const { id, kind, url, anonymous, encoded } = data
+    if (data.cancel || data.done) return release(id)
+    if (data.native) return native(id)
     if (pending.has(id) || !Number.isSafeInteger(id)) return
-    const key = JSON.stringify([kind, url, anonymous])
+    const key = JSON.stringify([kind, url, anonymous, encoded])
     let job = jobs.get(key)
-    let value
+    let value, retained
     try {
       if (!job) {
         job = { key, users: 0, ...download(data) }
@@ -162,6 +242,13 @@ export function serveTreeImages(worker) {
       pending.set(id, job)
       const source = await job.promise
       if (!pending.has(id)) return
+      if (encoded) {
+        if (kind === 'wrap') return worker.postMessage({ type, id, blob: source })
+        Object.assign(job, { image: source, kind, url })
+        worker.postMessage({ type, id, cached: true })
+        retained = true
+        return
+      }
       value =
         kind === 'model'
           ? job.users > 1
@@ -176,7 +263,7 @@ export function serveTreeImages(worker) {
       value?.close?.()
       if (!job || pending.has(id)) worker.postMessage({ type, id })
     } finally {
-      release(id)
+      if (!retained) release(id)
     }
   }
   worker.addEventListener('message', receive)

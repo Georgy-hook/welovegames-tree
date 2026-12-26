@@ -153,22 +153,53 @@ function sameItems(current, previous) {
   )
 }
 
+export function worldFrames(render) {
+  // Don't rebuild the same branches for every packet of a simultaneous
+  // group gift. Preserve the leading edge and the latest complete state.
+  // This is a fixed interval, never a debounce. Votes and our own actions
+  // bypass it, as do ordinary updates arriving at the normal 160 ms rate.
+  let last = -Infinity,
+    pending,
+    timeout
+  function commit() {
+    timeout = undefined
+    last = performance.now()
+    const world = pending
+    pending = undefined
+    render(world)
+  }
+  return {
+    update(world) {
+      pending = world
+      if (timeout != null) return
+      const wait = last + 150 - performance.now()
+      if (wait <= 0) commit()
+      else timeout = setTimeout(commit, wait)
+    },
+    clear() {
+      clearTimeout(timeout)
+      timeout = pending = undefined
+      last = -Infinity
+    },
+  }
+}
+
 // Track ordered packets independently of React's queued renders. A snapshot
 // is authoritative on every connection and after a gap in the stream.
 export function listenWorld(socket, initial, render) {
   let current = initial,
     syncing = false
   rememberWorld(socket, initial.items)
-  function show(world) {
-    if (world === current) return
+  function show(world, snapshot = false) {
+    if (world === current && !snapshot) return
     rememberWorld(socket, world.items)
     current = world
-    render(world)
+    render(world, snapshot)
   }
   socket.on('world', (world) => {
     if (syncing) rememberWorld(socket, current.items)
     syncing = false
-    show(sameItems(world.items, current.items) ? { ...world, items: current.items } : world)
+    show(sameItems(world.items, current.items) ? { ...world, items: current.items } : world, true)
   })
   socket.on('worldDelta', (packet) => {
     if (syncing) return
@@ -318,7 +349,7 @@ export function useSession(t, notify) {
     let active = true
     const startRequest = window.wlgSession
     delete window.wlgSession
-    let controller, retryTimer
+    let controller, retryTimer, clearWorld
     let attempts = 0
     let blockedUntil = 0
     let baseline = Date.now() - performance.now()
@@ -416,6 +447,7 @@ export function useSession(t, notify) {
           ),
         )
         s.on('disconnect', (reason) => {
+          clearWorld?.()
           readySocketId.current = null
           sampleClock(null)
           discardBufferedActions(s)
@@ -445,12 +477,26 @@ export function useSession(t, notify) {
             startTransition(() => patch(changes))
           else patch(changes)
         }
-        listenWorld(s, initial.world, (world) => {
+        const spectator = worldFrames((world) => patchGrowth({ world }))
+        clearWorld = spectator.clear
+        listenWorld(s, initial.world, (world, snapshot) => {
           online = world.online
           const lab = world.lab
           const phaseChanged = lastLab?.phase !== lab?.phase || lastLab?.round !== lab?.round
+          const voteChanged = phaseChanged || lastLab?.revision !== lab?.revision
           lastLab = lab
-          if (!phaseChanged || !s.id || readySocketId.current !== s.id) return patchGrowth({ world })
+          const ready = s.id && readySocketId.current === s.id
+          if (
+            !snapshot &&
+            !voteChanged &&
+            ready &&
+            online >= 60 &&
+            !pendingWorldActions.current &&
+            !document.hidden
+          )
+            return spectator.update(world)
+          spectator.clear()
+          if (!phaseChanged || !ready) return patchGrowth({ world })
           // Don't defer the first vote or verdict behind a stream of feeds.
           // The same render must see the corrected time and the new genome.
           sampleClock(lab)
@@ -486,6 +532,7 @@ export function useSession(t, notify) {
       retry.current = null
       clearTimeout(retryTimer)
       window.removeEventListener('online', resume)
+      clearWorld?.()
       clearInterval(skewCheck)
       window.removeEventListener('focus', correctClock)
       controller?.abort()

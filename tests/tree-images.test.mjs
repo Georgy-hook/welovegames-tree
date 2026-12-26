@@ -151,6 +151,113 @@ test('only tree models pass through the bridge and simultaneous parses receive i
   assert.equal(mock.mock.calls.at(-1).arguments[1].signal.aborted, true)
 })
 
+function workerDecode(t, decode) {
+  const view = scene(t)
+  scope.createImageBitmap = decode
+  scope.fetch = (...args) => fetch(...args)
+  t.after(() => {
+    delete scope.createImageBitmap
+    delete scope.fetch
+  })
+  return view
+}
+
+test('cached local prints and panoramas decode off the UI thread, not over the network', async (t) => {
+  const { images } = workerDecode(t, async (source, options) => {
+    assert(source instanceof Blob)
+    return { size: source.size, options }
+  })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(Uint8Array.of(12, 42)))
+  const a = treeImage('print', '/art/toy1.webp')
+  const b = treeImage('print', '/art/toy1.webp')
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(images.length, 1)
+  images[0].load()
+  const [first, second] = await Promise.all([a.promise, b.promise])
+  assert.notEqual(first, second)
+  assert.equal(images[0].src, undefined)
+  assert.deepEqual(first, {
+    size: 2,
+    options: { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
+  })
+  assert.equal(fetch.mock.callCount(), 2)
+  const night = treeImage('reflection', '/hud/night.webp')
+  images[1].load()
+  assert.equal((await night.promise).options.resizeWidth, 128)
+  for (const {
+    arguments: [, request],
+  } of fetch.mock.calls) {
+    assert.equal(request.mode, 'same-origin')
+    assert.equal(request.cache, 'only-if-cached')
+  }
+  const mixed = treeImage('print', '/art/toy2.webp', true)
+  images[2].load()
+  assert.equal((await mixed.promise).options.imageOrientation, 'flipY')
+  assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('an unavailable cache uses the same loaded image and never tries a second download', async (t) => {
+  const { images } = workerDecode(t, () => {
+    throw Error('unexpected worker bitmap')
+  })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw Error('no cache')
+  })
+  const print = treeImage('print', '/art/toy3.webp')
+  images[0].load()
+  assert.equal((await print.promise).options.premultiplyAlpha, 'none')
+  assert.equal(images.length, 1)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls[0].arguments[1].cache, 'only-if-cached')
+})
+
+test('cancelling an image cache lookup releases both owners before a late result', async (t) => {
+  const { images } = workerDecode(t, t.mock.fn())
+  const task = Promise.withResolvers()
+  const lookup = t.mock.method(globalThis, 'fetch', () => task.promise)
+  const request = treeImage('print', '/art/toy5.webp')
+  images[0].load()
+  await setImmediate()
+  const { signal } = lookup.mock.calls[0].arguments[1]
+  assert.equal(signal.aborted, false)
+  request.cancel()
+  await assert.rejects(request.promise)
+  assert.equal(signal.aborted, true)
+  assert.equal(images[0].src, undefined)
+  task.resolve(new Response(Uint8Array.of(42)))
+  await setImmediate()
+  assert.equal(scope.createImageBitmap.mock.callCount(), 0)
+})
+
+test('a late worker decode closes its texture and a rejected decode retries through Image once', async (t) => {
+  const task = Promise.withResolvers()
+  const { images } = workerDecode(t, () => task.promise)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(Uint8Array.of(42)))
+  let closed = 0
+  const wrap = treeImage('wrap', '/tree/wrap/2.webp')
+  await setImmediate()
+  assert.equal(images.length, 0)
+  wrap.cancel()
+  await assert.rejects(wrap.promise)
+  task.resolve({
+    close() {
+      closed++
+    },
+  })
+  await setImmediate()
+  assert.equal(closed, 1)
+  scope.createImageBitmap = async () => {
+    throw Error('format unsupported')
+  }
+  const other = treeImage('wrap', '/tree/wrap/1.webp')
+  await setImmediate()
+  assert.equal(images.length, 1)
+  assert.equal(images[0].src, '/tree/wrap/1.webp')
+  images[0].load()
+  assert.equal((await other.promise).options.imageOrientation, 'from-image')
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
 test('a shared decal uses a single straight-alpha bitmap until its final ornament leaves', async (t) => {
   const { images } = scene(t)
   const glass = new Mesh(new BoxGeometry(1, 1, 0.4), new MeshBasicMaterial({ name: 'Glass' }))

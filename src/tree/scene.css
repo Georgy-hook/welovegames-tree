@@ -23,6 +23,9 @@
 /* One projection for wood, foliage, lights, placement surface and toys. */
 .game > .view .plant,
 .game > .view:not([data-detail]) .plant {
+  /* The field has explicit dimensions. Isolate absolute lights and hooks
+     from the layout of labels and controls without clipping their glow. */
+  contain: layout size style;
   --tree-h: calc(var(--size) * 100cqh);
   height: var(--tree-h);
   width: calc(var(--tree-h) * 0.8);
@@ -46,6 +49,7 @@
   user-select: none;
 }
 .game > .view {
+  contain: layout size style;
   pointer-events: auto;
   touch-action: none;
 }

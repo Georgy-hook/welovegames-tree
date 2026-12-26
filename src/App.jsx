@@ -160,7 +160,7 @@ export default function App() {
       return plain.get(entry)
     }
   }, [showArt, lookup])
-  const [pinned, pin] = useState(stream && window.innerWidth > 1040)
+  const [pinned, pin] = useState(() => stream && window.innerWidth > 1040)
   const chatToggle = useRef(null)
   const focusChatToggle = useRef(false)
   function toggleDock(open) {

@@ -344,7 +344,10 @@ export async function watchWorld(url, cookie, stats) {
       async report() {
         // The guest can keep playing after the last burst. Its own metrics
         // cover that tail, but the fir submission counts stop here.
-        const end = await page.evaluate(() => performance.timeOrigin + performance.now())
+        const end = await page.evaluate(() => {
+          window.rush.burstCount = window.rush.frames.length
+          return performance.timeOrigin + performance.now()
+        })
         if (withGuest) {
           await page.waitForFunction(() => window.rush.guest.ended, undefined, { timeout: 35000 })
           const prints = world.locator('.hanging[data-solid][data-projected]')
@@ -387,6 +390,7 @@ export async function watchWorld(url, cookie, stats) {
         assert.deepEqual([...errors, ...lost], [])
         assert(frames.length && draws.length, 'No WebGL frames sampled')
         if (withGuest) {
+          const burst = frames.slice(0, rush.burstCount)
           const elapsed = guest.ended - guest.started
           console.log({
             duration: Math.round(elapsed),
@@ -400,6 +404,8 @@ export async function watchWorld(url, cookie, stats) {
             profile: '390x844 DPR 2, 6x CPU, 720 kbit/s, 210 ms',
             browser: browser.version(),
             ...fullTreeInterval(guest, expected.length),
+            burstRafMs: stats(burst),
+            burstPausesOver100ms: burst.filter((t) => t > 100).length,
             flakes: guest.flakes,
             snow: guest.snow,
             guestHz: +((1000 * poses.length) / (guest.ended - guest.started)).toFixed(2),

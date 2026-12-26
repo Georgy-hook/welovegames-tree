@@ -68,12 +68,12 @@ function hookGrid(options, gap2, neighbourhood2) {
   function find(point) {
     let best = -1,
       score = Infinity
-    for (const cell of active) {
-      if (!cell.indices.length) continue
+    function search(cell) {
+      if (!cell?.indices.length) return
       // Slightly expand the bounds for floating-point rounding at edges.
       const dx = Math.max(0, Math.abs(point.x - cell.x) * 0.8 - 0.025000000001)
       const dy = Math.max(0, Math.abs(point.y - cell.y) - 0.025000000001)
-      if (dx * dx + dy * dy > score) continue
+      if (dx * dx + dy * dy > score) return
       for (const i of cell.indices) {
         const d = distance2(options[i], point)
         if (d < score || (d === score && i < best)) {
@@ -81,6 +81,16 @@ function hookGrid(options, gap2, neighbourhood2) {
           score = d
         }
       }
+    }
+    // Outside the surrounding nine cells every hook is at least five
+    // world units away. Keep the full search for ties and crowded edges.
+    const x = Math.floor(point.x * 16)
+    const y = Math.floor(point.y * 20)
+    for (let row = Math.max(0, y - 1); row <= Math.min(19, y + 1); row++) {
+      for (let col = Math.max(0, x - 1); col <= Math.min(15, x + 1); col++) search(cells[row * 16 + col])
+    }
+    if (score >= 0.05 ** 2 - 1e-12) {
+      for (const cell of active) search(cell)
     }
     return options[best]
   }
@@ -99,24 +109,34 @@ function availableHooks(options, diameter, view) {
   const paired = new Set()
   let grid = options && hookGrid(options, gap2, neighbourhood2)
   const clear = clearance(occupied, gap2, neighbourhood2, paired)
-  function take(point) {
-    const other = occupied.find((p) => distance2(p, point) < neighbourhood2)
+  function take(point, check = false) {
+    // A hook with no neighbour is necessarily clear. Don't walk the
+    // occupied list twice for every free spot on a mature tree.
+    let other
+    for (const p of occupied) {
+      if (distance2(p, point) >= neighbourhood2) continue
+      other = p
+      break
+    }
     if (other) {
+      if (check && !clear(point)) return false
       paired.add(other)
       paired.add(point)
       grid?.remove(other, true)
     }
     occupied.push(point)
     grid?.remove(point, !!other)
+    return true
   }
   if (!view) return { ...grid, clear, take }
 
   // Watching a mature tree usually needs at most a couple of repairs.
-  // Search locally until a move crosses the window or too many toys moved.
-  let searches = 0
-  function find(target) {
+  // Search locally for a small repair set until a move crosses the window.
+  function find(target, repairs) {
     if (!grid) {
-      if (++searches <= 3) {
+      // A mutation can displace an entire crown. If the grid will be
+      // needed anyway, skip the three speculative local samples.
+      if (repairs <= 3) {
         const radius = 0.05
         const local = closest(nearbySeats(view, diameter, target, radius), target, clear)
         if (local && distance2(local, target) <= radius ** 2) return local
@@ -142,16 +162,17 @@ function pack(hanging, targets, selected, options, diameter, legacy, view) {
   const priority = targets.map((_, i) => i)
   const error = (i) => distance2(targets[i], hanging[i])
   if (!legacy) priority.sort((a, b) => error(a) - error(b))
+  let displaced = positions.length
   for (const i of priority) {
     const point = targets[i]
-    if ((legacy || (point.branchIndex != null && inside(point))) && grid.clear(point)) {
-      grid.take(point)
+    if ((legacy || (point.branchIndex != null && inside(point))) && grid.take(point, true)) {
       positions[i].point = point
+      displaced--
     }
   }
   for (let i = 0; i < positions.length; i++) {
     if (positions[i].point) continue
-    const point = grid.find(targets[i])
+    const point = grid.find(targets[i], displaced)
     if (!point) return
     grid.take(point)
     positions[i].point = point

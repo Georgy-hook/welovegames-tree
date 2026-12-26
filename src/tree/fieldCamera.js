@@ -87,18 +87,22 @@ export function fieldProjection(camera, viewport, area, rail) {
   }
 }
 
-export function projectField(view, camera) {
+// Reading any of these boxes while React is committing new gifts or lights
+// forces a synchronous layout of the whole clearing. They depend on the
+// HUD and viewport, never on a tree's height or the camera transform.
+export function measureField(view) {
   const game = view.parentElement
   const viewport = view.getBoundingClientRect()
   if (!viewport.height || !viewport.width) return
   const rail = game.querySelector(':scope > .rail')
   if (!rail) return
-  const field = fieldProjection(
-    camera,
-    viewport,
-    game.getBoundingClientRect(),
-    rail.getBoundingClientRect(),
-  )
+  return { viewport, area: game.getBoundingClientRect(), rail: rail.getBoundingClientRect() }
+}
+
+export function projectField(view, camera, space) {
+  if (!space) return
+  const game = view.parentElement
+  const field = fieldProjection(camera, space.viewport, space.area, space.rail)
   const { x, y, scale } = field
   const transform = scale === 1 ? 'none' : `translate3d(${x}px,${y}px,0) scale(${scale})`
   for (const layer of game.querySelectorAll(':scope > :is(.village,.parade,.falling-snow)')) {

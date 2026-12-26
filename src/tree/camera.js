@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { limit, viewingFrame, visibleBand } from './cameraMath.js'
-import { projectField } from './fieldCamera.js'
+import { measureField, projectField } from './fieldCamera.js'
 import { cameraInput } from './cameraInput.js'
 
 export { limit }
@@ -24,17 +24,18 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   useLayoutEffect(() => {
     latest.current = camera
   })
+  const space = useRef(null)
   useLayoutEffect(() => {
-    projectField(view.current, latest.current)
+    projectField(view.current, latest.current, space.current)
   }, [view, key, size, side, page, raised, editing, camera.fit, selected])
   useLayoutEffect(() => {
     const el = view.current
     const sync = () => {
-      const box = el.getBoundingClientRect()
-      if (box.height && box.width) {
-        update(box.width / box.height)
-        projectField(el, latest.current)
-      }
+      const frame = measureField(el)
+      space.current = frame
+      if (!frame) return
+      update(frame.viewport.width / frame.viewport.height)
+      projectField(el, latest.current, frame)
     }
     sync()
     const observer = new ResizeObserver(sync)
@@ -42,7 +43,11 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     observer.observe(el.parentElement)
     const rail = el.parentElement.querySelector(':scope > .rail')
     if (rail) observer.observe(rail)
+    // Insets can change without changing any box's width or height.
+    window.addEventListener('resize', sync)
     return () => {
+      space.current = null
+      window.removeEventListener('resize', sync)
       observer.disconnect()
       if (el.parentElement) delete el.parentElement.fieldCamera
     }

@@ -210,7 +210,8 @@ function TreeView({
       }
       if (presentCount(currentModel.current.height)) {
         preload('/tree/presents.glb', options)
-        for (let i = 0; i < 4; i++) preload('/tree/wrap/' + i + '.webp', { ...options, as: 'image' })
+        for (let i = 0; i < 4; i++)
+          preload('/tree/wrap/' + i + '.webp', threaded ? options : { ...options, as: 'image' })
       }
     }
     const fallbackTimer = setTimeout(() => setDelayed(true), 180)

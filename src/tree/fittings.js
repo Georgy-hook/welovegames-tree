@@ -571,7 +571,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         // Order still matters across shapes for transparent print batches.
         toy.reseat = toy.node !== node
         if (toy.reseat || toy.order !== next.size || toy.source !== source || toy.tint !== tint)
-          changed = true
+          changed = newPrints = true
         toy.order = next.size
         toy.node = node
         toy.source = source
@@ -613,7 +613,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         next.set(key, toy)
       }
     }
-    if (toys.size) changed = true
+    if (toys.size) changed = newPrints = true
     for (const toy of toys.values()) {
       layer.clear(toy.node)
       toy.decal.dispose()
@@ -649,6 +649,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   const moved = new Set()
   const sliding = new Set()
   let wasPulsing = false,
+    wasCrossing = false,
     transientShadow = false
   function update(now, uniforms, day, drape) {
     const snapshot = dirty
@@ -689,6 +690,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     }
     moved.clear()
     let refit = false,
+      movingPrint = false,
       adjusted = false,
       castersChanged = false
     const pulsing = !!(wave?.w && wave.w !== 3 && wave.z)
@@ -714,6 +716,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         if (toy.from) {
           sliding.add(id)
           moving = refit = true
+          movingPrint ||= decal.object.visible
         } else if (sliding.size) sliding.delete(id)
         const swing = swings.get(id)
         const angle = swing && motion ? pendulumAngle(swing, now) : null
@@ -729,7 +732,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         const degrees = yaw.get(id) ?? 0
         const refitting =
           toy.lastMount !== m || toy.tilt !== tilt || (changed && pose.position.z !== m.z)
-        const reposition = refitting || toy.yaw !== degrees
+        const rotate = toy.tilt !== tilt || toy.yaw !== degrees
+        const reposition = refitting || rotate
         if (refitting) adjusted = true
         if (refitting || toy.reseat) {
           layer.position(toy, m)
@@ -740,10 +744,11 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           toy.tilt = tilt
           toy.yaw = degrees
           if (refitting) pose.position.set(m.x, m.y + m.size * 0.012, m.z)
-          // An angle of zero is the same front as in the workshop. The
-          // complete glass, metalwork and ink hang on a single pivot.
-          pose.rotation.set(-0.115 - 0.4 * tilt, degrees * (Math.PI / 180) + 1.55 * tilt, -tilt, 'ZXY')
-          pose.scale.setScalar(m.size)
+          // A growth refit moves and resizes every glass for 480 ms.
+          // Keep the pivot's quaternion unless the tilt or yaw also moved.
+          if (rotate)
+            pose.rotation.set(-0.115 - 0.4 * tilt, degrees * (Math.PI / 180) + 1.55 * tilt, -tilt, 'ZXY')
+          if (refitting) pose.scale.setScalar(m.size)
           pose.updateMatrix()
           moved.add(pose)
         }
@@ -785,10 +790,14 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       for (const batch of batches.values()) if (batch.commit()) castersChanged = true
     }
     wasPulsing = pulsing
-    // Repack only if crossing trajectories postponed a multi-map draw.
+    // Consecutive growth updates can redirect the same moving copies.
+    // Their transparent order stays fixed throughout the crossing. Repack
+    // on entry, a change to the roster or artwork, and the final frame.
     if (settling && !refit && prints.deferred) newPrints = true
-    if (changed || newPrints) prints.bind(toys.values())
-    if (changed || newPrints || moved.size) prints.commit(moved)
+    const bind = newPrints || (changed && multiMap && !(wasCrossing && movingPrint))
+    if (bind) prints.bind(toys.values())
+    if (bind || moved.size) prints.commit(moved)
+    wasCrossing = movingPrint
     if (artTimer != null) {
       clearTimeout(artTimer)
       artTimer = undefined
