@@ -17,6 +17,7 @@ const heights = {
 export async function growWorld(store, url, clients, filter, account) {
   const [start, overview, detail] = heights[filter]
   const donor = account ?? store.login().result
+  if (account) store.act(donor.id, { type: 'figurine', id: 'lamb', visible: true })
   // In the rush each spectator feeds once using their welcome kit.
   const rush = filter === 'fox'
   const people = [donor]

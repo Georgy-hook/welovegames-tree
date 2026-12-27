@@ -74,7 +74,7 @@ function appearance(tree) {
     crownFor(tree).id,
     tree.tips,
     tree.topper || 'gold',
-    garland,
+    tree.figurines?.length ? [garland, tree.figurines] : garland,
   ])
 }
 

@@ -131,7 +131,7 @@ export function projectField(view, camera, space) {
   // Only siblings move. Snow can be toggled mid-zoom. Never walk into
   // the hundreds of individual ornaments, UI elements and snowflakes.
   for (let layer = game.firstElementChild; layer; layer = layer.nextElementSibling) {
-    if (layer.matches('.village,.parade,.falling-snow')) layer.style.transform = transform
+    if (layer.matches('.village,.parade,.falling-snow,.figure-field')) layer.style.transform = transform
   }
   game.fieldCamera = field
   game.dispatchEvent(new CustomEvent('field-camera', { detail: field }))

@@ -3,6 +3,9 @@ import { ChevronRight, RotateCcw } from 'lucide-react'
 import Tree from './tree/Tree'
 import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
+import FigureField from './tree/FigureField'
+import { growthScale } from './tree/stages.js'
+import { communityFigures } from './tree/figureSeats.js'
 import { reach } from './tree/attachments'
 import { arrange, arrangeView, visiblePosition } from './tree/layout'
 import { distance2, MAX_OVERLAP } from './tree/perches'
@@ -115,6 +118,7 @@ function Scene({ ctx }) {
   const [busy, wait] = useState(false)
   const {
     detail,
+    frameHeight,
     page,
     move,
     size,
@@ -179,6 +183,7 @@ function Scene({ ctx }) {
   const requested = visiblePosition(cursor, size, page, detail)
   const preview = selected && !full ? nearest(requested, onPage) : null
   const community = !guest && shared
+  const figures = community ? communityFigures : (tree.figurines ?? [])
   const visit = guest && ctx.visitChanges?.id === key ? ctx.visitChanges : null
   const newIds = visit?.newIds
   const [replay, repeat] = useState(0)
@@ -884,6 +889,7 @@ function Scene({ ctx }) {
         aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown"
         onKeyDown={zoomKeys}
         data-view={key}
+        data-figurines={figures.join(',') || undefined}
         data-visit-pulse={visit && visitPulse ? '' : undefined}
         data-many-new={newIds?.size > 14 || undefined}
         data-tree-seed={seed}
@@ -1044,6 +1050,13 @@ function Scene({ ctx }) {
           }
         />
       </div>
+      <FigureField
+        ids={figures}
+        scale={figures.length ? growthScale(frameHeight) : 1}
+        t={t}
+        open={open}
+        locked={!!(threading || selected || choosing || drag || ctx.visiting || ctx.previewChoice)}
+      />
       {drag?.frame && (
         <div
           aria-hidden="true"

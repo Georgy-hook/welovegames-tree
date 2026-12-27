@@ -302,7 +302,7 @@ function aim(s) {
   const edge = s.local({ x: mix(near, far, pawEdge), y: box.top }).x
   // Plant the feet on the unzoomed snow line. The fir can pan far enough
   // for its trunk to go offscreen. A foot must never follow it there.
-  const floor = s.plant
+  const snow = s.plant
     ? s.plant.bottom - 0.025 * s.plant.height
     : s.local({ x: near, y: box.bottom - 0.025 * box.height }).y
   const prior = s.layout === s.local ? s.hit : null
@@ -311,6 +311,10 @@ function aim(s) {
     const glass = glassPoint(element, rect, s.side)
     if (!glass) return
     const point = s.local(glass)
+    // Choose a mark only once. A very low branch still takes priority
+    // over a foreground figure, even after the player pans the tree.
+    const limit = s.pawFloor?.(point.x) ?? Infinity
+    const floor = prior?.floor ?? Math.min(snow, Math.max(limit, point.y + 0.6 * s.size * height))
     const clearance = floor - point.y
     // A compact sapling can put the rim at the limit of a standing
     // stretch. Fit the kitten once and use the inside of the rim for
@@ -402,7 +406,9 @@ function swat(stage) {
       const travel = (s.w + size * 0.25 - goal.x) * clamp((flight * 0.18) / 0.46)
       const up = flight < 0 ? 1 - flight : 1 + flight * (0.6 - 1.6 * flight)
       const bounce = flight > 1 ? rebound(flight - 1) * size : 0
-      bauble(s, goal.x + 0.035 * size + travel, Math.max(0, up * lift) + bounce, travel, land)
+      const x = goal.x + 0.035 * size + travel
+      const lane = s.pawFloor ? mix(land, x, ease(travel / size)) : land
+      bauble(s, x, Math.max(0, up * lift) + bounce, travel, lane)
     }
     // A late sample still rings the pendant once. Never rewind the body
     // to the apex just because this is the first sample after contact.

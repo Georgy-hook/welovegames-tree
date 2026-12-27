@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { TinselCollection } from './tree/TinselCollection'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
@@ -637,7 +638,11 @@ export function Inventory({ ctx, initial }) {
     () => (browsing ? bagCatalog(ctx.catalog, me.items, lookup) : ctx.catalog),
     [browsing, ctx.catalog, me.items, lookup],
   )
-  const shelf = useShelf({ catalog, me }, browsing)
+  const shelf = useShelf({ catalog, me }, browsing, initial)
+  const [header, setHeader] = useState(null)
+  const collectionRef = useCallback((node) => {
+    setHeader(node?.closest('.dialog')?.querySelector('header') ?? null)
+  }, [])
   const index = useMemo(() => browsing && inventoryIndex(me.items), [browsing, me.items])
   const slots = useMemo(
     () => (index ? index(shelf.results, shelf.filter) : []),
@@ -656,6 +661,32 @@ export function Inventory({ ctx, initial }) {
   const detail = useRef(null)
   const keep = useRef(null)
   const grid = useRef(null)
+  const returnFromFigures = useRef(initial?.fromFigures)
+  useLayoutEffect(() => {
+    if (!header || !returnFromFigures.current) return
+    returnFromFigures.current = false
+    if (grid.current) grid.current.scrollTop = initial.scrollTop
+    header.querySelector('[data-figurines-bag]')?.focus({ preventScroll: true })
+  }, [header, initial])
+
+  function showFigures() {
+    const { query, filter, sort } = shelf
+    const tinselKey = header.closest('.dialog').querySelector('[data-tinsel-choice][aria-pressed=true]')
+      ?.dataset.tinselChoice
+    open('figurines', {
+      id: 'lamb',
+      bag: {
+        tab,
+        query,
+        filter,
+        sort,
+        tinselKey,
+        paint: initial?.paint,
+        scrollTop: grid.current?.scrollTop ?? 0,
+        fromFigures: true,
+      },
+    })
+  }
   const previous = useRef(null)
   const rowIndex = useRef(0)
   const [sold, markSold] = useState(false)
@@ -849,7 +880,22 @@ export function Inventory({ ctx, initial }) {
       )}
     </div>
   ) : (
-    <div className="stack collection">
+    <div className="stack collection" ref={collectionRef}>
+      {header &&
+        !guide &&
+        createPortal(
+          <button
+            type="button"
+            data-figurines-bag=""
+            disabled={busy}
+            onClick={showFigures}
+            title={t('Фигурки под ёлкой', 'Figurines under the tree')}
+            aria-label={t('Фигурки под ёлкой', 'Figurines under the tree')}
+          >
+            <img alt="" src="/tree/figurines/lamb.webp" draggable={false} />
+          </button>,
+          header,
+        )}
       <div className="spread">
         <span className="row stock" data-sold={sold || undefined}>
           <Coins value={me.coins} />

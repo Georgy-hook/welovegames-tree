@@ -24,6 +24,7 @@ import './games/games.css'
 import Scene from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
+import FigureCabinet from './tree/FigureCabinet'
 import { useLab, labReady } from './tree/LabShortcut'
 import LabPreview from './tree/LabPreview'
 import { useMutationReveal } from './tree/useMutationReveal'
@@ -74,6 +75,24 @@ const Discoveries = deferred(() => import('./guide/Discoveries'))
 const Studio = deferred(() => import('./profile/Studio'))
 const Painter = deferred(() => import('./paint/Painter'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
+
+function Figurines({ ctx, initial }) {
+  const { me, act, t } = ctx
+  const selected = me.figurines ?? []
+  const [busy, setBusy] = useState(false)
+  async function toggle(id) {
+    if (busy) return
+    setBusy(true)
+    try {
+      await act({ type: 'figurine', id, visible: !selected.includes(id) })
+    } catch {
+      // useSession surfaces the server error. Keep the last confirmed selection.
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <FigureCabinet initial={initial} t={t} selected={selected} toggle={toggle} busy={busy} />
+}
 
 export default function App() {
   useEffect(watchViewport, [])
@@ -644,6 +663,10 @@ export default function App() {
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = kind && {
+    figurines: [
+      t('Фигурки под ёлкой', 'Figurines under the tree'),
+      <Figurines ctx={ctx} initial={extra?.id ?? extra} />,
+    ],
     worldLab: [
       t('Мутация общей ёлки', 'Shared tree mutation'),
       <WorldLab ctx={ctx} initial={extra} preview={tryMutation} />,
@@ -1039,6 +1062,7 @@ export default function App() {
           }
           close={() => {
             if (inspected) tryMutation(inspected)
+            else if (kind === 'figurines' && extra?.bag) open('bag', extra.bag)
             else if (kind === 'trimPreview')
               open('shop', { tab: 'tinsel', tinselKey: extra, previewed: true })
             else if ((kind === 'games' || kind === 'bag') && extra?.paint) open('paint', extra.paint)

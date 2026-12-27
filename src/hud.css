@@ -14,7 +14,8 @@
 }
 .game.with-chat {
   --chat-w: clamp(288px, calc(50vw - var(--right-edge) - max(280px, 39dvh - 74px)), min(27vw, 374px));
-  --chat-bottom: calc(var(--safe-bottom, 0px) + 23px);
+  --chat-bottom: max(var(--chat-base), var(--figure-clearance, 0px));
+  --chat-base: calc(var(--safe-bottom, 0px) + 23px);
   --chat-top: calc(var(--sky) + 24px);
 }
 .game > .chat-dock {
@@ -193,7 +194,7 @@
 }
 @media (max-width: 1240px), (max-height: 559px) and (max-width: 1400px) {
   .game.with-chat {
-    --chat-bottom: calc(var(--bottom) + var(--action-h) + 20px);
+    --chat-base: calc(var(--bottom) + var(--action-h) + 20px);
   }
 }
 /* On a nearly square desktop the lower boughs extend past the left edge
@@ -201,7 +202,7 @@
 @media (min-width: 1041px) and (max-aspect-ratio: 7/6) {
   .game.with-chat {
     --chat-room: calc(50vw - var(--right-edge) - var(--chat-w) - 16px);
-    --chat-bottom: max(var(--floor), calc(100dvh - var(--sky) - 2.45 * var(--chat-room)));
+    --chat-base: max(var(--floor), calc(100dvh - var(--sky) - 2.45 * var(--chat-room)));
   }
 }
 .game .offline,

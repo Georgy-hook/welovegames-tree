@@ -4,6 +4,7 @@ import { maxRoll } from '../tree/presentMotion.js'
 import { frameAtFit, maxSize, projection } from '../tree/cameraMath.js'
 import { fieldProjection } from '../tree/fieldCamera.js'
 import { hornClearance } from './visitorStop.js'
+import { landing } from './sky.js'
 
 function bounds({ shape, width, x, yaw, top }, rock, rise) {
   const half =
@@ -22,15 +23,18 @@ function bounds({ shape, width, x, yaw, top }, rock, rise) {
 // Objects on the fir move faster than the village. Reserve the sweep of each
 // bow in snow coordinates once, so panning never pulls a planted foot along.
 // Page zero brings the lids highest. Side travel at each zoom is monotone.
-function sweep(projected, fit, view, map, rail) {
+function sweep(projected, fit, view, map, rail, zoom) {
   const ratio = view.width / view.height
   // The pivot eases towards the gramophone. In a wide panorama an
   // outside corner can be furthest right halfway through a wheel zoom.
   // Include the changeover where horizontal panning first becomes possible.
   const panStart = ratio / 0.8
-  const zooms = [fit, maxSize]
-  if (panStart > fit && panStart < maxSize) zooms.push(panStart)
-  for (let i = 1; i < 6; i++) zooms.push(fit + ((maxSize - fit) * i) / 6)
+  const zooms = [fit]
+  if (zoom) {
+    zooms.push(maxSize)
+    if (panStart > fit && panStart < maxSize) zooms.push(panStart)
+    for (let i = 1; i < 6; i++) zooms.push(fit + ((maxSize - fit) * i) / 6)
+  }
   for (const size of zooms) {
     const camera = frameAtFit(ratio, fit, { size, side: 1 })
     const left = fieldProjection(camera, view, map, rail)
@@ -52,7 +56,7 @@ function sweep(projected, fit, view, map, rail) {
 // A feed can unlock all five presents while the camera is still on the
 // sapling. The seed fixes their seats and wrapping. The outer two move
 // and scale linearly with spread, so only its endpoints are needed.
-export function growthBand(view, map, rail, seed = WORLD_TREE.seed) {
+export function growthBand(view, map, rail, seed = WORLD_TREE.seed, zoom = true) {
   if (!view?.height || !view.width || !map || !rail) return
   const narrow = presentLayout(seed, maxPresents, minSpread)
   const boxes = presentLayout(seed, maxPresents).map((gift, i) => {
@@ -70,7 +74,8 @@ export function growthBand(view, map, rail, seed = WORLD_TREE.seed) {
   // The deepest parallax is possible at the first fit. The largest fit
   // keeps a fully zoomed bow highest. Include intermediate wheel travel
   // for both and allow a small horizontal margin between samples.
-  for (const height of [110, Infinity]) sweep(boxes, projection(ratio, height).fit, view, map, rail)
+  for (const height of [110, Infinity])
+    sweep(boxes, projection(ratio, height).fit, view, map, rail, zoom)
   const margin = 0.0025 * view.height
   for (const box of boxes) {
     box.left -= margin
@@ -79,34 +84,69 @@ export function growthBand(view, map, rail, seed = WORLD_TREE.seed) {
   return boxes
 }
 
+// The figures share the village transform with the guests. Unlike the
+// boxes they have no parallax to sweep. Only the vertical origin differs.
+export function snowBand(view, map, rail, seats, seed, zoom) {
+  const band = growthBand(view, map, rail, seed, zoom) ?? []
+  for (const { x, y, width, height } of seats) {
+    band.push({
+      left: x - width / 2,
+      right: x + width / 2,
+      ceiling: y - height - (view.top - map.top),
+    })
+  }
+  return band
+}
+
 // In a narrow pass scale the guest for the entire act, including props.
 // The path rounds the outside box first, then the higher, inner bows.
 export function passParcels(layout, id, side, band) {
   if (!band?.length || !layout.size) return
   const { floor, slope, gramophone: horn, top } = layout
-  const height = hornClearance(id, side)
-  const foot = id === 'cat-chase' ? 0.7 : id.startsWith('keeper-') ? 0.46 : 0.51
-  const gap = 2
-  function trail(x, size) {
+  const height = hornClearance(id, side, layout.figures)
+  const foot = id === 'cat-chase' || id === 'cat-paw' ? 0.7 : id.startsWith('keeper-') ? 0.46 : 0.51
+  // The keeper transfers weight between boots and the rolling glass
+  // leans on its loop. Leave room below the centre of either footprint.
+  const extra = id.startsWith('keeper-') ? 0.05 : id.startsWith('cat-') ? 0.035 : 0
+  const gap = layout.figures ? Math.max(2, layout.size * extra) : 2
+  const figures = band.slice(maxPresents)
+  let obstacles = band
+  function trail(x, size, left = x) {
     let y = Infinity
-    for (const box of band) {
-      const d = Math.max(0, box.left - x - size * foot, x - box.right - size * foot)
+    for (const box of obstacles) {
+      const d = Math.max(0, box.left - x - size * foot, left - box.right - size * foot)
       y = Math.min(y, box.ceiling - gap + (0.95 * d * d) / (d + size * 0.34))
     }
     return y
+  }
+  if (id === 'santa-gift' || id === 'airmail-letter') {
+    // The sleigh and plane stay in the sky. Fit only the parcel's
+    // landing and skid, leaving distant bows out of its flight.
+    const { stop } = landing({ ...layout, side }, id === 'airmail-letter')
+    const x = side === 'right' ? layout.w - stop : stop
+    layout.floor = Math.min(floor, trail(x, layout.size * 1.3))
+    return
   }
   if (horn && height) {
     // Reserve room for the tip of a hat in the running pose, even
     // when the performer is already climbing the arc past the bows.
     const brim = horn.right - (horn.right - horn.left) * 0.08
-    const base = horn.bottom - top - (horn.bottom - horn.top) * 0.04
+    // The hiding fox dips down to the cabinet's full lower edge.
+    const inset = layout.figures && id === 'fox-hide' ? 0 : 0.04
+    const base = horn.bottom - top - (horn.bottom - horn.top) * inset
     const shoulder = id.startsWith('keeper-')
       ? 0.49
       : id === 'elf-juggle' && side === 'right'
         ? 0.51
         : 0.39
     const room = (size) => {
-      const walking = trail(brim + size * shoulder, size) - base - size * height - gap
+      // An outer figure can lie directly under the left side of the
+      // cabinet. Reserve the entire crossing, including the entrance.
+      const path = trail(brim + size * shoulder, size, horn.left - size * shoulder)
+      // On very low displays the growth badge can limit the path
+      // under the cabinet before the extra bend even starts.
+      const bank = id === 'rabbit-leaf' ? Math.min(path, floor + slope(brim)) : path
+      const walking = bank - base - size * height - gap
       // Behind the fox, the tilted snowman stays at the mark and wears
       // a tall hat. Check both the original snow and the bend by the bow.
       if (id !== 'fox-hide') return walking
@@ -120,19 +160,47 @@ export function passParcels(layout, id, side, band) {
       const below = ground - (horn.bottom - top) - size * 1.24
       return Math.min(walking, Math.max(outside, below) - gap)
     }
-    if (room(layout.size) < 0) {
+    function fit(limit) {
+      if (room(limit) >= 0) return limit
       let lo = Math.min(10, layout.size * 0.42),
-        hi = layout.size
+        hi = limit
       for (let i = 0; i < 8; i++) {
         const mid = (lo + hi) * 0.5
         if (room(mid) < 0) hi = mid
         else lo = mid
       }
-      layout.size = lo
+      return lo
+    }
+    // On a short landscape screen the cabinet and an outer figure
+    // can touch. Keep gifts clear, then allow just that foreground
+    // figure to conceal the boots instead of shrinking the whole act.
+    const minimum = Math.min(layout.size, 18)
+    if (figures.length && room(minimum) < 0) {
+      obstacles = band.slice(0, maxPresents)
+      const readable = fit(minimum)
+      for (const figure of figures) {
+        obstacles.push(figure)
+        if (figure.left < horn.right + 3 * minimum && room(readable) < 0) obstacles.pop()
+      }
+    }
+    layout.size = fit(layout.size)
+  }
+  const level = Math.min(floor, ...obstacles.map((box) => box.ceiling - gap))
+  const width = layout.size
+  if (id === 'cat-paw') {
+    // At full stretch the nose is behind the glass. Fit the stance
+    // against the figures on this bank before committing to a jump.
+    layout.pawFloor = (tip) => {
+      const x = side === 'right' ? layout.w - tip : tip
+      const back = side === 'right' ? x + 1.24 * width : x - 1.24 * width
+      let limit = Infinity
+      for (const box of figures) {
+        if (box.left <= Math.max(x, back) && box.right >= Math.min(x, back))
+          limit = Math.min(limit, box.ceiling - gap)
+      }
+      return limit
     }
   }
-  const level = Math.min(floor, ...band.map((box) => box.ceiling - gap))
-  const width = layout.size
   layout.floor = level
   layout.slope = (x) => Math.min(floor + slope(x), trail(x, width)) - level
 }

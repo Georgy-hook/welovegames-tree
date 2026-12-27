@@ -24,6 +24,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   const plant = view.querySelector('.plant')
   const horn = view.parentElement?.querySelector('.gramophone')
   const lanterns = view.parentElement?.querySelector('.clearing-open')
+  const figures = view.parentElement?.querySelector('.figure-field')
   // The frame stays still while the plant moves. Read the latest measurement
   // on each sample, including after a resize during a two-finger gesture.
   const viewport = () => readViewport?.() ?? view.getBoundingClientRect()
@@ -216,7 +217,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   }
   // A pinch can start over a lamp and end over a branch. Use the same
   // gesture and suppress the compatibility click on either surface.
-  for (const surface of [view, horn, lanterns].filter(Boolean)) {
+  for (const surface of [view, horn, lanterns, figures].filter(Boolean)) {
     surface.addEventListener('wheel', wheel, { ...listen, passive: false })
     surface.addEventListener('pointerdown', down, listen)
     surface.addEventListener('click', suppress, listen)

@@ -1,0 +1,281 @@
+.game .modal-figurines .dialog {
+  width: min(100%, 560px);
+  height: min(100%, 810px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 clamp(15px, 4vw, 22px) 20px;
+}
+
+.figure-cabinet {
+  display: grid;
+  grid-template-rows: minmax(65px, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(6px, 1.4dvh, 12px);
+}
+
+.figure-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #112044;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.figure-stage::before,
+.figure-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.figure-stage::before {
+  inset: -12px;
+  background: var(--village) center / cover no-repeat;
+  filter: blur(7px);
+  opacity: 0.62;
+}
+
+.figure-stage::after {
+  background:
+    radial-gradient(ellipse 29% 4% at 50% var(--ceramic-floor, 94.5%), #061433bc, transparent),
+    radial-gradient(ellipse 75% 15% at 50% var(--ceramic-floor, 94.5%), #d2edffcb, transparent),
+    radial-gradient(ellipse at 50% 42%, #ffebba5e, #618dc72a 48%, #09163999 85%);
+  box-shadow:
+    inset 0 0 0 2px #dfbc7d,
+    inset 0 0 0 5px #08163377,
+    inset 0 4px 18px #041332a8;
+  border-radius: inherit;
+}
+
+.figure-stage > :is(canvas, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.figure-stage > img {
+  object-fit: contain;
+  padding: min(5%, 2.4dvh) 3%;
+  filter: drop-shadow(0 5px 5px #04112d59);
+}
+
+.figure-angles,
+.figure-shelf {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(3px, 1.2vw, 8px);
+}
+
+.figure-angles {
+  min-height: 48px;
+  text-align: center;
+}
+
+.figure-angles [role='status'] {
+  width: min(65%, 220px);
+  overflow-wrap: anywhere;
+}
+
+.figure-angles h3 {
+  color: var(--gold);
+  line-height: 1.18;
+}
+
+.figure-angles small {
+  font-variant-numeric: tabular-nums;
+}
+
+.figure-cabinet button:not(.btn) {
+  display: grid;
+  place-items: center;
+  background: var(--tile);
+  border-radius: 50%;
+  box-shadow:
+    0 3px 0 #07163666,
+    inset 0 0 0 1px var(--line),
+    inset 0 2px 3px #ffffff30;
+}
+
+.figure-angles button {
+  width: 44px;
+  height: 44px;
+}
+
+.figure-shelf button:not(.btn) {
+  position: relative;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  max-width: 78px;
+  height: clamp(46px, 11dvh, 86px);
+  border-radius: 16px;
+  padding: 5px 2px;
+  background: radial-gradient(ellipse at 50% 75%, #709ac5, #243e65);
+}
+
+.figure-shelf img {
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #0718388c);
+}
+
+.figure-shelf button[aria-pressed='true'] {
+  background: radial-gradient(ellipse at 50% 65%, #fff8cc, #de9e4b);
+  box-shadow:
+    0 3px 0 #734128,
+    inset 0 0 0 3px #ffeab0;
+}
+
+.figure-cabinet button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.figure-shelf svg {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  padding: 2px;
+  color: #fff;
+  background: #146453;
+  border-radius: 50%;
+  stroke-width: 4;
+}
+
+.figure-cabinet .figure-toggle {
+  width: min(100%, 300px);
+  justify-self: center;
+  min-height: 44px;
+  padding-inline: 8px;
+  margin-top: 3px;
+  font-size: 15px;
+}
+
+@media (max-height: 540px) and (min-width: 440px) {
+  .game .modal-figurines .dialog {
+    width: min(100%, 770px);
+  }
+
+  .figure-cabinet {
+    grid-template-columns: minmax(0, 1fr) clamp(224px, 49vw, 325px);
+    grid-template-rows: 1fr 1fr;
+    column-gap: 12px;
+  }
+
+  .figure-cabinet:has(.figure-toggle) {
+    grid-template-rows: 1fr auto 1fr;
+  }
+
+  .figure-toggle {
+    align-self: start;
+  }
+
+  .figure-stage {
+    grid-row: 1 / -1;
+  }
+
+  .figure-angles {
+    align-self: end;
+    margin-bottom: 6px;
+  }
+
+  .figure-angles [role='status'] {
+    flex: 1;
+  }
+
+  .figure-shelf {
+    align-self: start;
+    gap: 4px;
+  }
+
+  .figure-shelf button:not(.btn) {
+    height: clamp(50px, 15dvh, 78px);
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 360px), (max-height: 540px) {
+  .game .modal-figurines .figure-angles h3 {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 420px) {
+  .game .modal-figurines .dialog {
+    padding: 0 12px 12px;
+  }
+
+  .game .modal-figurines .dialog > header {
+    min-height: 48px;
+    padding: 0 0 4px;
+  }
+
+  .game .modal-figurines .dialog > header h2 {
+    height: 44px;
+    padding: 4px 16px 0;
+    font-size: 17px;
+  }
+
+  .game .modal-figurines .dialog > header .close {
+    top: 0;
+    right: -6px;
+  }
+}
+
+.game .modal-figurines .dialog > header h2 {
+  width: min(100%, 364px);
+  padding-inline: 5%;
+  text-wrap: balance;
+  font-size: clamp(16px, 4vw, 22px);
+}
+
+.modal-bag header [data-figurines-bag] {
+  position: absolute;
+  left: -5px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  isolation: isolate;
+}
+
+.modal-bag header [data-figurines-bag]::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: inherit;
+  z-index: -1;
+  background: linear-gradient(#537fa3, #19345a);
+  border: 2px solid #ffdc8d;
+  box-shadow:
+    inset 0 2px 3px #0f2441,
+    0 2px 2px #0718388c;
+}
+
+.modal-bag [data-figurines-bag] img {
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 1px #041332a8);
+}
+
+@media (max-width: 380px) {
+  .game .modal-bag .dialog > header:has([data-figurines-bag]) h2 {
+    margin-right: 0;
+    max-width: calc(100% - 84px);
+    padding-inline: 4%;
+  }
+
+  .figure-shelf button:not(.btn) {
+    border-radius: 11px;
+  }
+}

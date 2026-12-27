@@ -170,6 +170,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   const style = cameraStyle(camera)
   return {
     detail,
+    frameHeight: camera.height,
     size,
     page,
     move,

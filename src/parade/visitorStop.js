@@ -99,7 +99,10 @@ const crossings = {
   'elf-gifts': [1.45, 0.98],
 }
 
-export function hornClearance(id, side) {
+export function hornClearance(id, side, figures) {
+  // The leaf chase has a high returning bound. If a figure lifts the
+  // path under the cabinet, include the crest as well as the stride.
+  if (figures && id === 'rabbit-leaf' && side === 'right') return 1.32
   return crossings[id]?.[side === 'left' ? 0 : 1] ?? 0
 }
 
@@ -109,7 +112,7 @@ function snowLane(id, side, layout, gramophone) {
   const bottom = gramophone.bottom - top + (layout.buttonClearance ?? 0)
   // In landscape the main action often clears the horn horizontally.
   // Don't change the scale to make room for a leap on the other side.
-  const clearance = hornClearance(id, side)
+  const clearance = hornClearance(id, side, layout.figures)
   const outside = stop - size * 0.84 > gramophone.right
   // When the whole stack is before the horn only the running elf has to
   // pass underneath. Bringing the tower forward too hides his boots.

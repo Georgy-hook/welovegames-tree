@@ -17,6 +17,8 @@ function watch({ id, actor, kind, full }) {
   const horn = document.querySelector('.gramophone-body')
   const wind = actor === 'wind'
   const side = stage.dataset.side
+  const figurines = Array.from(document.querySelectorAll('.figure-field [data-figure]'))
+  const placed = new Map()
   const portrait = matchMedia('(max-aspect-ratio: 2/3)').matches
   const selector = kind === '3d' ? 'canvas[data-model=' + actor + ']' : 'img[data-actor=' + actor + ']'
   const marks = new Map()
@@ -65,6 +67,13 @@ function watch({ id, actor, kind, full }) {
     base ??= anchor
     if (Math.hypot(anchor.x - base.x, anchor.y - base.y, anchor.w - base.w) > 1)
       problems.add('gramophone detached from village')
+    for (const el of figurines) {
+      const pin = center(el)
+      if (!placed.has(el)) placed.set(el, pin)
+      const first = placed.get(el)
+      if (!el.isConnected || Math.hypot(pin.x - first.x, pin.y - first.y, pin.w - first.w) > 1.4)
+        problems.add('porcelain moved on the snow')
+    }
     const actorEl = stage.querySelector(selector)
     if (wind) {
       if (stage.dataset.wind !== side) problems.add('wind stopped')
@@ -187,10 +196,17 @@ async function exercise(page, touch, session) {
 }
 
 const full = process.argv.includes('--full')
+const figurines = process.argv.includes('--figurines')
 const browser = await launchGraphics({ args: ['--mute-audio'] })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const errors = []
 try {
+  if (figurines) {
+    for (let i = 0; i < 55; i++) {
+      const { id } = app.store.login().result
+      for (let j = 0; j < 3; j++) app.store.act(id, { type: 'feed' })
+    }
+  }
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
@@ -214,6 +230,11 @@ try {
     })
     await page.goto(url)
     await page.locator('.view .winter-fir[data-presents=solid]').waitFor()
+    if (figurines) {
+      await page.locator('.tree-tabs button').nth(1).click()
+      await expect(page.locator('.figure-field button')).toHaveCount(5)
+      await expect(page.locator('.present-target')).toHaveCount(5)
+    }
     await page.locator('.top .square').click()
     await page.locator('[data-parade]').click()
     await page.locator('button[data-scene=playlist]').click()

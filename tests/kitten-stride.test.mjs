@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { onPath } from '../src/parade/clearing.js'
 import { playCat } from '../src/parade/cat.js'
+import { passParcels, snowBand } from '../src/parade/giftLane.js'
 
 const phone = { w: 390, size: 67, stop: 48, treeWidth: 322 }
 const wide = { w: 1366, size: 94, stop: 443, treeWidth: 368, rail: 86 }
@@ -347,6 +348,46 @@ test('The planted paw stays put until takeoff and the raised toe follows the rim
       near(landing.y, start.y)
       assert.equal(hits.length, 1)
     }
+})
+
+test('A foreground figure changes the stance, not the point of contact with the hanging glass', () => {
+  const map = { left: 17, top: 18, width: 540, height: 640 }
+  const view = { left: 17, top: 78, width: 540, height: 500 }
+  const rail = { width: 400, right: 417 }
+  for (const side of ['left', 'right']) {
+    const right = side === 'right'
+    const seats = [{ x: right ? 430 : 110, y: 545, width: 32, height: 45 }]
+    const layout = { w: 540, size: 94, floor: 460, slope: () => 0, figures: true }
+    passParcels(layout, 'cat-paw', side, snowBand(view, map, rail, seats, 7, false))
+    const rect = { left: right ? 370 : 140, bottom: 370, width: 30, height: 30 }
+    const toy = { dataset: { shape: 'round' }, getBoundingClientRect: () => rect }
+    const root = {
+      contains: () => true,
+      getBoundingClientRect: () => ({ left: 70, right: 470, top: 0, bottom: 500, height: 500 }),
+    }
+    let impact
+    const run = scene('cat-paw', {
+      ...layout,
+      side,
+      local: (pt) => onPath(pt, null, 540, 0, side),
+      target: toy,
+      layer: { dataset: {} },
+      game: { querySelector: () => root },
+      touch(element, pt) {
+        impact = pt
+        return true
+      },
+    })
+    const start = run(0.29).paw
+    assert.ok(start.y < 440)
+    rect.left += 4
+    const { cat, paw } = run(0.52)
+    near(paw.y, start.y)
+    const [x, y] = cat.point(275, 63)
+    near(right ? 540 - x : x, impact.x)
+    near(y, impact.y)
+    near(y, rect.bottom - 0.06 * rect.height)
+  }
 })
 
 test('The lowest pagoda branch on a 320px phone can be tapped without shrinking to a speck', () => {

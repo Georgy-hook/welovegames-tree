@@ -1,9 +1,10 @@
 import { plantedBounds } from '../tree/bounds.js'
+import { reserveFigures } from '../tree/figureSeats.js'
 import { playFx } from '../music/effects.js'
 import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
 import { startWind } from './wind.js'
-import { growthBand, passParcels } from './giftLane.js'
+import { snowBand, passParcels } from './giftLane.js'
 import { supportsCast, companions, corridors, fitCorridors } from './pairing.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
@@ -228,7 +229,7 @@ function measure(game, view, side, id, grouped, previous) {
   const sideControls = Boolean(rail && rail.bottom > box.top)
   const controls = sideControls ? rail.right - origin.left : 0
   // ResizeObserver also delivers the initial sizes, sometimes after
-  // another player has already fed the tree. Refit a group only if its
+  // another player has already fed the tree. Refit a route only if its
   // available ground changed. A flight can reduce layout.h independently.
   const frame = [origin.width, origin.height, w, h, top, box.width, controls]
   if (previous?.gramophone && frame.every((value, i) => value === previous.frame[i])) return
@@ -318,7 +319,11 @@ function measure(game, view, side, id, grouped, previous) {
         layout.buttonClearance = Math.max(0, layout.buttonsBottom + 0.07 * h - layout.gramophone.bottom)
     }
   }
-  if (!Object.hasOwn(sky, id) && !id.startsWith('georgy-')) {
+  const walking = !Object.hasOwn(sky, id) && !id.startsWith('georgy-')
+  // Reserve every seat for the entire act, even when only one figure
+  // is currently displayed on a personal tree.
+  layout.figures = view.dataset?.view === 'world' || Boolean(view.dataset?.figurines)
+  if (walking) {
     const dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
     Object.assign(
       layout,
@@ -330,17 +335,15 @@ function measure(game, view, side, id, grouped, previous) {
         space: standingSpace(id, side, layout, field, box, origin, rail, dock),
       }),
     )
-    if (grouped && supportsCast({ id })) {
-      // A single broadcast update can introduce several new boxes or
-      // widen the row. Plan for their whole sweep before the first step.
-      const seed = Number(view.dataset.treeSeed)
-      passParcels(
-        layout,
-        id,
-        side,
-        growthBand(box, origin, rail, Number.isFinite(seed) ? seed : undefined),
-      )
-    }
+  }
+  const delivery = id === 'santa-gift' || id === 'airmail-letter'
+  if ((layout.figures && (walking || delivery)) || (grouped && walking && supportsCast({ id }))) {
+    // Reserve the snow once, including deliveries, so that a new gift
+    // or a pan cannot redirect a runner or a parcel already in flight.
+    const seed = Number(view.dataset.treeSeed)
+    const seats = layout.figures ? reserveFigures(box, origin, rail, view.dataset.view === 'world') : []
+    const band = snowBand(box, origin, rail, seats, Number.isFinite(seed) ? seed : undefined, grouped)
+    passParcels(layout, id, side, band)
   }
   return layout
 }
@@ -362,7 +365,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     // On the way in and out still follow the path past the gramophone.
     const hit = stage.hit
     const distance = Math.abs(x - screenX(hit.rest ?? hit.x)) / hit.size
-    return Math.max(0, stage.floor + bend - hit.floor) * ease(distance - 0.7)
+    const bank = stage.floor + bend - hit.floor
+    return (stage.pawFloor ? bank : Math.max(0, bank)) * ease(distance - 0.7)
   }
   const pieces = new Map()
   const supports = new Map()
@@ -399,7 +403,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   const grouped = layer.hasAttribute('data-companion')
   function resize() {
     if (signal.aborted) return
-    const layout = measure(game, view, side, scene.id, grouped, grouped ? stage : null)
+    const previous = grouped || stage.figures ? stage : null
+    const layout = measure(game, view, side, scene.id, grouped, previous)
     if (!layout) return
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize

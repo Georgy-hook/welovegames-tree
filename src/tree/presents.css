@@ -102,9 +102,10 @@
 }
 .game .plant .present-target {
   position: absolute;
-  translate: -50% 0;
+  /* Use one transform. A later transform reset also erases translate
+     when the production CSS is lowered for older mobile browsers. */
+  transform: translateX(-50%);
   border-radius: 20%;
-  transform: none;
   padding: 0;
   pointer-events: auto;
 }

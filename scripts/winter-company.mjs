@@ -339,6 +339,9 @@ async function camera(page, mobile) {
   await view.press('PageUp')
   await expect(view).toHaveAttribute('data-page', '1')
   await view.press('PageDown')
+  // The shared field commits keyboard moves on the next animation frame.
+  // Measure growth only after that final motion has actually landed.
+  await expect(view).toHaveAttribute('data-page', '0')
 }
 
 const browser = await launchGraphics({ args: ['--mute-audio'] })
@@ -471,6 +474,16 @@ async function run(queue) {
         const village = q('.game > .village')
         const beforeFeed = await village.boundingBox()
         const beforeHorn = await q('.gramophone-body').boundingBox()
+        const porcelain = q('.figure-field [data-figure]')
+        const porcelainBounds = () =>
+          porcelain.evaluateAll((nodes) =>
+            nodes.map((n) => {
+              const { x, y, width, height } = n.getBoundingClientRect()
+              return [x, y, width, height]
+            }),
+          )
+        const beforePorcelain = await porcelainBounds()
+        if (!mutation) expect(beforePorcelain).toHaveLength(5)
         await world.feed(world.detail)
         await world.check(page, world.detail)
         if (!mutation) {
@@ -480,6 +493,7 @@ async function run(queue) {
         await expect(q('.view')).toHaveAttribute('data-detail')
         expect(await village.boundingBox()).toEqual(beforeFeed)
         expect(await q('.gramophone-body').boundingBox()).toEqual(beforeHorn)
+        expect(await porcelainBounds()).toEqual(beforePorcelain)
         await expect(stage).toHaveAttribute('data-scene', lead.id)
       }
       // Keep the zoom through the crossing under the crown, then follow

@@ -30,6 +30,7 @@ import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
+import { figureIds } from '../shared/figurines.mjs'
 import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
@@ -217,6 +218,7 @@ function fingerprint(action, tinsel) {
     trait: type === 'accept' ? action.trait : undefined,
     turns: type === 'tinsel' ? action.turns : undefined,
     type,
+    visible: type === 'figurine' ? action.visible : undefined,
     x,
     y,
   }
@@ -313,6 +315,12 @@ function customize(p, style, purchase = []) {
   return { spent, purchased }
 }
 
+function publicList(values, previous) {
+  return previous?.length === values.length && values.every((value, i) => value === previous[i])
+    ? previous
+    : [...values]
+}
+
 function publicData(p, online, previous) {
   const { id, name, avatar, twitch, height, votes, contribution, color, secondary, species, seed } = p
   return {
@@ -325,12 +333,9 @@ function publicData(p, online, previous) {
     topper: p.topper,
     treeRevision: p.treeRevision ?? 1,
     ...(p.decorRevision && { decorRevision: p.decorRevision }),
+    ...(p.figurines && { figurines: publicList(p.figurines, previous?.figurines) }),
     ...(p.clearing && {
-      clearing:
-        previous?.clearing?.length === p.clearing.length &&
-        p.clearing.every((n, i) => n === previous.clearing[i])
-          ? previous.clearing
-          : [...p.clearing],
+      clearing: publicList(p.clearing, previous?.clearing),
       ...(p.lights && { lights: p.lights }),
     }),
     height,
@@ -482,6 +487,7 @@ export function createStore(
         ...p,
         style: { ...p.style },
         ...(p.clearing && { clearing: [...p.clearing] }),
+        ...(p.figurines && { figurines: [...p.figurines] }),
         ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
         online: online(id),
       }
@@ -671,11 +677,12 @@ export function createStore(
       const prev = players.get(p.id)
       const next = publicData(p, false, prev)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
-      // Hiding tinsel removes fields, which a comparison of only the new keys misses.
+      // Hiding tinsel or the last figurine removes a field from the new card.
       if (
         !prev ||
         events.decor.has(p.id) ||
         prev.tinsel !== next.tinsel ||
+        prev.figurines !== next.figurines ||
         Object.keys(next).some((key) => next[key] !== prev[key])
       ) {
         // A second SQLite connection may have committed between our cached
@@ -932,6 +939,14 @@ export function createStore(
     return transact((save, events) => {
       const time = now()
       const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
+      if (a.type === 'figurine') {
+        check(figureIds.includes(a.id) && typeof a.visible === 'boolean')
+        check(
+          Object.keys(a).every((key) =>
+            ['type', 'id', 'visible', 'requestId', 'includeMe'].includes(key),
+          ),
+        )
+      }
       const paintSignature = a.type === 'paint' ? fingerprint(a) : undefined
       if (a.requestId !== undefined) {
         const record = receipt(id, a.requestId, time)
@@ -1054,6 +1069,14 @@ export function createStore(
           events.encodedHistory = [...encodedHistory.slice(-49), JSON.stringify(message)]
           setJSON('chat', '[' + events.encodedHistory.join(',') + ']')
           events.message = message
+          break
+        }
+        case 'figurine': {
+          const figures = figureIds.filter((key) =>
+            key === a.id ? a.visible : p.figurines?.includes(key),
+          )
+          if (figures.length) p.figurines = figures
+          else delete p.figurines
           break
         }
         case 'kindle':

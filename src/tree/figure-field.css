@@ -1,0 +1,71 @@
+.game > .figure-field {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  isolation: isolate;
+  pointer-events: none;
+  touch-action: none;
+}
+.figure-field > button {
+  position: absolute;
+  translate: -50% -100%;
+  touch-action: none;
+  pointer-events: auto;
+  border-radius: 40% 40% 18% 18%;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.figure-field > button::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  min-height: 42px;
+  height: 100%;
+  translate: 0 -50%;
+}
+.figure-field img {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+  vertical-align: top;
+}
+.figure-field button:focus-visible {
+  outline: 2px solid #fff9b8;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .figure-field button:hover img {
+    filter: brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
+  }
+}
+.figure-field .snow-contact {
+  top: 96%;
+  left: 50%;
+  width: 87%;
+  height: 19%;
+  will-change: auto;
+}
+.figure-field .snow-contact::before {
+  opacity: 0.8;
+  filter: brightness(0.22) blur(1px);
+}
+.figure-field .snow-contact::after {
+  filter: brightness(0.27) blur(3px);
+  opacity: 0.5;
+}
+.figure-field .snow-rim {
+  filter: brightness(0.91);
+}
+/* The close-up moves boughs and gift boxes in front of this row.
+   Restore the entire playing surface for placements and two-finger pans. */
+.game > .view:is([data-detail], [data-dragging], [data-placing]) ~ .figure-field,
+.game[data-threading] > .figure-field {
+  z-index: -1;
+}
+.figure-field[inert] button {
+  pointer-events: none;
+}

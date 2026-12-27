@@ -50,7 +50,7 @@ function skyHeight(s, reach = 1) {
   return Math.min(s.h, room / reach)
 }
 
-function landing(s, paper) {
+export function landing(s, paper) {
   const { w, h, sideControls, gramophone } = s
   const stop = sideControls ? s.stop : Math.min(s.stop, Math.max(0.073 * w, 0.5 * w - 0.43 * h))
   const width = Math.min((s.groundSize ?? s.size) * (paper ? 0.4 : 0.46), stop * 1.04)

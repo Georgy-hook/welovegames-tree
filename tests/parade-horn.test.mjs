@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { WORLD_TREE } from '../shared/ornaments.mjs'
 import { scenes } from '../src/parade/catalog.js'
 import { compatible, fitCorridors, corridors } from '../src/parade/pairing.js'
 import { playVisitors, visitorTrip, keeperFooting } from '../src/parade/visitors.js'
@@ -13,7 +14,9 @@ import { visitorStop, standingSpace } from '../src/parade/visitorStop.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packages, maxPresents, presentLayout } from '../src/tree/presentLayout.js'
-import { growthBand, passParcels } from '../src/parade/giftLane.js'
+import { snowBand, passParcels } from '../src/parade/giftLane.js'
+import { reserveFigures } from '../src/tree/figureSeats.js'
+import { playSky } from '../src/parade/sky.js'
 
 // Width, height, view top and height, rail, left and top of the HUD.
 const screens = [
@@ -40,18 +43,38 @@ const sky = scenes.find((s) => s.id === 'airmail-loop')
 
 // The camera transforms the horn and guests together. Test their bounds
 // in the unscaled panorama, including changes to standingSpace on entry.
-function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air, pan, cm = 880) {
+function sample(
+  [width, height, top, h, rail, badgeX, badgeY],
+  scene,
+  side,
+  air,
+  pan,
+  cm = 880,
+  figures = false,
+) {
   const area = { left: 0, top: 0, width, height }
   const view = { left: rail, top, width: width - rail * 2, height: h }
-  const controls = { width: rail || width * 0.73, right: rail || width * 0.76 }
+  const controls = {
+    width: rail || width * 0.73,
+    right: rail || width * 0.76,
+    bottom: rail ? height : top,
+  }
   const camera = projection(view.width / h, cm, pan ? { size: 1.68, page: 0.5, side: pan } : {})
   const field = fieldProjection(camera, view, area, controls)
-  const gifts = air ? presentLayout(cm + 1, maxPresents, cm > 880 ? 0.76 : 1) : []
-  const band = air && growthBand(view, area, controls, cm + 1)
+  const seed = figures === 'world' ? WORLD_TREE.seed : cm + 1
+  const gifts = air || figures ? presentLayout(seed, maxPresents, cm > 880 ? 0.76 : 1) : []
+  const seats = figures ? reserveFigures(view, area, controls, figures === 'world') : []
+  if (figures) assert.ok(seats.length > 0)
+  const band = (air || figures) && snowBand(view, area, controls, seats, seed, !!air)
   // All five boxes can appear on a route chosen at sapling height.
   // Zoom can still be pinned to the original fit, or reset to the new tree.
-  const projected = []
-  if (air)
+  const projected = seats.map(({ x, y, width, height }) => ({
+    figure: true,
+    left: x - width / 2,
+    right: x + width / 2,
+    ceiling: y - height,
+  }))
+  if (band)
     for (const [size, side, liveHeight = cm] of [
       [0, 0, Math.max(cm, 880)],
       [1.68, pan, 1760],
@@ -61,6 +84,7 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
       [1.68, -1],
       [1.68, 1],
     ]) {
+      if (!air && size) continue
       const cam = fieldProjection(
         projection(view.width / h, liveHeight, { size, side, page: 0 }),
         view,
@@ -93,6 +117,8 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
     bottom: horn.y + horn.size / 2,
   }
   const base = {
+    figures,
+    sideControls: Boolean(rail),
     w: width,
     h,
     top,
@@ -107,6 +133,7 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
     growth: { left: badgeX, right: width - badgeX, top: badgeY },
   }
   const room = { ...base, ...clearing(base) }
+  const delivery = scene.id === 'airmail-letter' || scene.id === 'santa-gift'
   const space = standingSpace(scene.id, side, room, field, view, area, controls)
   const screen = (x) => (side === 'left' ? x : width - x)
   const label = [scene.id, side, width, height, cm, pan, air?.id ?? 'solo'].join(' ')
@@ -116,11 +143,21 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
   function observe(key, x, y, d, opacity = 1, origin = x, rx = 0.3, ry = 0.39) {
     if (opacity < 0.12) return
     const px = screen(x),
-      py = top + y + stage.slope(screen(origin))
+      py = top + y + (delivery ? 0 : stage.slope(screen(origin)))
     seen = true
-    for (const box of projected)
-      if (px + rx * d > box.left && px - rx * d < box.right)
-        assert.ok(py + ry * d < box.ceiling, label + ' gift ' + key + ' at ' + stage.p)
+    for (const box of projected) {
+      if (px + rx * d <= box.left || px - rx * d >= box.right || py + ry * d < box.ceiling) continue
+      // Only a figure tight against the cabinet in a short landscape
+      // view can conceal a passing guest. Never allow this for a gift.
+      assert.ok(
+        box.figure &&
+          height <= 360 &&
+          !delivery &&
+          box.left < gramophone.right + 54 &&
+          box.ceiling < gramophone.bottom + 42,
+        label + ' gift ' + key + ' at ' + stage.p,
+      )
+    }
     const tallHat = air && key === 'snow-friend'
     if (
       Math.abs(px - horn.x) < d * rx + horn.size * (tallHat ? 0.5 : 0.32) &&
@@ -141,6 +178,7 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
     ground() {},
     ...visitorStop(scene.id, side, room, { ...room, space }),
     sprite(key, actor, frame, x, y, d = stage.size, angle, opacity, face, origin) {
+      if (delivery) return
       observe(actor, x, y, d, opacity, origin)
     },
     prop(key, art, x, y, d, angle, opacity, origin) {
@@ -148,6 +186,7 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
       else observe(art, x, y, d, opacity, origin, 0.4, 0.4)
     },
     model(x, y, d, t, angle, pitch, roll, opacity) {
+      if (delivery) return
       const pose = keeperPoseAt(keeperSheet(scene.clip), offsets[scene.clip], contacts[scene.clip], t)
       const feet = x + pose.dx * d
       observe(
@@ -163,14 +202,25 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
       return pose
     },
   }
-  if (air) passParcels(stage, scene.id, side, band)
+  if (band) passParcels(stage, scene.id, side, band)
+  if (delivery) {
+    stage.groundSize = stage.size
+    stage.size = stage.airSize
+  }
   if (air) fitCorridors(stage, scene, corridors([scene, air]))
+  if (figures && !air) assert.ok(stage.size >= Math.min(12, room.size * 0.5), label)
   // The left bough has a second opening under the snow at row 820.
   const bankX = width / 2 - (836 - 260) * Math.max(width / 1672, height / 941)
   if (bankX > 0) assert.ok(stage.floor + stage.slope(bankX) <= room.bankLimit + 1e-6, label)
   stage.trip = visitorTrip(stage)
   const duration = stage.trip?.duration ?? scene.duration
-  const render = scene.actor === 'cat' ? playCat : scene.actor === 'keeper' ? playVisitors : playForest
+  const render = delivery
+    ? playSky
+    : scene.actor === 'cat'
+      ? playCat
+      : scene.actor === 'keeper'
+        ? playVisitors
+        : playForest
   const samples = cm === 880 ? 180 : 90
   for (let i = 0; i <= samples; i++) {
     stage.p = i / samples
@@ -179,6 +229,22 @@ function sample([width, height, top, h, rail, badgeX, badgeY], scene, side, air,
   }
   assert.ok(seen, label)
 }
+
+test('Both entrances, rolling props and falling deliveries clear the figures on the snow', () => {
+  for (const scene of scenes) {
+    if (
+      !['cat', 'rabbit', 'fox', 'elf', 'penguin', 'keeper'].includes(scene.actor) &&
+      !['santa-gift', 'airmail-letter'].includes(scene.id)
+    )
+      continue
+    for (const screen of screens)
+      for (const side of ['left', 'right']) {
+        sample(screen, scene, side, null, 0, 880, 'world')
+        sample(screen, scene, side, null, 0, 880, 'my')
+        if (compatible(scene, sky)) sample(screen, scene, side, sky, 0.24, 110, 'my')
+      }
+  }
+})
 
 test('Ground acts clear the cabinet, bushes and moving gifts throughout a group flight', () => {
   const bells = scenes.find((s) => s.id === 'santa-bells')
