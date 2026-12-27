@@ -765,6 +765,13 @@ export function Inventory({ ctx, initial }) {
   const sale = item ? Math.floor(entry.price / 2) : 0
   const browsing = !item && tab === 'toys'
   const genes = tab === 'genes'
+  const [vialId, selectVial] = useState(initial?.vialId)
+  const paid = genes && !vialId && initial?.alertKind === 'auctionSold'
+  const returned = genes && !vialId && initial?.alertKind === 'auctionReturned'
+  const supply = useRef(null)
+  useLayoutEffect(() => {
+    if (returned) supply.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [returned])
   const catalog = useMemo(
     () => (browsing ? bagCatalog(ctx.catalog, me.items, lookup) : ctx.catalog),
     [browsing, ctx.catalog, me.items, lookup],
@@ -1014,7 +1021,11 @@ export function Inventory({ ctx, initial }) {
   ) : (
     <div className="stack collection bag-inventory">
       <div className="spread">
-        <span className="row stock" data-sold={sold || undefined}>
+        <span
+          className="row stock"
+          data-sold={sold || paid || undefined}
+          data-auction-paid={paid || undefined}
+        >
           <Coins value={me.coins} />
           <img alt={t('Подкормка', 'Food')} src={art('food')} />
           {me.food}
@@ -1036,6 +1047,7 @@ export function Inventory({ ctx, initial }) {
               key: 'syringe',
               fromGenes: {
                 tab,
+                vialId,
                 query,
                 filter,
                 sort,
@@ -1064,7 +1076,7 @@ export function Inventory({ ctx, initial }) {
       {genes ? (
         <>
           <div className="bag-gene-supply">
-            <span>
+            <span ref={supply} data-syringe-return={returned || undefined}>
               <img alt="" width="34" height="34" src={art('syringe')} />
               {t('Пустые шприцы', 'Empty syringes')}
               <b>{me.syringes}</b>
@@ -1074,7 +1086,7 @@ export function Inventory({ ctx, initial }) {
               {t('К обмену', 'Gene exchange')}
             </button>
           </div>
-          <GeneBag ctx={ctx} />
+          <GeneBag ctx={ctx} initialId={vialId} onPick={selectVial} chooseFirst={!paid && !returned} />
         </>
       ) : tab === 'figurines' ? (
         <BagFigures {...{ me, t, busy, showFigure, returnCard }} previous={initial?.fromFigures} />

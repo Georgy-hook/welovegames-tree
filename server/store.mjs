@@ -1,6 +1,6 @@
 import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
 import { createArcadeRanks } from './arcade-ranks.mjs'
-import { createGeneAuction } from './geneAuction.mjs'
+import { createGeneAuction, readAuctionAlert } from './geneAuction.mjs'
 import { AUCTION_LIMIT, AUCTION_MAX_PRICE } from '../shared/geneAuction.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
 import {
@@ -197,6 +197,7 @@ const auctionFields = new Map([
 ])
 const geneFields = new Map([
   ...auctionFields,
+  ['readAuction', ['id', 'through']],
   ['sendGene', ['to']],
   ['friend', ['to', 'added']],
   ['discardGene', ['id']],
@@ -287,6 +288,7 @@ function fingerprint(action, tinsel) {
     style,
     target,
     text,
+    through: type === 'readAuction' ? action.through : undefined,
     to: type === 'sendGene' || type === 'friend' ? action.to : undefined,
     trait: type === 'graft' ? action.trait : undefined,
     turns: type === 'tinsel' ? action.turns : undefined,
@@ -1135,6 +1137,7 @@ export function createStore(
         commitWorld(events, stats, items, encoded)
       }
       let result
+      let saveActor = a.type !== 'chat'
       switch (a.type) {
         case 'profile': {
           check(a.name !== undefined || a.avatar !== undefined || a.style !== undefined)
@@ -1466,6 +1469,11 @@ export function createStore(
           save(t)
           break
         }
+        case 'readAuction':
+          checkRequestId(a.id)
+          check(a.through === undefined || typeof a.through === 'boolean')
+          saveActor = readAuctionAlert(p, a.id, a.through)
+          break
         case 'auctionList':
         case 'auctionBid':
         case 'auctionBuy':
@@ -1529,7 +1537,7 @@ export function createStore(
         default:
           throw new GameError('INVALID')
       }
-      if (a.type !== 'chat') save(p)
+      if (saveActor) save(p)
       if (a.requestId !== undefined)
         sql('INSERT OR REPLACE INTO requests VALUES(?,?,?,?)').run(
           id,

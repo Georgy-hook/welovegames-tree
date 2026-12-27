@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Trash2 } from 'lucide-react'
 import {
   GRAFT_LIMIT,
@@ -129,11 +129,27 @@ function Vial({ ctx, vial }) {
   )
 }
 
-export default function GeneBag({ ctx }) {
+export default function GeneBag({ ctx, initialId, onPick, chooseFirst = true }) {
   const { t, me, players } = ctx
   const vials = me.geneVials || []
   const [id, pick] = useState(null)
-  const vial = vials.find((v) => v.id === id) || vials[0]
+  // A stale notification must never offer to graft a different syringe.
+  const target = id == null && initialId
+  const selected = id ?? initialId
+  const vial = selected ? vials.find((v) => v.id === selected) : chooseFirst ? vials[0] : null
+  const missing = target && !vial
+  const applied = missing && me.geneHistory?.some((entry) => entry.id === target)
+  const destination = useRef(null)
+  useLayoutEffect(() => {
+    const node = destination.current
+    if (!node) return
+    // Let the modal take its initial focus before revealing the nested list row.
+    queueMicrotask(() => {
+      if (!node.isConnected || destination.current !== node) return
+      node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+  }, [target, missing])
   return (
     <section className="vial-bag">
       <div className="vial-title">
@@ -152,34 +168,57 @@ export default function GeneBag({ ctx }) {
           )}
         </GeneHelp>
       </div>
-      {vial ? (
-        <>
-          <div className="vial-list" role="group" aria-label={t('От кого', 'From')}>
-            {vials.map((v) => {
-              const player = players?.find((p) => p.id === v.from)
-              return (
-                <button
-                  type="button"
-                  title={v.name}
-                  data-vial={v.id}
-                  aria-pressed={vial.id === v.id}
-                  onClick={() => pick(v.id)}
-                  key={v.id}
-                >
-                  {player ? (
-                    <Portrait player={player} lazy />
-                  ) : (
-                    <img alt="" width="34" height="34" src={art('syringe')} />
-                  )}
-                  <bdi>{v.name}</bdi>
-                  {vial.id === v.id && <Check size={16} aria-hidden="true" />}
-                </button>
-              )
-            })}
-          </div>
-          <Vial ctx={ctx} key={vial.id} vial={vial} />
-        </>
-      ) : (
+      {missing && (
+        <div className="vial-empty" ref={destination} tabIndex={-1} data-vial-missing={target}>
+          <span role="status">
+            {applied
+              ? t('Гены из этого шприца уже привиты.', 'These genes have already been grafted.')
+              : t('Этого шприца больше нет в рюкзаке.', 'This syringe is no longer in your bag.')}
+          </span>
+          {applied && (
+            <button
+              type="button"
+              className="btn soft"
+              data-vial-history={target}
+              onClick={() => ctx.open('genetics', target)}
+            >
+              {t('Показать прививку', 'View graft')}
+            </button>
+          )}
+        </div>
+      )}
+      {vials.length > 0 && (
+        <div className="vial-list" role="group" aria-label={t('От кого', 'From')}>
+          {vials.map((v) => {
+            const player = players?.find((p) => p.id === v.from)
+            return (
+              <button
+                type="button"
+                title={v.name}
+                data-vial={v.id}
+                ref={target === v.id ? destination : undefined}
+                data-vial-target={target === v.id || undefined}
+                aria-pressed={vial?.id === v.id}
+                onClick={() => {
+                  pick(v.id)
+                  onPick?.(v.id)
+                }}
+                key={v.id}
+              >
+                {player ? (
+                  <Portrait player={player} lazy />
+                ) : (
+                  <img alt="" width="34" height="34" src={art('syringe')} />
+                )}
+                <bdi>{v.name}</bdi>
+                {vial?.id === v.id && <Check size={16} aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {vial && <Vial ctx={ctx} key={vial.id} vial={vial} />}
+      {!vials.length && !missing && (
         <div className="vial-empty">
           <img alt="" src={art('syringe')} width="60" height="60" />
           <span>

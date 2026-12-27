@@ -402,7 +402,7 @@ export default function Social({
   onTitle,
   ctx,
 }) {
-  const startsInLab = ['offers', 'send', 'genes', 'auction'].includes(initial)
+  const startsInLab = ['offers', 'send', 'genes', 'auction'].includes(initial?.tab ?? initial)
   const startsOnBoard = tabs.some(([key]) => key === initial)
   const [board, setBoard] = useState(startsOnBoard ? initial : 'height')
   const [inVisits, setVisits] = useState(initial === 'visits')

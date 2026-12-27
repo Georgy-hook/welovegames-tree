@@ -101,6 +101,33 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+.bag-gene-supply [data-syringe-return],
+.vial-list [data-vial-target],
+[data-vial-missing] {
+  scroll-margin-block: 4px;
+}
+.bag-gene-supply [data-syringe-return] {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.vial-list [data-vial-target] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off'])
+    :is(.vial-list [data-vial-target], .bag-gene-supply [data-syringe-return]) {
+    animation: vial-reveal 1.6s ease-out;
+  }
+}
+@keyframes vial-reveal {
+  0%,
+  25% {
+    box-shadow:
+      inset 0 0 0 2px var(--gold),
+      0 0 0 3px color-mix(in srgb, var(--gold) 32%, transparent);
+  }
+}
 .vial-options {
   overflow-wrap: anywhere;
   align-content: center;

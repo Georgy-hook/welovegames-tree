@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createStore } from '../server/store.mjs'
 import { donorTraits, GENE_VIAL_LIMIT, graftPreview } from '../shared/genes.mjs'
 import {
+  AUCTION_ALERT_LIMIT,
   AUCTION_DURATION,
   AUCTION_LIMIT,
   AUCTION_MAX_PRICE,
@@ -110,6 +111,19 @@ test('A bid is escrowed once; only a fresh confirmation can outbid or buy', (t) 
   assert.deepEqual(bumped.ids, new Set([first, second]))
   assert.deepEqual(bumped.geneNotices, [{ to: first, kind: 'auctionOutbid', amount: 25 }])
   assert.equal(store.me(first).coins, 150)
+  const [outbid] = store.me(first, bumped).auctionAlerts
+  assert.ok(outbid.id)
+  assert.deepEqual(outbid, {
+    id: outbid.id,
+    lotId: lot.id,
+    kind: 'auctionOutbid',
+    amount: 25,
+    at: lot.createdAt,
+    expires: lot.expires,
+    name: lot.name,
+    closed: false,
+    read: false,
+  })
   assert.equal(store.me(second).coins, 70)
   const confirmed = offer(second, store.auction()[0])
   assert.throws(() => store.act(second, { ...confirmed, price: 1 }), /AUCTION_PRICE/)
@@ -119,6 +133,17 @@ test('A bid is escrowed once; only a fresh confirmation can outbid or buy', (t) 
   const replay = store.act(second, confirmed)
   assert.equal(replay.auction, undefined)
   assert.equal(replay.geneNotices, undefined)
+  assert.equal(store.me(second).auctionAlerts, undefined)
+  const alerts = store.me(seller).auctionAlerts
+  assert.equal(alerts.length, 1)
+  assert.deepEqual(alerts[0], {
+    ...outbid,
+    id: alerts[0].id,
+    kind: 'auctionSold',
+    amount: 90,
+    closed: true,
+    name: store.me(second).name,
+  })
   assert.equal(store.me(second).coins, 60)
   assert.equal(store.me(seller).coins, 165)
   assert.equal(store.me(second).grafts, 0)
@@ -229,9 +254,32 @@ test('Restart preserves escrow and atomically closes multiple lots at the exact 
   m.restart()
   assert.deepEqual(m.store.auction(), [])
   assert.equal(m.store.me(idle).syringes, 1)
+  const [returned] = m.store.me(idle).auctionAlerts
+  assert.equal(returned.kind, 'auctionReturned')
+  assert.equal(returned.amount, 0)
+  assert.equal(returned.name, '')
+  assert.equal(returned.closed, true)
   assert.equal(m.store.me(seller).coins, 115)
   assert.equal(m.store.me(buyer).coins, 70)
   assert.equal(m.store.me(buyer).geneVials.length, 2)
+  const alerts = m.store.me(buyer).auctionAlerts
+  assert.deepEqual(
+    alerts.map((alert) => alert.lotId),
+    [second.id, lot.id],
+  )
+  assert.notEqual(alerts[0].id, alerts[1].id)
+  for (const alert of alerts) {
+    assert.equal(alert.kind, 'auctionWon')
+    assert.equal(alert.closed, true)
+    assert.equal(alert.at, lot.expires)
+    assert.equal(alert.amount, 40)
+    const vial = m.store.me(buyer).geneVials.find((v) => v.id === alert.lotId)
+    assert.equal(alert.name, vial.name)
+    assert.ok(!('expires' in vial))
+  }
+  m.store.act(buyer, { type: 'readAuction', id: alerts[1].id, through: true })
+  m.restart()
+  assert.deepEqual(m.store.me(buyer).auctionAlerts, [alerts[0], { ...alerts[1], read: true }])
   assert.equal(m.store.act(seller, action).auction, undefined)
   m.store.cleanup()
   assert.equal(m.store.me(seller).coins, 115)
@@ -244,6 +292,8 @@ test('Disabling trading on restart refunds both sides without creating a vial', 
   const { lot } = m.list(seller)
   m.store.act(buyer, m.offer(buyer, lot, 45))
   m.restart(false)
+  assert.equal(m.store.me(seller).auctionAlerts, undefined)
+  assert.equal(m.store.me(buyer).auctionAlerts, undefined)
   assert.equal(m.store.me(seller).syringes, 1)
   assert.equal(m.store.me(buyer).coins, 150)
   assert.deepEqual(m.store.me(buyer).geneVials, [])
@@ -277,6 +327,9 @@ test('Concurrent SQLite clients cannot replace an unseen bid or buy a sold lot t
     assert.equal(m.store.me(buyer).coins, 60)
     assert.equal(m.store.me(seller).coins, 165)
     assert.equal(m.store.me(buyer).geneVials[0].id, lot.id)
+    assert.equal(m.store.me(buyer).auctionAlerts, undefined)
+    assert.equal(m.store.me(bidder).auctionAlerts[0].closed, true)
+    assert.equal(m.store.me(bidder).auctionAlerts[0].amount, 20)
   } finally {
     second.close()
   }
@@ -338,4 +391,47 @@ test('Unsold lots notify only their sellers once, with no coin payout', (t) => {
     new Set(sellers.map((to) => ({ to, kind: 'auctionReturned', amount: 0 }))),
   )
   assert.equal(m.store.cleanup().geneNotices, undefined)
+})
+
+test('Read markers are private and bounded by an observed ID even if newer bids share its timestamp', (t) => {
+  const { store, list, donor, player, offer } = market(t)
+  const seller = donor(),
+    first = player(),
+    second = player()
+  list(seller)
+  const bid = (id, price) => store.act(id, offer(id, store.auction()[0], price))
+  for (let i = 1; i <= 6; i++) bid(i % 2 ? first : second, i)
+  const before = store.me(first).auctionAlerts
+  assert.deepEqual(
+    before.map((alert) => alert.amount),
+    [5, 3, 1],
+  )
+  const read = { type: 'readAuction', id: before[1].id, requestId: 'read' }
+  const event = store.act(first, read)
+  assert.equal(event.auction, undefined)
+  assert.equal(event.public, false)
+  assert.equal(event.geneNotices, undefined)
+  assert.deepEqual(event.ids, new Set([first]))
+  const flags = () => store.me(first).auctionAlerts.map((alert) => alert.read)
+  assert.deepEqual(flags(), [false, true, false])
+  assert.throws(() => store.act(first, { ...read, through: true }), /INVALID/)
+  assert.throws(() => store.act(first, { type: 'readAuction', id: read.id, through: 1 }), /INVALID/)
+  assert.throws(() => store.act(first, { type: 'readAuction', id: read.id, to: second }), /INVALID/)
+  assert.equal(store.act(first, read).ids.size, 0)
+  assert.equal(store.act(first, { type: 'readAuction', id: read.id }).ids.size, 0)
+  assert.equal(store.act(second, { type: 'readAuction', id: read.id, through: true }).ids.size, 0)
+  assert.ok(store.me(second).auctionAlerts.every((a) => !a.read))
+  bid(first, 7)
+  bid(second, 8)
+  store.act(first, { type: 'readAuction', id: before[0].id, through: true })
+  assert.deepEqual(flags(), [false, true, true, true])
+  for (const view of [store.player(first), store.tree(first), ...store.players(), ...store.auction()]) {
+    assert.ok(!('auctionAlerts' in view))
+  }
+  for (let i = 9; i <= 2 * (AUCTION_ALERT_LIMIT + 4); i++) bid(i % 2 ? first : second, i)
+  const recent = store.me(first).auctionAlerts
+  assert.equal(recent.length, 20)
+  assert.equal(new Set(recent.map((alert) => alert.id)).size, 20)
+  assert.equal(store.act(first, { type: 'readAuction', id: before[0].id, through: true }).ids.size, 0)
+  assert.deepEqual(store.me(first).auctionAlerts, recent)
 })

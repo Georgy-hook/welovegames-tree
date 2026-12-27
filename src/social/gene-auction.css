@@ -70,6 +70,20 @@
   flex-wrap: wrap;
   font-size: 14px;
 }
+.auction-missing {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border: 1px solid var(--soc-rim);
+  border-radius: 12px;
+  background: var(--tile);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.auction-missing svg {
+  color: var(--gold);
+}
 .auction-update {
   font-size: 14px;
   background: var(--soc-ice);

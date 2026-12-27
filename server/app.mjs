@@ -232,11 +232,15 @@ export function createGameServer({
   // A second tab may have joined between two changes. Keep each basis on
   // its own connection and never share private state with a spectator room.
   function sendState(s, me, initial) {
+    if (s.data.bagRows !== bagRowsVersion && me.auctionAlerts) {
+      const { auctionAlerts, ...legacy } = me
+      me = legacy
+    }
     if (!s.data.bagRows) return s.emit('state', { me, ...initial })
     const packet = initial ? { me, ...initial } : bagPacket(s.data.bag, me, s.data.bagSequence + 1)
     s.data.bagSequence = packet.bag === undefined ? 0 : s.data.bagSequence + 1
-    const { id, items, friends, geneVials, geneHistory } = me
-    s.data.bag = { id, items, friends, geneVials, geneHistory }
+    const { id, items, friends, geneVials, geneHistory, auctionAlerts } = me
+    s.data.bag = { id, items, friends, geneVials, geneHistory, auctionAlerts }
     s.emit('state', packet)
   }
   function announceState(id, me) {
@@ -262,7 +266,13 @@ export function createGameServer({
     if (events.labClosed) flushWorld(true)
     if (events.message) io.emit('chat', events.message)
     if (events.geneSentTo) io.to(events.geneSentTo).emit('notice', 'gene')
-    for (const { to, kind, amount } of events.geneNotices ?? []) io.to(to).emit('notice', kind, amount)
+    // Modern tabs get the durable event in their own state, including on reconnect.
+    for (const { to, kind, amount } of events.geneNotices ?? []) {
+      for (const sid of io.sockets.adapter.rooms.get(to) ?? []) {
+        const s = io.sockets.sockets.get(sid)
+        if (s?.data.playerId === to && s.data.bagRows !== bagRowsVersion) s.emit('notice', kind, amount)
+      }
+    }
     if (events.auction && geneReaders.size) {
       for (const reader of geneReaders) reader.emit('gene:changed')
       geneReaders.clear()
@@ -652,7 +662,8 @@ export function createGameServer({
         s.emit('players', store.players(), rosterSequence)
       })
     } else s.emit('players', players)
-    s.data.bagRows = s.handshake.auth?.bagRows === bagRowsVersion
+    const bagRows = s.handshake.auth?.bagRows
+    s.data.bagRows = bagRows === bagRowsVersion || bagRows === 2 ? bagRows : 0
     sendState(s, store.me(id), { chat: store.chat(), serverTime: now() })
     if (s.data.bagRows)
       s.on('syncBag', () => {

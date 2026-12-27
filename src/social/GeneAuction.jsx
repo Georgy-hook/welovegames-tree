@@ -9,6 +9,8 @@ import {
 import { donorTraits } from '../../shared/genes.mjs'
 import { Art, Genes, Timer } from './Common'
 import GeneHelp from './GeneHelp'
+import { lotChange } from './auctionQueue'
+import { AuctionBanner } from './AuctionAlerts'
 import { AuctionPreview } from './GenePreview'
 import './gene-auction.css'
 
@@ -27,6 +29,7 @@ function useLots(socket, clockOffset) {
       if (request === epoch.current)
         setBook((old) => ({
           lots: result.lots,
+          loaded: true,
           offset: Number.isFinite(result.now) ? result.now - Date.now() : old.offset,
           stale: old.stale,
         }))
@@ -88,6 +91,7 @@ function Money({ value }) {
 }
 
 function LotSummary({ lot, me, t, offset }) {
+  const outbid = lotChange(lot, me.auctionAlerts) === 'outbid'
   return (
     <span className="auction-summary">
       <span className="auction-name">
@@ -98,15 +102,17 @@ function LotSummary({ lot, me, t, offset }) {
       </span>
       <span className="auction-prices">
         <b>
-          {lot.from === me.id
-            ? t('Мой лот', 'My lot')
-            : lot.leader === me.id
-              ? t('Вы лидируете', 'You lead')
-              : lot.bid
-                ? t('Ставка', 'Bid')
-                : t('Нет ставок', 'No bids')}
+          {outbid
+            ? t('Ставка изменилась', 'Bid changed')
+            : lot.from === me.id
+              ? t('Мой лот', 'My lot')
+              : lot.leader === me.id
+                ? t('Вы лидируете', 'You lead')
+                : lot.bid
+                  ? t('Ставка', 'Bid')
+                  : t('Нет ставок', 'No bids')}
         </b>
-        {lot.bid > 0 && <Money value={lot.bid} />}
+        {!outbid && lot.bid > 0 && <Money value={lot.bid} />}
       </span>
       <span className="auction-ends">
         <small>{t('Выкуп', 'Buyout')}</small>
@@ -144,9 +150,9 @@ function Price({ label, value, change, limit, min = 1 }) {
   )
 }
 
-function Offer({ ctx, lot, lots, disabled, submit }) {
+function Offer({ ctx, lot, lots, disabled, submit, fromAlert }) {
   const { t, me, open } = ctx
-  const [amount, setAmount] = useState(lot ? String(lot.bid + 1) : '')
+  const [amount, setAmount] = useState(lot && !fromAlert ? String(lot.bid + 1) : '')
   const [review, setReview] = useState(null)
   const own = lot?.from === me.id
   const leading = lot?.leader === me.id
@@ -322,19 +328,32 @@ function Offer({ ctx, lot, lots, disabled, submit }) {
   )
 }
 
-export default function GeneAuction({ ctx }) {
+export default function GeneAuction({ ctx, lotId }) {
   const { t, me, socket, act, open, clockOffset } = ctx
-  const { lots, offset, loading, error, stale, refresh } = useLots(socket, clockOffset)
-  const [picked, pick] = useState(null)
+  const { lots: book, offset, loaded, loading, error, stale, refresh } = useLots(socket, clockOffset)
+  const lots = book.filter((lot) => lotChange(lot, me.auctionAlerts) !== 'closed')
+  const [picked, pick] = useState(() => (lotId ? { id: lotId, fromAlert: true } : null))
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(null)
   const root = useRef(null)
   const pending = useRef(false)
   const selected = picked && lots.find((lot) => lot.id === picked.id)
+  // Never infer that a lot has ended from the initial empty book or a timeout.
+  const missing = picked?.id && loaded && !selected && !busy
+  const detail = !!picked && !missing
   const own = lots.find((lot) => lot.from === me.id)
   const locked = loading || busy
+  const outdated = selected && lotChange(selected, me.auctionAlerts) === 'outbid'
+  const feedback =
+    notice &&
+    !(
+      (notice.type === 'auctionList' || notice.type === 'auctionBid') &&
+      me.auctionAlerts?.some(
+        (row) => row.lotId === notice.id && (row.closed || row.amount >= notice.price),
+      )
+    )
   const show = (choice) => {
-    setNotice('')
+    setNotice(null)
     pick(choice)
   }
   const back = () => {
@@ -353,7 +372,7 @@ export default function GeneAuction({ ctx }) {
   }
   // Let an open help bubble handle Escape first. Phone Back uses the same event.
   useEffect(() => {
-    if (!picked) return
+    if (!detail) return
     const panel = root.current.closest('.dialog')
     function cancel(event) {
       if (
@@ -367,25 +386,22 @@ export default function GeneAuction({ ctx }) {
     }
     panel?.addEventListener('cancel', cancel)
     return () => panel?.removeEventListener('cancel', cancel)
-  }, [picked, busy])
+  }, [picked, detail, busy])
   async function submit(action) {
     if (pending.current || locked || error || !socket?.connected) return
-    if (selected && selected.expires <= Date.now() + offset) {
-      setNotice('expired')
-      return
-    }
+    if (selected && (stale || outdated || selected.expires <= Date.now() + offset)) return refresh()
     pending.current = true
     setBusy(true)
-    setNotice('')
+    setNotice(null)
     try {
-      await act(action)
+      const result = await act(action)
       if (!root.current) return
-      setNotice(action.type)
+      setNotice({ type: action.type, id: result?.id ?? action.id, price: action.price })
       pick(null)
     } catch {
       // act already shows the localized failure. Re-read before another attempt,
       // including when the acknowledgement may have been lost after commit.
-      if (root.current) setNotice('failed')
+      if (root.current) setNotice({ type: 'failed' })
     } finally {
       pending.current = false
       if (root.current) {
@@ -400,6 +416,7 @@ export default function GeneAuction({ ctx }) {
     <section
       className="gene-auction"
       ref={root}
+      data-auction-selected={selected?.id}
       aria-label={t('Аукцион', 'Auction')}
       onKeyDown={(e) => {
         if (e.defaultPrevented || e.nativeEvent.isComposing) return
@@ -407,8 +424,8 @@ export default function GeneAuction({ ctx }) {
       }}
     >
       <div className="auction-bar">
-        {picked ? (
-          <button autoFocus className="soc-link" disabled={busy} onClick={back}>
+        {detail ? (
+          <button autoFocus className="soc-link" data-auction-back disabled={busy} onClick={back}>
             <ArrowLeft size={17} /> {t('Лоты', 'Lots')}
           </button>
         ) : (
@@ -446,32 +463,46 @@ export default function GeneAuction({ ctx }) {
           </p>
         </GeneHelp>
       </div>
-      {notice && (
-        <div className="auction-notice" role="status">
-          {
-            {
-              auctionList: t('Лот выставлен', 'Lot listed'),
-              auctionCancel: t('Шприц возвращён', 'Syringe returned'),
-              auctionBid: t('Ставка принята', 'Bid placed'),
-              auctionBuy: t('Шприц в рюкзаке', 'Syringe in your bag'),
-              expired: t('Торги закончились', 'Auction ended'),
-              failed: t(
-                'Проверьте состояние лота перед новой попыткой.',
-                'Check the lot before trying again.',
-              ),
-            }[notice]
-          }
-          {notice === 'auctionBuy' && (
-            <button className="textbtn" onClick={() => open('bag', 'genes')}>
-              {t('Мои гены', 'My genes')} <ChevronRight size={16} />
-            </button>
+      {!busy && <AuctionBanner ctx={ctx} />}
+      {missing ? (
+        <div className="auction-missing" data-auction-missing={picked.id} role="status">
+          <Clock3 size={18} aria-hidden="true" />
+          {t(
+            'Торги по этому лоту завершились или продавец его снял.',
+            'This auction ended or the seller withdrew the lot.',
           )}
         </div>
+      ) : (
+        feedback && (
+          <div className="auction-notice" role="status">
+            {
+              {
+                auctionList: t('Лот выставлен', 'Lot listed'),
+                auctionCancel: t('Шприц возвращён', 'Syringe returned'),
+                auctionBid: t('Ставка принята', 'Bid placed'),
+                auctionBuy: t('Шприц в рюкзаке', 'Syringe in your bag'),
+                failed: t(
+                  'Проверьте состояние лота перед новой попыткой.',
+                  'Check the lot before trying again.',
+                ),
+              }[notice.type]
+            }
+            {notice.type === 'auctionBuy' && (
+              <button
+                className="textbtn"
+                data-auction-vial={notice.id}
+                onClick={() => open('bag', { tab: 'genes', vialId: notice.id })}
+              >
+                {t('Мои гены', 'My genes')} <ChevronRight size={16} />
+              </button>
+            )}
+          </div>
+        )
       )}
       {loading ? (
         <small role="status">{t('Обновляем лоты…', 'Refreshing lots…')}</small>
       ) : (
-        (error || stale) && (
+        (error || stale || outdated) && (
           <button className="auction-update textbtn" disabled={busy} onClick={refresh}>
             {error
               ? t('Нет свежих данных. Повторить', 'Could not update. Retry')
@@ -479,7 +510,7 @@ export default function GeneAuction({ ctx }) {
           </button>
         )
       )}
-      {!picked ? (
+      {!detail ? (
         <>
           {!own && (
             <button
@@ -496,18 +527,24 @@ export default function GeneAuction({ ctx }) {
           )}
           {lots.length > 0 ? (
             <div className="auction-lots">
-              {lots.map((lot) => (
-                <button
-                  key={lot.id}
-                  data-auction-lot={lot.id}
-                  disabled={locked}
-                  data-mine={lot.from === me.id || lot.leader === me.id || undefined}
-                  onClick={() => show({ id: lot.id })}
-                >
-                  <LotSummary {...{ lot, me, t, offset }} />
-                  <ChevronRight size={17} aria-hidden="true" />
-                </button>
-              ))}
+              {lots.map((lot) => {
+                const outbid = lotChange(lot, me.auctionAlerts) === 'outbid'
+                return (
+                  <button
+                    key={lot.id}
+                    data-auction-lot={lot.id}
+                    disabled={locked}
+                    data-mine={lot.from === me.id || (!outbid && lot.leader === me.id) || undefined}
+                    onClick={() => {
+                      show({ id: lot.id, fromAlert: outbid })
+                      if (outbid) refresh()
+                    }}
+                  >
+                    <LotSummary {...{ lot, me, t, offset }} />
+                    <ChevronRight size={17} aria-hidden="true" />
+                  </button>
+                )
+              })}
             </div>
           ) : (
             !loading &&
@@ -548,20 +585,19 @@ export default function GeneAuction({ ctx }) {
         <>
           <LotSummary lot={selected} {...{ me, t, offset }} />
           {selected.from !== me.id && <AuctionPreview ctx={ctx} vial={selected} key={selected.id} />}
-          <Offer
-            ctx={ctx}
-            key={auctionPreview(me, selected)}
-            lot={selected}
-            lots={lots}
-            disabled={locked || error}
-            submit={submit}
-          />
+          {!outdated && (
+            <Offer
+              ctx={ctx}
+              key={auctionPreview(me, selected)}
+              lot={selected}
+              fromAlert={picked.fromAlert}
+              lots={lots}
+              disabled={locked || error || stale}
+              submit={submit}
+            />
+          )}
         </>
-      ) : (
-        <small role="status">
-          {t('Торги завершены или лот снят.', 'This lot has ended or was withdrawn.')}
-        </small>
-      )}
+      ) : null}
     </section>
   )
 }

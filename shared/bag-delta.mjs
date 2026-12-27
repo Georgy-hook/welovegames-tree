@@ -1,4 +1,4 @@
-export const bagRowsVersion = 2
+export const bagRowsVersion = 3
 const privateLists = ['friends', 'geneVials', 'geneHistory']
 
 // Objects in the inventory are flat. Be conservative about unknown fields:
@@ -31,9 +31,46 @@ function itemDelta(previous, after, sequence) {
   return [sequence, start, previous.length - start - end, ...after.slice(start, after.length - end)]
 }
 
+// Newest first, capped at 20. A prepend may also evict the last row, and
+// reading or closing a lot may change several flags in one transaction.
+function alertDelta(before, next) {
+  if (!next) return null
+  if (before.length === next.length && next.every((row, i) => sameRow(before[i], row))) return undefined
+  return next.map((row) => {
+    const index = before.findIndex((entry) => entry.id === row.id)
+    if (index < 0) return row
+    const old = before[index]
+    if (sameRow(old, row)) return index
+    const { read, closed } = row
+    if (sameRow({ ...old, read, closed }, row)) return [index, read, closed]
+    return row
+  })
+}
+
+function restoreAlerts(before, rows) {
+  if (!Array.isArray(rows)) return
+  const alerts = []
+  for (const row of rows) {
+    if (Array.isArray(row)) {
+      const [index, read, closed] = row
+      if (row.length !== 3 || typeof read !== 'boolean' || typeof closed !== 'boolean') return
+      if (!Number.isInteger(index) || !before?.[index]) return
+      alerts.push({ ...before[index], read, closed })
+    } else if (Number.isInteger(row) && before?.[row]) alerts.push(before[row])
+    else if (row?.id) alerts.push(row)
+    else return
+  }
+  return alerts
+}
+
 export function bagPacket(previous, me, sequence) {
   if (!previous || previous.id !== me.id) return { me }
   const { items, ...profile } = me
+  if (previous.auctionAlerts) {
+    const rows = alertDelta(previous.auctionAlerts, me.auctionAlerts)
+    if (rows === undefined) delete profile.auctionAlerts
+    else profile.auctionAlerts = rows
+  }
   for (const key of privateLists) {
     const before = previous[key]
     const next = me[key]
@@ -95,6 +132,11 @@ export function listenState(socket, apply) {
       items.splice(start, count, ...replacement)
     }
     const next = { ...me, items }
+    if (me.auctionAlerts === null) delete next.auctionAlerts
+    else if (me.auctionAlerts !== undefined) {
+      next.auctionAlerts = restoreAlerts(current.auctionAlerts, me.auctionAlerts)
+      if (!next.auctionAlerts) return recover()
+    } else if (current.auctionAlerts) next.auctionAlerts = current.auctionAlerts
     for (const key of privateLists) {
       if (key in me) {
         if (!Array.isArray(me[key])) return recover()

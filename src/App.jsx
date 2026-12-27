@@ -48,6 +48,13 @@ import { watchViewport } from './viewport'
 import { useDuckGuide, FirstSteps, AlbumLink, isTreeLink } from './guide/FirstSteps'
 import BagTip from './guide/BagTip'
 import { useTreeTurns } from './tree/useTreeTurns'
+import {
+  AlertBadge,
+  AuctionBanner,
+  AuctionInbox,
+  InboxButton,
+  useAuctionAlerts,
+} from './social/AuctionAlerts'
 import { useVisits } from './social/useVisits'
 import { readyLantern } from '../shared/clearing.mjs'
 import { Clearing, LanternPanel } from './tree/Clearing'
@@ -271,6 +278,7 @@ export default function App() {
   }, [milestone])
   const [read, seen] = useState()
   const { me, world, chat } = data || {}
+  const alerts = useAuctionAlerts(me, act, open)
   const turns = useTreeTurns(socket, me && (guest?.id || (shared ? 'world' : me.id)), (code) => {
     if (code === 'ITEM' || code === 'TARGET')
       notify(t('Эта игрушка уже не на вашей ветке.', 'This ornament is no longer on your branch.'))
@@ -609,6 +617,7 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    alerts,
     socket,
     turns,
     decorateGuide: !guest && !visiting && !shared && status === 'online' ? duck.decorateGuide : null,
@@ -711,6 +720,7 @@ export default function App() {
     lantern: [t('Огни поляны', 'Clearing lights'), <LanternPanel ctx={ctx} initial={extra} />],
     parade: [t('Зимние сценки', 'Winter scenes'), <Showcase ctx={ctx} />],
     menu: [t('Меню', 'Menu'), <Menu ctx={ctx} />],
+    auctionAlerts: [t('Уведомления', 'Notifications'), <AuctionInbox ctx={ctx} />],
     audio: [t('Звук', 'Sound'), <Mixer t={t} back={() => open('menu')} />],
     about: [t('Об игре', 'About'), <About ctx={ctx} />],
     shop: [t('Магазин', 'Shop'), <Shop ctx={{ ...ctx, setTicketWallet }} initial={extra} />],
@@ -744,12 +754,12 @@ export default function App() {
     ],
     social: [
       socialTitle ||
-        (['offers', 'send', 'genes', 'auction'].includes(extra)
+        (['offers', 'send', 'genes', 'auction'].includes(extra?.tab ?? extra)
           ? t('Обмен генами', 'Gene exchange')
           : t('Соседи', 'Neighbors')),
       <Social
         ctx={ctx}
-        key={extra}
+        key={extra?.alertId ?? extra}
         visits={visits}
         {...ctx}
         earn={() => open('games')}
@@ -763,6 +773,7 @@ export default function App() {
     bag: [
       t('Рюкзак', 'Bag'),
       <Inventory
+        key={extra?.alertId ?? extra?.vialId}
         ctx={ctx}
         initial={extra}
         loadingView={ctx.decorateGuide && <BagTip guide={ctx.decorateGuide} t={t} loading />}
@@ -850,8 +861,14 @@ export default function App() {
                   ? t('Меню, открыт значок Ути', 'Menu, Ducky badge unlocked')
                   : t('Меню', 'Menu')
               }
+              aria-description={
+                alerts.unread
+                  ? t('Уведомления аукциона', 'Auction notifications') + ' ' + alerts.unread
+                  : undefined
+              }
               onClick={() => open('menu')}
             >
+              <AlertBadge count={alerts.unread} />
               <FlipIcon name="menu" src={hud('menu')} />
               {duck.rewardReady && <img className="duck-reward" src="/guide/duck.webp" alt="" />}
             </button>
@@ -1051,6 +1068,17 @@ export default function App() {
         !(milestone && milestone.screen === generation.current) && (
           <FirstSteps guide={duck} {...{ t, me, world, reduced, freeFood }} />
         )}
+      {alerts.active &&
+        !modal.kind &&
+        !stream &&
+        !valid &&
+        !visiting &&
+        !topperChoice &&
+        !mutation.active &&
+        !toast &&
+        !waiting &&
+        !milestone &&
+        (!duck.step || shared || guest) && <AuctionBanner ctx={ctx} />}
       {reconnect &&
         kind !== 'games' &&
         (status === 'loading' || status === 'offline' ? (
@@ -1072,7 +1100,9 @@ export default function App() {
           kind={kind}
           t={t}
           tools={
-            kind === 'menu' ? (
+            kind === 'social' || (kind === 'bag' && extra?.alertId) ? (
+              <InboxButton ctx={ctx} />
+            ) : kind === 'menu' ? (
               <>
                 <MixerButton t={t} onClick={() => open('audio')} />
                 <AlbumLink {...{ me, t, open }} />

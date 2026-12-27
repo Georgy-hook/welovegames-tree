@@ -1,0 +1,225 @@
+.auction-badge {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  line-height: 1;
+  font-size: 12px;
+  color: #381b10;
+  font-weight: 900;
+  background: linear-gradient(#fff4ad, #ffbd47);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px #fff3be,
+    0 1px 3px #101e4199;
+  text-shadow: none;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.game .identity .square > .auction-badge,
+.dialog > header > .auction-inbox-button .auction-badge {
+  position: absolute;
+  z-index: 1;
+  right: -3px;
+  top: -1px;
+}
+.dialog > header > .auction-inbox-button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  left: var(--tool-inset, 0px);
+  width: var(--hit);
+  height: var(--hit);
+}
+.game .menulist .auction-inbox-button {
+  grid-column: 1 / -1;
+  color: var(--accent);
+  gap: 8px;
+}
+.game .menulist .auction-inbox-button > span {
+  overflow-wrap: anywhere;
+}
+.auction-banner,
+.auction-inbox {
+  min-width: 0;
+  display: grid;
+  container: auction-alert / inline-size;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.auction-banner {
+  position: relative;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) var(--hit);
+  border: 1px solid color-mix(in srgb, var(--gold) 68%, var(--panel));
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 #ffffff31,
+    0 3px 6px #04133238;
+  background: linear-gradient(
+    113deg,
+    color-mix(in srgb, var(--accent) 10%, var(--panel)),
+    var(--panel) 70%
+  );
+}
+/* Stay visible after a bidder has scrolled down to the confirmation buttons.
+   On a short viewport keep the controls reachable above the soft keyboard. */
+@media (min-height: 420px) {
+  .gene-auction > .auction-banner {
+    position: sticky;
+    top: var(--header-height);
+    z-index: 2;
+  }
+}
+.game > .auction-banner {
+  position: absolute;
+  z-index: 8;
+  top: var(--sky);
+  left: var(--left-edge);
+  right: var(--right-edge);
+  margin-inline: auto;
+  max-width: 390px;
+  box-shadow:
+    inset 0 1px 1px #ffffff42,
+    0 3px 0 #07163791,
+    0 8px 20px #0e204c70;
+}
+.auction-banner-controls {
+  display: grid;
+  grid-auto-rows: var(--hit);
+  align-content: space-between;
+  color: var(--muted);
+}
+.auction-banner-controls button {
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  font-size: var(--text-small);
+}
+.auction-banner-controls button:not([data-alert-dismiss]) {
+  color: var(--accent);
+}
+.auction-inbox > .spread {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.auction-inbox .textbtn {
+  align-items: center;
+  gap: 6px;
+  min-height: var(--hit);
+  font-size: var(--text-small);
+}
+.auction-message {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 0 11px 14px;
+  text-align: left;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.auction-message > img {
+  flex: none;
+  filter: drop-shadow(0 3px 3px #05153645);
+}
+.auction-lines {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.auction-lines > strong {
+  font-size: var(--text-body);
+  text-wrap: pretty;
+}
+.auction-lines > span {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+.auction-link,
+.auction-stamp {
+  display: flex;
+  align-items: center;
+  gap: 3px 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.auction-link {
+  margin-top: 2px;
+}
+.auction-link b {
+  color: var(--gold);
+}
+.auction-link > span {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 900;
+  gap: 2px;
+}
+.auction-stamp > * {
+  font-size: var(--text-label);
+}
+.auction-stamp b {
+  color: var(--accent);
+}
+.auction-inbox .auction-message {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding-right: 14px;
+  background: var(--tile);
+}
+.auction-inbox .auction-message[data-unread] {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 10%, var(--tile));
+}
+.auction-banner button:focus-visible,
+.auction-inbox .auction-message:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .auction-message:hover .auction-link > span {
+    text-decoration: underline;
+  }
+}
+@container auction-alert (width < 340px) {
+  .auction-message {
+    gap: 6px;
+    padding: 10px 0 10px 8px;
+  }
+  .auction-message > img {
+    width: 30px;
+    height: 30px;
+  }
+  .auction-lines > strong {
+    font-size: var(--text-control);
+  }
+  .auction-lines > span {
+    font-size: var(--text-caption);
+  }
+  .auction-inbox .auction-message {
+    padding-right: 8px;
+  }
+}
+@container auction-alert (width < 265px) {
+  .auction-banner .auction-message > img {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auction-banner {
+    animation: auction-arrive 0.22s ease-out;
+  }
+  @keyframes auction-arrive {
+    from {
+      opacity: 0.35;
+      transform: translateY(-5px);
+    }
+  }
+}

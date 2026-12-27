@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import {
+  AUCTION_ALERT_LIMIT,
   AUCTION_DURATION,
   AUCTION_LIMIT,
   AUCTION_MAX_PRICE,
@@ -7,9 +9,39 @@ import {
 } from '../shared/geneAuction.mjs'
 import { GENE_VIAL_LIMIT } from '../shared/genes.mjs'
 
-function notice(events, to, kind, amount) {
+// Persist in the same private profile update as the coins or vial. The
+// legacy socket notice deliberately carries no names or inventory IDs.
+function notice(events, player, lot, at, kind, amount, name, closed = true) {
+  const alerts = (player.auctionAlerts ??= [])
+  alerts.unshift({
+    id: randomUUID(),
+    lotId: lot.id,
+    kind,
+    amount,
+    at,
+    expires: lot.expires,
+    name,
+    closed,
+    read: false,
+  })
+  if (alerts.length > AUCTION_ALERT_LIMIT) alerts.length = AUCTION_ALERT_LIMIT
   const notices = (events.geneNotices ??= [])
-  notices.push({ to, kind, amount })
+  notices.push({ to: player.id, kind, amount })
+}
+
+// Use the anchor's position, not its timestamp. Multiple lots can settle
+// together, and a delayed acknowledgement must leave newer entries unread.
+export function readAuctionAlert(player, id, through) {
+  const alerts = player.auctionAlerts
+  const start = alerts?.findIndex((entry) => entry.id === id) ?? -1
+  if (start < 0) return false
+  let changed = false
+  for (let i = start; i < (through ? alerts.length : start + 1); i++) {
+    if (alerts[i].read) continue
+    alerts[i].read = true
+    changed = true
+  }
+  return changed
 }
 
 // This module runs entirely inside the store's BEGIN IMMEDIATE transaction.
@@ -56,19 +88,21 @@ export function createGeneAuction({ db, sql, check, now, makeVial, enabled }) {
   // Disabling the feature must release both sides of every reservation.
   // Several lots can share a winner or a seller, so use the same tx.edit.
   function settle({ time, events, edit }) {
-    const due = sql('SELECT vial,leader,bid FROM gene_auction WHERE expires<=?').all(
-      enabled ? time : Number.MAX_SAFE_INTEGER,
-    )
-    for (const { vial, leader, bid } of due) {
-      const lot = JSON.parse(vial)
+    const due = sql(
+      'SELECT vial,leader,bid,expires FROM gene_auction WHERE expires<=? ORDER BY expires,rowid',
+    ).all(enabled ? time : Number.MAX_SAFE_INTEGER)
+    for (const { vial, leader, bid, expires } of due) {
+      const lot = { ...JSON.parse(vial), expires }
       const seller = edit(lot.from)
       const winner = leader ? edit(leader) : null
       check(seller && (!leader || winner))
       if (!enabled && winner) winner.coins += bid
       close(lot, seller, enabled ? winner : null, bid)
       if (enabled) {
-        notice(events, lot.from, winner ? 'auctionSold' : 'auctionReturned', bid)
-        if (winner) notice(events, leader, 'auctionWon', bid)
+        if (winner) {
+          notice(events, seller, lot, time, 'auctionSold', bid, winner.name)
+          notice(events, winner, lot, time, 'auctionWon', bid, lot.name)
+        } else notice(events, seller, lot, time, 'auctionReturned', 0, '')
       }
       events.auction = true
     }
@@ -123,13 +157,15 @@ export function createGeneAuction({ db, sql, check, now, makeVial, enabled }) {
     check(p.coins >= cost, 'COINS')
     p.coins -= cost
     if (lot.leader && !leading) {
-      edit(lot.leader).coins += lot.bid
-      notice(events, lot.leader, 'auctionOutbid', lot.bid)
+      const previous = edit(lot.leader)
+      previous.coins += lot.bid
+      notice(events, previous, lot, time, 'auctionOutbid', lot.bid, lot.name, buy)
     }
     if (buy) {
-      close(lot, edit(lot.from), p, lot.price)
+      const seller = edit(lot.from)
+      close(lot, seller, p, lot.price)
       // The buyer already sees the result of the explicit buyout action.
-      notice(events, lot.from, 'auctionSold', lot.price)
+      notice(events, seller, lot, time, 'auctionSold', lot.price, p.name)
     } else sql('UPDATE gene_auction SET bid=?, leader=? WHERE id=?').run(a.price, p.id, lot.id)
     return { id: lot.id, price: a.price }
   }

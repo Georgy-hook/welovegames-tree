@@ -6,6 +6,7 @@ import { createGameServer } from '../server/app.mjs'
 import { compressBurst } from '../server/bursts.mjs'
 import { burstLimit, expandBurst, expandWorld } from '../shared/bursts.mjs'
 import { bagPacket, listenState } from '../shared/bag-delta.mjs'
+import { AUCTION_ALERT_LIMIT, auctionPreview } from '../shared/geneAuction.mjs'
 import { listenPlayers, packWorldDelta, worldDelta } from '../shared/live-tree.mjs'
 import { packTurns, readTurn } from '../shared/turn-rows.mjs'
 import { listenWorld, sessionAuth } from '../src/session.js'
@@ -195,6 +196,65 @@ test('private lists survive empty bags, replacement, removal, lost packets and a
   assert.deepEqual(active, other)
 })
 
+test('auction alerts reuse unchanged rows, evict old entries and recover a lost update', () => {
+  const socket = new EventEmitter()
+  let active,
+    requests = 0
+  socket.on('syncBag', () => requests++)
+  listenState(socket, ({ me }) => (active = me))
+  const empty = { id: 'owner', items: [] }
+  const alerts = Array.from({ length: AUCTION_ALERT_LIMIT }, (_, i) => ({
+    id: 'alert-' + i,
+    lotId: 'lot-' + i,
+    kind: 'auctionOutbid',
+    amount: 31,
+    at: 1000,
+    expires: 2000,
+    name: 'Ёлка ' + i,
+    read: false,
+    closed: false,
+  }))
+  const full = { ...empty, auctionAlerts: alerts }
+  socket.emit('state', wire({ me: empty }))
+  function send(before, me, seq) {
+    const packet = wire(bagPacket(wire(before), wire(me), seq))
+    socket.emit('state', packet)
+    assert.deepEqual(active, me)
+    return packet
+  }
+  send(empty, full, 1)
+  const initial = active.auctionAlerts
+  assert.equal(send(full, full, 2).me.auctionAlerts, undefined)
+  assert.equal(active.auctionAlerts, initial)
+  const updated = wire(full)
+  updated.auctionAlerts.pop()
+  updated.auctionAlerts.unshift({ ...alerts[0], id: 'latest', lotId: 'latest-lot' })
+  updated.auctionAlerts[2].closed = true
+  const insertion = send(full, updated, 3)
+  assert.equal(active.auctionAlerts[1], initial[0])
+  assert.equal(initial[1].closed, false)
+  assert.equal(JSON.stringify(insertion).match(/auctionOutbid/g).length, 1)
+  const read = wire(updated)
+  for (const row of read.auctionAlerts.slice(1)) row.read = true
+  const flags = send(updated, read, 4)
+  assert.ok(JSON.stringify(flags).length < JSON.stringify(read).length / 8)
+  assert.equal(active.auctionAlerts[0].read, false)
+  send(read, empty, 5)
+  assert.ok(!('auctionAlerts' in active))
+  for (let i = 0; i < 2; i++) socket.emit('state', { me: { id: 'owner', auctionAlerts: [0] }, bag: 6 })
+  assert.equal(requests, 1)
+  assert.deepEqual(active, empty)
+  socket.emit('state', wire({ me: full }))
+  send(full, updated, 1)
+  socket.emit('state', wire(bagPacket(updated, read, 3)))
+  assert.equal(requests, 2)
+  assert.deepEqual(active, updated)
+  socket.emit('state', wire({ me: read }))
+  assert.deepEqual(active, read)
+  socket.emit('state', wire({ me: { id: 'new-account', items: [] } }))
+  assert.ok(!active.auctionAlerts)
+})
+
 test('a late world snapshot repairs compact angles while unpublished ornaments use full IDs', (t) => {
   const positions = new Map([['toy-0', 0]])
   const rows = packTurns(
@@ -293,21 +353,22 @@ test(
     game.server.listen(0, '127.0.0.1')
     await once(game.server, 'listening')
     const url = 'http://127.0.0.1:' + game.server.address().port
-    async function tab(old = false) {
+    async function tab(old = false, account = user, version = 1) {
       const s = io(url, {
-        extraHeaders: { Cookie: 'wlgtree=' + user.token },
-        auth: old ? { liveTree: true, playerId: id, bagRows: 1 } : sessionAuth(id),
+        extraHeaders: { Cookie: 'wlgtree=' + account.token },
+        auth: old ? { liveTree: true, playerId: account.id, bagRows: version } : sessionAuth(account.id),
         transports: ['websocket'],
         autoConnect: false,
         forceNew: true,
       })
       sockets.push(s)
-      const viewer = { s }
+      const viewer = { s, notices: [] }
+      s.on('notice', (...args) => viewer.notices.push(args))
       s.on('state', (p) => (viewer.raw = p))
       listenState(s, ({ me }) => (viewer.me = me))
       s.connect()
       await once(s, 'state')
-      assert.deepEqual(viewer.me, wire(game.store.me(id)))
+      assert.deepEqual(viewer.me, wire(game.store.me(account.id)))
       return viewer
     }
     const a = await tab(),
@@ -348,5 +409,48 @@ test(
     assert.equal(b.raw.me.friends, undefined)
     await act({ type: 'friend', to: friend, added: false })
     assert.deepEqual(b.raw.me.friends, [])
+    await act({ type: 'buy', key: 'syringe' })
+    await act({ type: 'auctionList', price: 30, preview: auctionPreview(a.me), requestId: 'list' })
+    const [lot] = game.store.auction()
+    const v2 = await tab(true, user, 2)
+    const buyer = await tab(false, game.store.login().result)
+    const updates = [a, b, old, v2].map(({ s }) => once(s, 'state'))
+    assert.ok(
+      (
+        await buyer.s.emitWithAck('act', {
+          type: 'auctionBuy',
+          id: lot.id,
+          price: lot.price,
+          previous: lot.bid,
+          preview: auctionPreview(buyer.me, lot),
+          requestId: 'buy',
+        })
+      ).ok,
+    )
+    await Promise.all(updates)
+    for (const legacy of [old, v2]) {
+      assert.deepEqual(legacy.notices, [['auctionSold', 30]])
+      assert.equal(legacy.me.auctionAlerts, undefined)
+    }
+    assert.ok(v2.raw.bag)
+    for (const peer of [a, b, buyer]) assert.deepEqual(peer.notices, [])
+    assert.equal(buyer.me.auctionAlerts, undefined)
+    const rejoined = await tab()
+    const [sale] = rejoined.me.auctionAlerts
+    assert.equal(sale.kind, 'auctionSold')
+    assert.equal(sale.name, buyer.me.name)
+    assert.equal(sale.read, false)
+    assert.equal(sale.lotId, lot.id)
+    const reads = [a, b, rejoined].map(({ s }) => once(s, 'state'))
+    assert.ok((await b.s.emitWithAck('act', { type: 'readAuction', id: sale.id, through: true })).ok)
+    await Promise.all(reads)
+    for (const peer of [a, b, rejoined]) {
+      assert.deepEqual(peer.me.auctionAlerts, [{ ...sale, read: true }])
+      assert.deepEqual(peer.notices, [])
+      assert.doesNotMatch(JSON.stringify(peer.raw), /auctionSold/)
+    }
+    a.s.emit('syncBag')
+    await once(a.s, 'state')
+    assert.deepEqual(a.raw.me.auctionAlerts, b.me.auctionAlerts)
   },
 )

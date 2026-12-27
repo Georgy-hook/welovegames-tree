@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useLayoutEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, ExternalLink, Copy, Check } from 'lucide-react'
 import { art, hud } from './session'
+import { InboxButton } from './social/AuctionAlerts'
 import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
 import SettingToggle from './SettingToggle'
@@ -330,6 +331,7 @@ export function Menu({ ctx }) {
             <ChevronRight />
           </button>
         ))}
+        <InboxButton ctx={ctx} menu />
         <a
           className="github-banner"
           onTouchStart={(event) => event.currentTarget.setAttribute('data-pressed', '')}

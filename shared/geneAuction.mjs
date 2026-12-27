@@ -1,6 +1,7 @@
 import { donorTraits, graftPreview, graftStatus, GENE_VIAL_LIMIT } from './genes.mjs'
 
 export const AUCTION_LIMIT = 10
+export const AUCTION_ALERT_LIMIT = 20
 export const AUCTION_MAX_PRICE = 9999
 export const AUCTION_DURATION = 15 * 60 * 1000
 

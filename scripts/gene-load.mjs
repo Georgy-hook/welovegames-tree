@@ -300,8 +300,29 @@ async function benchmark(url, peers, sample) {
     privateTo: [...buyers, ...bidders, ...sellers],
     changed: buyers,
   })
-  for (const p of sellers) assert.deepEqual(p.notices, [['auctionSold', 100]])
-  for (const p of bidders) assert.deepEqual(p.notices, [['auctionOutbid', 25]])
+  const notified = [...sellers, ...bidders]
+  for (const p of peers) {
+    assert.deepEqual(p.notices, [], 'auction alert duplicated by legacy notice')
+    if (!notified.includes(p)) assert.equal(p.me.auctionAlerts?.length ?? 0, 0)
+  }
+  for (const [i, lot] of ordered.entries()) {
+    const seller = sellers.find((p) => p.me.id === lot.from)
+    for (const [peer, kind, amount, name] of [
+      [seller, 'auctionSold', 100, buyers[i].me.name],
+      [bidders[i], 'auctionOutbid', 25, lot.name],
+    ]) {
+      assert.equal(peer.me.auctionAlerts.length, 1)
+      const [alert] = peer.me.auctionAlerts
+      assert.ok(alert.id && alert.at > 0)
+      assert.equal(alert.lotId, lot.id)
+      assert.equal(alert.expires, lot.expires)
+      assert.equal(alert.kind, kind)
+      assert.equal(alert.amount, amount)
+      assert.equal(alert.name, name)
+      assert.equal(alert.read, false)
+      assert.equal(alert.closed, true)
+    }
+  }
   assert.deepEqual(await request(observer), [])
   assert.deepEqual(await phase('replay', buyers, (_, i) => buy[i]), receipts)
   for (const [i, p] of buyers.entries()) {
@@ -313,6 +334,18 @@ async function benchmark(url, peers, sample) {
     assert.equal(bidders[i].me.coins, 150)
     assert.equal(sellers[i].me.coins, 175)
   }
+  const read = (p) => ({
+    type: 'readAuction',
+    id: p.me.auctionAlerts[0].id,
+    through: true,
+    requestId: 'read',
+  })
+  await phase('read', notified, read, { privateTo: notified })
+  for (const p of notified) {
+    assert.equal(p.me.auctionAlerts[0].read, true)
+    assert.deepEqual(p.notices, [])
+  }
+  await phase('readReplay', notified, read)
   await phase(
     'gift',
     donors,

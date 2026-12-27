@@ -144,9 +144,15 @@ export default function Lab({
   ctx,
   initial,
 }) {
-  const [tab, setTab] = useState(initial === 'genes' || initial === 'auction' ? initial : 'send')
+  const [route, setRoute] = useState(() => {
+    const tab = initial?.tab ?? initial
+    return {
+      tab: tab === 'genes' || tab === 'auction' ? tab : 'send',
+      lotId: tab === 'auction' ? initial?.lotId : undefined,
+    }
+  })
   const auction = me.geneAuction === true
-  const active = !auction && tab === 'auction' ? 'send' : tab
+  const active = !auction && route.tab === 'auction' ? 'genes' : route.tab
   const [selected, select] = useState(peer)
   const [panel, show] = useState('')
   const [query, search] = useState('')
@@ -240,7 +246,8 @@ export default function Lab({
               clearNotice()
               origin.current = null
               closePicker()
-              setTab(key)
+              // An alert targets the first visit only. Reopening the tab shows the list.
+              setRoute({ tab: key })
             }}
           >
             <Art name={art} />
@@ -251,7 +258,7 @@ export default function Lab({
       {active === 'genes' ? (
         <GeneBag ctx={ctx} />
       ) : active === 'auction' ? (
-        <GeneAuction ctx={ctx} />
+        <GeneAuction ctx={ctx} lotId={route.lotId} />
       ) : (
         <div className="lab-compose">
           <Donor {...{ me, t }} />
