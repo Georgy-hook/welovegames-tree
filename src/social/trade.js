@@ -1,15 +1,14 @@
-// A row can move when someone connects, withdraws or sends a replacement.
-// Never transfer consent to a different offer, even from the same player.
-export function tradeSelection(groups, mode, id) {
-  const match = groups[mode].find((row) => row.player.id === id)
-  return { mode, id, offerId: match?.offer?.id }
-}
+import { matches } from './directory.js'
 
-export function resolveTrade(groups, selection) {
-  const { mode, id, offerId } = selection
-  const options = groups[mode]
-  const index = options.findIndex(
-    (row) => row.player.id === id && (!offerId || row.offer?.id === offerId),
-  )
-  return { options, index, row: options[index] }
+// The roster can arrive after the account, and be reordered while choosing.
+// Never resolve a vanished ID to the next row or hide offline recipients.
+export function geneDirectory(players, self) {
+  const people = new Map(players.filter((p) => p.id !== self).map((p) => [p.id, p]))
+  const rows = Array.from(people.values(), (player) => ({ player }))
+  const eligible = new Set(people.keys())
+  return {
+    recipient: (id) => people.get(id),
+    friends: (ids = []) => ids.map((id) => people.get(id)).filter(Boolean),
+    search: (find, query) => matches(rows, find(query, eligible)).map((row) => row.player),
+  }
 }

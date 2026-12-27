@@ -38,8 +38,8 @@ test(
     const [toy] = store.me(id).items
     store.act(id, { type: 'place', id: toy.id, x: 0.5, y: 0.5 })
     store.act(donor.id, { type: 'buy', key: 'syringe' })
-    store.act(donor.id, { type: 'offer', target: id, price: 20 })
-    const [offer] = store.me(id).offers
+    store.act(donor.id, { type: 'sendGene', to: id })
+    const [offer] = store.me(id).geneVials
     const seller = store.me(donor.id)
     game.server.listen(0, '127.0.0.1')
     await once(game.server, 'listening')
@@ -150,7 +150,12 @@ test(
     assert.deepEqual(sold.tinsel, tinsel)
     // A full card must win even if a feed follows in the same server batch.
     const before = store.me(id)
-    await send({ type: 'accept', id: offer.id, preview: graftPreview(before, offer) })
+    await send({
+      type: 'graft',
+      id: offer.id,
+      trait: 'all',
+      preview: graftPreview(before, offer, 'all'),
+    })
     await send({ type: 'feed' })
     const grafted = await sync()
     assert.equal(grafted.crown, offer.crown)
@@ -159,8 +164,8 @@ test(
     assert.equal(grafted.grafts, 1)
     assert.equal(grafted.tinselKey, key)
     assert.deepEqual(grafted.tinsel, tinsel)
-    assert.equal(store.me(id).coins, before.coins - 20)
-    assert.equal(store.me(donor.id).coins, seller.coins + 20)
+    assert.equal(store.me(id).coins, before.coins)
+    assert.equal(store.me(donor.id).coins, seller.coins)
     const late = await connect(guest)
     assert.equal(late.packed, true)
     assert.deepEqual(late.card, current.card)

@@ -48,9 +48,24 @@ try {
   await get('.offline').waitFor({ state: 'hidden' })
   await click('.square')
   await hit('Обмен генами')
-  await expect(get('.lab-colors button')).toHaveCount(4)
-  await hit('Голубой')
-  await expect(get('.lab-colors button[aria-pressed=true]')).toHaveAttribute('aria-label', 'Голубой')
+  const friends = get('[data-gene-friends]')
+  const search = get('[data-gene-search]')
+  const picker = get('.lab-picker')
+  const back = get('[data-gene-back]')
+  const lab = get('.gene-lab')
+  await expect(friends).toBeDisabled()
+  await expect(search).toBeEnabled()
+  await expect(lab.getByText('К рейтингу')).toHaveCount(0)
+  await click('.gene-address .gene-help button')
+  await expect(get('.gene-help-tip')).toBeVisible()
+  await close()
+  await expect(get('.gene-help-tip')).toBeHidden()
+  await search.click()
+  await expect(picker.locator('[data-gene-recipient]')).toHaveCount(0)
+  await expect(picker.getByText('К рейтингу')).toHaveCount(0)
+  await expect(back).toHaveAccessibleName('Назад')
+  await back.click()
+  await expect(search).toBeFocused()
   await shot('solo')
   await close()
   await click('.replace-star')
@@ -74,11 +89,18 @@ try {
   const entry = extras.find((e) => e.animated)
   for (const key of [entry.key, entry.key, 'toy1', 'toy2', 'toy5', 'toy6'])
     app.store.act(me, { type: 'buy', key })
+  const neighbors = []
   for (const [i, name] of ['Снежинка', 'Лис', 'Мандарин', 'Чайник', 'Туман'].entries()) {
     const { id } = app.store.login().result
+    neighbors.push(id)
     app.store.act(id, { type: 'profile', name })
     for (let n = 0; n < i % 4; n++) app.store.act(id, { type: 'feed' })
   }
+  const [recipient, donor] = neighbors
+  app.store.act(donor, { type: 'buy', key: 'syringe' })
+  app.store.act(donor, { type: 'sendGene', to: me })
+  const [vial] = app.store.me(me).geneVials
+  assert.equal(vial.from, donor)
   await p.goto(url)
   await p.waitForSelector('.avatar')
   await get('.offline').waitFor({ state: 'hidden' })
@@ -86,20 +108,54 @@ try {
   await shot('menu')
   await hit('Обмен генами')
   await get('.lab-window').waitFor()
-  const recipient = await get('.lab-recipient .look-name').innerText()
-  await hit('Продать')
-  await get('.lab-cost .field').fill('37')
+  const choose = get('[data-gene-recipient="' + recipient + '"]')
+  const bookmark = picker.locator('[data-friend="' + recipient + '"]')
+  const send = get('[data-gene-send="' + recipient + '"]')
+  await search.click()
+  await expect(picker.locator('[data-gene-recipient]')).toHaveCount(neighbors.length)
+  await expect(picker.locator('[data-gene-recipient="' + me + '"]')).toHaveCount(0)
+  await picker.locator('input').fill('Снежинка')
+  await bookmark.click()
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true')
+  await expect(choose).toBeVisible()
+  await back.click()
+  await expect(get('.lab-recipient')).toHaveCount(0)
+  await friends.click()
+  await expect(get('[data-gene-recipient]')).toHaveCount(1)
+  await choose.click()
+  await expect(friends).toBeFocused()
+  await expect(get('.lab-recipient .look-name')).toHaveText('Снежинка')
+  await search.click()
+  await expect(picker.locator('input')).toHaveValue('Снежинка')
+  await bookmark.click()
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false')
+  await back.click()
+  await expect(friends).toBeDisabled()
+  await expect(get('.lab-recipient .look-name')).toHaveText('Снежинка')
+  await click('.lab-recipient [data-friend]')
+  await expect(friends).toBeEnabled()
+  const coins = app.store.me(me).coins
   await click('.lab-compose .btn')
-  await expect(get('.lab-recipient .look-name')).toHaveText(recipient)
-  await expect(get('.lab-cost .field')).toHaveValue('37')
-  await expect(get('.lab-charge')).toBeVisible()
-  await click('.lab-compose .btn')
-  await hit('Отозвать предложение')
-  await expect(get('.lab-charge')).toBeVisible()
+  await expect(send).toBeEnabled()
+  await expect(send.locator('.lab-charge')).toBeVisible()
+  assert.equal(app.store.me(me).coins, coins - 75)
   assert.equal(app.store.me(me).syringes, 1)
+  assert.deepEqual(app.store.me(recipient).geneVials, [])
+  await send.click()
+  await expect(get('.soc-feedback[data-action=sendGene]')).toContainText('Снежинка')
+  assert.equal(app.store.me(me).syringes, 0)
+  assert.equal(app.store.me(me).coins, coins - 75)
+  assert.deepEqual(
+    app.store.me(recipient).geneVials.map((item) => item.from),
+    [me],
+  )
+  assert.equal(app.store.me(recipient).grafts, 0)
+  assert.deepEqual(app.store.me(recipient).friends, [])
   await close()
   await click('.square')
   await hit('Обмен генами')
+  await friends.click()
+  await choose.click()
   await shot('lab')
   if (capture) await p.screenshot({ path: 'work/v2/greenhouse.png' })
   await close()
@@ -178,34 +234,52 @@ try {
   await close()
   await click('.square')
   await hit('Обмен генами')
-  for (const phase of ['before', 'after']) {
-    const tree = get('[data-preview="' + phase + '"]')
-    await expect(tree).toBeInViewport({ ratio: 0.99 })
-    await expect
-      .poll(() =>
-        tree.evaluate((n, texture) => {
-          const { width, height } = n.getBoundingClientRect()
-          const branches = [...n.querySelectorAll('.winter-shoot')]
-          return (
-            width > 45 &&
-            height > 60 &&
-            branches.length > 100 &&
-            branches.every((branch) => {
-              const { backgroundImage } = getComputedStyle(branch)
-              return (
-                branch.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-                branch.offsetWidth > 0 &&
-                branch.offsetHeight > 0 &&
-                backgroundImage === 'url("' + texture + '")'
-              )
-            })
-          )
-        }, pine.url()),
-      )
-      .toBe(true)
-  }
+  await friends.click()
+  await choose.click()
+  const tree = get('.lab-window .soc-mini')
+  await expect(tree).toBeInViewport({ ratio: 0.99 })
+  await expect
+    .poll(() =>
+      tree.evaluate((n, texture) => {
+        const { width, height } = n.getBoundingClientRect()
+        const branches = [...n.querySelectorAll('.winter-shoot')]
+        return (
+          width > 45 &&
+          height > 60 &&
+          branches.length > 100 &&
+          branches.every((branch) => {
+            const { backgroundImage } = getComputedStyle(branch)
+            return (
+              branch.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              branch.offsetWidth > 0 &&
+              branch.offsetHeight > 0 &&
+              backgroundImage === 'url("' + texture + '")'
+            )
+          })
+        )
+      }, pine.url()),
+    )
+    .toBe(true)
   await shot('lab-mobile')
   await expect(get('.lab-compose .btn')).toBeInViewport({ ratio: 0.93 })
+  await click('[data-gene-tab=genes]')
+  await expect(get('[data-vial="' + vial.id + '"]')).toBeVisible()
+  const preview = get('[data-gene-preview]')
+  const portrait = preview.locator('.fir-portrait')
+  const before = get('[data-preview-before]')
+  await portrait.scrollIntoViewIfNeeded()
+  for (const [step, phase] of ['after', 'before', 'after'].entries()) {
+    if (step) await before.click()
+    await expect(before).toHaveAttribute('aria-pressed', String(phase === 'before'))
+    await expect(preview).toHaveAttribute('data-gene-preview', phase)
+    await expect(portrait.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
+    await expect(portrait.locator('.winter-fir > canvas')).toBeInViewport({ ratio: 0.99 })
+  }
+  await click('[data-vial-graft]')
+  await expect(get('[data-vial-confirm=graft]')).toBeVisible()
+  await close()
+  await expect(get('[data-vial-graft]')).toBeVisible()
+  assert.deepEqual(app.store.me(me).geneVials, [vial])
   await close()
   assert.deepEqual(issues, [])
   console.log('Collection, emotes, shop, search, lab, 6 games and persistent topper changes passed')

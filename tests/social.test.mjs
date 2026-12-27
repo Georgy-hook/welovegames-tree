@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { directory, rank, matches, hybrid } from '../src/social/directory.js'
-import { tradeSelection, resolveTrade } from '../src/social/trade.js'
+import { geneDirectory } from '../src/social/trade.js'
 
 const players = [
   { id: 'a', name: 'Ёлочка', twitchName: 'FrostFlake', height: 111, votes: 2, online: true },
@@ -91,20 +91,19 @@ test('an exact match outside the active list cannot suppress a short fuzzy searc
   assert.deepEqual([...find('кот', new Set(['b'])).keys()], ['b'])
 })
 
-test('offer selection follows stable identities, not list positions or a new price from the same donor', () => {
-  const first = { player: { id: 'a' }, offer: { id: '1', price: 0 } }
-  const next = { player: { id: 'b' }, offer: { id: '2', price: 15 } }
-  const selection = tradeSelection({ incoming: [first, next] }, 'incoming', 'a')
-  const resolve = (incoming) => resolveTrade({ incoming }, selection).row
-  assert.equal(resolve([next, first]), first)
-  assert.equal(resolve([next]), undefined)
-  assert.equal(resolve([{ player: first.player, offer: { id: '3', price: 120 } }]), undefined)
-  assert.equal(resolve([]), undefined)
+test('private friends keep bookmark order and skip missing accounts and self', () => {
+  const people = geneDirectory(players, 'b')
+  assert.deepEqual(people.friends(), [])
+  assert.deepEqual(people.friends(['d', 'absent', 'b', 'a']), [players[3], players[0]])
+  assert.equal(people.recipient('b'), undefined)
+  assert.equal(people.recipient('d'), players[3])
 })
 
-test('a recipient disappearing from the draft list does not redirect the offer', () => {
-  const compose = players.map((player) => ({ player }))
-  const selection = tradeSelection({ compose }, 'compose', 'c')
-  assert.equal(resolveTrade({ compose: [...compose].reverse() }, selection).row.player.id, 'c')
-  assert.equal(resolveTrade({ compose: compose.slice(0, 2) }, selection).row, undefined)
+test('gene search includes offline non-friends and matches handles without selecting another recipient', () => {
+  const people = geneDirectory(players, 'b')
+  assert.deepEqual(people.search(find, ''), [players[0], players[2], players[3]])
+  assert.deepEqual(people.search(find, '@FrostFlake'), [players[0]])
+  assert.equal(people.search(find, 'snow')[0], players[3])
+  assert.equal(geneDirectory([...players].reverse(), 'b').recipient('c'), players[2])
+  assert.equal(geneDirectory(players.slice(0, 2), 'b').recipient('c'), undefined)
 })

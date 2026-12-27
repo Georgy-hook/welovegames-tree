@@ -5,6 +5,7 @@ import { hash } from 'node:crypto'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { createStore } from '../server/store.mjs'
+import { graftPreview } from '../shared/genes.mjs'
 import { burstVersion, expandBurst, expandWorld } from '../shared/bursts.mjs'
 import { bagRowsVersion } from '../shared/bag-delta.mjs'
 import { turnRowsVersion } from '../shared/turn-rows.mjs'
@@ -259,8 +260,8 @@ test(
     const owner = store.login().result
     const donor = store.login().result
     store.act(donor.id, { type: 'buy', key: 'syringe' })
-    store.act(donor.id, { type: 'offer', target: owner.id, price: 0 })
-    const [offer] = store.me(owner.id).offers
+    store.act(donor.id, { type: 'sendGene', to: owner.id })
+    const [offer] = store.me(owner.id).geneVials
     const watching = await join(guest, await snapshot(guest))
     const editing = await join(owner, await snapshot(owner))
     const tinsel = {
@@ -274,7 +275,12 @@ test(
     }
     for (const action of [
       { type: 'tinsel', ...tinsel },
-      { type: 'accept', id: offer.id },
+      {
+        type: 'graft',
+        id: offer.id,
+        trait: 'all',
+        preview: graftPreview(store.me(owner.id), offer, 'all'),
+      },
       { type: 'feed' },
     ]) {
       const ack = await editing.socket.emitWithAck('act', action)

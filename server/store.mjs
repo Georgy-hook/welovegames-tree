@@ -1,5 +1,7 @@
 import { kinds, medalCount, coinWindow } from '../shared/arcade.mjs'
 import { createArcadeRanks } from './arcade-ranks.mjs'
+import { createGeneAuction } from './geneAuction.mjs'
+import { AUCTION_LIMIT, AUCTION_MAX_PRICE } from '../shared/geneAuction.mjs'
 import { indexSeed } from '../shared/live-tree.mjs'
 import {
   MUTAGEN_CHANCE,
@@ -16,10 +18,13 @@ import { discoveryBit, discoveryCount } from '../shared/discoveries.mjs'
 import { defaultLights, lightClearing } from '../shared/clearing.mjs'
 import {
   CROWN_IDS,
-  GRAFT_LIMIT,
+  GENE_VIAL_LIMIT,
+  GENE_SEND_LIMIT,
+  FRIEND_LIMIT,
   TRAITS,
   donorTraits,
   graftCount,
+  graftChanges,
   graftPreview,
   graftStatus,
   hybrid,
@@ -180,6 +185,24 @@ function checkRequestId(id) {
   check(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id))
 }
 
+function makeVial(sender, createdAt) {
+  return { id: uuid(), from: sender.id, name: sender.name, ...donorTraits(sender), createdAt }
+}
+
+const auctionFields = new Map([
+  ['auctionList', ['price', 'preview']],
+  ['auctionCancel', ['id']],
+  ['auctionBid', ['id', 'price', 'previous', 'preview']],
+  ['auctionBuy', ['id', 'price', 'previous', 'preview']],
+])
+const geneFields = new Map([
+  ...auctionFields,
+  ['sendGene', ['to']],
+  ['friend', ['to', 'added']],
+  ['discardGene', ['id']],
+  ['graft', ['id', 'trait', 'preview']],
+])
+
 function checkFigureAction(a) {
   check(figureIds.includes(a.id))
   const keys = ['type', 'id', 'requestId', 'includeMe']
@@ -240,8 +263,10 @@ function fingerprint(action, tinsel) {
     return hash(JSON.stringify(fields))
   }
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
+  const auction = auctionFields.has(type)
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
+    added: type === 'friend' ? action.added : undefined,
     angle: type === 'figurePose' ? action.angle : undefined,
     avatar,
     before: type === 'kindle' ? action.before : undefined,
@@ -251,8 +276,9 @@ function fingerprint(action, tinsel) {
     name,
     phase: type === 'tinsel' ? action.phase : undefined,
     pins: tinsel?.pins,
-    preview: type === 'offer' || type === 'accept' ? action.preview : undefined,
-    price: type === 'offer' || type === 'buyTinsel' ? action.price : undefined,
+    preview: type === 'graft' || auction ? action.preview : undefined,
+    previous: auction ? action.previous : undefined,
+    price: type === 'buyTinsel' || auction ? action.price : undefined,
     purchase,
     reset: type === 'figurePose' ? action.reset : undefined,
     round: type === 'labDonate' || type === 'labVote' ? action.round : undefined,
@@ -261,7 +287,8 @@ function fingerprint(action, tinsel) {
     style,
     target,
     text,
-    trait: type === 'accept' ? action.trait : undefined,
+    to: type === 'sendGene' || type === 'friend' ? action.to : undefined,
+    trait: type === 'graft' ? action.trait : undefined,
     turns: type === 'tinsel' ? action.turns : undefined,
     type,
     visible: type === 'figurine' ? action.visible : undefined,
@@ -419,7 +446,12 @@ export function createStore(
   online = () => false,
   now = Date.now,
   percent = () => randomInt(100),
-  { population = () => 0, mutagenRoll = () => randomInt(100), labTwitchOnly = false } = {},
+  {
+    population = () => 0,
+    mutagenRoll = () => randomInt(100),
+    labTwitchOnly = false,
+    geneAuction = true,
+  } = {},
 ) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
@@ -431,8 +463,6 @@ export function createStore(
       'CREATE TABLE IF NOT EXISTS ornament_turns(item TEXT PRIMARY KEY,tree TEXT NOT NULL,degree INTEGER NOT NULL CHECK(degree BETWEEN 1 AND 359)) WITHOUT ROWID;' +
       'CREATE INDEX IF NOT EXISTS turns_tree ON ornament_turns(tree,degree);' +
       'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, player TEXT, expires INTEGER);' +
-      'CREATE TABLE IF NOT EXISTS offers(id TEXT PRIMARY KEY, seller TEXT, buyer TEXT, expires INTEGER, data TEXT);' +
-      'CREATE INDEX IF NOT EXISTS incoming ON offers(buyer); CREATE INDEX IF NOT EXISTS outgoing ON offers(seller);' +
       'CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, data TEXT);' +
       'CREATE TABLE IF NOT EXISTS requests(player TEXT, id TEXT, expires INTEGER, result TEXT, PRIMARY KEY(player,id));',
   )
@@ -444,7 +474,6 @@ export function createStore(
     CREATE INDEX IF NOT EXISTS session_player ON sessions(player);
     CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
     CREATE INDEX IF NOT EXISTS request_expiry ON requests(expires);
-    CREATE INDEX IF NOT EXISTS offer_expiry ON offers(expires);
   `)
   db.prepare(
     `
@@ -458,6 +487,7 @@ export function createStore(
     if (!statements.has(query)) statements.set(query, db.prepare(query))
     return statements.get(query)
   }
+  const auction = createGeneAuction({ db, sql, check, now, makeVial, enabled: geneAuction })
   function get(key, fallback) {
     const row = sql('SELECT data FROM kv WHERE key=?').get(key)
     return row ? JSON.parse(row.data) : fallback
@@ -622,36 +652,35 @@ export function createStore(
       return result.changes !== 0
     }).result
   }
-  function offers(id) {
-    return sql('SELECT data FROM offers WHERE seller=? OR buyer=?').all(id, id).map(read)
-  }
   function me(id, events) {
     // Reuse post-commit values for immediate delivery instead of reparsing every inventory.
     const p = events?.changed.get(id) ?? load(id)
     if (!p) return
     const time = now()
-    const pending = offers(id)
     // Missing deadlines are ready immediately, including for accounts created before the shop update.
     const view = {
       coinsAt: 0,
       lotteryAt: 0,
       mutagen: false,
       lastDraw: null,
+      friends: [],
+      geneVials: [],
+      geneHistory: [],
       ...p,
       labTwitchOnly,
+      ...(geneAuction && { geneAuction: true }),
       online: online(id),
-      offers: pending.filter((o) => o.expires > time),
+      offers: [], // Already-open older clients still read this list.
     }
     // The arcade sends its own compact countdown only to interested tabs.
     delete view.arcadePayments
+    delete view.geneSends
     // Only the owner sees when each of the five upload slots becomes free.
     if (p.avatarResets) {
       const active = p.avatarResets.filter((until) => until > time)
       if (active.length) view.avatarResets = active
       else delete view.avatarResets
     }
-    // A snapshot can fall between a deadline and the next socket flush.
-    for (const o of pending) if (o.expires <= time && o.from === id) view.syringes++
     if (p.giftsReset <= time) {
       view.giftsLeft = 3
       view.giftsReset = 0
@@ -734,6 +763,9 @@ export function createStore(
     const publicChanges = new Map()
     const save = (p) => {
       check(Number.isSafeInteger(p.coins) && p.coins >= 0)
+      // Escrow refunds and sale proceeds must still fit after unrelated rewards.
+      if (p.coins > Number.MAX_SAFE_INTEGER - AUCTION_LIMIT * AUCTION_MAX_PRICE)
+        check(Number.isSafeInteger(p.coins + auction.exposure(p.id)))
       if (p.arcadePayments?.length && p.arcadePayments.at(-1).time <= now() - coinWindow)
         delete p.arcadePayments
       const prev = players.get(p.id)
@@ -915,20 +947,30 @@ export function createStore(
     return events
   }
   const reward = (id, coins) => settleGame(id, coins, null)
+  // A single account can be seller, bidder and recipient of other timed
+  // refunds in the same transaction. Use one mutable copy for all its edits.
+  function edits(time, events, actor) {
+    const updates = new Map()
+    function edit(id) {
+      if (actor && id === actor.id) return actor
+      if (!updates.has(id)) updates.set(id, load(id))
+      return updates.get(id)
+    }
+    return { time, events, edit, updates }
+  }
   function cleanup(recovering = false) {
     const time = now()
     const result = transact((save, events) => {
       sql('DELETE FROM sessions WHERE expires<=?').run(time)
       sql('DELETE FROM requests WHERE expires<=?').run(time)
-      const expired = sql('DELETE FROM offers WHERE expires<=? RETURNING seller,buyer').all(time)
-      const updates = new Map()
-      function edit(id) {
-        if (!updates.has(id)) updates.set(id, load(id))
-        return updates.get(id)
-      }
-      for (const { seller, buyer } of expired) {
-        edit(seller).syringes++
-        events.ids.add(buyer)
+      const tx = edits(time, events)
+      const { edit, updates } = tx
+      auction.settle(tx)
+      // Upgrade once, refunding expired and active reservations atomically.
+      if (recovering && sql("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='offers'").get()) {
+        for (const { seller } of sql('DELETE FROM offers RETURNING seller').all()) {
+          if (players.has(seller)) edit(seller).syringes++
+        }
       }
       for (const [id, deadline] of giftDeadlines)
         if (deadline <= time) {
@@ -952,9 +994,8 @@ export function createStore(
         changeLab(events, current, done)
       }
       for (const p of updates.values()) save(p)
-      return expired.map((o) => o.buyer)
     })
-    nextDeadline = sql('SELECT min(expires) AS due FROM offers').get().due ?? Infinity
+    nextDeadline = auction.deadline()
     for (const deadline of giftDeadlines.values()) nextDeadline = Math.min(nextDeadline, deadline)
     const lab = currentWorld().stats.lab
     if (lab && lab.phase !== 'done') nextDeadline = Math.min(nextDeadline, lab.endsAt)
@@ -1004,21 +1045,27 @@ export function createStore(
       const time = now()
       const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
       if (a.type === 'figurine' || a.type === 'figurePose') checkFigureAction(a)
+      const fields = geneFields.get(a.type)
+      if (fields) {
+        const keys = ['type', 'requestId', 'includeMe', ...fields]
+        check(Object.keys(a).every((key) => keys.includes(key)))
+      }
+      check(!['offer', 'accept', 'decline'].includes(a.type))
       const paintSignature = a.type === 'paint' ? fingerprint(a) : undefined
       if (a.requestId !== undefined) {
         const record = receipt(id, a.requestId, time)
         if (record !== undefined) {
           // Receipts written by the previous version have no fingerprint.
-          if (!record?.fingerprint && !paintSignature) return record
+          if (!record?.fingerprint && !paintSignature && !fields) return record
           check(record?.fingerprint === (paintSignature ?? fingerprint(a, tinsel)))
           return record.result
         }
       }
       const p = a.type === 'chat' ? players.get(id) : load(id)
       check(p, 'SESSION')
-      const target = () => {
-        check(a.target !== id && players.has(a.target), 'TARGET')
-        return load(a.target)
+      const target = (to = a.target) => {
+        check(to !== id && players.has(to), 'TARGET')
+        return load(to)
       }
       const owned = () => {
         const i = p.items.find((i) => i.id === a.id)
@@ -1241,7 +1288,7 @@ export function createStore(
           p.food--
           p.height += 10
           p.discoveries |= discoveryBit('feed')
-          // A paid graft is permanent until the owner accepts a replacement.
+          // A graft is permanent until the owner applies a replacement.
           // Keep the original two rolls, including on an already grafted tree.
           if (percent() < 12) p.color = different(colors, p.color, p.secondary)
           if (percent() < 4 && !p.grafts) p.species = different(species, p.species)
@@ -1419,65 +1466,64 @@ export function createStore(
           save(t)
           break
         }
-        case 'offer': {
-          const t = target()
-          check(Number.isInteger(a.price) && a.price >= 0 && a.price <= 9999)
-          const blocked = graftStatus(t, p)
-          check(!blocked, blocked)
-          check(a.preview === undefined || a.preview === graftPreview(t, p), 'GRAFT_CHANGED')
-          check(p.syringes > 0, 'SYRINGE')
-          check(!sql('SELECT id FROM offers WHERE seller=? AND buyer=?').get(id, t.id), 'OFFER')
-          const count = sql('SELECT count(*) AS n FROM offers WHERE seller=? OR buyer=?')
-          check(count.get(id, id).n < 30 && count.get(t.id, t.id).n < 30, 'LIMIT')
-          p.syringes--
-          const o = {
-            id: uuid(),
-            from: id,
-            to: t.id,
-            price: a.price,
-            ...donorTraits(p),
-            expires: time + HOUR,
-          }
-          sql('INSERT INTO offers VALUES(?,?,?,?,?)').run(o.id, id, t.id, o.expires, JSON.stringify(o))
-          events.ids.add(t.id)
-          events.deadline = o.expires
+        case 'auctionList':
+        case 'auctionBid':
+        case 'auctionBuy':
+        case 'auctionCancel': {
+          const tx = edits(time, events, p)
+          auction.settle(tx)
+          result = auction.act(p, a, tx)
+          for (const other of tx.updates.values()) save(other)
           break
         }
-        case 'accept':
-        case 'decline': {
+        case 'friend': {
+          check(a.to !== id && players.has(a.to), 'TARGET')
+          check(typeof a.added === 'boolean')
+          const friends = (p.friends ??= [])
+          const index = friends.indexOf(a.to)
+          if (a.added && index < 0) {
+            check(friends.length < FRIEND_LIMIT, 'FRIEND_FULL')
+            friends.push(a.to)
+          } else if (!a.added && index >= 0) friends.splice(index, 1)
+          break
+        }
+        case 'sendGene': {
+          const recipient = target(a.to)
+          check(p.syringes > 0, 'SYRINGE')
+          const vials = (recipient.geneVials ??= [])
+          check(!vials.some((v) => v.from === id) && !auction.reserved(a.to, id), 'GENE_DUPLICATE')
+          check(vials.length + auction.reserved(a.to) < GENE_VIAL_LIMIT, 'GENE_FULL')
+          const blocked = graftStatus(recipient, p)
+          check(!blocked, blocked)
+          // Discarding a gift must not let the same sender immediately refill the slot.
+          const sent = (p.geneSends ?? []).filter((entry) => entry.time > time - HOUR)
+          check(sent.length < GENE_SEND_LIMIT && !sent.some((entry) => entry.to === a.to), 'GENE_RATE')
+          sent.push({ to: a.to, time })
+          p.geneSends = sent
+          p.syringes--
+          vials.push(makeVial(p, time))
+          save(recipient)
+          events.geneSentTo = a.to
+          break
+        }
+        case 'graft':
+        case 'discardGene': {
           check(typeof a.id === 'string')
-          const o = read(sql('SELECT data FROM offers WHERE id=?').get(a.id))
-          check(o && (o.to === id || o.from === id), 'OFFER')
-          const seller = o.from === id ? p : load(o.from)
-          if (a.type === 'accept') {
-            check(o.to === id && o.expires > time, 'OFFER')
-            check(a.trait === undefined || TRAITS.includes(a.trait))
-            const blocked = graftStatus(p, o, a.trait)
+          const index = p.geneVials?.findIndex((v) => v.id === a.id) ?? -1
+          check(index >= 0, 'GENE_MISSING')
+          const vial = p.geneVials[index]
+          if (a.type === 'graft') {
+            check(TRAITS.includes(a.trait))
+            const blocked = graftStatus(p, vial, a.trait)
             check(!blocked, blocked)
-            check(a.preview === undefined || a.preview === graftPreview(p, o, a.trait), 'GRAFT_CHANGED')
-            pay(o.price)
-            seller.coins += o.price
-            Object.assign(p, hybrid(p, o, a.trait))
-            events.soldTo = seller.id
-            // The final graft retires other offers to this tree immediately.
-            // Each sender gets their reserved syringe back in the same commit.
-            if (p.grafts === GRAFT_LIMIT) {
-              const refunds = sql('DELETE FROM offers WHERE buyer=? AND id<>? RETURNING seller').all(
-                id,
-                o.id,
-              )
-              events.refunds = []
-              for (const { seller: other } of refunds) {
-                const refunded = load(other)
-                refunded.syringes++
-                save(refunded)
-                events.refunds.push(other)
-              }
-            }
-          } else seller.syringes++
-          sql('DELETE FROM offers WHERE id=?').run(o.id)
-          if (seller !== p) save(seller)
-          events.ids.add(o.to)
+            check(a.preview === graftPreview(p, vial, a.trait), 'GRAFT_CHANGED')
+            const record = { ...vial, trait: a.trait, appliedAt: time }
+            if (a.trait === 'all') record.changed = graftChanges(p, vial).join(',')
+            Object.assign(p, hybrid(p, vial, a.trait))
+            p.geneHistory ??= []
+            p.geneHistory.push(record)
+          }
+          p.geneVials.splice(index, 1)
           break
         }
         default:
@@ -1488,7 +1534,8 @@ export function createStore(
         sql('INSERT OR REPLACE INTO requests VALUES(?,?,?,?)').run(
           id,
           a.requestId,
-          time + (paintSignature ? 24 * HOUR : 60000),
+          time +
+            (paintSignature || auctionFields.has(a.type) || a.type === 'sendGene' ? 24 * HOUR : 60000),
           JSON.stringify({
             type: paintSignature ? 'paint' : undefined,
             fingerprint: paintSignature ?? fingerprint(a, tinsel),
@@ -1523,6 +1570,7 @@ export function createStore(
     turnAngles,
     setTurn,
     me,
+    auction: () => auction.view(),
     world,
     worldView,
     chat,

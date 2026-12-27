@@ -286,7 +286,24 @@ const errors = {
     'Ёлка изменилась. Проверьте результат ещё раз',
     'The tree changed. Please check the preview again.',
   ],
-  OFFER: ['Проверьте активные предложения', 'Check pending offers'],
+  FRIEND_FULL: ['В списке уже 100 друзей', 'Your list already has 100 friends'],
+  GENE_DUPLICATE: [
+    'Шприц от этого игрока уже есть или зарезервирован',
+    'A syringe from this player is already held or reserved',
+  ],
+  GENE_FULL: ['В рюкзаке нет места для новых генов', 'No room for more gene syringes'],
+  GENE_RATE: [
+    'Этому игроку пока нельзя отправить ещё один шприц. Попробуйте через час.',
+    'Try sending this player a syringe again in an hour.',
+  ],
+  GENE_MISSING: ['Шприца уже нет в рюкзаке', 'This syringe is no longer in your bag'],
+  AUCTION_DISABLED: ['Аукцион закрыт', 'The auction is closed'],
+  AUCTION_OWN: ['Проверьте свой активный лот', 'Check your active listing'],
+  AUCTION_FULL: ['Все 10 мест заняты', 'All 10 slots are taken'],
+  AUCTION_STALE: ['Торги изменились. Обновите список.', 'The auction has changed. Refresh the list.'],
+  AUCTION_BID: ['На лот уже сделали ставку', 'This lot already has a bid'],
+  AUCTION_PRICE: ['Проверьте сумму', 'Check the amount'],
+  AUCTION_LEADER: ['Ваша ставка уже лидирует', 'You already hold the top bid'],
   LIMIT: ['Достигнут лимит. Освободите место.', 'Limit reached. Make some space.'],
   OFFLINE: [
     'Связь прервалась. Дождитесь подключения.',
@@ -332,21 +349,26 @@ export function useSession(t, notify) {
   const readySocketId = useRef(null)
   const pendingWorldActions = useRef(0)
   const onNotice = useRef(null)
-  onNotice.current = (kind) => {
+  onNotice.current = (kind, amount) => {
     const messages = {
       give: ['Вам подарили игрушку! Загляните в рюкзак.', 'You got a gift! Check your bag.'],
       steal: ['Сосед стащил одну игрушку.', 'A neighbor stole an ornament.'],
-      offer: ['Вам предложили гены. Загляните в обмены.', 'A gene offer is waiting for you.'],
+      gene: ['В рюкзаке новый шприц с генами!', 'A new gene syringe is in your bag!'],
       vote: ['За вашу ёлку проголосовали!', 'Your tree got a vote!'],
       labRefund: [
         'Общая ёлка осталась прежней. Мутаген вернулся в рюкзак.',
         'The shared tree stayed the same. Your dose is back in your bag.',
       ],
-      graftRefund: [
-        'У соседа уже три прививки. Шприц вернулся в рюкзак.',
-        'Their tree has three grafts. Your syringe is back in your bag.',
+      auctionOutbid: [
+        `Ставку перебили. Вам вернули ${amount} мон.`,
+        `Outbid. ${amount} coins returned.`,
       ],
-      sold: ['Сосед принял ваши гены!', 'A neighbor accepted your genes!'],
+      auctionSold: [`Гены проданы за ${amount} мон.`, `Genes sold for ${amount} coins.`],
+      auctionWon: ['Вы выиграли торги! Шприц в рюкзаке.', 'You won! Your syringe is in your bag.'],
+      auctionReturned: [
+        'Ставок не было. Шприц снова в рюкзаке.',
+        'No bids. Your empty syringe is back in your bag.',
+      ],
     }
     if (messages[kind]) notify(t(...messages[kind]))
   }
@@ -474,7 +496,7 @@ export function useSession(t, notify) {
             connect('online')
           }
         })
-        s.on('notice', (kind) => onNotice.current(kind))
+        s.on('notice', (kind, amount) => onNotice.current(kind, amount))
         let online = initial.world.online
         // Consume ordered packets immediately. Only their React work can
         // yield to input. Keep startup and the actor's own replies urgent.

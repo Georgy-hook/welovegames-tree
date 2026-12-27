@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { io } from 'socket.io-client'
 import { DatabaseSync } from 'node:sqlite'
 import { treeLimit } from '../shared/ornaments.mjs'
+import { graftPreview } from '../shared/genes.mjs'
 import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import { inside } from '../src/tree/perches.js'
 import { arrange } from '../src/tree/layout.js'
@@ -114,34 +115,26 @@ test('placement, world copy and ownership transfer cannot duplicate an item', (t
   assert.equal(s.me(b).votes, 1)
 })
 
-test('gene sale requires consent, payment and an unused offer, with refunds on cancellation and timeout', (t) => {
-  const { s, a, b, c, advance } = setup(t)
-  const offer = { type: 'offer', target: b, price: 151 }
-  assert.throws(() => s.act(a, offer), /SYRINGE/)
+test('only the recipient can use or discard a gift and no legacy sale can bypass inventory', (t) => {
+  const { s, a, b, c } = setup(t)
   s.act(a, { type: 'buy', key: 'syringe' })
-  s.act(a, offer)
-  const id = s.me(b).offers[0].id
-  for (const pid of [a, c]) assert.throws(() => s.act(pid, { type: 'accept', id }), /OFFER/)
-  assert.throws(() => s.act(c, { type: 'decline', id }), /OFFER/)
-  assert.throws(() => s.act(b, { type: 'accept', id, price: 0 }), /COINS/)
+  assert.throws(() => s.act(a, { type: 'offer', target: b, price: 0 }), /INVALID/)
+  s.act(a, { type: 'sendGene', to: b })
+  const [vial] = s.me(b).geneVials
+  const { id } = vial
+  for (const type of ['accept', 'decline']) assert.throws(() => s.act(b, { type, id }), /INVALID/)
+  const graft = { type: 'graft', id, trait: 'all', preview: graftPreview(s.me(b), vial, 'all') }
+  for (const pid of [a, c]) {
+    assert.throws(() => s.act(pid, graft), /GENE_MISSING/)
+    assert.throws(() => s.act(pid, { type: 'discardGene', id }), /GENE_MISSING/)
+  }
+  assert.throws(() => s.act(b, { ...graft, price: 0 }), /INVALID/)
+  s.act(b, graft)
+  assert.throws(() => s.act(b, graft), /GENE_MISSING/)
   assert.equal(s.me(a).coins, 75)
-  s.act(b, { type: 'decline', id })
-  assert.equal(s.me(a).syringes, 1)
-  s.act(a, offer)
-  s.act(a, { type: 'decline', id: s.me(a).offers[0].id })
-  s.act(a, offer)
-  advance(hour)
-  s.cleanup()
-  assert.equal(s.me(a).syringes, 1)
-  assert.equal(s.me(b).offers.length, 0)
-  s.act(a, { ...offer, price: 20 })
-  const sale = s.me(b).offers[0]
-  s.act(b, { type: 'accept', id: sale.id })
-  assert.throws(() => s.act(b, { type: 'accept', id: sale.id }), /OFFER/)
-  assert.equal(s.me(a).coins, 95)
-  assert.equal(s.me(b).coins, 130)
-  assert.equal(s.me(b).species, sale.species)
-  assert.equal(s.me(b).secondary, sale.color === s.me(b).color ? null : sale.color)
+  assert.equal(s.me(b).coins, 150)
+  assert.equal(s.me(b).species, vial.species)
+  assert.equal(s.me(b).secondary, vial.color === s.me(b).color ? null : vial.color)
 })
 
 function databaseFile(t) {
@@ -194,35 +187,56 @@ test('old tinsel layouts gain a free strand and keep private purchases and saved
   s.close()
 })
 
-test('legacy graft, active offer and personal tinsel survive the upgrade without changing the saved seed', (t) => {
+test('legacy reservations refund once without a graft and new inventory survives restarts', (t) => {
   const path = databaseFile(t)
   let s = createStore(path)
   const { id } = s.login().result
   const donor = s.login().result.id
-  s.act(donor, { type: 'buy', key: 'syringe' })
-  s.act(donor, { type: 'offer', target: id, price: 8 })
-  const [offer] = s.me(id).offers
+  const spare = s.login().result.id
+  for (let i = 0; i < 2; i++) s.act(donor, { type: 'buy', key: 'syringe' })
   const { seed, items } = s.me(id)
   s.close()
   const db = new DatabaseSync(path)
-  // Reproduce a pre-upgrade player and an offer that stored no crown or tips.
   db.prepare(
     "UPDATE players SET data=json_set(json_remove(data,'$.crown','$.grafts'),'$.color','green','$.secondary','blue') WHERE id=?",
   ).run(id)
-  db.prepare(
-    "UPDATE offers SET data=json_set(json_remove(data,'$.crown','$.tips'),'$.color','orange') WHERE id=?",
-  ).run(offer.id)
+  db.prepare("UPDATE players SET data=json_set(data,'$.syringes',0,'$.color','orange') WHERE id=?").run(
+    donor,
+  )
+  db.exec(
+    'CREATE TABLE offers(id TEXT PRIMARY KEY, seller TEXT, buyer TEXT, expires INTEGER, data TEXT)',
+  )
+  const reserve = db.prepare('INSERT INTO offers VALUES(?,?,?,?,?)')
+  reserve.run('old', donor, spare, Date.now() - 1, '{}')
+  reserve.run('pending', donor, id, Date.now() + hour, '{}')
   db.close()
   s = createStore(path)
+  assert.equal(s.me(donor).syringes, 2)
   assert.equal(s.me(id).grafts, 1)
   assert.equal(s.tree(id).grafts, 1)
   assert.equal(s.tree(id).crown, undefined)
-  s.act(id, { type: 'accept', id: offer.id })
+  assert.deepEqual(s.me(id).geneHistory, [])
+  assert.deepEqual(s.me(id).geneVials, [])
+  assert.throws(() => s.act(id, { type: 'accept', id: 'pending' }), /INVALID/)
+  s.act(donor, { type: 'sendGene', to: id })
+  const [vial] = s.me(id).geneVials
+  s.act(id, {
+    type: 'graft',
+    id: vial.id,
+    trait: 'color',
+    preview: graftPreview(s.me(id), vial, 'color'),
+  })
+  s.act(spare, { type: 'buy', key: 'syringe' })
+  s.act(spare, { type: 'sendGene', to: id })
+  s.act(id, { type: 'friend', to: donor, added: true })
   const trim = { turns: 3, phase: 137, sag: 40, pins: [{ slot: 170, x: 42, y: 70 }] }
   s.act(id, { type: 'tinsel', ...trim })
+  const before = s.me(id)
   s.close()
   s = createStore(path, [], undefined, undefined, () => 0)
-  assert.equal(s.me(id).coins, 142)
+  assert.equal(s.me(donor).syringes, 1)
+  assert.deepEqual(s.me(id), before)
+  assert.equal(s.me(id).coins, 150)
   assert.equal(s.me(id).grafts, 2)
   assert.equal(s.me(id).secondary, 'orange')
   assert.equal(s.tree(id).seed, seed)
@@ -230,14 +244,13 @@ test('legacy graft, active offer and personal tinsel survive the upgrade without
   assert.equal(s.tree(id).tips, undefined)
   assert.deepEqual(s.tree(id).tinsel, trim)
   assert.deepEqual(s.me(id).items, items)
-  // Force both mutations on each feed. The transplanted species and tint remain.
   for (let i = 0; i < 3; i++) {
     const color = s.me(id).color
     s.act(id, { type: 'feed' })
     assert.notEqual(s.me(id).color, color)
     assert.notEqual(s.me(id).color, 'orange')
     assert.equal(s.me(id).secondary, 'orange')
-    assert.equal(s.me(id).species, offer.species)
+    assert.equal(s.me(id).species, before.species)
     assert.equal(s.me(id).grafts, 2)
   }
   s.close()
@@ -390,12 +403,14 @@ test(
     assert.equal((await fetch(url + profile.me.avatar)).headers.get('content-type'), 'image/webp')
     await a.act({ type: 'buy', key: 'syringe' })
     const pending = once(b.socket, 'state')
-    await a.act({ type: 'offer', target: b.me.id, price: 17 })
+    await a.act({ type: 'sendGene', to: b.me.id })
     const [{ me }] = await pending
-    const data = { type: 'accept', id: me.offers[0].id }
-    const sold = await Promise.all([b.act(data), c.act(data)])
-    assert.equal(sold.filter((x) => x.ok).length, 1)
-    assert.equal(g.store.me(b.me.id).coins, 133)
+    const [vial] = me.geneVials
+    const data = { type: 'graft', id: vial.id, trait: 'all', preview: graftPreview(me, vial, 'all') }
+    const applied = await Promise.all([b.act(data), c.act(data)])
+    assert.equal(applied.filter((x) => x.ok).length, 1)
+    assert.equal(g.store.me(b.me.id).coins, 150)
+    assert.equal(g.store.me(b.me.id).geneHistory.length, 1)
     const end = once(b.socket, 'disconnect')
     await post('logout', { Cookie: b.Cookie })
     await end
@@ -646,27 +661,33 @@ test('requests with a reused ID must describe the same action and cannot move fu
   assert.equal(s.me(a).coins, 100)
 })
 
-test('expired offers refund once at the deadline, before cleanup, and do not block renewal', (t) => {
+test('gene gifts do not expire and discarding one does not reopen the spam window', (t) => {
   const { s, a, b, c, advance } = setup(t)
-  for (const target of [b, c]) {
+  const send = { type: 'sendGene', to: b }
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) s.reward(a, 75)
     s.act(a, { type: 'buy', key: 'syringe' })
-    s.act(a, { type: 'offer', target, price: 7 })
   }
-  const id = s.me(b).offers[0].id
+  s.act(a, send)
+  s.act(a, { type: 'sendGene', to: c })
+  const [vial] = s.me(b).geneVials
+  const kept = s.me(c).geneVials
+  assert.throws(() => s.act(a, send), /GENE_DUPLICATE/)
+  const discard = { type: 'discardGene', id: vial.id, requestId: 'discard' }
+  s.act(b, discard)
+  assert.deepEqual(s.me(b).geneVials, [])
   advance(hour - 1)
-  assert.equal(s.me(a).syringes, 0)
-  assert.equal(s.settle(), undefined)
+  assert.throws(() => s.act(a, send), /GENE_RATE/)
+  assert.equal(s.me(a).syringes, 1)
   advance(1)
-  assert.equal(s.me(a).syringes, 2)
-  assert.equal(s.me(b).offers.length, 0)
-  let expired
-  s.act(a, { type: 'offer', target: b, price: 5 }, undefined, (e) => (expired = e))
-  assert.deepEqual(expired.ids, new Set([a, b, c]))
-  assert.throws(() => s.act(b, { type: 'accept', id }), /OFFER/)
-  assert.equal(s.me(a).syringes, 1)
-  assert.equal(s.me(b).offers.length, 1)
-  assert.equal(s.cleanup().ids.size, 0)
-  assert.equal(s.me(a).syringes, 1)
+  s.act(a, send)
+  assert.equal(s.me(a).syringes, 0)
+  assert.throws(() => s.act(b, discard), /GENE_MISSING/)
+  assert.notEqual(s.me(b).geneVials[0].id, vial.id)
+  advance(48 * hour)
+  s.cleanup()
+  assert.equal(s.me(a).syringes, 0)
+  assert.deepEqual(s.me(c).geneVials, kept)
 })
 
 test('gift availability refreshes an idle player and restarts the full window', (t) => {
@@ -741,20 +762,20 @@ test('sharing after growth uses the current world height and preserves the origi
   assert.equal(copy.key, original.key)
   assert.deepEqual(s.tree(a).items[0], { ...original, shared: true })
 })
-test('invalid reward or balance overflow cannot corrupt an account or partially settle a sale', (t) => {
+test('invalid rewards and balance overflow cannot corrupt an account or block a free graft', (t) => {
   const { s, a, b } = setup(t)
   for (const amount of [-1, 0, 1.1, NaN, Number.MAX_SAFE_INTEGER]) {
     assert.throws(() => s.reward(a, amount), /INVALID/)
     assert.equal(s.me(a).coins, 150)
   }
   s.act(a, { type: 'buy', key: 'syringe' })
-  s.act(a, { type: 'offer', target: b, price: 10 })
+  s.act(a, { type: 'sendGene', to: b })
   s.reward(a, Number.MAX_SAFE_INTEGER - 75)
-  const { id } = s.me(b).offers[0]
-  assert.throws(() => s.act(b, { type: 'accept', id }), /INVALID/)
+  const [vial] = s.me(b).geneVials
+  s.act(b, { type: 'graft', id: vial.id, trait: 'all', preview: graftPreview(s.me(b), vial, 'all') })
   assert.equal(s.me(a).coins, Number.MAX_SAFE_INTEGER)
   assert.equal(s.me(b).coins, 150)
-  assert.equal(s.me(b).offers.length, 1)
+  assert.equal(s.me(b).geneVials.length, 0)
 })
 
 test(

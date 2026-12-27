@@ -93,15 +93,18 @@ async function run() {
           .map((row) => [row.id, JSON.parse(row.data)]),
       )
       const matched = clients.filter((c) => {
-        const { online, offers, ...personal } = c.me
-        // Match the defaults of me() and the fixture's public lab policy.
-        // Old accounts need not have stored these until their first win.
+        const { online, ...personal } = c.me
+        // Fresh accounts have no persisted bookmarks, vials or graft history.
+        // --root can still point at an earlier release for comparisons.
+        const legacy = variant && !('geneVials' in personal)
         const saved = {
           coinsAt: 0,
           lotteryAt: 0,
           lastDraw: null,
           mutagen: false,
           labTwitchOnly: false,
+          offers: [],
+          ...(!legacy && { friends: [], geneVials: [], geneHistory: [], geneAuction: true }),
           ...rows.get(c.id),
         }
         return equal(saved, personal) && equal(c.world, { ...world, online: count })
@@ -363,7 +366,13 @@ async function benchmark(url, clients) {
       c.players.size === count &&
       clients.every(({ id, copy }) => {
         const p = c.players.get(id)
-        return p?.online && p.height === 130 && p.votes === 1 && p.contribution === 2 + Number(!!copy)
+        return (
+          p?.online &&
+          p.height === 130 &&
+          p.votes === 1 &&
+          p.contribution === 2 + Number(!!copy) &&
+          !('friends' in p || 'geneVials' in p || 'geneSends' in p || 'geneHistory' in p)
+        )
       }),
   ).length
   const worldOK = clients.filter((c) => equal(c.world, reference)).length

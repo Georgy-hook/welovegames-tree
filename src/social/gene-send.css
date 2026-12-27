@@ -1,0 +1,215 @@
+.gene-lab,
+.lab-picker,
+.gene-send {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.gene-lab .lab-tabs button {
+  min-height: 44px;
+}
+.gene-lab .soc-link,
+.lab-picker .soc-link {
+  min-height: 40px;
+  justify-self: start;
+}
+.lab-picker .soc-search input {
+  font-size: 16px;
+  min-height: 44px;
+}
+.gene-sample {
+  align-self: center;
+  display: grid;
+  text-align: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  background: #051936db;
+  color: #fff3bd;
+  border: 1px solid #ffdc945c;
+  text-wrap: balance;
+  box-shadow: 0 3px 6px #04133244;
+}
+.gene-sample small {
+  color: #e2f5ff;
+}
+.gene-search-heading,
+.gene-address,
+.gene-address > span,
+.gene-pick > button,
+.friend-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gene-address {
+  margin-block: -4px -6px;
+}
+.gene-search-heading {
+  justify-content: space-between;
+}
+.gene-address > span {
+  margin-left: auto;
+  font-weight: var(--weight-title);
+}
+.gene-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.gene-pick > button,
+.friend-toggle {
+  min-height: 44px;
+  justify-content: center;
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border-radius: 15px;
+  background: var(--tile);
+  font-size: 15px;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.gene-pick > button:disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+.gene-pick > button[aria-expanded='true'],
+.friend-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--soc-ice);
+}
+.friend-toggle {
+  min-width: 44px;
+  max-width: 146px;
+}
+.friend-toggle[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.65;
+}
+.gene-person,
+.lab-recipient {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+}
+.gene-person + .gene-person {
+  border-top: 1px solid var(--line);
+}
+.gene-person:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gene-people {
+  gap: 2px;
+}
+.gene-people .soc-person {
+  border-radius: 12px;
+}
+.gene-people .soc-person[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--soc-ice);
+}
+.gene-send .gene-people {
+  max-height: min(29dvh, 234px);
+}
+.gene-send > [hidden] {
+  display: none;
+}
+.gene-send .lab-recipient {
+  grid-template-columns: auto minmax(0, 1fr) 44px;
+  border-radius: 16px;
+  background: var(--soc-ice);
+  padding: 6px 6px 6px 10px;
+}
+.gene-send > .soc-feedback {
+  justify-content: center;
+}
+@container (max-width: 390px) {
+  .soc-profile .friend-toggle {
+    max-width: none;
+  }
+  .gene-sample,
+  .gene-pick > button,
+  .gene-people .soc-person,
+  .gene-send .lab-recipient {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .gene-pick > button {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .gene-sample small {
+    font-size: 12px;
+  }
+}
+@media (max-height: 650px) {
+  .gene-lab,
+  .lab-compose,
+  .gene-send,
+  .lab-picker {
+    gap: 6px;
+  }
+  .gene-lab .lab-tabs button {
+    padding: 4px 0 6px;
+  }
+  .gene-lab .lab-window {
+    --scene-height: clamp(110px, 21dvh, 130px);
+  }
+  .gene-lab .soc-link,
+  .lab-picker .soc-link {
+    min-height: 36px;
+  }
+  .gene-lab .lab-recipient {
+    padding-block: 3px;
+  }
+}
+@media (max-height: 460px) {
+  .gene-lab .lab-tabs button {
+    flex-direction: row;
+    gap: 4px;
+  }
+  .gene-lab .lab-tabs .soc-art {
+    width: 21px;
+    height: 21px;
+  }
+  .lab-picker .gene-people {
+    max-height: max(125px, 100dvh - 228px);
+  }
+  .lab-picker {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+  .lab-picker > :is(.gene-people, .gene-search-heading) {
+    grid-column: 1/-1;
+  }
+}
+@media (max-height: 460px) and (min-width: 500px) {
+  .gene-lab .lab-compose {
+    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.13fr);
+    align-items: start;
+    gap: 10px;
+  }
+  .gene-lab .lab-window {
+    --scene-height: clamp(146px, 50dvh, 208px);
+    padding-inline: 3%;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .gene-lab .lab-window > .soc-mini {
+    max-width: 100%;
+    height: auto;
+  }
+  .gene-sample {
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+  .gene-sample small {
+    font-size: 12px;
+  }
+  .gene-pick > button {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+}

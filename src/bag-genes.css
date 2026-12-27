@@ -1,0 +1,128 @@
+/* The bag shares the four shop tabs' artwork, but has a fifth category.
+   Measure inside the dialog frame and scrollbar, not the full game. */
+.modal-bag .bag-inventory {
+  container: inventory / inline-size;
+}
+.game .modal-bag .dialog .bag-inventory .switch.shelves {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.game .modal-bag .dialog .bag-inventory .switch.shelves button {
+  flex-direction: column;
+  min-height: 57px;
+  padding: 9px 3px 6px;
+  font-size: 13px;
+  gap: 1px;
+}
+.game .modal-bag .dialog .bag-inventory .switch.shelves button img {
+  width: 23px;
+  height: 23px;
+}
+.bag-inventory .bag-gene-count {
+  position: absolute;
+  top: 8px;
+  right: 7px;
+  font-size: 12px;
+  line-height: 19px;
+  min-width: 19px;
+  padding: 0 4px;
+  color: #e4f6ff;
+  background: #102947;
+  box-shadow: inset 0 0 0 1px #acd9ee75;
+  border-radius: 12px;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.bag-inventory .bag-gene-count[data-filled] {
+  color: #462207;
+  background: linear-gradient(#fff4af, #ffca59);
+  box-shadow:
+    inset 0 0 0 1px #fff3ad,
+    0 1px 3px #00162d85;
+}
+.bag-gene-supply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.bag-gene-supply > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.bag-gene-supply b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.bag-gene-supply .btn {
+  padding: 6px 12px;
+  gap: 5px;
+  font-size: var(--text-small);
+}
+
+@container inventory (width < 490px) {
+  .game .modal-bag .dialog .bag-inventory .switch.shelves {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .game .modal-bag .dialog .bag-inventory .switch.shelves button {
+    grid-column: span 2;
+    flex-direction: row;
+    min-height: 44px;
+    padding-block: 8px 3px;
+    gap: 3px;
+  }
+  .game
+    .modal-bag
+    .dialog
+    .bag-inventory
+    .switch.shelves
+    :is([data-shelf='figurines'], [data-shelf='genes']) {
+    grid-column: span 3;
+  }
+  .bag-inventory .bag-gene-count {
+    position: static;
+    margin-left: 2px;
+  }
+}
+@container inventory (width < 350px) {
+  .game .modal-bag .dialog .bag-inventory .switch.shelves button:nth-child(-n + 3) {
+    flex-direction: column;
+    padding-block: 9px 5px;
+    gap: 1px;
+    font-size: 12px;
+  }
+  .bag-gene-supply :is(span, .btn) {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .bag-gene-supply .btn {
+    padding-inline: 8px;
+  }
+  .bag-gene-supply img {
+    width: 23px;
+    height: 23px;
+  }
+}
+@container inventory (width < 255px) {
+  .game .modal-bag .dialog .bag-inventory .switch.shelves {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .game .modal-bag .dialog .bag-inventory .switch.shelves button[data-shelf] {
+    grid-column: span 1;
+  }
+  .game .modal-bag .dialog .bag-inventory .switch.shelves button[data-shelf='genes'] {
+    grid-column: 1 / -1;
+  }
+}
+@container inventory (width < 280px) {
+  .bag-gene-supply {
+    justify-content: center;
+  }
+  .bag-gene-supply .btn {
+    width: 100%;
+  }
+}

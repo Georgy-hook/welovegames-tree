@@ -27,10 +27,14 @@ import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
 import { BoxOpening } from './BoxOpening'
 import BagTip from './guide/BagTip'
+import { deferred } from './deferred'
 import './collection.css'
 import './collection-motion.css'
 import './shelves.css'
+import './bag-genes.css'
 export { Coins }
+
+const GeneBag = deferred(() => import('./social/GeneBag'))
 
 function Rarity({ entry, t }) {
   return (
@@ -117,7 +121,7 @@ function Reward({ item, entry, t, prize = false, cover, hint = false, onPreview,
     </div>
   )
 }
-function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
+function ShelfTabs({ t, tab, set, shop, busy, suggestToys, geneCount = 0 }) {
   return (
     <div
       className="switch shelves"
@@ -147,7 +151,12 @@ function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
         ['toys', 'face', t('Игрушки', 'Ornaments')],
         ['tops', 'bag-star', t('Верхушки', 'Toppers')],
         ['tinsel', 'ribbon', t('Мишура', 'Tinsel')],
-        ...(!shop ? [['figurines', 'lamb', t('Фигурки', 'Figurines')]] : []),
+        ...(!shop
+          ? [
+              ['figurines', 'lamb', t('Фигурки', 'Figurines')],
+              ['genes', 'lab', t('Гены', 'Genes')],
+            ]
+          : []),
       ].map(([k, pic, label]) => (
         <button
           key={k}
@@ -156,6 +165,9 @@ function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
           data-duck-suggest={suggestToys && k === 'toys' ? '' : undefined}
           disabled={busy}
           aria-pressed={tab === k}
+          aria-description={
+            k === 'genes' ? t('Заполненные шприцы', 'Filled syringes') + ' · ' + geneCount : undefined
+          }
           onClick={() => set(k)}
         >
           {k === 'figurines' ? (
@@ -166,6 +178,11 @@ function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
             <Pic name={pic} />
           )}
           <span className="shelf-label">{label}</span>
+          {k === 'genes' && (
+            <b className="bag-gene-count" data-filled={geneCount > 0 || undefined} aria-hidden="true">
+              {geneCount}
+            </b>
+          )}
         </button>
       ))}
     </div>
@@ -448,6 +465,12 @@ export function Shop({ ctx, initial }) {
       const previous = [...dialog.querySelectorAll('[data-buy]:enabled')].find(
         (button) => button.dataset.buy === initial.key,
       )
+      if ((initial.fromGenes || initial.fromAuction) && previous) {
+        // A held Enter must not buy a syringe as the dialog opens.
+        dialog.querySelector('[data-back-to-genes]')?.focus({ preventScroll: true })
+        previous.closest('.product').scrollIntoView({ block: 'center' })
+        return
+      }
       const target = previous || dialog.querySelector('input[type="search"]')
       target?.focus({ preventScroll: true })
       target?.scrollIntoView({ block: 'nearest' })
@@ -558,6 +581,24 @@ export function Shop({ ctx, initial }) {
               </button>
             </div>
           ))}
+          {(initial?.fromGenes || initial?.fromAuction || delivery?.key === 'syringe') && (
+            <button
+              type="button"
+              className="textbtn center"
+              data-back-to-genes
+              disabled={busy}
+              onClick={() =>
+                initial?.fromAuction
+                  ? open('social', 'auction')
+                  : open('bag', initial?.fromGenes || 'genes')
+              }
+            >
+              <Pic name={initial?.fromAuction ? 'trade' : 'bag'} />
+              {initial?.fromAuction
+                ? t('К аукциону', 'Back to auction')
+                : t('Гены в рюкзаке', 'Genes in bag')}
+            </button>
+          )}
           <button
             type="button"
             className="open-studio shop-dressing"
@@ -711,7 +752,9 @@ export function Inventory({ ctx, initial }) {
   const worldSpace = treeSpace(ctx.world)
   const current = shared ? worldSpace : ownSpace
   const section = initial?.tab ?? initial
-  const [tab, set] = useState(['tops', 'tinsel', 'figurines'].includes(section) ? section : 'toys')
+  const [tab, set] = useState(
+    ['tops', 'tinsel', 'figurines', 'genes'].includes(section) ? section : 'toys',
+  )
   const [id, select] = useState(tab === 'toys' && typeof initial === 'string' ? initial : null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
@@ -721,6 +764,7 @@ export function Inventory({ ctx, initial }) {
   const ready = previewReady(entry, previewed)
   const sale = item ? Math.floor(entry.price / 2) : 0
   const browsing = !item && tab === 'toys'
+  const genes = tab === 'genes'
   const catalog = useMemo(
     () => (browsing ? bagCatalog(ctx.catalog, me.items, lookup) : ctx.catalog),
     [browsing, ctx.catalog, me.items, lookup],
@@ -968,22 +1012,41 @@ export function Inventory({ ctx, initial }) {
       )}
     </div>
   ) : (
-    <div className="stack collection">
+    <div className="stack collection bag-inventory">
       <div className="spread">
         <span className="row stock" data-sold={sold || undefined}>
           <Coins value={me.coins} />
           <img alt={t('Подкормка', 'Food')} src={art('food')} />
           {me.food}
-          <img alt={t('Шприцы', 'Syringes')} src={art('syringe')} />
-          {me.syringes}
+          {!genes && (
+            <>
+              <img alt={t('Пустые шприцы', 'Empty syringes')} src={art('syringe')} />
+              {me.syringes}
+            </>
+          )}
         </span>
         <button
           className="textbtn"
           data-tinsel-shop={tab === 'tinsel' || undefined}
-          onClick={() => open('shop', tab === 'tinsel' ? 'tinsel' : undefined)}
+          onClick={() => {
+            if (!genes) return open('shop', tab === 'tinsel' ? 'tinsel' : undefined)
+            const { query, filter, sort } = shelf
+            open('shop', {
+              tab: 'supplies',
+              key: 'syringe',
+              fromGenes: {
+                tab,
+                query,
+                filter,
+                sort,
+                paint: initial?.paint,
+                tinselKey: initial?.tinselKey,
+              },
+            })
+          }}
         >
           <Pic name="shop" />
-          {t('Магазин', 'Shop')}
+          {genes ? t('За шприцем', 'Syringe shop') : t('Магазин', 'Shop')}
         </button>
       </div>
       {me.mutagen && (
@@ -992,9 +1055,28 @@ export function Inventory({ ctx, initial }) {
           {t('Мутаген для общей ёлки · 1', 'Shared tree mutagen · 1')}
         </button>
       )}
-      <ShelfTabs {...{ tab, set, t, busy }} suggestToys={guide && !browsing} />
+      <ShelfTabs
+        {...{ tab, set, t, busy }}
+        geneCount={me.geneVials?.length}
+        suggestToys={guide && !browsing}
+      />
       {guide && !browsing && <BagTip guide={guide} t={t} otherTab />}
-      {tab === 'figurines' ? (
+      {genes ? (
+        <>
+          <div className="bag-gene-supply">
+            <span>
+              <img alt="" width="34" height="34" src={art('syringe')} />
+              {t('Пустые шприцы', 'Empty syringes')}
+              <b>{me.syringes}</b>
+            </span>
+            <button type="button" className="btn soft" onClick={() => open('social', 'offers')}>
+              <img alt="" width="26" height="26" src={art('mail')} />
+              {t('К обмену', 'Gene exchange')}
+            </button>
+          </div>
+          <GeneBag ctx={ctx} />
+        </>
+      ) : tab === 'figurines' ? (
         <BagFigures {...{ me, t, busy, showFigure, returnCard }} previous={initial?.fromFigures} />
       ) : tab === 'tinsel' ? (
         <TinselCollection ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />

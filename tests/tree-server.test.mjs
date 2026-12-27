@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createStore } from '../server/store.mjs'
 import { hybrid } from '../src/social/directory.js'
+import { graftPreview } from '../shared/genes.mjs'
 import { shapes } from '../shared/baubles.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
 import { arrange } from '../src/tree/layout.js'
@@ -91,8 +92,8 @@ test('mutation thresholds and graft preview use frozen donor genes and current r
   const { store, a, b } = setup(t, rolls)
   const donor = store.tree(a)
   store.act(a, { type: 'buy', key: 'syringe' })
-  store.act(a, { type: 'offer', target: b, price: 0 })
-  const [offer] = store.me(b).offers
+  store.act(a, { type: 'sendGene', to: b })
+  const [offer] = store.me(b).geneVials
   store.act(a, { type: 'feed' })
   assert.equal(store.tree(a).color, donor.color)
   assert.equal(store.tree(a).species, donor.species)
@@ -103,10 +104,15 @@ test('mutation thresholds and graft preview use frozen donor genes and current r
     assert.notEqual(store.tree(player).species, before.species)
   }
   assert.equal(rolls.length, 0)
-  assert.deepEqual(store.me(b).offers, [offer])
+  assert.deepEqual(store.me(b).geneVials, [offer])
   const before = store.tree(b)
   const preview = hybrid(before, offer)
-  store.act(b, { type: 'accept', id: offer.id })
+  store.act(b, {
+    type: 'graft',
+    id: offer.id,
+    trait: 'all',
+    preview: graftPreview(before, offer, 'all'),
+  })
   const after = store.tree(b)
   assert.deepEqual(after, { ...preview, treeRevision: after.treeRevision })
   assert.equal(after.species, donor.species)

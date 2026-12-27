@@ -84,10 +84,11 @@ async function graft(accept) {
   expect(donor).toBeDefined()
   store.act(donor.id, { type: 'buy', key: 'syringe' })
   const send = await connection(donor)
-  await send({ type: 'offer', target: owner.id, price: 0 })
-  const [offer] = state().offers
+  await send({ type: 'sendGene', to: owner.id })
+  const [offer] = state().geneVials
+  expect(state().grafts).toBe(0)
   await accept({
-    type: 'accept',
+    type: 'graft',
     id: offer.id,
     trait: 'crown',
     preview: graftPreview(tree, offer, 'crown'),

@@ -1,3 +1,4 @@
+import { Genealogy } from './tree/Genealogy'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { isPaint, paintEntry } from '../shared/paint.mjs'
@@ -50,13 +51,7 @@ import { useTreeTurns } from './tree/useTreeTurns'
 import { useVisits } from './social/useVisits'
 import { readyLantern } from '../shared/clearing.mjs'
 import { Clearing, LanternPanel } from './tree/Clearing'
-import {
-  useGuestTree,
-  usePreference,
-  useIncoming,
-  usePanelHistory,
-  useReducedMotion,
-} from './navigation'
+import { useGuestTree, usePreference, usePanelHistory, useReducedMotion } from './navigation'
 
 const snowLevels = Array.from(new Set(['62', ...Array.from({ length: 101 }, (_, i) => String(i))]))
 const loadItems = () => import('./Items')
@@ -243,7 +238,7 @@ export default function App() {
     () => notify(t('Ёлка недоступна. Попробуйте ещё раз.', 'Tree unavailable. Try again.')),
   )
   const visits = useVisits(data?.me?.id, guest, data?.players)
-  const pending = useIncoming(data?.me, data?.clockOffset)
+  const vials = data?.me?.geneVials?.length ?? 0
   // A shared tree stays reloadable until the player explicitly switches trees.
   const followLink = useRef(false)
   function cancel() {
@@ -383,7 +378,7 @@ export default function App() {
     if (kind && kind !== 'prize') say('')
     select(null)
     if (kind === 'social') setSocialTitle('')
-    if (kind === 'tinsel' || kind === 'worldLab' || kind === 'lantern') {
+    if (kind === 'tinsel' || kind === 'worldLab' || kind === 'lantern' || kind === 'genetics') {
       home()
       group(kind === 'worldLab')
     }
@@ -614,6 +609,7 @@ export default function App() {
     }
   const ctx = {
     ...data,
+    socket,
     turns,
     decorateGuide: !guest && !visiting && !shared && status === 'online' ? duck.decorateGuide : null,
     lab,
@@ -688,6 +684,10 @@ export default function App() {
     reveal: inContext((item) => open('prize', item)),
   }
   const panels = kind && {
+    genetics: [
+      t('Генетика ёлки', 'Tree genetics'),
+      <Genealogy ctx={ctx} initial={extra} visit={inContext(visit)} />,
+    ],
     figurines: [
       t('Фигурки под ёлкой', 'Figurines under the tree'),
       <Figurines ctx={ctx} initial={extra?.id ?? extra} color={extra?.color} fromBag={!!extra?.bag} />,
@@ -744,12 +744,14 @@ export default function App() {
     ],
     social: [
       socialTitle ||
-        (extra === 'offers' ? t('Обмен генами', 'Gene exchange') : t('Соседи', 'Neighbors')),
+        (['offers', 'send', 'genes', 'auction'].includes(extra)
+          ? t('Обмен генами', 'Gene exchange')
+          : t('Соседи', 'Neighbors')),
       <Social
+        ctx={ctx}
         key={extra}
         visits={visits}
         {...ctx}
-        shop={() => open('shop')}
         earn={() => open('games')}
         onTitle={setSocialTitle}
         initial={extra || 'height'}
@@ -914,30 +916,25 @@ export default function App() {
               key={k}
               className={'shortcut ' + k}
               aria-label={
-                k === 'social' && !pending && visits.changed > 0
-                  ? label + ' · ' + t('Обновлённых ёлок ', 'Updated trees ') + visits.changed
-                  : undefined
+                k === 'bag' && vials > 0
+                  ? label + ' · ' + t('Шприцы с генами ', 'Gene syringes ') + vials
+                  : k === 'social' && visits.changed > 0
+                    ? label + ' · ' + t('Обновлённых ёлок ', 'Updated trees ') + visits.changed
+                    : undefined
               }
               onPointerEnter={preload[k]}
               onPointerDown={preload[k]}
               onFocus={preload[k]}
-              onClick={() =>
-                open(
-                  k,
-                  k === 'social'
-                    ? pending
-                      ? 'offers'
-                      : visits.changed
-                        ? 'visits'
-                        : undefined
-                    : undefined,
-                )
-              }
+              onClick={() => open(k, k === 'social' && visits.changed ? 'visits' : undefined)}
             >
               <FlipIcon name={pic} src={hud(pic)} />
               <span>{label}</span>
-              {k === 'social' && pending > 0 && <b className="badge">{pending}</b>}
-              {k === 'social' && !pending && visits.changed > 0 && (
+              {k === 'bag' && vials > 0 && (
+                <b className="badge" aria-hidden="true">
+                  {vials}
+                </b>
+              )}
+              {k === 'social' && visits.changed > 0 && (
                 <b className="badge" data-visit-count={visits.changed} aria-hidden="true">
                   {visits.changed}
                 </b>
@@ -1088,6 +1085,8 @@ export default function App() {
           }
           close={() => {
             if (inspected) tryMutation(inspected)
+            else if (kind === 'shop' && extra?.fromAuction) open('social', 'auction')
+            else if (kind === 'shop' && extra?.fromGenes) open('bag', extra.fromGenes)
             else if (kind === 'figurines' && extra?.bag) open('bag', extra.bag)
             else if (kind === 'trimPreview')
               open('shop', { tab: 'tinsel', tinselKey: extra, previewed: true })

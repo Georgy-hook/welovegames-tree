@@ -1,8 +1,9 @@
-export const bagRowsVersion = 1
+export const bagRowsVersion = 2
+const privateLists = ['friends', 'geneVials', 'geneHistory']
 
 // Objects in the inventory are flat. Be conservative about unknown fields:
 // an unfamiliar shape or a changed flag must not be mistaken for an old toy.
-function sameToy(a, b) {
+function sameRow(a, b) {
   if (a === b) return true
   if (a.id !== b.id) return false
   let size = 0
@@ -14,31 +15,38 @@ function sameToy(a, b) {
   return size === 0
 }
 
-// One contiguous replacement covers buying, selling, placing, reshaping and
-// giving. An unchanged bag is just a sequence number. If most of the list
-// changed, a complete inventory is both simpler and smaller.
-export function bagPacket(previous, me, sequence) {
-  if (!previous?.length || !me.items.length) return { me }
-  const after = me.items
+// One contiguous replacement also handles clearing or refilling an empty bag.
+// Keep the sequence alive so a toy change never forces a full social update.
+function itemDelta(previous, after, sequence) {
   const limit = Math.min(previous.length, after.length)
   let start = 0
-  while (start < limit && sameToy(previous[start], after[start])) start++
-  if (start === limit && previous.length === after.length) {
-    const { items, ...profile } = me
-    return { me: profile, bag: sequence }
-  }
+  while (start < limit && sameRow(previous[start], after[start])) start++
+  if (start === limit && previous.length === after.length) return sequence
   let end = 0
   while (
     start + end < limit &&
-    sameToy(previous[previous.length - 1 - end], after[after.length - 1 - end])
+    sameRow(previous[previous.length - 1 - end], after[after.length - 1 - end])
   )
     end++
-  if (!start && !end) return { me }
+  return [sequence, start, previous.length - start - end, ...after.slice(start, after.length - end)]
+}
+
+export function bagPacket(previous, me, sequence) {
+  if (!previous || previous.id !== me.id) return { me }
   const { items, ...profile } = me
-  return {
-    me: profile,
-    bag: [sequence, start, previous.length - start - end, ...items.slice(start, items.length - end)],
+  for (const key of privateLists) {
+    const before = previous[key]
+    const next = me[key]
+    // Omission means reuse on a delta only. [] explicitly clears a list.
+    // A snapshot without a formerly present field must reset the basis.
+    if (before && !next) return { me }
+    if (!before || before.length !== next.length) continue
+    let i = 0
+    while (i < next.length && (key === 'friends' ? before[i] === next[i] : sameRow(before[i], next[i])))
+      i++
+    if (i === next.length) delete profile[key]
   }
+  return { me: profile, bag: itemDelta(previous.items, items, sequence) }
 }
 
 export function listenState(socket, apply) {
@@ -86,8 +94,14 @@ export function listenState(socket, apply) {
       items = items.slice()
       items.splice(start, count, ...replacement)
     }
+    const next = { ...me, items }
+    for (const key of privateLists) {
+      if (key in me) {
+        if (!Array.isArray(me[key])) return recover()
+      } else if (key in current) next[key] = current[key]
+    }
     seq++
-    current = { ...me, items }
+    current = next
     apply({ me: current })
   })
 }

@@ -98,7 +98,7 @@ test('inventory wire preserves references and repairs a gap only once across lar
   s.emit('state', wire({ me: base }))
   const initial = active.items
   const feed = { ...wire(base), coins: 41 }
-  const compact = bagPacket(initial, feed, 1)
+  const compact = bagPacket(active, feed, 1)
   assert.equal(compact.bag, 1)
   assert.ok(!('items' in compact.me))
   s.emit('state', wire(compact))
@@ -114,7 +114,7 @@ test('inventory wire preserves references and repairs a gap only once across lar
   ]) {
     const changed = wire(active)
     mutate(changed.items)
-    const packet = bagPacket(active.items, changed, ++seq)
+    const packet = bagPacket(active, changed, ++seq)
     assert.ok(packet.bag.length <= 4)
     s.emit('state', wire(packet))
     assert.deepEqual(active, changed)
@@ -127,16 +127,72 @@ test('inventory wire preserves references and repairs a gap only once across lar
   assert.equal(active, last)
   assert.equal(requests, 1)
   const bare = { id: 'artist', items: [] }
-  s.emit('state', wire(bagPacket(last.items, bare, ++seq)))
+  s.emit('state', wire({ me: bare }))
   assert.deepEqual(active, bare)
-  s.emit('state', wire(bagPacket([], base, 1)))
+  s.emit('state', wire(bagPacket(bare, base, 1)))
   assert.deepEqual(active, base)
-  s.emit('state', { me: { id: 'artist' }, bag: [1, -1, 1] })
+  s.emit('state', { me: { id: 'artist' }, bag: [2, -1, 1] })
   assert.equal(requests, 2)
   s.emit('state', { me: base })
   s.emit('state', { me: { id: 'somebody-else' }, bag: 1 })
   assert.equal(requests, 3)
   assert.equal(active, base)
+})
+
+test('private lists survive empty bags, replacement, removal, lost packets and account changes', () => {
+  const socket = new EventEmitter()
+  let active,
+    requests = 0
+  socket.on('syncBag', () => requests++)
+  listenState(socket, ({ me }) => (active = me))
+  const base = {
+    id: 'owner',
+    items: [],
+    friends: Array.from({ length: 100 }, (_, i) => 'friend-' + i),
+    geneVials: Array.from({ length: 30 }, (_, i) => ({
+      id: 'vial-' + i,
+      from: 'sender-' + i,
+      name: 'Ёлка ' + i,
+      color: 'blue',
+      species: 'fir',
+      crown: 'bell',
+      tips: 'ruby',
+      createdAt: 123,
+    })),
+  }
+  base.geneHistory = base.geneVials.slice(0, 3).map((v) => ({ ...v, trait: 'tips', appliedAt: 456 }))
+  socket.emit('state', wire({ me: base }))
+  const initial = active
+  const turn = { ...wire(base), angle: 42 }
+  const small = wire(bagPacket(base, turn, 1))
+  assert.deepEqual(small, { me: { id: 'owner', angle: 42 }, bag: 1 })
+  socket.emit('state', small)
+  for (const key of ['friends', 'geneVials', 'geneHistory']) assert.equal(active[key], initial[key])
+  const changed = wire(turn)
+  changed.items.push({ id: 'new' })
+  changed.friends[99] = 'new-friend'
+  changed.geneHistory[1].trait = 'color'
+  const update = wire(bagPacket(turn, changed, 2))
+  assert.ok(!('geneVials' in update.me))
+  socket.emit('state', update)
+  assert.deepEqual(active, changed)
+  assert.equal(active.geneVials, initial.geneVials)
+  const clear = { ...changed, items: [], friends: [], geneVials: [], geneHistory: [] }
+  const removal = wire(bagPacket(changed, clear, 3))
+  socket.emit('state', removal)
+  assert.deepEqual(active, clear)
+  assert.equal(requests, 0)
+  for (const n of [5, 6]) socket.emit('state', wire(bagPacket(base, turn, n)))
+  assert.equal(requests, 1)
+  assert.deepEqual(active, clear)
+  socket.emit('state', wire({ me: base }))
+  socket.emit('state', small)
+  assert.deepEqual(active, turn)
+  socket.emit('state', { me: { id: 'owner', friends: null }, bag: 2 })
+  assert.equal(requests, 2)
+  const other = { id: 'other', items: [] }
+  socket.emit('state', wire(bagPacket(turn, other, 2)))
+  assert.deepEqual(active, other)
 })
 
 test('a late world snapshot repairs compact angles while unpublished ornaments use full IDs', (t) => {
@@ -240,7 +296,7 @@ test(
     async function tab(old = false) {
       const s = io(url, {
         extraHeaders: { Cookie: 'wlgtree=' + user.token },
-        auth: old ? { liveTree: true, playerId: id } : sessionAuth(id),
+        auth: old ? { liveTree: true, playerId: id, bagRows: 1 } : sessionAuth(id),
         transports: ['websocket'],
         autoConnect: false,
         forceNew: true,
@@ -275,11 +331,22 @@ test(
     await act({ type: 'feed' })
     assert.equal(a.raw.bag, 1)
     assert.equal(b.raw.bag, 1)
+    for (const key of ['friends', 'geneVials', 'geneHistory']) {
+      assert.equal(a.raw.me[key], undefined)
+      assert.deepEqual(old.raw.me[key], [])
+    }
+    const friend = game.store.login().result.id
+    await act({ type: 'friend', to: friend, added: true })
+    assert.deepEqual(a.raw.me.friends, [friend])
     a.s.emit('syncBag')
     await once(a.s, 'state')
     assert.ok(a.raw.me.items)
+    assert.deepEqual(a.raw.me.friends, [friend])
     await act({ type: 'buy', key: 'toy1' })
     assert.equal(a.raw.bag[0], 1)
-    assert.equal(b.raw.bag[0], 2)
+    assert.equal(b.raw.bag[0], 3)
+    assert.equal(b.raw.me.friends, undefined)
+    await act({ type: 'friend', to: friend, added: false })
+    assert.deepEqual(b.raw.me.friends, [])
   },
 )

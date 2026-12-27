@@ -1,0 +1,236 @@
+/* The readout and history remain separate controls in the existing meter. */
+.game .growth.has-genetics {
+  max-width: calc(100% - var(--left-edge) - var(--right-edge) - 2 * var(--lane));
+  padding: 1px 2px 1px 7px;
+  gap: 6px;
+}
+.game .growth.has-genetics .growth-read,
+.game .growth.has-genetics .growth-read > span:first-child {
+  min-width: 0;
+}
+.game [data-genetics-open] {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 2px 7px;
+  line-height: 1.16;
+  border: 1px solid #94eed4;
+  border-radius: 22px;
+  background: linear-gradient(160deg, #11766f, #154f72);
+  box-shadow: inset 0 1px 2px #dcfff840;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fffce9;
+  white-space: nowrap;
+}
+.game [data-genetics-open] b {
+  border-radius: 12px;
+  padding: 2px 5px;
+  background: #072f48a6;
+  color: #ffe797;
+  font-variant-numeric: tabular-nums;
+}
+.game .fir-stats [data-genetics-open] {
+  max-width: 192px;
+  min-height: 38px;
+  padding-inline: 5px;
+  gap: 3px;
+  font-size: clamp(12px, 3.4vw, 14px);
+}
+@media (min-width: 1041px) and (max-width: 1280px) {
+  .game.with-chat .growth.has-genetics :is(.vote-separator, .tree-votes) {
+    display: none;
+  }
+}
+@media (max-width: 740px), (max-height: 560px) {
+  .game .growth.has-genetics {
+    gap: 3px;
+    padding-left: 4px;
+  }
+  .game .growth [data-genetics-open] {
+    min-height: 29px;
+    font-size: 13px;
+    gap: 3px;
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 540px) and (min-height: 456px) {
+  .game .growth [data-genetics-open] {
+    min-height: 36px;
+  }
+}
+@media (max-width: 390px), (max-width: 540px) and (max-height: 455px) {
+  .game .growth.has-genetics :is(.vote-separator, .tree-votes, .stage-more),
+  .game [data-genetics-open] svg {
+    display: none;
+  }
+}
+@container compact-hud (max-width: 410px) {
+  .game .growth.has-genetics .growth-read > :is(img, span:first-child, i, .growth-until) {
+    display: none;
+  }
+  .game .growth.has-genetics :is(.growth-read, [data-genetics-open]) {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+}
+
+.game .modal-genetics .dialog {
+  width: min(100%, 456px);
+}
+.genealogy {
+  font-variant-numeric: tabular-nums;
+}
+.graft-heading,
+.graft-caption,
+.graft-caption > span,
+.graft-legacy,
+.graft-donor > span:nth-child(3),
+.graft-traits dd {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.graft-heading {
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.genealogy ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.genealogy li {
+  position: relative;
+  min-width: 0;
+  padding: 9px 13px 12px;
+  border-radius: 17px;
+  border: 1px solid var(--line);
+  background: var(--tile);
+}
+.genealogy li + li::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 36px;
+  width: 3px;
+  height: 14px;
+  background: var(--accent);
+}
+.graft-caption {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.graft-caption > span {
+  color: var(--gold);
+}
+.graft-donor {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  margin: 5px 0 8px;
+  gap: 10px;
+  text-align: left;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.graft-portrait {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  color: var(--accent);
+  background: var(--panel);
+  border-radius: 50%;
+}
+.graft-donor > span:nth-child(3) {
+  color: var(--accent);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+.graft-traits {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 5px;
+}
+.graft-traits > div {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.graft-traits dt {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.graft-traits dd {
+  margin: 0;
+  font-size: var(--text-control);
+}
+.graft-traits [data-replaced] dd {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.graft-traits i {
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+}
+.graft-traits [data-color='green'] {
+  background: #399f68;
+}
+.graft-traits [data-color='orange'] {
+  background: #ed9532;
+}
+.graft-traits [data-color='blue'] {
+  background: #54a9eb;
+}
+.graft-traits [data-color='violet'] {
+  background: #ab75ff;
+}
+.graft-legacy {
+  gap: 12px;
+}
+.genealogy li[data-new-graft] {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .genealogy [data-new-graft] .graft-portrait {
+    animation: graft-arrive 460ms 100ms ease-out;
+  }
+}
+@keyframes graft-arrive {
+  0% {
+    transform: scale(0.82);
+  }
+  55% {
+    transform: scale(1.09);
+    box-shadow: 0 0 14px var(--gold);
+  }
+}
+@media (max-width: 380px) {
+  .genealogy li {
+    padding: 8px;
+  }
+  .graft-donor {
+    gap: 6px;
+  }
+  .graft-traits {
+    grid-template-columns: 1fr 1fr;
+  }
+  .graft-traits > div:only-child {
+    grid-column: 1 / -1;
+  }
+  .graft-traits > div {
+    padding-inline: 6px;
+  }
+}

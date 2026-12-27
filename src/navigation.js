@@ -97,20 +97,6 @@ export function useGuestTree(data, status, onVisit, onFailure) {
   return { guest, visit, cancel, home, visiting }
 }
 
-// Recompute once at the next expiry instead of on every timer tick.
-export function useIncoming(me, offset = 0) {
-  const [, tick] = useState(0)
-  const now = Date.now() + offset
-  const incoming = me?.offers.filter((o) => o.to === me.id && o.expires > now) || []
-  const next = Math.min(...incoming.map((o) => o.expires))
-  useEffect(() => {
-    if (!Number.isFinite(next)) return
-    const id = setTimeout(() => tick((n) => n + 1), Math.max(1, next - Date.now() - offset + 1))
-    return () => clearTimeout(id)
-  }, [next, offset])
-  return incoming.length
-}
-
 // Keep one history entry for the current overlay, even as the player
 // moves between dialogs. Back can cancel an inner crop or review first.
 export function usePanelHistory(active, placing, onCancel) {

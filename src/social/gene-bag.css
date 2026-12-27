@@ -1,0 +1,204 @@
+.vial-bag,
+.vial-trial,
+.vial-options,
+.vial-empty {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.vial-bag {
+  container-type: inline-size;
+}
+@container inventory (width < 490px) {
+  .vial-bag,
+  .vial-trial,
+  .vial-options {
+    gap: 7px;
+  }
+  .vial-trial .gene-view {
+    min-height: clamp(170px, 23dvh, 215px);
+  }
+  .vial-list {
+    padding-block: 1px;
+  }
+  .vial-options .graft-traits > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-block: 4px;
+  }
+  .vial-options .graft-traits > div:only-child {
+    grid-column: 1/-1;
+  }
+}
+@container auction (width < 500px) {
+  .vial-trial .gene-view {
+    min-height: clamp(165px, 24dvh, 210px);
+  }
+}
+.vial-trial .graft-traits {
+  font-variant-numeric: tabular-nums;
+}
+.vial-empty {
+  place-items: center;
+  text-align: center;
+  padding: 16px;
+  background: var(--tile);
+  border-radius: 20px;
+  color: var(--muted);
+}
+.vial-title,
+.vial-list button,
+.vial-actions,
+.vial-traits,
+.gene-view button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.vial-title {
+  justify-content: space-between;
+}
+.vial-list {
+  display: flex;
+  gap: 7px;
+  overflow: auto;
+  padding: 4px;
+  max-height: 126px;
+  flex-wrap: wrap;
+  align-content: start;
+}
+.vial-list button,
+.vial-traits button {
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border-radius: 17px;
+  min-width: 0;
+  min-height: 42px;
+  font-size: var(--text-small);
+}
+.vial-list .look-portrait {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.vial-list bdi {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vial-list button:only-child bdi {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.vial-list [aria-pressed='true'],
+.vial-traits [aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.vial-options {
+  overflow-wrap: anywhere;
+  align-content: center;
+}
+.vial-options .graft-traits {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vial-traits {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.vial-traits button {
+  flex: 1 0 auto;
+  padding: 5px 8px;
+  border-radius: 13px;
+}
+.vial-options .graft-traits > div:only-child {
+  grid-column: 1/-1;
+}
+.vial-traits button:disabled {
+  opacity: 0.55;
+}
+.vial-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.vial-actions small[role='status'] {
+  width: 100%;
+  text-align: center;
+}
+.vial-actions .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vial-trash {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}
+.vial-trash:hover {
+  color: var(--gold);
+}
+.gene-view {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  display: grid;
+  min-height: clamp(182px, 30dvh, 248px);
+}
+.gene-view .fir-portrait {
+  min-height: 0;
+  pointer-events: none;
+}
+.gene-view > span,
+.gene-view button {
+  position: absolute;
+  color: #fff;
+  background: #0f2144df;
+  font-size: var(--text-small);
+  border: 1px solid #fff4;
+  border-radius: 16px;
+  z-index: 2;
+}
+.gene-view > span {
+  left: 10px;
+  top: 10px;
+  padding: 4px 10px;
+}
+.gene-view button {
+  right: 10px;
+  bottom: 10px;
+  padding: 8px 11px;
+  min-height: 40px;
+}
+.gene-view button:hover,
+.gene-view button[aria-pressed='true'] {
+  color: #ffe28d;
+  border-color: currentColor;
+}
+@container (min-width: 500px) {
+  .vial-trial {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 14px;
+  }
+  .vial-trial .gene-view {
+    min-height: 280px;
+  }
+}
+@container (max-width: 360px) {
+  .vial-actions .btn {
+    padding-inline: 10px;
+  }
+  .vial-options .graft-traits > div {
+    padding: 4px 8px;
+  }
+  .vial-traits button {
+    padding-inline: 6px;
+  }
+}

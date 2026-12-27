@@ -6,6 +6,7 @@ import { GRAFT_LIMIT, graftCount } from '../../shared/genes.mjs'
 import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
 import { art } from '../session'
 import { LabShortcut } from './LabShortcut'
+import { GeneticsButton, hasGenealogy } from './Genealogy'
 import { TinselButton } from './Tinsel'
 import { Genes } from '../social/Common'
 import Tree from './Tree'
@@ -265,28 +266,25 @@ function TrimChoices({ ctx, trim, saved, compare, original }) {
   )
 }
 
-export default function TreeInfo({ ctx, initial, trimKey }) {
-  const { tree, day, snow, setSnow, t, lang, treeLookup: lookup } = ctx
-  const owner = !ctx.shared && !ctx.guest
-  const equipped = lightKey(tree.lights) || defaultLights
-  const [choice, choose] = useState(() => (owner && initial !== equipped ? lightKey(initial) : null))
-  const [original, compare] = useState(false)
-  const candidate = owner && choice ? choice : equipped
-  const comparing = original && candidate !== equipped
-  const previewKey = comparing ? equipped : candidate
-  const { height } = tree
-  const { index, from, next } = stageFor(height)
-  const [picked, pick] = useState(null)
-  const step = picked ?? index
-  const host = useStageMotion(step)
-  const preview = step !== index
-  const shown = preview ? stages[step].from : height
+// The info panel, the bag and the auction use the same tree renderer.
+export function TreePortrait({
+  ctx,
+  tree = ctx.tree,
+  shown = tree.height,
+  previewKey = lightKey(tree.lights) || defaultLights,
+  trimKey,
+  original = false,
+  preview = false,
+  personal = false,
+}) {
+  const { day, snow, treeLookup: lookup, t } = ctx
+  const shared = !personal && ctx.shared && !ctx.guest
+  const turns = !personal || ctx.turns?.treeId === tree.id ? ctx.turns : undefined
   // Keep the entire crown, tip and gifts in frame while making even the
   // smallest tree large enough to judge individual lights and ornaments.
   const portraitScale = 0.75 + 0.25 * growthScale(shown)
   const space = treeSpace(tree)
   const capacity = treeLimit(shown)
-  const chooseStage = (i) => pick(i === index ? null : i)
   const { seed, species, color, secondary, crown, tips } = tree
   const trim = tinselByKey.get(trimKey)
   // Preview an existing layout including pins, even if temporarily hidden.
@@ -331,11 +329,11 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
   }, [tree.items, shown, model, preview, space.count, capacity])
   const { surface, capture } = useSurface(model)
   const { mounted } = useCanopy(surface, positions, diameter)
-  const topper = ctx.shared && !ctx.guest ? 'community' : tree.topper || 'gold'
+  const topper = shared ? 'community' : tree.topper || 'gold'
   const decorations = useMemo(
     () => ({
       topper,
-      turns: ctx.turns,
+      turns: turns,
       items: mounted.map(({ item, point }) => ({
         id: item.id,
         shape: item.shape || 'classic',
@@ -345,8 +343,60 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
       diameter,
       surface,
     }),
-    [topper, mounted, lookup, diameter, surface, ctx.turns],
+    [topper, mounted, lookup, diameter, surface, turns],
   )
+  return (
+    <div className="fir-portrait" data-lights={previewKey} aria-hidden="true">
+      <div style={{ width: `calc(min(100cqw, 74cqh) * ${portraitScale})` }}>
+        <Tree
+          tree={tree}
+          lights={previewKey}
+          model={model}
+          day={day}
+          snow={snow}
+          onSurface={capture}
+          decorations={decorations}
+        />
+        {mounted.map(({ item, point: p }) => (
+          <span
+            className="fir-sample"
+            data-ornament={item.id}
+            key={item.id}
+            style={{
+              left: p.x * 100 + '%',
+              top: p.y * 100 + '%',
+              width: diameter * (p.scale ?? 1) + '%',
+            }}
+          >
+            <Bauble entry={lookup(item)} shape={item.shape} />
+          </span>
+        ))}
+        <Topper surface={surface} value={tree.topper || 'gold'} shared={shared} t={t} />
+      </div>
+    </div>
+  )
+}
+
+export default function TreeInfo({ ctx, initial, trimKey }) {
+  const { tree, snow, setSnow, t, lang } = ctx
+  const owner = !ctx.shared && !ctx.guest
+  const equipped = lightKey(tree.lights) || defaultLights
+  const [choice, choose] = useState(() => (owner && initial !== equipped ? lightKey(initial) : null))
+  const [original, compare] = useState(false)
+  const candidate = owner && choice ? choice : equipped
+  const comparing = original && candidate !== equipped
+  const previewKey = comparing ? equipped : candidate
+  const { height } = tree
+  const { index, from, next } = stageFor(height)
+  const [picked, pick] = useState(null)
+  const step = picked ?? index
+  const host = useStageMotion(step)
+  const preview = step !== index
+  const shown = preview ? stages[step].from : height
+  const space = treeSpace(tree)
+  const capacity = treeLimit(shown)
+  const chooseStage = (i) => pick(i === index ? null : i)
+  const trim = tinselByKey.get(trimKey)
   const cm = t(' см', ' cm')
   const given = Math.max(0, Math.floor((height - from) / 10))
   const remaining = Math.ceil((next - height) / 10)
@@ -359,39 +409,7 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
       data-owner={(owner && !trim) || undefined}
       data-try-trim={trim?.key}
     >
-      <div className="fir-portrait" data-lights={previewKey} aria-hidden="true">
-        <div style={{ width: `calc(min(100cqw, 74cqh) * ${portraitScale})` }}>
-          <Tree
-            tree={tree}
-            lights={previewKey}
-            model={model}
-            day={day}
-            snow={snow}
-            onSurface={capture}
-            decorations={decorations}
-          />
-          {mounted.map(({ item, point: p }) => (
-            <span
-              className="fir-sample"
-              data-ornament={item.id}
-              key={item.id}
-              style={{
-                left: p.x * 100 + '%',
-                top: p.y * 100 + '%',
-                width: diameter * (p.scale ?? 1) + '%',
-              }}
-            >
-              <Bauble entry={lookup(item)} shape={item.shape} />
-            </span>
-          ))}
-          <Topper
-            surface={surface}
-            value={tree.topper || 'gold'}
-            shared={ctx.shared && !ctx.guest}
-            t={t}
-          />
-        </div>
-      </div>
+      <TreePortrait {...{ ctx, shown, previewKey, trimKey, original, preview }} />
       <div className="fir-stats">
         <div className="fir-stage" aria-live="polite" aria-atomic="true">
           <small>
@@ -412,10 +430,14 @@ export default function TreeInfo({ ctx, initial, trimKey }) {
         <div>
           {t('Крона', 'Crown')} · {crownFor(tree)[lang]}
         </div>
-        {(!ctx.shared || ctx.guest) && (
-          <small>
-            {t('Прививки', 'Grafts')} · {graftCount(tree)} / {GRAFT_LIMIT}
-          </small>
+        {owner && !trim && hasGenealogy(ctx.me) ? (
+          <GeneticsButton ctx={ctx} full />
+        ) : (
+          (!ctx.shared || ctx.guest) && (
+            <small>
+              {t('Прививки', 'Grafts')} · {graftCount(tree)} / {GRAFT_LIMIT}
+            </small>
+          )
         )}
         <div
           className="fir-steps"

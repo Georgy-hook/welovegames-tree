@@ -4,6 +4,7 @@ import { Art, Avatar, Genes, Lookup, Timer, Mini } from './Common'
 import { useServerTime } from '../Clock'
 import { directory, rank, matches } from './directory'
 import Lab from './Lab'
+import FriendButton from './FriendButton'
 import Visits, { visitScene } from './Visits.jsx'
 import { frameShape, previewReady } from '../collection'
 import { giftSlots, selectedGift } from './gifts'
@@ -238,7 +239,6 @@ function Profile({
   run,
   visit,
   toy,
-  inbox,
   lab,
   open,
   clockOffset,
@@ -255,7 +255,6 @@ function Profile({
   if (!player) return <div className="soc-empty">{t('Игрок не найден', 'Player not found')}</div>
   const target = player.id
   const voted = me.voted.includes(target)
-  const pending = me.offers.filter((o) => o.from === target)
   const toggle = (key) => {
     clearNotice()
     setPanel(panel === key ? '' : key)
@@ -288,6 +287,7 @@ function Profile({
             {t('Примерочная', 'Dressing room')}
           </button>
         )}
+        {target !== me.id && <FriendButton {...{ me, player, t, busy, run }} />}
       </div>
       <div className="soc-stats">
         {tabs.slice(0, 3).map(([key, art, ru, en]) => (
@@ -345,7 +345,7 @@ function Profile({
                 </span>
               )}
             </button>
-            <button className="btn soft" disabled={busy} onClick={lab}>
+            <button className="btn soft" data-open-genes disabled={busy} onClick={lab}>
               <Art name="lab" />
               {t('Гены', 'Genes')}
             </button>
@@ -379,12 +379,6 @@ function Profile({
               </button>
             </div>
           )}
-          {pending.length > 0 && (
-            <button className="soc-link" disabled={busy} onClick={inbox}>
-              <Art name="mail" />
-              {t('Открыть предложения', 'View offers')} · {pending.length}
-            </button>
-          )}
         </>
       )}
     </>
@@ -392,7 +386,7 @@ function Profile({
 }
 
 export default function Social({
-  me: account,
+  me,
   clockOffset = 0,
   players,
   lookup: toy,
@@ -404,24 +398,16 @@ export default function Social({
   visiting,
   cancelVisit,
   initial = 'height',
-  shop,
   earn,
   onTitle,
+  ctx,
 }) {
-  const now = useServerTime(
-    clockOffset,
-    account.offers.map((o) => o.expires),
-  )
-  const live = account.offers.filter((o) => o.expires > now)
-  const me = live.length === account.offers.length ? account : { ...account, offers: live }
+  const startsInLab = ['offers', 'send', 'genes', 'auction'].includes(initial)
   const startsOnBoard = tabs.some(([key]) => key === initial)
   const [board, setBoard] = useState(startsOnBoard ? initial : 'height')
   const [inVisits, setVisits] = useState(initial === 'visits')
-  const [selected, setSelected] = useState(
-    startsOnBoard || inVisits || initial === 'offers' ? null : initial,
-  )
-  const [readOffer, setReadOffer] = useState(false)
-  const [inLab, setLab] = useState(initial === 'offers')
+  const [selected, setSelected] = useState(startsOnBoard || inVisits || startsInLab ? null : initial)
+  const [inLab, setLab] = useState(startsInLab)
   const [query, search] = useState('')
   const [online, toggle] = useState(false)
   const [limit, setLimit] = useState(30)
@@ -454,7 +440,7 @@ export default function Social({
     setSelected(id)
     setNotice(null)
   }, [])
-  const incoming = me.offers.filter((o) => o.to === me.id).length
+  const fromLab = useRef(false)
 
   useEffect(() => {
     onTitle?.(
@@ -468,7 +454,9 @@ export default function Social({
 
   useEffect(() => {
     const node = container.current
-    if (selected || inLab || inVisits) node.querySelector('.soc-link')?.focus()
+    if (inLab) node.querySelector('[data-gene-tab][aria-pressed=true]')?.focus()
+    else if (fromLab.current) node.querySelector('[data-open-genes]')?.focus()
+    else if (selected || inVisits) node.querySelector('.soc-link')?.focus()
     else if (fromVisits.current) {
       const focus = node.querySelector('.soc-visit-all') || node.querySelector('[aria-pressed=true]')
       focus?.focus()
@@ -484,15 +472,15 @@ export default function Social({
     }
     previous.current = selected
     fromVisits.current = inVisits
+    fromLab.current = inLab
   }, [selected, inLab, inVisits])
 
   function lab() {
-    setReadOffer(false)
     setNotice(null)
     setLab(true)
   }
-  function back(retain = false) {
-    if (!retain) setNotice(null)
+  function back() {
+    setNotice(null)
     if (inLab) setLab(false)
     else if (inVisits) setVisits(false)
     else setSelected(null)
@@ -501,7 +489,7 @@ export default function Social({
   async function run(action, success) {
     if (busy) return false
     setBusy(true)
-    setNotice(null)
+    if (action.type !== 'friend') setNotice(null)
     try {
       const result = await act(action)
       const ornament =
@@ -510,7 +498,8 @@ export default function Social({
           : action.type === 'steal'
             ? result
             : null
-      setNotice({ action, ornament, text: typeof success === 'function' ? success(result) : success })
+      if (success)
+        setNotice({ action, ornament, text: typeof success === 'function' ? success(result) : success })
       return true
     } catch {
       // The app shows localized errors for failed actions.
@@ -522,7 +511,7 @@ export default function Social({
 
   const clearNotice = () => setNotice(null)
   const common = { me, t, run, busy, visit, clockOffset, clearNotice }
-  const icon = { vote: 'love', accept: 'sprout', offer: 'mail', buy: 'syringe' }[notice?.action.type]
+  const icon = { vote: 'love', sendGene: 'syringe', buy: 'syringe' }[notice?.action.type]
   const feedback = (
     <div role="status" ref={status} className="soc-feedback" data-action={notice?.action.type}>
       {notice && (
@@ -541,10 +530,10 @@ export default function Social({
   )
   return (
     <section ref={container} className="social" onClickCapture={trackAction}>
-      {selected || inLab || inVisits ? (
-        <button className="soc-link" disabled={busy} onClick={() => back()}>
+      {inLab ? null : selected || inVisits ? (
+        <button className="soc-link" disabled={busy} onClick={back}>
           <ArrowLeft size={17} />
-          {inLab && selected ? t('К соседу', 'Back to player') : t('К рейтингу', 'Rankings')}
+          {t('К рейтингу', 'Rankings')}
         </button>
       ) : (
         <div className="soc-tabs">
@@ -554,25 +543,19 @@ export default function Social({
               {t(ru, en)}
             </button>
           ))}
-          <button onClick={lab}>
+          <button data-open-genes onClick={lab}>
             <Art name="lab" size={32} />
-            <span>{t('Обмен', 'Offers')}</span>
-            {incoming > 0 && <b key={incoming}>{incoming}</b>}
+            <span>{t('Гены', 'Genes')}</span>
           </button>
         </div>
       )}
       {inLab ? (
         <Lab
           {...common}
-          players={players}
-          shop={shop}
-          earn={earn}
-          find={find}
+          {...{ players, earn, find, feedback, initial, ctx }}
+          sentTo={notice?.action.type === 'sendGene' ? notice.action.to : undefined}
           peer={selected}
-          back={back}
-          readOffer={readOffer}
-          feedback={feedback}
-          completed={notice?.action.id}
+          back={startsInLab ? null : back}
         />
       ) : inVisits ? (
         <Visits {...{ visits, t, visit, visiting }} />
@@ -585,10 +568,6 @@ export default function Social({
           feedback={feedback}
           toy={toy}
           lab={lab}
-          inbox={() => {
-            lab()
-            setReadOffer(true)
-          }}
         />
       ) : (
         <>

@@ -315,7 +315,7 @@ export function Menu({ ctx }) {
         {[
           ['profile', t('Профиль', 'Profile'), 'profile'],
           ['cup', t('Лидеры', 'Rankings'), 'social'],
-          ['lab', t('Обмен генами', 'Gene offers'), 'social', 'offers'],
+          ['lab', t('Обмен генами', 'Gene exchange'), 'social', 'offers'],
           ['snowman', t('Зимние сценки', 'Winter scenes'), 'parade'],
           ['book', t('Как играть', 'How to play'), 'guide'],
           ['shield', t('Правила и приватность', 'Rules and privacy'), 'about'],
@@ -413,8 +413,8 @@ export function About({ ctx: { t, open, lang } }) {
       <h3>{t('Правила', 'Rules')}</h3>
       <p>
         {t(
-          'Не спамьте, не оскорбляйте игроков и не выдавайте себя за других. Не публикуйте личные данные. За три часа можно подарить три игрушки и украсть одну. Украсть могут даже игрушку с ветки. Авторские шарики защищены от кражи. Обмен генами проходит только с согласия получателя.',
-          'No spam, harassment, impersonation or sharing personal information. Every three hours you can give away three ornaments and steal one. Even ornaments on branches can be stolen. Hand-painted ornaments are safe from theft. The recipient must approve a gene trade.',
+          'Не спамьте, не оскорбляйте игроков и не выдавайте себя за других. Не публикуйте личные данные. За три часа можно подарить три игрушки и украсть одну. Украсть могут даже игрушку с ветки. Авторские шарики защищены от кражи. Шприцы с генами попадают в рюкзак. Только вы решаете, что прививать своей ёлке.',
+          'No spam, harassment, impersonation or sharing personal information. Every three hours you can give away three ornaments and steal one. Even ornaments on branches can be stolen. Hand-painted ornaments are safe from theft. Gene syringes go in your bag. You decide what to graft onto your tree.',
         )}
       </p>
       <h3>{t('Что видно другим', 'What others see')}</h3>
@@ -433,8 +433,8 @@ export function About({ ctx: { t, open, lang } }) {
       <h3>{t('Вход и сохранение', 'Signing in and saving')}</h3>
       <p>
         {t(
-          'Сервер хранит профиль, прогресс и обмены. Браузер запоминает настройки и шесть последних ёлок, где вы побывали, включая высоту, оформление и номера игрушек. Cookie сеанса действует 30 дней. Если очистить cookie, доступ к гостевой ёлке пропадёт. Twitch передаёт игре ID, публичный ник и аватар. Игра не отправляет сообщения в Twitch от вашего имени.',
-          'The server stores profiles, progress and trades. Your browser saves your settings, a 30-day session cookie and the last six trees you visited, including their heights, appearance and ornament IDs. Clearing cookies removes guest access. Twitch sign-in shares your ID, public name and avatar. The game never posts to Twitch on your behalf.',
+          'Сервер хранит профиль, прогресс, список друзей, прививки и сделки. Браузер запоминает настройки и шесть последних ёлок, где вы побывали, включая высоту, оформление и номера игрушек. Cookie сеанса действует 30 дней. Если очистить cookie, доступ к гостевой ёлке пропадёт. Twitch передаёт игре ID, публичный ник и аватар. Игра не отправляет сообщения в Twitch от вашего имени.',
+          'The server stores profiles, progress, friend lists, grafts and trades. Your browser saves your settings, a 30-day session cookie and the last six trees you visited, including their heights, appearance and ornament IDs. Clearing cookies removes guest access. Twitch sign-in shares your ID, public name and avatar. The game never posts to Twitch on your behalf.',
         )}
       </p>
       <p>

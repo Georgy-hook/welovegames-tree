@@ -124,6 +124,7 @@ export function createGameServer({
   now = Date.now,
   mutagenRoll,
   labTwitchOnly = false,
+  geneAuction = true,
 } = {}) {
   const app = express()
   app.disable('x-powered-by')
@@ -152,8 +153,12 @@ export function createGameServer({
     population: () => connected.size,
     mutagenRoll,
     labTwitchOnly,
+    geneAuction,
   })
   const allow = limiter()
+  // Only sockets actually displaying the list wait for one invalidation.
+  // Leave them unsubscribed until they explicitly fetch the list again.
+  const geneReaders = new Set()
   // Preserve the richest update in a 500 ms batch. A feed must not
   // erase an earlier ornament revision, palette change or profile edit.
   const dirty = new Map()
@@ -230,7 +235,8 @@ export function createGameServer({
     if (!s.data.bagRows) return s.emit('state', { me, ...initial })
     const packet = initial ? { me, ...initial } : bagPacket(s.data.bag, me, s.data.bagSequence + 1)
     s.data.bagSequence = packet.bag === undefined ? 0 : s.data.bagSequence + 1
-    s.data.bag = me.items
+    const { id, items, friends, geneVials, geneHistory } = me
+    s.data.bag = { id, items, friends, geneVials, geneHistory }
     s.emit('state', packet)
   }
   function announceState(id, me) {
@@ -255,6 +261,12 @@ export function createGameServer({
     // action settled the ballot just before the periodic world flush.
     if (events.labClosed) flushWorld(true)
     if (events.message) io.emit('chat', events.message)
+    if (events.geneSentTo) io.to(events.geneSentTo).emit('notice', 'gene')
+    for (const { to, kind, amount } of events.geneNotices ?? []) io.to(to).emit('notice', kind, amount)
+    if (events.auction && geneReaders.size) {
+      for (const reader of geneReaders) reader.emit('gene:changed')
+      geneReaders.clear()
+    }
     for (const id of events.labRefunds ?? []) io.to(id).emit('notice', 'labRefund')
     for (const id of events.ids) {
       if (!connected.has(id)) continue
@@ -648,6 +660,7 @@ export function createGameServer({
         sendState(s, store.me(id), {})
       })
     s.on('disconnect', () => {
+      geneReaders.delete(s)
       const count = connected.get(id) - 1
       if (count) connected.set(id, count)
       else {
@@ -668,6 +681,22 @@ export function createGameServer({
         if (typeof reply === 'function' && allow('labClock:' + id, 8, 10)) reply(now())
       })
     }
+    s.on('gene:leave', () => geneReaders.delete(s))
+    s.on('gene:lots', (reply) => {
+      if (typeof reply !== 'function') return
+      try {
+        check(geneAuction, 'AUCTION_DISABLED')
+        check(allow('gene:lots:' + id, 6, 10) && allow('global:gene:lots', 600, 60), 'RATE')
+        check(s.connected && store.session(sid) === id, 'SESSION')
+        const due = store.settle()
+        if (due) publish(due)
+        const lots = store.auction()
+        geneReaders.add(s)
+        reply({ ok: true, lots, now: now() })
+      } catch (e) {
+        reply({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })
+      }
+    })
     // Only the account owning a receipt can recover it. The original socket
     // may have lost its ACK after commit, even if its sibling is already here.
     s.on('paint:receipt', async (requestId, reply) => {
@@ -706,11 +735,9 @@ export function createGameServer({
         check(s.connected && store.session(sid) === id, 'SESSION')
         const events = store.act(id, a, upload, publish)
         const me = publish(events, id)
-        if (events.ids.has(a.target) && ['give', 'steal', 'offer', 'vote'].includes(a.type)) {
+        if (events.ids.has(a.target) && ['give', 'steal', 'vote'].includes(a.type)) {
           io.to(a.target).emit('notice', a.type)
         }
-        if (events.soldTo) io.to(events.soldTo).emit('notice', 'sold')
-        for (const refunded of events.refunds ?? []) io.to(refunded).emit('notice', 'graftRefund')
         // State is delivered before the ack. Avoid sending the inventory twice.
         ack({
           ok: true,

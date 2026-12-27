@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, RotateCcw } from 'lucide-react'
 import Tree from './tree/Tree'
+import { GeneticsButton, hasGenealogy } from './tree/Genealogy'
 import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
 import FigureField from './tree/FigureField'
@@ -189,7 +190,8 @@ function Scene({ ctx }) {
   const newIds = visit?.newIds
   const [replay, repeat] = useState(0)
   const [visitPulse, pulse] = useState(false)
-  const splitMeter = community || !!visit
+  const genetics = own && hasGenealogy(me)
+  const splitMeter = community || !!visit || genetics
   const MeterContainer = splitMeter ? 'div' : 'button'
   const Readout = splitMeter ? 'button' : React.Fragment
   const [lastCopy, rememberCopy] = useState(null)
@@ -1127,7 +1129,13 @@ function Scene({ ctx }) {
         <MeterContainer
           {...(splitMeter ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
           className={
-            community ? 'growth glass has-lab' : visit ? 'growth glass has-visit' : 'growth glass'
+            community
+              ? 'growth glass has-lab'
+              : visit
+                ? 'growth glass has-visit'
+                : genetics
+                  ? 'growth glass has-genetics'
+                  : 'growth glass'
           }
           title={t('Стадии роста и снег', 'Growth stages and snow')}
           aria-label={
@@ -1209,6 +1217,7 @@ function Scene({ ctx }) {
               />
             )}
           </Readout>
+          {genetics && <GeneticsButton ctx={ctx} />}
           {community && <LabShortcut ctx={ctx} />}
           {visit && (
             <VisitReplay

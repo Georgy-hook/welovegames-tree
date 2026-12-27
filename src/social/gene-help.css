@@ -1,0 +1,63 @@
+.gene-help {
+  position: relative;
+  display: inline-flex;
+  align-self: center;
+  flex: none;
+}
+.gene-help > button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.gene-help > button > span {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid var(--soc-rim, var(--gold));
+  border-radius: 50%;
+  color: var(--gold);
+  font-size: 17px;
+  background: var(--tile);
+  box-shadow:
+    inset 0 2px 3px #ffffff38,
+    0 2px 2px #09173555;
+}
+.gene-help > button[aria-expanded='true'] > span {
+  border-color: var(--gold);
+}
+.gene-help-tip {
+  position: absolute;
+  top: 100%;
+  z-index: 8;
+  width: min(295px, 94cqw, 82vw);
+  max-height: 60dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--soc-rim, var(--line));
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  text-wrap: pretty;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.36;
+  font-weight: 600;
+  padding: 12px 15px;
+  border-radius: 16px;
+  box-shadow: 0 6px 20px #02133059;
+}
+.gene-help-tip:popover-open {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  overscroll-behavior: contain;
+}
+.gene-help-tip p {
+  margin: 0;
+}
+.gene-help-tip p + p {
+  margin-top: 7px;
+}
