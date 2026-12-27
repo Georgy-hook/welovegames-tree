@@ -8,6 +8,9 @@
 .gene-lab .lab-tabs button {
   min-height: 44px;
 }
+.gene-send {
+  container-type: inline-size;
+}
 .gene-lab .soc-link,
 .lab-picker .soc-link {
   min-height: 40px;

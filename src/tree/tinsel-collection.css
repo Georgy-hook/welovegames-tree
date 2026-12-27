@@ -1,5 +1,8 @@
 .tinsel-collection {
   container: trim-lanes / inline-size;
+}
+.tinsel-collection,
+.trim-picker {
   display: grid;
   min-width: 0;
   gap: 11px;
@@ -200,6 +203,19 @@
   }
 }
 @media (max-height: 420px) {
+  @container trim-lanes (width > 408px) {
+    .trim-heading {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: var(--gap-md);
+    }
+    .trim-action {
+      gap: var(--gap-sm);
+    }
+    .trim-buttons {
+      flex-basis: 62%;
+    }
+  }
   .trim-action {
     padding-block: 4px 6px;
   }

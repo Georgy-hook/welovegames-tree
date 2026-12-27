@@ -72,10 +72,15 @@
   filter: brightness(1.7) drop-shadow(0 0 1px #fff3ae);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 460px), (max-width: 560px) and (height > 420px) {
   .game :is(.modal-shop, .modal-bag) .dialog .collection .switch.shelves {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 3px 6px;
+  }
+}
+@media (460px < width <= 560px) and (max-height: 420px) {
+  .game .modal-shop .dialog .collection .switch.shelves button img {
+    display: none;
   }
 }
 @media (max-width: 345px), (max-height: 420px), (561px <= width <= 596px) {

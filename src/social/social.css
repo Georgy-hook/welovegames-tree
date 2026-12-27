@@ -627,6 +627,9 @@ section.social {
   }
 }
 @container (max-width:335px) {
+  .social > .look-card[data-banner=''] {
+    padding-inline: 5% 15%;
+  }
   .social .btn,
   .soc-tools button,
   .soc-tabs button,

@@ -222,7 +222,14 @@
     padding: 8px;
   }
   .graft-donor {
-    gap: 6px;
+    gap: var(--gap-sm);
+  }
+  button.graft-donor {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 2px var(--gap-md);
+  }
+  button.graft-donor .graft-portrait {
+    grid-row: span 2;
   }
   .graft-traits {
     grid-template-columns: 1fr 1fr;

@@ -173,6 +173,19 @@
 .studio-preview .look-card {
   min-height: 138px;
 }
+.studio-preview .look-name {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+.studio-preview .look-name bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.studio-preview .look-badge {
+  flex: none;
+}
 .look-tools {
   position: absolute;
   right: 9px;
@@ -918,7 +931,7 @@
 
 .studio-examples {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   align-items: start;
   gap: 20px;
   padding: 15px 3px 4px;
@@ -981,7 +994,6 @@
     min-width: 36px;
   }
   .studio-examples {
-    grid-template-columns: 1fr;
     gap: 13px;
   }
 }
@@ -1112,20 +1124,6 @@
 }
 .studio .choice-price {
   flex: none;
-}
-@media (max-height: 390px) and (min-width: 480px) {
-  .studio .look-card .look-name {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .studio .look-card .look-name bdi {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    line-height: 1.15;
-  }
 }
 @media (max-width: 370px) {
   .account-form .look-card {

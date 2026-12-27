@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Eye } from 'lucide-react'
 import { DEFAULT_TINSEL, tinsels } from '../../shared/tinsels.mjs'
 import { Coins, Pic } from '../Wardrobe'
@@ -44,6 +44,15 @@ export function TinselCollection({ ctx, initial, shop = false, busy, wait }) {
       else if (box.bottom > bottom) dialog.scrollTop += box.bottom - bottom + 6
     })
   }
+  useEffect(() => {
+    function resize() {
+      const card = root.current?.querySelector('.trim-card:focus')
+      if (card) keepVisible(card)
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+
   function navigate(event) {
     const { key, currentTarget, target } = event
     if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -209,74 +218,76 @@ export function TinselCollection({ ctx, initial, shop = false, busy, wait }) {
                 )}
         </small>
       </div>
-      <div
-        className="trim-grid"
-        role="group"
-        aria-label={t('Выберите мишуру', 'Choose your tinsel')}
-        aria-description={t('Меняйте выбор стрелками.', 'Use arrow keys to browse.')}
-        onKeyDown={navigate}
-      >
-        {entries.map((entry) => {
-          const active = selected === entry
-          const has = owned.has(entry.key)
-          return (
-            <button
-              type="button"
-              className="trim-card"
-              key={entry.key}
-              data-tinsel-choice={entry.key}
-              data-owned={has || undefined}
-              data-price={entry.price}
-              data-equipped={(visible && key === entry.key) || undefined}
-              tabIndex={active ? 0 : -1}
-              aria-pressed={active}
-              disabled={busy}
-              aria-label={
-                material(entry.kind, t) +
-                ' · ' +
-                entry[lang] +
-                ' · ' +
-                (has ? status(entry) : t('Цена ', 'Price ') + entry.price)
-              }
-              onFocus={(event) => {
-                // Pointer focus precedes release. Moving the card then can
-                // drop a tap on a partially visible swatch.
-                if (event.currentTarget.matches(':focus-visible')) keepVisible(event.currentTarget)
-              }}
-              onClick={(event) => {
-                pick(entry.key)
-                if (event.detail) keepVisible(event.currentTarget)
-              }}
-            >
-              <span className="trim-swatch" aria-hidden="true">
-                <TinselSwatch entry={entry} />
-                {active && <Check size={18} strokeWidth={3} />}
-              </span>
-              <b>{entry[lang]}</b>
-              {has ? <small>{status(entry)}</small> : <Coins value={entry.price} />}
-            </button>
-          )
-        })}
-      </div>
-      <div className="trim-action">
-        <div role="status" aria-atomic="true">
-          <small>{owned.has(selected.key) ? status(selected) : material(selected.kind, t)}</small>
-          <b>{label}</b>
+      <div className="trim-picker">
+        <div
+          className="trim-grid"
+          role="group"
+          aria-label={t('Выберите мишуру', 'Choose your tinsel')}
+          aria-description={t('Меняйте выбор стрелками.', 'Use arrow keys to browse.')}
+          onKeyDown={navigate}
+        >
+          {entries.map((entry) => {
+            const active = selected === entry
+            const has = owned.has(entry.key)
+            return (
+              <button
+                type="button"
+                className="trim-card"
+                key={entry.key}
+                data-tinsel-choice={entry.key}
+                data-owned={has || undefined}
+                data-price={entry.price}
+                data-equipped={(visible && key === entry.key) || undefined}
+                tabIndex={active ? 0 : -1}
+                aria-pressed={active}
+                disabled={busy}
+                aria-label={
+                  material(entry.kind, t) +
+                  ' · ' +
+                  entry[lang] +
+                  ' · ' +
+                  (has ? status(entry) : t('Цена ', 'Price ') + entry.price)
+                }
+                onFocus={(event) => {
+                  // Pointer focus precedes release. Moving the card then can
+                  // drop a tap on a partially visible swatch.
+                  if (event.currentTarget.matches(':focus-visible')) keepVisible(event.currentTarget)
+                }}
+                onClick={(event) => {
+                  pick(entry.key)
+                  if (event.detail) keepVisible(event.currentTarget)
+                }}
+              >
+                <span className="trim-swatch" aria-hidden="true">
+                  <TinselSwatch entry={entry} />
+                  {active && <Check size={18} strokeWidth={3} />}
+                </span>
+                <b>{entry[lang]}</b>
+                {has ? <small>{status(entry)}</small> : <Coins value={entry.price} />}
+              </button>
+            )
+          })}
         </div>
-        <div className="trim-buttons">
-          {shop && (
-            <button
-              className="trim-try textbtn"
-              type="button"
-              disabled={busy}
-              data-trim-try={selected.key}
-              onClick={() => open('trimPreview', selected.key)}
-            >
-              <Eye size={17} aria-hidden="true" />
-              {t('Примерить', 'Preview')}
-            </button>
-          )}
-          {action()}
+        <div className="trim-action">
+          <div role="status" aria-atomic="true">
+            <small>{owned.has(selected.key) ? status(selected) : material(selected.kind, t)}</small>
+            <b>{label}</b>
+          </div>
+          <div className="trim-buttons">
+            {shop && (
+              <button
+                className="trim-try textbtn"
+                type="button"
+                disabled={busy}
+                data-trim-try={selected.key}
+                onClick={() => open('trimPreview', selected.key)}
+              >
+                <Eye size={17} aria-hidden="true" />
+                {t('Примерить', 'Preview')}
+              </button>
+            )}
+            {action()}
+          </div>
         </div>
       </div>
     </section>
