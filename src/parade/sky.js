@@ -500,7 +500,7 @@ function plane(s) {
     // narrow opening. Release from the hatch on this same fitted wave.
     const room = skyHeight(s)
     const level = Math.min(0.256 * h, room / 2)
-    const amplitude = Math.min(0.086 * h, room - level - width / 2)
+    const amplitude = Math.min(0.086 * h, room - level - width / 2, level - width / 2)
     const y = (t) => level + amplitude * Math.cos(phase(t))
     const x = p * run - 0.56 * width
     flyBy(s, x)
@@ -517,15 +517,20 @@ function plane(s) {
     return
   }
   // Inscribe the entire loop beside the crown, including the propeller.
-  const cx = Math.max(0.206 * w, s.stop)
   const radius = Math.min(0.115 * w, 0.19 * h)
-  const span = Math.min(width, 1.56 * radius)
+  // When a jump or the horn shortens the sky, use the spare headroom
+  // inside the loop before shrinking the fuselage. Raise its centre by
+  // half the extra span so the lowest point of the flight stays fixed.
+  const normal = 1.56 * radius
+  const lost = Math.max(0, (s.airSize ?? size) - 0.255 * h)
+  const span = Math.min(width, normal + lost, 1.8 * radius)
+  const cx = Math.max(0.206 * w, s.stop, radius + 0.51 * span)
   const length = w + 1.2 * span + tau * radius
   const dist = p * length - 0.6 * span - cx
   const phase = clamp(dist / (radius * tau)) * tau
   const theta = phase + 0.145 * Math.sin(phase) * (1 - Math.cos(phase))
   const exit = clamp((dist - radius * tau) / (0.5 * w - cx))
-  const base = h * 0.205 + radius * 2
+  const base = h * 0.205 + radius * 2 - Math.max(0, span - normal) / 2
   const climb = base - h * 0.211
   const x = cx + Math.min(dist, 0) + Math.max(dist - radius * tau, 0) + radius * Math.sin(theta)
   flyBy(s, x)

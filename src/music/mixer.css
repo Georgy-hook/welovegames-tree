@@ -5,15 +5,15 @@
   translate: 0 -50%;
   width: var(--hit);
   height: var(--hit);
-  padding: 0;
   display: grid;
   place-items: center;
-  color: #ffe49d;
+  color: #ffe4a0;
+  border: 2px solid #e8bc78;
   border-radius: 50%;
-  background: #193969;
-  border: 2px solid #e8b764;
+  background: linear-gradient(#286079, #102e50);
   box-shadow:
-    inset 0 3px 4px #72baff6b,
+    inset 0 2px 3px #a0fffa61,
+    inset 0 -3px 4px #081635,
     0 2px 3px #0005;
 }
 .game .music-heading .mixer-button {
@@ -21,153 +21,398 @@
   width: 40px;
   height: 40px;
 }
-.game .mixer-button:hover,
+.game .mixer-button img {
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px #091735);
+}
+.game .mixer-button:is(:focus-visible, :hover) {
+  border-color: #ffebac;
+  background: #136061;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .game .mixer-button img {
+    transition: transform 180ms ease-out;
+  }
+  :root:not([data-motion='off']) .game .mixer-button:is(:hover, :focus-visible) img {
+    transform: translateY(-1px) rotate(-8deg) scale(1.055);
+  }
+}
 .game .mixer-button[aria-pressed='true'] {
-  background: #29599a;
+  background: #136061;
+  color: white;
+}
+.game .modal-audio .dialog {
+  width: min(100%, 592px);
 }
 .game .fx-mixer {
+  --fx-gold: #ffe1a0;
+  --fx-fill: #61edda;
+  --fx-knob: 32px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: var(--gap-md);
   width: 100%;
   min-width: 0;
   font-size: var(--text-control);
   font-weight: var(--weight-ui);
   text-shadow: none;
-  line-height: 1.28;
+  line-height: 1.24;
   text-align: left;
   white-space: normal;
-}
-.fx-mixer svg {
-  flex: none;
+  overflow-wrap: anywhere;
 }
 .game .music-dialog .fx-mixer {
   overflow-y: auto;
   padding: 14px clamp(8px, 3vw, 24px);
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
-.game .fx-mixer button {
-  position: relative;
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  min-height: 46px;
-  border-radius: var(--radius);
-  color: #f9fbff;
-  background: #163564;
-  border: 1px solid #648bb8;
-  padding: 9px 12px;
-  font: inherit;
-  width: 100%;
-}
-.game .fx-mixer > * {
+.fx-mixer > * {
   flex-shrink: 0;
+}
+.fx-mixer svg,
+.fx-name img {
+  flex: none;
+}
+.fx-panel,
+.fx-channel {
+  min-width: 0;
+  color: #fffaf0;
+  background: linear-gradient(165deg, #244e72, #132f52 78%);
+  border: 1px solid #5b86a4;
+  border-radius: 17px;
+  box-shadow:
+    inset 0 1px #dcfaff1c,
+    0 2px 3px #071a3733;
+}
+.fx-panel {
+  position: relative;
+  padding: 7px 16px 5px;
+  background: linear-gradient(115deg, #145967, #123657 65%);
+  border-color: #e6be7c;
+  border-radius: 20px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-title);
+}
+.fx-panel::before {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+  /* Use the snow caps and let the plain lower rim meet the controls. */
+  border-image: url('/art/interface/frame.webp') 108 / 30px round stretch;
+  mask-image: linear-gradient(black 50%, transparent calc(100% - 13px));
+  pointer-events: none;
+}
+.fx-music {
+  --fx-fill: #ffd672;
+  padding-top: 12px;
+  background: linear-gradient(110deg, #374b80, #20385d 70%);
+}
+.game .fx-mixer .fx-switch {
+  width: 100%;
+  padding: 0;
+  min-height: var(--hit);
+  gap: 9px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+}
+.fx-switch > svg {
+  color: var(--fx-gold);
+}
+.fx-switch > span,
+.fx-name {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  flex: 1;
+  min-width: 0;
+}
+.fx-mixer .fx-switch i {
+  width: 48px;
+  height: 28px;
+  padding: 3px;
+  background: #10233d;
+  border: 1px solid #91a6be;
+  box-shadow: inset 0 2px 4px #041932a8;
+}
+.fx-mixer .fx-switch i::after {
+  width: 20px;
+  height: 20px;
+  background: #cedff3;
+  box-shadow: 0 2px 3px #0522458a;
+}
+.fx-mixer .fx-switch[aria-checked='true'] i {
+  border-color: #70efd5;
+  background: #10876e;
+}
+.fx-mixer .fx-switch[aria-checked='true'] i::after {
+  translate: 20px 0;
+  background:
+    url('/art/interface/knob.webp') center / contain no-repeat,
+    #ffe193;
 }
 .fx-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
   gap: var(--gap-md);
+  --fx-knob: 28px;
 }
 .fx-channel {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--hit);
   align-items: center;
-  gap: 2px;
-  padding: 2px 6px 0 3px;
-  color: #f9fbff;
-  background: #102c55;
-  border: 1px solid #537da9;
-  border-radius: 16px;
-  box-shadow: inset 0 3px 6px #091c3c6b;
+  padding: 6px 8px 2px 12px;
+  column-gap: var(--gap-xs);
 }
-.game .fx-channel .fx-fader {
-  align-self: stretch;
-  grid-template-rows: 1fr auto;
-  padding-inline: 2px;
+.fx-fader {
+  display: contents;
 }
-.fx-channel .fx-fader img {
+.fx-name {
+  grid-column: 1/-1;
+  padding-right: 4px;
+}
+.fx-name img {
+  filter: drop-shadow(0 2px 1px #0715318f);
+}
+.fx-music img {
+  width: 33px;
+  height: 33px;
+}
+.fx-mixer b {
   flex: none;
-  object-fit: contain;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-title);
+  color: var(--fx-gold);
 }
 .game .fx-mixer .fx-mute {
-  min-height: var(--hit);
-  padding: 0;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  height: var(--hit);
+  width: var(--hit);
+  color: var(--fx-gold);
   border-radius: 50%;
-  color: #ffdf91;
+  background: linear-gradient(#286585, #10314d);
+  border: 4px solid transparent;
+  background-clip: padding-box;
+  box-shadow:
+    inset 0 0 0 1px #f4c578,
+    inset 0 3px 3px #d8f6ff44;
 }
 .game .fx-mixer .fx-mute[aria-checked='false'] {
-  color: #c3d7fa;
-  background: #081e40;
-  border-color: #476996;
+  color: #b6cee4;
+  background: #102440 padding-box;
+  box-shadow: inset 0 0 0 1px #708eaa;
 }
-.game .fx-mixer :is(button, input):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+.fx-mixer[data-quiet] .fx-groups {
+  --fx-fill: #acc3e5;
 }
-.game .fx-fader {
+.fx-mixer[data-quiet] .fx-groups b,
+.fx-channel:has([aria-checked='false']) b {
+  color: #c8dcec;
+}
+.day .modal-audio .fx-channel {
+  --fx-gold: #95500d;
+  color: #193958;
+  border-color: #8db4c5;
+  background: linear-gradient(160deg, #f8ffff, #d3ebf5);
+}
+.day .modal-audio .fx-mixer .fx-mute[aria-checked='true'] {
+  color: #ffe1a0;
+}
+.day .modal-audio .fx-mixer[data-quiet] .fx-groups b,
+.day .modal-audio .fx-channel:has([aria-checked='false']) b {
+  color: #436079;
+}
+
+/* The native range owns input and focus. Both its thumb and the visible
+   fill travel between the same two centers, including music's 1% minimum. */
+.fx-rail {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 1px 5px;
+  position: relative;
   align-items: center;
-  padding: 6px 6px 0;
   min-width: 0;
 }
-.fx-fader > span {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-xs);
-  min-width: 0;
-  overflow-wrap: anywhere;
+.fx-rail::before,
+.fx-rail i {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  border-radius: 12px;
 }
-.fx-fader b {
-  font-variant-numeric: tabular-nums;
+.fx-rail::before {
+  content: '';
+  /* Keep the brass end caps at the thumb centers even on the widest rail. */
+  inset-inline: calc(var(--fx-knob) / 2 - 9px);
+  height: 18px;
+  border-image: url('/art/interface/rail.webp') 0 60 fill / 0 18px stretch;
+  background: linear-gradient(#0b223d, #0b223d) center / calc(100% - 14px) 10px no-repeat;
 }
-.game .fx-fader input[type='range'] {
-  grid-column: 1/-1;
+.fx-rail i {
+  inset-inline: calc(var(--fx-knob) / 2);
+  height: 5px;
+  background: linear-gradient(#fff9, transparent 55%), var(--fx-fill);
+  transform: scaleX(var(--fill));
+  transform-origin: left;
+}
+.game .fx-rail input[type='range'] {
+  position: relative;
+  appearance: none;
   background: transparent;
   margin: 0;
   padding: 0;
   height: var(--hit);
-  min-height: var(--hit);
   min-width: 0;
   width: 100%;
   cursor: pointer;
   border: none;
-  accent-color: #f8bf5a;
+  border-radius: 12px;
+  accent-color: var(--fx-fill);
   box-shadow: none;
   touch-action: pan-y;
+}
+/* Chromium may skip fetching url() inside the native thumb. Paint the jewel
+   on its own layer. Leave the native hit target and keyboard behavior intact. */
+.fx-rail::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  translate: 0 -50%;
+  left: calc((100% - var(--fx-knob)) * var(--fill));
+  width: var(--fx-knob);
+  height: var(--fx-knob);
+  filter: drop-shadow(0 2px 1px #091735ad);
+  background:
+    url('/art/interface/knob.webp') center / contain no-repeat,
+    radial-gradient(circle, #fff6bb 18%, #e0a947 52%, transparent 55%);
+}
+@media (forced-colors: none) {
+  .fx-rail input::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--fx-knob);
+    height: var(--fx-knob);
+    background: transparent;
+  }
+  .fx-rail input::-moz-range-thumb {
+    width: var(--fx-knob);
+    height: var(--fx-knob);
+    border: none;
+    background: transparent;
+  }
+  .fx-rail input::-moz-range-track {
+    background: transparent;
+  }
+}
+.game .fx-mixer :is(button, input):focus-visible {
+  outline: 2px solid #fff4b7;
+  outline-offset: -2px;
+}
+.day .modal-audio .fx-channel :is(button, input):focus-visible {
+  outline-color: #144461;
 }
 .game .fx-mixer p {
   font-size: var(--text-caption);
   font-weight: var(--weight-copy);
-  line-height: 1.42;
-  margin: 0 6px 6px;
-  max-width: 62ch;
+  line-height: 1.35;
+  margin: 0 5px 2px;
+  text-wrap: pretty;
   color: inherit;
 }
 .game .fx-mixer .fx-back {
+  position: relative;
+  isolation: isolate;
+  display: flex;
   justify-content: center;
-  color: #ffdf91;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  width: min(100%, 192px);
+  min-height: 56px;
+  padding: 13px 15px 7px;
+  color: #fff2c5;
+  border-radius: 20px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-title);
+  text-shadow: 0 2px 2px #071739;
 }
-.game .fx-mixer button:not(:disabled):hover {
-  background: #254f85;
+.game .fx-mixer .fx-back::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#145976, #13455b) center 62% / 83% 63% no-repeat;
+  border-image: url('/art/interface/tab.webp') 46% 22% 37% fill / 25px 38px 21px stretch;
 }
 @media (max-width: 360px) {
-  .game .fx-mixer {
+  .game .fx-mixer,
+  .fx-panel {
     font-size: var(--text-small);
   }
-  .game .fx-mixer button {
-    gap: 7px;
-    padding-inline: 8px;
+  .fx-panel {
+    padding-inline: 10px;
+  }
+  .fx-mixer .fx-switch > svg {
+    display: none;
   }
 }
-@media (max-height: 520px) {
-  .game .fx-mixer {
+@media (max-height: 650px) {
+  .game .fx-mixer,
+  .fx-groups {
     gap: 5px;
   }
   .game .music-dialog .fx-mixer {
     padding-block: 8px;
+  }
+  .fx-channel,
+  .fx-master {
+    padding-block: 3px 1px;
+  }
+  .fx-music {
+    padding-block: 8px 1px;
+  }
+}
+@media (hover: hover) {
+  .fx-rail:hover::after,
+  .fx-mixer .fx-switch:hover i {
+    filter: brightness(1.13);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .fx-mixer .fx-rail::after {
+    transition: filter 0.14s;
+  }
+  :root:not([data-motion='off']) .fx-mixer .fx-rail:has(input:active)::after {
+    filter: brightness(1.2) drop-shadow(0 0 4px #6bf6e580);
+  }
+  :root:not([data-motion='off']) .fx-back svg {
+    transition: translate 0.16s ease-out;
+  }
+  :root:not([data-motion='off']) .fx-back:is(:hover, :focus-visible) svg {
+    translate: -3px 0;
+  }
+}
+@media (forced-colors: active) {
+  .fx-rail::before,
+  .fx-rail::after,
+  .fx-rail i,
+  .fx-panel::before,
+  .game .fx-mixer .fx-back::before {
+    display: none;
+  }
+  .game .fx-rail input[type='range'] {
+    appearance: auto;
+  }
+  .game .fx-mixer .fx-back,
+  .game .fx-mixer .fx-mute {
+    background: none;
+    border: 1px solid ButtonText;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

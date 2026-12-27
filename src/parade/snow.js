@@ -41,7 +41,7 @@ export function snowTracks(onImpact) {
       foot.last = time
       foot.strength = strength
       foot.start = x
-      onImpact?.(key, x, foot.high, opacity)
+      onImpact?.(key, x, foot.high, opacity, y)
     }
     foot.x = x
     foot.time = time

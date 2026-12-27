@@ -572,10 +572,12 @@ async function exercise(page, touch) {
   await press(tabs.first())
   await ready('my', 0)
   const bag = page.locator('.modal-bag')
-  const entry = bag.locator('[data-figurines-bag]')
+  const entry = bag.locator('[data-bag-figure=lamb]')
   const toggle = modal.locator('.figure-toggle')
   const lamb = spots.and(page.locator('[data-figure=lamb]'))
   await press(page.locator('.rail .bag'))
+  await press(bag.locator('[data-shelf=figurines]'))
+  await expect(bag.locator('[data-bag-figure]')).toHaveCount(new Set(figureIds.map(figureType)).size)
   await press(entry)
   await expect(canvas).toHaveAttribute('data-figure-id', 'lamb')
   await expect(modal.locator('.figure-shelf button')).toHaveCount(

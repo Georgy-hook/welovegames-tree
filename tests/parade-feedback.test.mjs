@@ -83,6 +83,47 @@ function show(id, layout = wide, side = 'left', hz = 30) {
   return events
 }
 
+test('Parcel and snowball impacts reach the porcelain even with silent audio', () => {
+  for (const id of ['santa-gift', 'elf-gifts', 'cat-ambush', 'penguin-avalanche']) {
+    for (const side of ['left', 'right']) {
+      const game = new EventTarget()
+      const shocks = []
+      game.addEventListener('figure-impact', ({ detail }) => shocks.push(detail))
+      show(id, { ...wide, game }, side)
+      assert.ok(shocks.length > 0 && shocks.length < 25, id + ' ' + side)
+      for (const { x, y, radius, strength } of shocks) {
+        assert.ok(x >= 0 && x <= wide.w && Number.isFinite(y))
+        assert.ok(strength > 0 && strength <= 1 && radius > 0)
+      }
+    }
+  }
+})
+
+test('A single landing uses snow coordinates through a pan, repaint and seek', () => {
+  const controller = new AbortController()
+  const game = new EventTarget()
+  game.fieldCamera = { x: -67, scale: 1.15 }
+  const stage = { ...wide, game, side: 'right', signal: controller.signal, time: 0 }
+  const jolts = []
+  game.addEventListener('figure-impact', ({ detail }) => jolts.push(detail))
+  const feedback = sceneFeedback(stage, () => {})
+  function land(time, visible = true) {
+    stage.time = time
+    feedback.impact('parcel1', 286, 6, 1, 359)
+    feedback.commit(visible)
+  }
+  land(0)
+  land(0.06, false)
+  land(0.12)
+  land(0.12)
+  land(0.21)
+  land(1.04)
+  controller.abort()
+  land(1.07)
+  assert.equal(jolts.length, 1)
+  assert.deepEqual([jolts[0].x, jolts[0].y], [286, 359])
+})
+
 test('All acts have bounded, mirrored effects on slow and fast displays', () => {
   for (const { id, duration } of scenes) {
     for (const [layout, hz] of [

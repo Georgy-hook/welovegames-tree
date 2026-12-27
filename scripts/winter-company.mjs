@@ -49,6 +49,8 @@ function observe({ cast, sky, ground, growth, mutation }) {
     zoom: 0,
     contacts: 0,
     gap: Infinity,
+    underpass: 0,
+    keeperHeight: 0,
     horn: 0,
     gifts: 0,
     hornMs: 0,
@@ -261,10 +263,25 @@ function observe({ cast, sky, ground, growth, mutation }) {
     }
     let brass = false,
       gift = false
+    const behind = stage.hasAttribute('data-behind')
+    if (behind && Number(getComputedStyle(stage).zIndex) >= Number(getComputedStyle(horn).zIndex))
+      errors.add('back path drawn in front of horn')
     for (const b of [...snow, ...air]) {
       const amount = overlap(b, cabinet, { left: 0, top: 0, right: innerWidth, bottom: innerHeight })
-      record('horn', amount, b, 'horn')
-      if (amount > 0) brass = true
+      if (amount > 0 && behind && snow.includes(b)) {
+        // Only a walker on the more distant path may pass behind the cabinet.
+        // Its feet must be higher than the base, even at full zoom.
+        const sole = cabinet.bottom - cabinet.height * 0.069
+        if (b.bottom > sole + 1) errors.add('walked through cabinet base')
+        stats.underpass++
+      } else {
+        record('horn', amount, b, 'horn')
+        if (amount > 0) brass = true
+      }
+      if (b.actor === 'keeper' && !amount && !view.hasAttribute('data-detail')) {
+        const height = Math.min(innerHeight, b.bottom) - Math.max(0, b.top)
+        stats.keeperHeight = Math.max(stats.keeperHeight, (height * innerWidth) / field.width)
+      }
       parcels.forEach((box, i) => {
         const depth = overlap(b, box, frameBox)
         record('gifts', depth, b, i)
@@ -562,6 +579,10 @@ async function run(queue) {
         'px /',
         Math.round(r.giftsMs),
         'ms',
+        r.underpass,
+        'frames behind cabinet,',
+        r.keeperHeight.toFixed(1),
+        'px keeper,',
         r.peak,
       )
       // Allow one CSS pixel for alpha sampling and subpixel rounding.
@@ -570,6 +591,7 @@ async function run(queue) {
         r.gap <= 0 ||
         r.gifts > 1 ||
         r.horn > 1 ||
+        (ground.actor === 'keeper' && r.keeperHeight < 150) ||
         !r.contacts ||
         r.zoom < 4 ||
         r.errors.length

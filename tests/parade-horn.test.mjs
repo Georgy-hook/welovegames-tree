@@ -14,7 +14,7 @@ import { visitorStop, standingSpace } from '../src/parade/visitorStop.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packages, maxPresents, presentLayout } from '../src/tree/presentLayout.js'
-import { snowBand, passParcels } from '../src/parade/giftLane.js'
+import { snowBand, passParcels, snowRoute, snowEntrance } from '../src/parade/giftLane.js'
 import { figureSeats, reserveFigures } from '../src/tree/figureSeats.js'
 import { playSky } from '../src/parade/sky.js'
 
@@ -51,6 +51,7 @@ function sample(
   pan,
   cm = 880,
   figures = false,
+  chooseRoute = false,
 ) {
   const area = { left: 0, top: 0, width, height }
   const view = { left: rail, top, width: width - rail * 2, height: h }
@@ -145,6 +146,7 @@ function sample(
   const screen = (x) => (side === 'left' ? x : width - x)
   const label = [scene.id, side, width, height, cm, pan, air?.id ?? 'solo'].join(' ')
   let seen = false
+  let visibleHeight, flightBottom
   // Occupied body envelopes. The cabinet feet are 93.1% down the art,
   // and a thrown object can still use its owner's ground offset.
   function observe(key, x, y, d, opacity = 1, origin = x, rx = 0.3, ry = 0.39) {
@@ -152,6 +154,8 @@ function sample(
     const px = screen(x),
       py = top + y + (delivery ? 0 : stage.slope(screen(origin)))
     seen = true
+    if (key === 'keeper' && flightBottom && stage.time * 1000 < air.duration)
+      assert.ok(py - 0.5 * d > flightBottom, label + ' keeper and sleigh at ' + stage.time)
     for (const box of projected) {
       if (px + rx * d <= box.left || px - rx * d >= box.right || py + ry * d < box.ceiling) continue
       // Only a figure tight against the cabinet in a short landscape
@@ -164,6 +168,14 @@ function sample(
           box.ceiling < gramophone.bottom + 42,
         label + ' gift ' + key + ' at ' + stage.p,
       )
+    }
+    if (stage.behind) {
+      if (px + d * rx >= gramophone.left && px - d * rx <= gramophone.right)
+        assert.ok(
+          py + d * ry < gramophone.bottom - horn.size * 0.069,
+          label + ' far ' + key + ' at ' + stage.p,
+        )
+      return
     }
     const tallHat = air && key === 'snow-friend'
     if (
@@ -194,6 +206,12 @@ function sample(
     },
     model(x, y, d, t, angle, pitch, roll, opacity) {
       if (delivery) return
+      if (chooseRoute) {
+        // The keeper occupies over 85% of the square in the standing
+        // frames. The rig and its fallback must keep a single stride.
+        visibleHeight ??= 0.85 * d
+        assert.equal(visibleHeight, 0.85 * d)
+      }
       const pose = keeperPoseAt(keeperSheet(scene.clip), offsets[scene.clip], contacts[scene.clip], t)
       const feet = x + pose.dx * d
       observe(
@@ -209,12 +227,42 @@ function sample(
       return pose
     },
   }
-  if (band) passParcels(stage, scene.id, side, band)
+  if (chooseRoute) {
+    const pair = air && corridors([scene, air])
+    if (pair) {
+      const flight = { ...room, pathSize: room.size, pathFloor: room.floor, size: room.airSize }
+      fitCorridors(flight, air, pair)
+      flightBottom = Math.min(gramophone.top, top + pair.sky * flight.h)
+    }
+    Object.assign(
+      stage,
+      snowRoute(
+        { ...room, pathSize: room.size, pathFloor: room.floor },
+        scene.id,
+        side,
+        { ...room, space },
+        band,
+        pair,
+      ),
+    )
+    const entrance = snowEntrance(stage, scene.id, side)
+    if (entrance !== side)
+      return sample(
+        [width, height, top, h, rail, badgeX, badgeY],
+        scene,
+        entrance,
+        air,
+        pan,
+        cm,
+        figures,
+        true,
+      )
+  } else if (band) passParcels(stage, scene.id, side, band)
   if (delivery) {
     stage.groundSize = stage.size
     stage.size = stage.airSize
   }
-  if (air) fitCorridors(stage, scene, corridors([scene, air]))
+  if (air && !chooseRoute) fitCorridors(stage, scene, corridors([scene, air]))
   if (figures && !air) assert.ok(stage.size >= Math.min(12, room.size * 0.5), label)
   // The left bough has a second opening under the snow at row 820.
   const bankX = width / 2 - (836 - 260) * Math.max(width / 1672, height / 941)
@@ -235,7 +283,64 @@ function sample(
     render(stage)
   }
   assert.ok(seen, label)
+  return visibleHeight ?? stage.size
 }
+
+test('A 170 cm fir and a sleigh still leave room for a life-size keeper', () => {
+  const bells = scenes.find((s) => s.id === 'santa-bells')
+  for (const screen of [
+    [778, 713, 82, 543, 80, 166, 632],
+    [1100, 713, 82, 543, 132, 330, 632],
+    [1220, 713, 82, 543, 132, 392, 632],
+    [1220, 713, 84, 479, 134, 392, 581],
+    [1366, 768, 93, 529, 139, 536, 633],
+    [1366, 768, 94, 523, 139, 536, 633],
+    [390, 844, 219, 484, 0, 90, 715],
+  ]) {
+    for (const scene of scenes.filter((s) => s.actor === 'keeper'))
+      for (const side of ['left', 'right'])
+        for (const air of [null, bells]) {
+          const height = sample(screen, scene, side, air, 0, 170, 'world', true)
+          assert.ok(
+            height >= (screen[0] === 390 ? 108 : 150),
+            [screen[0], scene.id, side, height].join(' '),
+          )
+        }
+  }
+})
+
+test('A leap or stack of parcels keeps a readable scale next to the ceramics', () => {
+  const desk = [1220, 713, 84, 479, 134, 392, 581]
+  for (const screen of [desk, screens.find(([w]) => w === 1366)]) {
+    for (const id of [
+      'elf-gifts',
+      'elf-juggle',
+      'elf-mail',
+      'rabbit-hurdles',
+      'penguin-race',
+      'penguin-avalanche',
+    ]) {
+      const scene = scenes.find((s) => s.id === id)
+      for (const side of ['left', 'right']) {
+        const size = sample(screen, scene, side, null, 0, 170, 'world', true)
+        const min = id.startsWith('elf-') ? 0.13 : 0.105
+        assert.ok(size >= screen[1] * min, [screen[0], id, side, size].join(' '))
+      }
+    }
+  }
+})
+
+test('Chosen foreground and background routes clear the presents, cabinet base and porcelain', () => {
+  const bells = scenes.find((s) => s.id === 'santa-bells')
+  for (const scene of scenes) {
+    if (!['cat', 'keeper', 'rabbit', 'fox', 'elf', 'penguin'].includes(scene.actor)) continue
+    for (const screen of screens)
+      for (const side of ['left', 'right']) {
+        sample(screen, scene, side, null, 0, 170, 'world', true)
+        if (compatible(scene, bells)) sample(screen, scene, side, bells, 0.24, 880, 'moved', true)
+      }
+  }
+})
 
 test('Both entrances, rolling props and falling deliveries clear the figures on the snow', () => {
   for (const scene of scenes) {

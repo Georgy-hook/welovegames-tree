@@ -28,7 +28,7 @@ export function standingSpace(id, side, layout, field, view, map, rail, dock) {
   const below =
     keeper &&
     layout.rail &&
-    (right || (layout.gramophone?.bottom >= layout.buttonsBottom && w < 1.4 * h))
+    (right || (layout.gramophone?.bottom + 0.07 * h >= layout.buttonsBottom && w < 1.4 * h))
   const margin = Math.max(below ? 0 : layout.rail, right && dock != null ? w - dock : 0)
   // Keep the standing feet beyond the tips of the two painted banks.
   const bush =
@@ -37,7 +37,10 @@ export function standingSpace(id, side, layout, field, view, map, rail, dock) {
       : w / 2 - (836 - (right ? 340 : 354)) * Math.max(map.width / 1672, map.height / 941)
   const fit = field.treeWidth / (h * 0.8)
   const gap = Math.min(7, size * 0.08)
-  const room = size * (outside + inside) * (below ? 0.64 : 0.74) + 2 * gap
+  // Keep the gesture large at the normal fit. If a tight zoom fills a
+  // bank, the near boughs can obscure a mitten without shrinking the walk.
+  const fraction = below && layout.buttonClearance ? 0.64 : keeper ? (!layout.rail ? 1 : 0.9) : 0.84
+  const room = size * (outside + inside) * fraction + 2 * gap
   function interval(camera) {
     const local = (x) => onPath({ x, y: 0 }, camera, w, 0, side).x
     const { left, width } = camera.plant
@@ -134,6 +137,10 @@ function snowLane(id, side, layout, gramophone) {
   let minimum = rail ? 0.69 : 0.78
   if (rail && narrow && id !== 'elf-gifts') minimum = id.startsWith('keeper-') ? 0.4 : 0.5
   const width = Math.max(size * minimum, Math.min(gap, size, (limit - bottom - 4) / tall))
+  // The left bough only hides a full boot between rows 754 and 820.
+  // A higher cabinet must not bring the entrance above this mask.
+  const scale = Math.max((layout.mapWidth ?? layout.w) / 1672, layout.mapHeight / 941)
+  const maskX = (layout.mapWidth ?? layout.w) / 2 - 576 * scale
   const shift = Math.min(limit, bottom + width * tall + 4) - floor
   if (shift <= 0) return
   // On a phone the whole path can move forward. The ball, the paw and
@@ -151,13 +158,18 @@ function snowLane(id, side, layout, gramophone) {
       const base = slope(x)
       const into = ease((x - bush) / (start - bush))
       const out = 1 - ease((x - end) / rolloff)
-      return base + Math.max(0, shift - base) * into * out
+      const lane = base + Math.max(0, shift - base) * into * out
+      if (!(maskX > rail && Number.isFinite(layout.bankLimit))) return lane
+      const mask = ease(1 - Math.abs(x - maskX) / (86 * scale))
+      return lane + Math.max(0, layout.bankLimit - 48 * scale - floor - lane) * mask
     },
   }
 }
 
 export function visitorStop(id, side, layout, obstacles) {
   const spot = stoppingPoint(id, side, layout, obstacles)
+  if (!layout.rail && obstacles.space && id.startsWith('keeper-') && layout.w < layout.h)
+    spot.floor = Math.max(spot.floor, layout.h * 0.77)
   // Reset the prop boundary too when the dock is gone after a resize.
   if (id === 'penguin-bells' || id === 'fox-lantern') spot.dock = obstacles.dock ?? layout.w
   const lane = snowLane(id, side, { ...layout, ...spot }, obstacles.gramophone)
@@ -272,7 +284,15 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
   // be shortened by chat. In portrait the path crosses higher on the fir.
   const edge = (space?.edge ?? Math.max(rail, side === 'right' && dock != null ? w - dock : 0)) + gap
   const spread = rail ? 0.36 + 0.08 * ease((w / h - 1) / 0.8) : 0.35 + 0.035 * ease((w / h - 0.9) / 0.25)
-  const tree = Math.min(w / 2 - treeWidth * spread, space?.crown ?? Infinity) - gap
+  // On a phone the keeper stands next to the thin upper boughs.
+  // Allow the outer edge of the wide coat to touch their transparent
+  // margin, keeping the full shuffle and facing gesture on the screen.
+  const mobile = !rail && space && id.startsWith('keeper-')
+  const tree =
+    Math.min(
+      w / 2 - treeWidth * (mobile ? 0.28 : spread),
+      (space?.crown ?? Infinity) + (mobile ? size * 0.24 : 0),
+    ) - gap
 
   function fit(start, end, limit = size) {
     const scale = Math.min(limit, (end - start) / (outside + inside))

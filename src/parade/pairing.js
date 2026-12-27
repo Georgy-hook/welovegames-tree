@@ -59,14 +59,20 @@ export function fitCorridors(layout, scene, pair) {
   // visitor moves nearer to avoid the gramophone or dock. A full-size
   // double act is possible on most screens with a wide, mature tree.
   const base = layout.pathFloor
+  const horn = layout.gramophone ?? layout.backHorn
+  // Both acts know the fixed cabinet position. Split the sky using
+  // the available depth there, not only the middle of the snowfield.
+  const crossing = horn ? horn.bottom - layout.top - (horn.bottom - horn.top) * 0.13 : base
+  // The sleigh passes below the tree tabs in the wide toolbar layout.
+  const headroom = pair.keeper && layout.w > 2 * h ? 0.35 : pair.minimum
   const divide = Math.min(
     pair.sky * h,
-    Math.max(pair.minimum * h, base - layout.pathSize * pair.reach - gap),
+    h * 0.43,
+    Math.max(headroom * h, Math.min(base, crossing) - layout.pathSize * pair.reach - gap),
   )
   if (path.has(scene.id)) {
     // The flight clears the horn on either pass. A visitor routed below
     // the cabinet can also use the extra depth without shrinking twice.
-    const horn = layout.gramophone
     const limit = horn ? Math.min(divide, horn.top - layout.top) : divide
     layout.size = Math.min(size, Math.max(0, floor - limit - gap) / pair.reach)
   } else if (sky.has(scene.id)) {
@@ -82,6 +88,7 @@ export function corridors(cast) {
     return {
       sky: sky.get(air.id),
       reach: path.get(ground.id),
-      minimum: path.get(ground.id) > 1.7 ? 0.31 : 0.37,
+      keeper: ground.actor === 'keeper',
+      minimum: ground.actor === 'keeper' ? 0.28 : path.get(ground.id) > 1.7 ? 0.31 : 0.37,
     }
 }

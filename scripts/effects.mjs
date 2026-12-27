@@ -122,6 +122,29 @@ try {
     await expect(q('.fx-mixer input')).toHaveCount(6)
     await level('music').fill('57')
     await level('effects').fill('71')
+    // Check the drawn knob, not only the live input value. The music rail
+    // starts at 1%, and a thumb must stay centred over both end caps.
+    const checkFaders = async () => {
+      const wrong = await q('.fx-mixer .fx-rail').evaluateAll((rails) =>
+        rails
+          .filter((rail) => {
+            const input = rail.querySelector('input')
+            const knob = getComputedStyle(rail, '::after')
+            const width = parseFloat(knob.width)
+            const ratio =
+              (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min))
+            const x = (input.getBoundingClientRect().width - width) * ratio
+            return (
+              !knob.backgroundImage.includes('knob.webp') ||
+              !(width >= 24) ||
+              Math.abs(parseFloat(knob.left) - x) > 1
+            )
+          })
+          .map((rail) => rail.querySelector('input').dataset.level),
+      )
+      expect(wrong).toEqual([])
+    }
+    await checkFaders()
     for (const [name, cue] of Object.entries({
       scene: 'step',
       tree: 'glass',
@@ -136,6 +159,7 @@ try {
     }
     await click(speaker('scene'))
     await expect(level('scene')).toHaveValue('0')
+    await checkFaders()
     await expect(level('tree')).toHaveValue('87')
     // A disconnected or suspended group need not process an AudioParam
     // ramp. Check that release on a muted slider starts no new source.

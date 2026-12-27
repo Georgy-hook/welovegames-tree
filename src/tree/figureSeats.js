@@ -18,21 +18,45 @@ export function figureName({ id, name }, t) {
   return index < 0 ? name : t('Гномик ', 'Gnome ') + (index + 1)
 }
 
+// A sapling only needs room for the first three parcels. Ease the banks
+// apart before the outer pair can appear, including a feed in close-up.
+// Without a live roster (e.g. route planning) protect the full gift row.
+function bankInset(scale, reserve) {
+  if (reserve === undefined || reserve?.length >= 4) return 0.222
+  const start = growthScale(350)
+  const spread = limit((scale - start) / (growthScale(530) - start), 0, 1)
+  return 0.165 + 0.057 * spread
+}
+
+function giftStrip(view, map, scale, reserve) {
+  const fir = fullFit(view.width / view.height) * view.height
+  return {
+    x: view.left - map.left + view.width / 2,
+    y: view.top - map.top + view.height,
+    width: 2 * fir * bankInset(scale, reserve) * scale,
+    height: view.height,
+  }
+}
+
+function figureSize(view, map, room = Infinity) {
+  const size = Math.min(104, view.height * 0.158, map.height * 0.098, room / 2.35)
+  // Keep the old minimum on narrow phones and short landscape windows.
+  return Math.min(size, Math.max(34, size * 0.81))
+}
+
 // Measured on the snow, before camera projection. Close empty slots
 // towards the trunk and leave room for all gifts at the current fit.
-function rowSeats(view, map, rail, ids, scale) {
+function rowSeats(view, map, rail, ids, scale, reserve) {
   if (!view?.width || !view.height || !map?.height || !map.width || !rail) return []
-  const centre = view.left - map.left + view.width / 2
-  const bottom = view.top - map.top + view.height
+  const { x: centre, y: bottom, width } = giftStrip(view, map, scale, reserve)
   const fir = fullFit(view.width / view.height) * view.height
-  const gap = Math.min(7, Math.max(2, view.width * 0.006))
+  const gap = limit(view.width * 0.004, 2, 4)
   const half = Math.min(centre, map.width - centre)
-  const reserve = fir * 0.227
-  const inner = reserve * scale + gap
-  const size = Math.min(104, view.height * 0.158, map.height * 0.098, (half - reserve - gap - 4) / 2.35)
+  const inner = width / 2 + gap
+  const size = figureSize(view, map, half - fir * 0.227 - gap - 4)
   if (size <= 0) return []
   const step = size * 0.765
-  const arc = [0.02, 0.115, 0.23]
+  const arc = [0.095, 0.185, 0.34]
   const places = [
     ['tabula', -1, 0.99],
     ['welovegames', 1, 1],
@@ -66,7 +90,7 @@ function rowSeats(view, map, rail, ids, scale) {
     seats.push({
       id: 'frog',
       x: centre + inner + (back ? 0.38 : (right + 0.5) * 0.765) * size,
-      y: bottom - size * (back ? 1.09 : arc[right]),
+      y: bottom - size * (back ? 1.16 : arc[right]),
       width: size * 0.68,
       height: size * 0.8,
     })
@@ -84,7 +108,7 @@ function rowSeats(view, map, rail, ids, scale) {
     seats.push({
       id,
       x: centre + side * (inner + across * size),
-      y: bottom - size * ((back ? 1.07 : 0.02) + 0.1 * across),
+      y: bottom - size * ((back ? 1.14 : 0.065) + 0.14 * across),
       width: size * 0.31,
       height: size * 0.75,
     })
@@ -94,7 +118,7 @@ function rowSeats(view, map, rail, ids, scale) {
 
 // Coordinates here and in the saved pose are relative to the whole map,
 // never to a panned tree. The same 1672×941 crop is used in clearing.js.
-function snow(view, map, rail, scale) {
+function snow(view, map, rail, scale, reserve) {
   const { width, height } = map
   const portrait = width * 3 <= height * 2
   const zoom = Math.max(width / (portrait ? 628 : 1672), height / 941)
@@ -104,11 +128,11 @@ function snow(view, map, rail, scale) {
   const centre = view.left - map.left + view.width / 2
   const camera = projection(view.width / view.height, Infinity)
   const { horn } = fieldProjection(camera, view, map, rail)
-  const gifts = camera.fit * view.height * 0.227 * scale
+  const strip = giftStrip(view, map, scale, reserve)
   // Keep the passage under the horn open wherever all three automatic
   // seats still fit between the cabinet and the presents.
-  const size = Math.min(104, view.height * 0.158, height * 0.098)
-  const passage = limit(centre - gifts - horn.x - horn.size / 2 - 2.35 * size - 7, 0, 54)
+  const size = figureSize(view, map)
+  const passage = limit(centre - strip.width / 2 - horn.x - horn.size / 2 - 2.35 * size - 7, 0, 54)
   const blocked = [
     {
       x: horn.x,
@@ -125,7 +149,7 @@ function snow(view, map, rail, scale) {
   }
   return {
     horn: { x: horn.x, y: horn.y + horn.size / 2, width: horn.size, height: horn.size },
-    gifts: [{ x: centre, y: bottom, width: 2 * gifts, height: view.height }],
+    gifts: [strip],
     left: Math.max(4, bush),
     right: width - Math.max(4, bush),
     top: Math.max(
@@ -191,6 +215,11 @@ function visibleGifts(view, map, field) {
     })
   }
   return obstacles
+}
+
+// Use the same limits for the field's touch padding and animation envelope.
+export function figureGiftBounds(view, map, scale, reserve, field) {
+  return field?.detail ? visibleGifts(view, map, field) : [giftStrip(view, map, scale, reserve)]
 }
 
 // Expand forbidden rectangles by the complete silhouette, including the
@@ -268,7 +297,9 @@ function arrange(seats, area, map, poses, dragId) {
     const placed = []
     for (const item of order) {
       const seat = { ...item, width: item.width * k, height: item.height * k }
-      const auto = corridor && isGnome(item.id) && !valid(poses?.[item.id])
+      // The defaults already tried the corridor. A mere turn must not
+      // move a neighbour into a temporarily vacant patch beside the tree.
+      const auto = corridor && isGnome(item.id) && !poses
       const next =
         (auto && nearest(corridor, map, seat, null, placed)) ||
         nearest(area, map, seat, poses?.[item.id], placed)
@@ -302,9 +333,9 @@ function automaticArea(view, map, rail, scale, area, presents) {
 }
 
 export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses = {}, dragId, field) {
-  const rows = rowSeats(view, map, rail, ids, scale)
+  const rows = rowSeats(view, map, rail, ids, scale, field?.reserve)
   if (!rows.length) return rows
-  const area = snow(view, map, rail, scale)
+  const area = snow(view, map, rail, scale, field?.reserve)
   // Resolve the automatic layout before applying user marks. When a
   // neighbour is lifted, keep its old slot empty instead of pulling an
   // unedited piece there on narrow screens.
@@ -357,7 +388,7 @@ export function resolveDrag(view, map, rail, ids, scale = 1, poses, id, requeste
   const current = seats.find((s) => s.id === id)
   if (!current || !valid(requested)) return current
   const rest = seats.filter((s) => s !== current)
-  const area = snow(view, map, rail, scale)
+  const area = snow(view, map, rail, scale, field?.reserve)
   area.gifts.push(...visibleGifts(view, map, field))
   return nearest(area, map, current, requested, rest) ?? current
 }
@@ -369,7 +400,7 @@ export function reserveFigures(view, map, rail, world, displayed) {
   // actual second row below so a lone guest never reserves fifteen seats.
   const ids = world ? communityFigures : figureIds.slice(0, 6)
   const seats = figureSeats(view, map, rail, ids)
-  const close = figureSeats(view, map, rail, ids, growthScale(110))
+  const close = figureSeats(view, map, rail, ids, growthScale(110), {}, undefined, { reserve: null })
   for (const [i, seat] of seats.entries()) {
     seat.width += Math.abs(seat.x - close[i].x)
     seat.x = (seat.x + close[i].x) / 2

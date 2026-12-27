@@ -1,4 +1,4 @@
-import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX, Music2 } from 'lucide-react'
+import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
 import SettingToggle from '../SettingToggle'
 import { useMix } from './useEffects.js'
 import { channels, getMix, setChannelEnabled, setMix } from './mix.js'
@@ -16,7 +16,11 @@ export function MixerButton({ t, onClick, active }) {
       title={label}
       aria-pressed={active}
     >
-      <SlidersHorizontal size={21} aria-hidden="true" />
+      {active == null ? (
+        <img src="/music/art/gramophone.webp" alt="" draggable={false} />
+      ) : (
+        <SlidersHorizontal size={21} aria-hidden="true" />
+      )}
     </button>
   )
 }
@@ -31,28 +35,36 @@ function preview(key) {
 }
 
 function Fader({ name, label, value, icon }) {
+  const min = name === 'music' ? 1 : 0
+  const fill = (value - min) / (100 - min)
   return (
     <label className="fx-fader">
-      <span>
-        {icon}
-        {label}
+      {icon && (
+        <span className="fx-name" aria-hidden="true">
+          <img src={icon} width="28" height="28" alt="" />
+          {label}
+          <b>{value}%</b>
+        </span>
+      )}
+      <span className="fx-rail" style={{ '--fill': fill }}>
+        <i aria-hidden="true" />
+        <input
+          type="range"
+          data-level={name}
+          min={min}
+          max="100"
+          step="1"
+          value={value}
+          aria-label={label}
+          aria-valuetext={value + '%'}
+          onChange={(event) => setMix(name, event.target.valueAsNumber)}
+          onPointerUp={() => preview(name)}
+          onKeyUp={({ key }) => {
+            if (key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(key))
+              preview(name)
+          }}
+        />
       </span>
-      <b aria-hidden="true">{value}%</b>
-      <input
-        type="range"
-        data-level={name}
-        min={name === 'music' ? 1 : 0}
-        max="100"
-        step="1"
-        value={value}
-        aria-valuetext={value + '%'}
-        onChange={(event) => setMix(name, event.target.valueAsNumber)}
-        onPointerUp={() => preview(name)}
-        onKeyUp={({ key }) => {
-          if (key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(key))
-            preview(name)
-        }}
-      />
     </label>
   )
 }
@@ -67,30 +79,28 @@ export function Mixer({ t, back, fromLibrary = false }) {
     ['scene', t('Зимние сценки', 'Winter scenes'), 'snow'],
   ]
   return (
-    <div className="fx-mixer">
-      <SettingToggle
-        icon={enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
-        role="switch"
-        aria-checked={enabled}
-        className="fx-switch"
-        onClick={() => setMix('enabled', !enabled)}
-      >
-        {t('Все эффекты', 'All effects')}
-      </SettingToggle>
-      <Fader
-        name="effects"
-        label={t('Громкость эффектов', 'Effects volume')}
-        value={enabled ? effects : 0}
-      />
+    <div className="fx-mixer" data-quiet={!enabled || undefined}>
+      <div className="fx-panel fx-master">
+        <SettingToggle
+          icon={enabled ? <Volume2 size={24} /> : <VolumeX size={24} />}
+          role="switch"
+          aria-checked={enabled}
+          className="fx-switch"
+          onClick={() => setMix('enabled', !enabled)}
+        >
+          {t('Все эффекты', 'All effects')}
+          <b aria-hidden="true">{enabled ? effects : 0}%</b>
+        </SettingToggle>
+        <Fader
+          name="effects"
+          label={t('Громкость эффектов', 'Effects volume')}
+          value={enabled ? effects : 0}
+        />
+      </div>
       <div className="fx-groups" role="group" aria-label={t('Группы эффектов', 'Effect groups')}>
         {groups.map(([name, label, icon]) => (
           <div className="fx-channel" data-channel={name} key={name}>
-            <Fader
-              name={name}
-              label={label}
-              value={mix[name]}
-              icon={<img src={'/hud/' + icon + '.webp'} width="24" height="24" alt="" />}
-            />
+            <Fader name={name} label={label} value={mix[name]} icon={'/hud/' + icon + '.webp'} />
             <button
               type="button"
               className="fx-mute"
@@ -103,7 +113,7 @@ export function Mixer({ t, back, fromLibrary = false }) {
                 if (!mix[name]) preview(name)
               }}
             >
-              {mix[name] ? <Volume2 size={19} /> : <VolumeX size={19} />}
+              {mix[name] ? <Volume2 size={20} /> : <VolumeX size={20} />}
             </button>
           </div>
         ))}
@@ -111,19 +121,26 @@ export function Mixer({ t, back, fromLibrary = false }) {
       <p>
         {enabled
           ? t(
-              'Громкость каждой группы зависит от общего уровня эффектов. Нажмите на динамик, чтобы выключить звук или вернуть прежнюю громкость.',
-              'Each group uses a percentage of the overall effects volume. Tap its speaker to mute it or restore its previous level.',
+              'Общий уровень влияет на все группы. Нажмите на динамик, чтобы выключить группу или вернуть её громкость.',
+              'The main slider sets the volume for all groups. Tap a speaker to mute or restore a group.',
             )
           : t(
               'Все эффекты выключены. Можно настроить группы в тишине.',
               'All effects are muted. You can still adjust each group.',
             )}
       </p>
-      <Fader name="music" label={t('Музыка', 'Music')} value={music} icon={<Music2 size={19} />} />
+      <div className="fx-panel fx-music">
+        <Fader
+          name="music"
+          label={t('Музыка', 'Music')}
+          value={music}
+          icon="/music/art/gramophone.webp"
+        />
+      </div>
       <p>
         {t(
-          'Музыка граммофона и мини-игр включается отдельно. При выигрыше она ненадолго становится тише.',
-          'The gramophone and mini-games have separate play buttons. Music softens briefly when you win.',
+          'Музыку можно включить в граммофоне и мини-играх. При выигрыше она ненадолго стихает.',
+          'Start music in the gramophone or a mini-game. It softens briefly when you win.',
         )}
       </p>
       <button className="fx-back" type="button" onClick={back}>

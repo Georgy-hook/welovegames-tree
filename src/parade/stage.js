@@ -4,8 +4,8 @@ import { playFx } from '../music/effects.js'
 import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
 import { startWind } from './wind.js'
-import { snowBand, passParcels } from './giftLane.js'
-import { supportsCast, companions, corridors, fitCorridors } from './pairing.js'
+import { snowBand, passParcels, snowRoute, snowEntrance } from './giftLane.js'
+import { companions, corridors, fitCorridors } from './pairing.js'
 import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
@@ -19,7 +19,7 @@ import { cloudSheet } from './cloudFlight.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { clamp, ease } from './math.js'
 import { clearing, dockEntrance, onPath } from './clearing.js'
-import { visitorStop, standingSpace } from './visitorStop.js'
+import { standingSpace } from './visitorStop.js'
 import { snowTracks } from './snow.js'
 import { createSnowSeat, snowPatch } from '../snowSeat.js'
 
@@ -219,7 +219,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
 
 // Coordinates are measured once per layout change. All paths run from
 // near to far, so a right-hand entrance mirrors props and timing together.
-function measure(game, view, side, id, grouped, previous) {
+function measure(game, view, side, id, grouped, previous, pair) {
   const box = view.getBoundingClientRect()
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
@@ -232,7 +232,11 @@ function measure(game, view, side, id, grouped, previous) {
   // another player has already fed the tree. Refit a route only if its
   // available ground changed. A flight can reduce layout.h independently.
   const frame = [origin.width, origin.height, w, h, top, box.width, controls]
-  if (previous?.gramophone && frame.every((value, i) => value === previous.frame[i])) return
+  if (
+    (previous?.gramophone || previous?.behind) &&
+    frame.every((value, i) => value === previous.frame[i])
+  )
+    return
   // The whole actor layer, masks and prints share the village transform.
   // Compute routes in that layer's coordinates, even after a phone rotation.
   const field = game.fieldCamera
@@ -315,7 +319,7 @@ function measure(game, view, side, id, grouped, previous) {
       layout.buttonsBottom = button.getBoundingClientRect().bottom - origin.top
       // The toolbar is fixed in screen space. Leave headroom below its
       // last button on the narrow bank, including the zoom into the base.
-      if (layout.gramophone?.bottom >= layout.buttonsBottom && w < 1.4 * h)
+      if (layout.gramophone?.bottom + h * 0.07 >= layout.buttonsBottom && w < 1.4 * h)
         layout.buttonClearance = Math.max(0, layout.buttonsBottom + 0.07 * h - layout.gramophone.bottom)
     }
   }
@@ -323,21 +327,8 @@ function measure(game, view, side, id, grouped, previous) {
   // Reserve every seat for the entire act, even when only one figure
   // is currently displayed on a personal tree.
   layout.figures = view.dataset?.view === 'world' || Boolean(view.dataset?.figurines)
-  if (walking) {
-    const dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
-    Object.assign(
-      layout,
-      visitorStop(id, side, layout, {
-        rail: controls,
-        treeWidth,
-        gramophone: layout.gramophone,
-        dock,
-        space: standingSpace(id, side, layout, field, box, origin, rail, dock),
-      }),
-    )
-  }
   const delivery = id === 'santa-gift' || id === 'airmail-letter'
-  if ((layout.figures && (walking || delivery)) || (grouped && walking && supportsCast({ id }))) {
+  if (walking || (layout.figures && delivery)) {
     // Reserve the snow once, including deliveries, so that a new gift
     // or a pan cannot redirect a runner or a parcel already in flight.
     const seed = Number(view.dataset.treeSeed)
@@ -346,12 +337,23 @@ function measure(game, view, side, id, grouped, previous) {
       layout.figures && !world ? game.querySelector(':scope > .figure-field')?.figureSeats : null
     const seats = layout.figures ? reserveFigures(box, origin, rail, world, displayed) : []
     const band = snowBand(box, origin, rail, seats, Number.isFinite(seed) ? seed : undefined, grouped)
+    if (walking) {
+      const dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
+      const obstacles = {
+        rail: controls,
+        treeWidth,
+        gramophone: layout.gramophone,
+        dock,
+        space: standingSpace(id, side, layout, field, box, origin, rail, dock),
+      }
+      return snowRoute(layout, id, side, obstacles, band, pair)
+    }
     passParcels(layout, id, side, band)
   }
   return layout
 }
 
-function projection(layer, view, scene, side, player, decoded, play, signal, pair) {
+function projection(layer, view, scene, side, player, decoded, play, signal, pair, initial) {
   const game = layer.parentElement
   const canvas = layer.firstElementChild
   const cast = document.createElement('div')
@@ -406,12 +408,14 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   const grouped = layer.hasAttribute('data-companion')
   function resize() {
     if (signal.aborted) return
-    const previous = grouped || stage.figures ? stage : null
-    const layout = measure(game, view, side, scene.id, grouped, previous)
+    const previous = grouped || stage.figures || !aerial ? stage : null
+    const layout = initial ?? measure(game, view, side, scene.id, grouped, previous, pair)
+    initial = null
     if (!layout) return
+    if (!aerial && scene.actor !== 'wind') layer.toggleAttribute('data-behind', !!layout.behind)
     layout.groundSize = layout.size
     if (aerial) layout.size = layout.airSize
-    if (pair) fitCorridors(layout, scene, pair)
+    if (pair && aerial) fitCorridors(layout, scene, pair)
     const changed =
       layout.mapWidth !== stage.mapWidth ||
       layout.mapHeight !== stage.mapHeight ||
@@ -775,6 +779,7 @@ export async function runScene(
     layer.lastElementChild.replaceChildren()
     delete layer.dataset.scene
     delete layer.dataset.side
+    delete layer.dataset.behind
     delete layer.dataset.touched
     delete layer.dataset.companion
     delete layer.dataset.wind
@@ -861,6 +866,23 @@ export async function runScene(
       for (const guest of actorsReady)
         if (guest.scene.actor !== 'wind')
           guest.side = dockEntrance(guest.scene.id, guest.side, layout, dock.offsetLeft)
+    } else {
+      for (const guest of actorsReady) {
+        const { id } = guest.scene
+        if (Object.hasOwn(sky, id) || id.startsWith('georgy-')) continue
+        const layout = measure(
+          layer.parentElement,
+          view,
+          guest.side,
+          id,
+          actorsReady.length > 1,
+          null,
+          pair,
+        )
+        const entrance = snowEntrance(layout, id, guest.side)
+        if (entrance === guest.side) guest.initial = layout
+        else guest.side = entrance
+      }
     }
     layer.dataset.side = ready[0].side
     layer.dataset.scene = scene.id
@@ -886,14 +908,25 @@ export async function runScene(
 async function playAct(
   layer,
   view,
-  { scene, side, controller: local, player, frames },
+  { scene, side, controller: local, player, frames, initial },
   pair,
   requestedAt,
   { keepAlive, onPause, onResume },
 ) {
   const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
   const canvas = layer.firstElementChild
-  const projectionFrame = projection(layer, view, scene, side, player, frames, play, local.signal, pair)
+  const projectionFrame = projection(
+    layer,
+    view,
+    scene,
+    side,
+    player,
+    frames,
+    play,
+    local.signal,
+    pair,
+    initial,
+  )
   keepAlive?.(projectionFrame.duration)
   if (player?.pose) canvas.dataset.model = scene.actor
   if (scene.actor === 'wind') layer.dataset.wind = side

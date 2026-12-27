@@ -176,7 +176,7 @@ function Compose({ me, player, run, earn, busy, t, sent }) {
         </button>
       ) : (
         <button className="btn" type="button" onClick={earn}>
-          <Art name="play" />
+          <Art name="interface/coins" />
           {t('Не хватает на шприц', 'Earn for a syringe')} · {75 - me.coins}{' '}
           <Art name="coin" size={22} />
         </button>
@@ -269,7 +269,7 @@ function Decision({ offer, me, player, t, run, busy, clockOffset, withdrawn, ear
         <div className="soc-actions">
           {incoming && !blocked && short > 0 ? (
             <button className="btn" disabled={busy} onClick={earn}>
-              <Art name="play" />
+              <Art name="interface/coins" />
               {t('Заработать', 'Earn coins')}
             </button>
           ) : (

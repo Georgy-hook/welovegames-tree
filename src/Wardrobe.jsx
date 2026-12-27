@@ -2,10 +2,14 @@ import React, { useRef, useState } from 'react'
 import { art, hud } from './session'
 import { toppers } from './toppers'
 import { FlipIcon } from './FlipIcon'
+import './item-frames.css'
 
 export function Pic({ name }) {
   if (name.startsWith('top-')) return <img alt="" className="ui-icon" src={art(name)} />
-  return <FlipIcon name={name === 'play' ? 'earn' : name} src={art(name)} className="ui-icon" />
+  return <FlipIcon name={name} src={art(name)} className="ui-icon" />
+}
+export function EarnIcon() {
+  return <img className="ui-icon earn-coins" src="/art/interface/coins.webp" alt="" draggable={false} />
 }
 export function Coins({ value }) {
   return (
@@ -93,7 +97,7 @@ export function Wardrobe({ initial, ctx: { t, me, open, act, notify, lang, share
       {/* A live balance update must not turn a held Space on Earn into a purchase. */}
       {!owned && cost > 0 ? (
         <button key="earn" className="btn" onClick={() => open('games')}>
-          <Pic name="play" />
+          <EarnIcon />
           {t('Не хватает', 'Earn')} <Coins value={cost} /> {t('· Играть', 'more in games')}
         </button>
       ) : (

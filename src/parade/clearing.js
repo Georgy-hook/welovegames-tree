@@ -73,7 +73,7 @@ export function clearing({ width, height, w, h, top, treeWidth, rail, portrait }
     floor,
     stop,
     size: Math.min(size, stop * 1.5),
-    airSize: Math.min(airSize, stop * 1.5),
+    airSize,
     slope,
     bankLimit,
   }

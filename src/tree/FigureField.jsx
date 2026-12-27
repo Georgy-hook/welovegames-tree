@@ -3,9 +3,17 @@ import { RotateCcw, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
+import { figureRoom, watchFigureMotion } from './figureMotion.js'
 import { useFigureInput } from './useFigureInput'
 import { measureField } from './fieldCamera.js'
-import { figureName, figures, figureSeats, giftClearance, projectFigures } from './figureSeats.js'
+import {
+  figureGiftBounds,
+  figureName,
+  figures,
+  figureSeats,
+  giftClearance,
+  projectFigures,
+} from './figureSeats.js'
 import { snowPatch } from '../snowSeat.js'
 import './figure-field.css'
 
@@ -77,6 +85,7 @@ export default function FigureField({
     ids,
     scale,
     poses,
+    reserve: row,
     act,
     claim,
     inspect,
@@ -170,9 +179,16 @@ export default function FigureField({
         game.style.setProperty('--figure-clearance', next)
         clearance = next
       }
-      for (const { id, x, y, width, height } of seats) {
+      const obstacles = seats.concat(
+        figureGiftBounds(frame.viewport, area, state.scale, state.row, frame.field),
+      )
+      for (const seat of seats) {
+        const { id, x, y, width, height } = seat
         const part = parts.get(id)
         if (!part) continue
+        const room = figureRoom(seat, obstacles, area)
+        if (part.room?.inset !== room.inset) part.button.style.setProperty('--hit-inset', room.inset)
+        part.room = room
         const prev = part.previous
         if (
           prev &&
@@ -205,7 +221,9 @@ export default function FigureField({
     changes.observe(game, { attributes: true, attributeFilter: ['class'] })
     if (rail) observer.observe(rail)
     fit()
+    const stopMotion = watchFigureMotion(node, parts)
     return () => {
+      stopMotion()
       layout.current = frameRef.current = null
       node.figureSeats = []
       game.removeEventListener('field-camera', project)

@@ -10,6 +10,11 @@
 .parade[data-scene] {
   visibility: visible;
 }
+/* The back crossing shares the village plane. The cabinet, the near
+   branches and the figures stand in front of this path. */
+.parade[data-behind] {
+  z-index: -2;
+}
 /* The transparent cutout follows the two snow-laden bushes in the wide
    panorama. The portrait background has neither bush. */
 @media (aspect-ratio > 2/3) {

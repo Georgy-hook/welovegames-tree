@@ -1,5 +1,5 @@
-/* Keep the horn behind the tree and visiting actors. Only the button sits
-   above the transparent padding of the canopy canvas. */
+/* The horn stands between the two snow paths and behind the fir. Only
+   the button sits above the transparent padding of the canopy canvas. */
 .gramophone-place {
   position: absolute;
   aspect-ratio: 1;

@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
 import { figureImage } from './tree/figureAssets.js'
+import { cabinetFigures, figureName } from './tree/figureSeats.js'
+import { figureIds, gnomeIds, gnomeColor } from '../shared/figurines.mjs'
 import { TinselCollection } from './tree/TinselCollection'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
@@ -21,13 +22,14 @@ import {
 import { Bauble, shapeNames } from './tree/Bauble'
 import { PaintPreview } from './social/PaintPreview'
 import { Painting } from './tree/PaintPreview'
-import { Wardrobe, Pic, Coins } from './Wardrobe'
+import { Wardrobe, Pic, Coins, EarnIcon } from './Wardrobe'
 import { FlipIcon } from './FlipIcon'
 import { Draw, ShopRewards } from './ShopRewards'
 import { BoxOpening } from './BoxOpening'
 import BagTip from './guide/BagTip'
 import './collection.css'
 import './collection-motion.css'
+import './shelves.css'
 export { Coins }
 
 function Rarity({ entry, t }) {
@@ -117,12 +119,35 @@ function Reward({ item, entry, t, prize = false, cover, hint = false, onPreview,
 }
 function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
   return (
-    <div className="switch shelves">
+    <div
+      className="switch shelves"
+      role="group"
+      aria-label={
+        shop ? t('Разделы магазина', 'Shop categories') : t('Разделы рюкзака', 'Bag categories')
+      }
+      onKeyDown={(event) => {
+        if (busy || event.altKey || event.metaKey || event.ctrlKey) return
+        const buttons = [...event.currentTarget.children]
+        const index = buttons.indexOf(event.target)
+        if (index < 0) return
+        const next = {
+          ArrowRight: (index + 1) % buttons.length,
+          ArrowLeft: (index + buttons.length - 1) % buttons.length,
+          Home: 0,
+          End: buttons.length - 1,
+        }[event.key]
+        if (!Number.isInteger(next)) return
+        event.preventDefault()
+        buttons[next].focus()
+        set(buttons[next].dataset.shelf)
+      }}
+    >
       {[
         ...(shop ? [['supplies', 'chest', t('Товары', 'Supplies')]] : []),
         ['toys', 'face', t('Игрушки', 'Ornaments')],
         ['tops', 'bag-star', t('Верхушки', 'Toppers')],
         ['tinsel', 'ribbon', t('Мишура', 'Tinsel')],
+        ...(!shop ? [['figurines', 'lamb', t('Фигурки', 'Figurines')]] : []),
       ].map(([k, pic, label]) => (
         <button
           key={k}
@@ -133,8 +158,14 @@ function ShelfTabs({ t, tab, set, shop, busy, suggestToys }) {
           aria-pressed={tab === k}
           onClick={() => set(k)}
         >
-          {k === 'tinsel' ? <img src={art(pic)} alt="" /> : <Pic name={pic} />}
-          {label}
+          {k === 'figurines' ? (
+            <img src={figureImage(pic)} alt="" draggable={false} />
+          ) : k === 'tinsel' ? (
+            <img src={art(pic)} alt="" />
+          ) : (
+            <Pic name={pic} />
+          )}
+          <span className="shelf-label">{label}</span>
         </button>
       ))}
     </div>
@@ -449,7 +480,7 @@ export function Shop({ ctx, initial }) {
       <div className="spread">
         <Coins value={me.coins} />
         <button className="textbtn" onClick={() => open('games')}>
-          <Pic name="play" />
+          <EarnIcon />
           {t('Заработать монеты', 'Earn coins')}
         </button>
       </div>
@@ -619,13 +650,68 @@ function TreeAction({ t, space, shared, moving, soft, busy, onClick, children, s
   )
 }
 
+function BagFigures({ me, t, busy, showFigure, returnCard, previous }) {
+  const placed = me.figurines ?? []
+  const gnomes = gnomeIds.filter((id) => placed.includes(id))
+  const paints = gnomes.length
+    ? gnomes.slice(0, 3).map((id) => gnomeColor(id, me.gnomeColors))
+    : ['red', 'pine', 'blue']
+  return (
+    <section className="bag-collection" aria-label={t('Фигурки', 'Figurines')}>
+      <div className="bag-figure-heading">
+        <span>{t('Под моей ёлкой', 'Under my tree')}</span>
+        <b>
+          {placed.length} / {figureIds.length}
+        </b>
+      </div>
+      <div className="bag-figures">
+        {cabinetFigures.map((item) => {
+          const group = item.id === 'gnome'
+          const id = group ? (gnomes[0] ?? item.id) : item.id
+          const label = group ? t('Гномики', 'Gnomes') : figureName(item, t)
+          const count = group ? gnomes.length : Number(placed.includes(id))
+          return (
+            <button
+              type="button"
+              key={item.id}
+              data-bag-figure={item.id}
+              ref={previous === item.id ? returnCard : null}
+              data-on-snow={count > 0 || undefined}
+              aria-label={
+                label +
+                (count ? t(', под моей ёлкой', ', under my tree') + (group ? ' · ' + count : '') : '')
+              }
+              disabled={busy}
+              onClick={(event) => showFigure(item.id, id, event.currentTarget)}
+            >
+              <span className="bag-sculpture" aria-hidden="true">
+                {(group ? paints : [undefined]).map((color, index) => (
+                  <img key={index} src={figureImage(id, color)} alt="" draggable={false} />
+                ))}
+              </span>
+              <b>{label}</b>
+              {group ? (
+                <span className="bag-placed" aria-hidden="true">
+                  {count}/{gnomeIds.length}
+                </span>
+              ) : (
+                count > 0 && <Check size={19} className="bag-placed" aria-hidden="true" />
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export function Inventory({ ctx, initial }) {
   const { t, me, open, act, notify, choose, lookup, shared } = ctx
   const ownSpace = treeSpace(me)
   const worldSpace = treeSpace(ctx.world)
   const current = shared ? worldSpace : ownSpace
   const section = initial?.tab ?? initial
-  const [tab, set] = useState(section === 'tops' || section === 'tinsel' ? section : 'toys')
+  const [tab, set] = useState(['tops', 'tinsel', 'figurines'].includes(section) ? section : 'toys')
   const [id, select] = useState(tab === 'toys' && typeof initial === 'string' ? initial : null),
     [confirm, ask] = useState(false),
     [busy, wait] = useState(false)
@@ -640,10 +726,6 @@ export function Inventory({ ctx, initial }) {
     [browsing, ctx.catalog, me.items, lookup],
   )
   const shelf = useShelf({ catalog, me }, browsing, initial)
-  const [header, setHeader] = useState(null)
-  const collectionRef = useCallback((node) => {
-    setHeader(node?.closest('.dialog')?.querySelector('header') ?? null)
-  }, [])
   const index = useMemo(() => browsing && inventoryIndex(me.items), [browsing, me.items])
   const slots = useMemo(
     () => (index ? index(shelf.results, shelf.filter) : []),
@@ -662,29 +744,34 @@ export function Inventory({ ctx, initial }) {
   const detail = useRef(null)
   const keep = useRef(null)
   const grid = useRef(null)
-  const returnFromFigures = useRef(initial?.fromFigures)
+  const returnCard = useRef(null)
   useLayoutEffect(() => {
-    if (!header || !returnFromFigures.current) return
-    returnFromFigures.current = false
-    if (grid.current) grid.current.scrollTop = initial.scrollTop
-    header.querySelector('[data-figurines-bag]')?.focus({ preventScroll: true })
-  }, [header, initial])
+    const card = returnCard.current
+    if (!card || !initial?.fromFigures) return
+    // Modal takes focus on mount. Restore the exact card after its focus
+    // trap, including when rotation has changed the number of columns.
+    queueMicrotask(() => {
+      if (!card.isConnected) return
+      const dialog = card.closest('.dialog')
+      if (dialog) dialog.scrollTop = initial.scrollTop ?? 0
+      card.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest' })
+    })
+  }, [initial])
 
-  function showFigures() {
+  function showFigure(type, id, card) {
     const { query, filter, sort } = shelf
-    const tinselKey = header.closest('.dialog').querySelector('[data-tinsel-choice][aria-pressed=true]')
-      ?.dataset.tinselChoice
     open('figurines', {
-      id: 'lamb',
+      id,
       bag: {
         tab,
         query,
         filter,
         sort,
-        tinselKey,
+        tinselKey: initial?.tinselKey,
         paint: initial?.paint,
-        scrollTop: grid.current?.scrollTop ?? 0,
-        fromFigures: true,
+        scrollTop: card.closest('.dialog')?.scrollTop ?? 0,
+        fromFigures: type,
       },
     })
   }
@@ -881,22 +968,7 @@ export function Inventory({ ctx, initial }) {
       )}
     </div>
   ) : (
-    <div className="stack collection" ref={collectionRef}>
-      {header &&
-        !guide &&
-        createPortal(
-          <button
-            type="button"
-            data-figurines-bag=""
-            disabled={busy}
-            onClick={showFigures}
-            title={t('Фигурки под ёлкой', 'Figurines under the tree')}
-            aria-label={t('Фигурки под ёлкой', 'Figurines under the tree')}
-          >
-            <img alt="" src={figureImage('lamb')} draggable={false} />
-          </button>,
-          header,
-        )}
+    <div className="stack collection">
       <div className="spread">
         <span className="row stock" data-sold={sold || undefined}>
           <Coins value={me.coins} />
@@ -922,7 +994,9 @@ export function Inventory({ ctx, initial }) {
       )}
       <ShelfTabs {...{ tab, set, t, busy }} suggestToys={guide && !browsing} />
       {guide && !browsing && <BagTip guide={guide} t={t} otherTab />}
-      {tab === 'tinsel' ? (
+      {tab === 'figurines' ? (
+        <BagFigures {...{ me, t, busy, showFigure, returnCard }} previous={initial?.fromFigures} />
+      ) : tab === 'tinsel' ? (
         <TinselCollection ctx={ctx} initial={initial?.tinselKey} busy={busy} wait={wait} />
       ) : tab === 'tops' ? (
         <Wardrobe ctx={ctx} />
@@ -997,7 +1071,7 @@ export function Inventory({ ctx, initial }) {
               {catalog.filter((e) => !e.hidden || shelf.owned.has(e.key)).length}
             </small>
             <button className="textbtn" onClick={() => open('games')}>
-              <Pic name="play" />
+              <EarnIcon />
               {t('Заработать', 'Earn coins')}
             </button>
           </div>

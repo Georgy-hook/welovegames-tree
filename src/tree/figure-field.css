@@ -19,10 +19,11 @@
 .figure-field > button::after {
   content: '';
   position: absolute;
-  inset: 50% 0 auto;
-  min-height: 42px;
-  height: 100%;
-  translate: 0 -50%;
+  inset: var(--hit-inset, 0);
+}
+.figure-field > button :is(img, .figure-angle) {
+  transform-origin: 50% 100%;
+  rotate: var(--figure-lean, none);
 }
 .figure-field img {
   position: relative;

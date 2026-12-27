@@ -3,7 +3,8 @@ import { maxPresents, minSpread, packages, presentLayout } from '../tree/present
 import { maxRoll } from '../tree/presentMotion.js'
 import { frameAtFit, maxSize, projection } from '../tree/cameraMath.js'
 import { fieldProjection } from '../tree/fieldCamera.js'
-import { hornClearance } from './visitorStop.js'
+import { hornClearance, visitorStop } from './visitorStop.js'
+import { fitCorridors } from './pairing.js'
 import { landing } from './sky.js'
 
 function bounds({ shape, width, x, yaw, top }, rock, rise) {
@@ -96,6 +97,84 @@ export function snowBand(view, map, rail, seats, seed, zoom) {
     })
   }
   return band
+}
+
+// Keep one scale for the whole act, including the entrance. A crossing
+// between the brass horn and a foreground statuette can be only a few
+// pixels wide. Use the far side of the cabinet if the near path would
+// miniaturise the visitor. The second route must still clear every parcel.
+export function snowRoute(layout, id, side, obstacles, band, pair) {
+  const { gramophone: horn } = obstacles
+  const route = { ...layout, ...visitorStop(id, side, layout, obstacles), behind: false }
+  passParcels(route, id, side, band)
+  if (pair) fitCorridors(route, { id }, pair)
+  // Compare occupied silhouettes against the nearby porcelain; the
+  // keeper fills a taller (1.65x) frame than the little woodland guests.
+  const porcelain = Math.min(104, layout.mapHeight * 0.098, layout.h * 0.158)
+  const minimum = id.startsWith('keeper-')
+    ? Math.min(layout.size * 0.86, porcelain * 1.55)
+    : Math.min(layout.size * 0.78, porcelain * (id.startsWith('elf-') ? 1.4 : 1.1))
+  if (!horn || route.size >= minimum || !hornClearance(id, side, layout.figures)) return route
+
+  const far = {
+    ...layout,
+    ...visitorStop(id, side, layout, { ...obstacles, gramophone: null }),
+    behind: true,
+    gramophone: null,
+    backHorn: horn,
+  }
+  // The actual feet are above the transparent rim of the gramophone.
+  // Keep the entire footprint on the more distant snow, not just its
+  // centre. Leads, paws, skis and ground shadows share this same bend.
+  const cabinet = {
+    left: horn.left,
+    right: horn.right,
+    ceiling: horn.bottom - layout.top - (horn.bottom - horn.top) * 0.13,
+  }
+  passParcels(far, id, side, [...band, cabinet])
+  if (pair) {
+    // Window holds its mark through both sleigh flights. Coming from
+    // the right, the only higher stretch is on the *departure*, once
+    // the sleigh is gone. Keep the two paths separated until then.
+    const crossing =
+      id === 'keeper-window' && side === 'right' && layout.w - far.stop - horn.right > 2 * far.size
+    const shared = crossing
+      ? {
+          ...far,
+          floor: Math.min(
+            layout.floor,
+            ...band.map((box) => box.ceiling - Math.max(2, far.size * 0.05)),
+          ),
+        }
+      : far
+    fitCorridors(shared, { id }, pair)
+    far.size = shared.size
+  }
+  return far.size > route.size * 1.15 ? far : route
+}
+
+// Keep a long gesture in view. The runner in the two penguin races
+// makes the big jump on the bank opposite the entrance. The paw scene
+// has already picked its reachable bauble and must keep that approach.
+export function snowEntrance(layout, id, side) {
+  const horn = layout.backHorn
+  if (
+    side === 'left' &&
+    !layout.rail &&
+    id.startsWith('keeper-') &&
+    layout.size < layout.pathSize * 0.85
+  )
+    return 'right'
+  if (!layout.behind || id === 'cat-paw') return side
+  const opposite = id === 'penguin-race' || id === 'penguin-avalanche'
+  if (opposite !== (side === 'right')) return side
+  const pad = layout.size * (id === 'keeper-window' ? 0.8 : id.startsWith('keeper-') ? 0.34 : 0.62)
+  // The standing silhouette fills at least 85% of the keeper canvas.
+  // Try the open bank for a 150px greeting, within the natural phone fit.
+  if (id.startsWith('keeper-') && layout.size * 1.65 * 0.85 < Math.min(layout.pathSize * 1.26, 150))
+    return 'right'
+  if (layout.stop - pad > horn.right || layout.stop + pad < horn.left) return side
+  return opposite ? 'left' : 'right'
 }
 
 // In a narrow pass scale the guest for the entire act, including props.
@@ -193,8 +272,14 @@ export function passParcels(layout, id, side, band) {
     }
     layout.size = fit(layout.size)
   }
-  const level = Math.min(floor, ...obstacles.map((box) => box.ceiling - gap))
   const width = layout.size
+  // The greeting and the tea break turn back at the tree. A parcel
+  // or a statuette on the opposite bank cannot raise their whole path.
+  const turn = id === 'keeper-hello' || id === 'keeper-tea'
+  const edge = layout.stop + 0.62 * width
+  const level = turn
+    ? Math.min(floor, side === 'right' ? trail(layout.w, width, layout.w - edge) : trail(edge, width, 0))
+    : Math.min(floor, ...obstacles.map((box) => box.ceiling - gap))
   if (id === 'fox-hide' && figures.length) layout.dipLimit = (x) => trail(x, width) - (floor + slope(x))
   if (id === 'cat-paw') {
     // At full stretch the nose is behind the glass. Fit the stance

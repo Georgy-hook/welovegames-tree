@@ -9,6 +9,8 @@ export function sceneFeedback(stage, playFx) {
   let last = -Infinity
   let pending
   let steps = 0
+  let jolt
+  let lastJolt = -Infinity
 
   // Actors work in entrance-relative coordinates. The footprint callback
   // below already receives the mirrored position on the snow.
@@ -31,7 +33,25 @@ export function sceneFeedback(stage, playFx) {
     return field ? field.x + x * field.scale : x
   }
 
-  function impact(key, x, height, opacity) {
+  // Use the physical contact patch in village pixels. Unlike panning,
+  // both the figurines and the prints already share the same transform.
+  function impact(key, x, height, opacity, y) {
+    const parcel = key === 'box' || key.startsWith('parcel')
+    const rolling = key === 'snow' || key === 'drift'
+    const leap = key === 'skater' || key === 'kitten' || key === 'bunny' || key === 'hero'
+    if (
+      Number.isFinite(y) &&
+      x >= 0 &&
+      x <= stage.w &&
+      opacity >= 0.5 &&
+      stage.time - lastJolt > (rolling ? 0.42 : 0.2) &&
+      (parcel || rolling || (leap && height > stage.size * 0.32))
+    ) {
+      const strength = opacity * (parcel ? 1 : rolling ? 0.46 : 0.6)
+      const radius = Math.max(stage.size, stage.groundSize || 0, stage.w * 0.07) * (parcel ? 3.2 : 2.5)
+      if (!jolt || strength > jolt.strength) jolt = { x, y, radius, strength }
+    }
+
     // Only the loaded foot. Suppress the cane, trailing paws, sliding
     // blades, rolling props and steps behind the middle of the canopy.
     const boot = key === 'model-left' || key === 'model-right'
@@ -58,10 +78,16 @@ export function sceneFeedback(stage, playFx) {
   // them for a later frame.
   function commit(visible) {
     const sound = pending
-    pending = undefined
+    const contact = jolt
+    pending = jolt = undefined
     const delta = stage.time - latest
     latest = Math.max(latest, stage.time)
-    if (!sound || !visible || !(delta > 0 && delta <= 0.15) || stage.signal.aborted) return
+    if (!visible || !(delta > 0 && delta <= 0.15) || stage.signal.aborted) return
+    if (contact && stage.game?.dispatchEvent) {
+      stage.game.dispatchEvent(new CustomEvent('figure-impact', { detail: contact }))
+      lastJolt = stage.time
+    }
+    if (!sound) return
     const { name, x, volume, rate } = sound
     const position = screenX(x)
     if (position < 0 || position > stage.w) return

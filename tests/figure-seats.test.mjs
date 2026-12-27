@@ -5,6 +5,7 @@ import {
   cabinetFigures,
   communityFigures,
   figures,
+  figureGiftBounds,
   figureName,
   figureSeats,
   giftClearance,
@@ -118,6 +119,74 @@ test('The automatic outer seat clears the gramophone even in a 480×280 window',
   const { horn } = fieldProjection(projection(318 / 135, 1760), ...field)
   for (const seat of figureSeats(...field))
     separate(seat, { x: horn.x, y: horn.y + horn.size / 2, width: horn.size, height: horn.size })
+})
+
+test('A young community tree has two smaller arcs tucked closer to the trunk', () => {
+  const [view, map] = desktop
+  const scale = growthScale(170)
+  const oldSize = map.height * 0.098
+  const oldInset = view.height * 0.965 * 0.227 * scale + view.width * 0.006
+  const row = figureSeats(...desktop, communityFigures, scale, {}, undefined, { reserve: null })
+  for (const sign of [-1, 1]) {
+    const bank = row.filter((item) => Math.sign(item.x - map.width / 2) === sign)
+    assert.equal(bank.length, sign === -1 ? 2 : 3)
+    for (const [i, seat] of bank.entries()) {
+      const ratio = seat.width / (oldSize * 0.73)
+      assert.ok(ratio >= 0.78 && ratio <= 0.85)
+      const oldDistance = oldInset + (i + 0.5) * oldSize * 0.765
+      assert.ok(Math.abs(seat.x - map.width / 2) < oldDistance * 0.85)
+      if (i) assert.ok(seat.y < bank[i - 1].y)
+    }
+  }
+  // The smallest landscape frame keeps its existing footprint.
+  const tiny = frame(480, 280, 56, 135, 81)
+  const [gnome] = figureSeats(...tiny, ['gnome'])
+  assert.ok(gnome.height >= 135 * 0.158 * 0.75)
+})
+
+test('The parade reserves the inner edge of both banks through the entire growth range', () => {
+  for (const field of fields) {
+    const band = reserveFigures(...field, true)
+    for (const cm of [110, 150, 170, 350, 440, 530, 540, 880, 1760]) {
+      const row = figureSeats(...field, communityFigures, growthScale(cm), {}, undefined, {
+        reserve: null,
+      })
+      for (const seat of row)
+        assert.ok(
+          band.some(
+            (s) =>
+              Math.abs(s.x - seat.x) + seat.width / 2 <= s.width / 2 + 1e-6 &&
+              s.y - s.height <= seat.y - seat.height + 1e-6,
+          ),
+          [field[1].width, cm, seat.id].join('/'),
+        )
+    }
+  }
+})
+
+test('Turning a piece in a crowded automatic row preserves all neighbours and the nearest drop', () => {
+  for (const field of fields) {
+    const [view, map] = field
+    for (const cm of [110, 170, 440, 870, 1760]) {
+      const scale = growthScale(cm)
+      const reserve = giftClearance(7, cm, cm)
+      const args = [...field, figureIds, scale]
+      const before = figureSeats(...args, {}, undefined, { reserve })
+      const [strip] = figureGiftBounds(view, map, scale, reserve)
+      for (const seat of before) {
+        separate(seat, strip)
+        const pose = { x: seat.x / map.width, y: seat.y / map.height, angle: 90 }
+        const drop = resolveDrag(...args, {}, seat.id, pose, { reserve, seats: before })
+        assert.ok(Math.hypot(drop.x - seat.x, drop.y - seat.y) < 1e-6)
+        const after = figureSeats(...args, { [seat.id]: pose }, undefined, { reserve })
+        for (const [i, item] of after.entries())
+          assert.ok(
+            Math.hypot(item.x - before[i].x, item.y - before[i].y) < 1e-6,
+            [map.width, cm, seat.id, item.id].join('/'),
+          )
+      }
+    }
+  }
 })
 
 test('The automatic second row leaves a running lane below the gramophone on tablets', () => {

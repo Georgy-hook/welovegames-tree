@@ -79,7 +79,7 @@ export function useFigureInput(host, tools, frame, props) {
         poses,
         id,
         { x: unit(x), y: unit(y) },
-        { ...field, seats: frame.current.projected },
+        { ...field, reserve: latest.current.reserve, seats: frame.current.projected },
       )
       if (!seat) return
       moved = true

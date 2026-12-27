@@ -400,42 +400,7 @@
   font-size: clamp(16px, 4vw, 22px);
 }
 
-.modal-bag header [data-figurines-bag] {
-  position: absolute;
-  left: -5px;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  isolation: isolate;
-}
-
-.modal-bag header [data-figurines-bag]::before {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: inherit;
-  z-index: -1;
-  background: linear-gradient(#537fa3, #19345a);
-  border: 2px solid #ffdc8d;
-  box-shadow:
-    inset 0 2px 3px #0f2441,
-    0 2px 2px #0718388c;
-}
-
-.modal-bag [data-figurines-bag] img {
-  width: 40px;
-  height: 40px;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 1px #041332a8);
-}
-
 @media (max-width: 380px) {
-  .game .modal-bag .dialog > header:has([data-figurines-bag]) h2 {
-    margin-right: 0;
-    max-width: calc(100% - 84px);
-    padding-inline: 4%;
-  }
-
   .figure-shelf button:not(.btn) {
     border-radius: 11px;
   }

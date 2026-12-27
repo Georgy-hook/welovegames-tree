@@ -20,7 +20,7 @@ function onSnow({ left, width, height }, controls, treeWidth) {
     depth = portrait ? 70 : 85
   } else if (lamp - bank >= size + 42 * scale) {
     x = bank + 0.58 * (lamp - bank)
-    depth = 151
+    depth = 113
     // On ultrawide displays the bottom controls bring the snow line
     // back to the steps. Slide into the gap between the steps and lamp.
     const shortfall = Math.max(0, depth * scale - (height / 2 - 64))
@@ -33,7 +33,7 @@ function onSnow({ left, width, height }, controls, treeWidth) {
     // the cabinet. Keep a passage on its right, clear of the lamp.
     const inset = Math.min((branches - start) / 2, Math.max(0, height - 350) + size * 0.46)
     x = start + Math.max(size * 0.46, inset)
-    depth = 83
+    depth = 68
   }
   size = Math.max(45, size)
   // The soles land 93.1% down the square. Use its centre as the pivot.
