@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { pinchTree } from './camera-gestures.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
+import { figureRevision } from '../src/tree/figureAssets.js'
 
 const ids = ['tabula', 'welovegames', 'bigrussianmum', 'dmitry_bale', 'juice']
 const field = '.game > .figure-field'
@@ -441,7 +442,17 @@ try {
     )
     await page.addInitScript(() => localStorage.setItem('paradeMode', 'off'))
     await page.goto(url)
+    const models = []
+    page.on('response', (res) => {
+      const url = new URL(res.url())
+      if (url.pathname.startsWith('/parade/porcelain.'))
+        models.push([url.pathname, url.searchParams.get('v'), res.status()])
+    })
     await exercise(page, touch)
+    // The exercise reloads the field. Each document may request the mesh once.
+    expect(models.length).toBeGreaterThan(0)
+    for (const result of models)
+      expect(result).toEqual(['/parade/porcelain.meshopt.glb', String(figureRevision), 200])
     await page.close()
     console.log(viewport.width, 'figurines passed')
   }
