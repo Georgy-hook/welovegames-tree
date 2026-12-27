@@ -203,7 +203,7 @@ export function createKeeperGaze(body, side) {
       line.ray.lerp(spout.getWorldPosition(other), ease((t - 3.62) / 1.02))
       line.ray.lerp(cup.getWorldPosition(other), ease((t - 4.45) / 0.9))
       line.ray.sub(head.getWorldPosition(other))
-    } else if (focus) {
+    } else if (focus?.weight != null) {
       weight = focus.weight
       line.screen(focus, 0.63, dx)
       // Transfer the gaze directly from the lowest light to the path.
@@ -220,6 +220,15 @@ export function createKeeperGaze(body, side) {
       const follow = weight * weight
       head.rotateY(limitTurn(line.yaw, tea ? 0.38 : 0.98) * follow)
       head.rotateX(limitTurn(line.pitch, greet ? 0.06 : 0.3) * follow)
+    }
+
+    // Give the visitor a short nod, leaving both boots, hands and cane
+    // on their tracks. Fade the nod out before the cup touches his lips.
+    const greeting = focus?.greeting
+    const free = tea ? 1 - ease((t - 8.32) / 0.38) * ease((11.62 - t) / 0.58) : 1
+    if (greeting && free) {
+      head.rotateY(0.13 * greeting.side * greeting.pulse * free)
+      head.rotateX(0.134 * greeting.swing * free)
     }
 
     // The head pivots at skull height. Roll the neck forward on a bow

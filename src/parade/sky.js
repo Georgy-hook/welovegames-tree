@@ -39,6 +39,13 @@ function carriage(time, y, width, tilt) {
 
 function sleigh(s, x, y, width, tilt, gaze) {
   const seat = carriage(s.time, y, width, tilt)
+  const tap = s.tap?.('sleigh')
+  if (tap?.pulse > 0.1) {
+    // The delivery sheet has both stages of a nod but no raised mitten.
+    // Always use the current hoof phase, including in the escort.
+    if (s.id === 'santa-gift') gaze = tap.pulse > 0.6 ? inspectGift : below
+    else gaze = salute
+  }
   s.sprite('sleigh', 'santa', gaze + seat.step, x, seat.y, width, seat.tilt)
 }
 
@@ -348,7 +355,7 @@ function flyBy(s, x) {
   s.sound?.('fly', x, plane ? 0.68 : 0.47, plane ? 0.87 : 1.12)
 }
 
-function dive(s, width, h) {
+function dive(s, width, h, tap) {
   const { p, w, time, size } = s
   const run = w + 1.12 * width
   const reach = 0.437 * width
@@ -372,8 +379,11 @@ function dive(s, width, h) {
   // Lead the falling eyelet by 120 ms. After interception look down at
   // the dangling heart, then gradually pick up the climb ahead again.
   const lock = ease(1 + elapsed / 0.14)
+  const heartTap = s.tap?.('heart')
   const swing =
-    0.76 * Math.sin(9 * elapsed) * Math.exp(-1.6 * Math.abs(elapsed)) * lock + 0.11 * Math.sin(7 * time)
+    (heartTap ? -0.26 * heartTap.side * heartTap.swing : 0) +
+    0.76 * Math.sin(9 * elapsed) * Math.exp(-1.6 * Math.abs(elapsed)) * lock +
+    0.11 * Math.sin(7 * time)
   const predict = Math.min(elapsed + 0.12, 0)
   const inspect = ease((elapsed + 0.045) / 0.22)
   const watch = ease((elapsed + 1.67) / 0.63) * ease((1.12 - elapsed) / 0.82)
@@ -391,6 +401,12 @@ function dive(s, width, h) {
       watch,
     ),
     weight: 1,
+  }
+  if (tap) {
+    // Kick the trailing legs. Finish the nod before the grab so the
+    // eyelet stays on its original path in both the rig and the sheet.
+    focus.trail += 0.32 * tap.swing
+    focus.y += 0.35 * tap.swing * ease((-elapsed - 0.14) / 0.28)
   }
   const bill = s.model(x, y, width, time, 0.12 * Math.sin(p * 9), 0, roll, 1, 0, focus)
   // The live rig and the fallback sheet each measure their own bill tip.
@@ -415,7 +431,10 @@ function bird(s) {
   const { p, w, time, id, size } = s
   const h = id === 'flamingo-santa' ? s.h : skyHeight(s, id === 'flamingo-dive' ? 0.701 : 0.53)
   const width = Math.min(size * 1.34, w * 0.246, h * 0.345)
-  if (id === 'flamingo-dive') return dive(s, width, h)
+  const tap = s.tap?.('model')
+  if (id === 'flamingo-dive') return dive(s, width, h, tap)
+  const nod = tap?.swing ?? 0
+  const dip = tap ? 0.11 * tap.side * tap.swing : 0
   if (id === 'flamingo-santa') {
     // On a very short screen fly side by side, with the scout further
     // ahead. Keep both the low runner and the wing tips in clear sky.
@@ -453,11 +472,11 @@ function bird(s) {
       lookBack: glance,
       trail: bank(wave(pass(p - legDelayMs / s.duration) * run - 0.56 * scout)) - roll,
       x: mix(0.92, (riderX - x) / scout, glance),
-      y: (mix(height(x + 0.92 * scout), seat - 0.11 * train, glance) - y) / scout,
+      y: (mix(height(x + 0.92 * scout), seat - 0.11 * train, glance) - y) / scout + 0.35 * nod,
       weight: 1,
     }
     sleigh(s, x - gap, seat, train, 8 * Math.cos(follow) - 2, greeting(s, hello) ? salute : forward)
-    s.model(x, y, scout, time, 0.24 * Math.sin(turn), 0.18 * Math.sin(turn), roll, 1, 0, focus)
+    s.model(x, y, scout, time, 0.24 * Math.sin(turn), 0.18 * Math.sin(turn), roll + dip, 1, 0, focus)
     s.cue('wave', 0.44, 'bell', riderX)
     return
   }
@@ -475,17 +494,32 @@ function bird(s) {
   const incline = (phase) => -Math.atan(amplitude * frequency * Math.cos(phase))
   const roll = incline(turn)
   const trail = incline(tau * (1.48 * pass(p - legDelayMs / s.duration) - 0.16)) - roll
-  s.model(x, 0.27 * h + amplitude * bank, span, time, 0.42 * bank, 0.25 * Math.cos(turn), roll, 1, 0, {
-    x: 0.92,
-    y: (amplitude * (Math.sin(ahead) - bank)) / span,
-    trail,
-    weight: 1,
-  })
+  s.model(
+    x,
+    0.27 * h + amplitude * bank,
+    span,
+    time,
+    0.42 * bank,
+    0.25 * Math.cos(turn),
+    roll + dip,
+    1,
+    0,
+    {
+      x: 0.92,
+      y: (amplitude * (Math.sin(ahead) - bank)) / span + 0.35 * nod,
+      trail,
+      weight: 1,
+    },
+  )
   s.cue('wave', 0.46, 'whoosh', x)
 }
 
 function plane(s) {
   const { id, w, p, time, size, model } = s
+  // Rock the wings about the fuselage and give the nose a smaller
+  // answering dip, also visible on the pre-rendered plane.
+  const tap = s.tap?.('model')
+  const rock = tap ? tap.side * tap.swing : 0
   const h = skyHeight(s, id === 'airmail-letter' ? 0.49 : 0.734)
   const width = Math.min(size * 1.54, w * 0.274, h * 0.37)
   if (id === 'airmail-letter') {
@@ -511,8 +545,9 @@ function plane(s) {
       width,
       time * 0.76,
       0,
-      0.2 * Math.sin(11 * p),
-      Math.atan2(amplitude * tau * Math.sin(phase(p)), run),
+      0.2 * Math.sin(11 * p) + 0.29 * rock,
+      Math.atan2(amplitude * tau * Math.sin(phase(p)), run) +
+        0.13 * rock * ease(Math.abs(p - release) / 0.024),
     )
     return
   }
@@ -542,8 +577,8 @@ function plane(s) {
     span * (0.86 + 0.14 * arc(p)),
     time * 0.73,
     0.18 * Math.sin(theta),
-    0.15 * Math.sin(theta),
-    theta + pitch,
+    0.15 * Math.sin(theta) + 0.29 * rock,
+    theta + pitch + 0.13 * rock,
   )
   s.cue('frost', (cx + 0.6 * span + Math.PI * radius) / length, 'whoosh', x)
 }

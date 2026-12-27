@@ -27,7 +27,8 @@ import GrowthMark from './tree/GrowthMark'
 import { useGrowthFrame } from './tree/growthFrame'
 import { useSharedGrowth } from './tree/sharedGrowth'
 import MutationReveal from './tree/MutationReveal'
-import { hitPosition, nearbyOrnament } from './tree/hitPose'
+import { hitPosition, hitsNeedles, nearbyOrnament } from './tree/hitPose'
+import { onStrand } from './tree/tinselPath.js'
 import Shapes from './tree/Shapes'
 import DuckTip from './guide/DuckTip'
 import { carriedTarget, gripOffset, holdDrag } from './tree/dragOrnament'
@@ -259,6 +260,28 @@ function Scene({ ctx }) {
     [hanging, boxes, lookup],
   )
   const targets = handles || fitted
+  // A transparent corner of the rectangular tree can still show a full
+  // visitor. Test the actual fir only on a plausible visitor press. Ornament
+  // hit slop, tinsel and the visible branches keep their usual priority.
+  useLayoutEffect(() => {
+    const plant = ref.current
+    plant.coversScene = (x, y) => {
+      const box = plant.getBoundingClientRect()
+      if (!box.width || !box.height || plant.querySelector('.winter-fir[data-waiting]')) return true
+      const u = (x - box.left) / box.width,
+        v = (y - box.top) / box.height
+      if (hitsNeedles(surface, model, u, v)) return true
+      if (onStrand(plant.querySelector('.winter-fir canvas')?.tinselPath, box, x, y)) return true
+      const radius = guest ? Math.max(17, box.width * diameter * 0.005) : 17
+      return (
+        nearbyOrnament(plant.querySelectorAll('.hanging[data-ornament]'), targets, box, x, y, radius) !=
+        null
+      )
+    }
+    return () => {
+      delete plant.coversScene
+    }
+  }, [model, surface, targets, guest, diameter])
   const buttonSize = handles ? null : diameter
   const ghostPoint = drag?.hook ?? preview
   const ghostItem = drag?.item ?? selected
@@ -883,10 +906,10 @@ function Scene({ ctx }) {
         tabIndex={threading ? -1 : 0}
         aria-label={t('Поляна', 'Clearing')}
         aria-description={t(
-          'Колесо мыши или два пальца меняют масштаб. С клавиатуры используйте плюс и минус, стрелки для перемещения и 0 для сброса.',
-          'Zoom with the mouse wheel, pinch or use plus and minus. Move with the arrow keys and press 0 to reset.',
+          'Колесо мыши или два пальца меняют масштаб. С клавиатуры используйте плюс и минус, стрелки для перемещения и 0 для сброса. Enter — поприветствовать гостя в сценке.',
+          'Zoom with the mouse wheel, pinch or use plus and minus. Move with the arrow keys and press 0 to reset. Press Enter to greet a visitor during a scene.',
         )}
-        aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown"
+        aria-keyshortcuts="+ - 0 PageUp PageDown ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space"
         onKeyDown={zoomKeys}
         data-view={key}
         data-figurines={figures.join(',') || undefined}

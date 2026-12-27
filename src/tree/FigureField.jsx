@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
+import { knockPorcelain } from '../music/porcelain.js'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
@@ -89,15 +90,31 @@ export default function FigureField({
     act,
     claim,
     inspect,
+    knock(id, target, clientX) {
+      // The button stays still even while the artwork rocks. Use screen
+      // coordinates after camera zoom, including the offset of the game.
+      const box = target.getBoundingClientRect()
+      const pan = Math.max(-1, Math.min(1, (2 * clientX) / window.innerWidth - 1))
+      const offset = (clientX - box.left) / Math.max(1, box.width) - 0.5
+      host.current.dispatchEvent(new CustomEvent('figure-knock', { detail: { id, pan, offset } }))
+      knockPorcelain(id, pan)
+    },
   })
   const draft = editor?.draft
   const active = ids.includes(editor?.id) ? editor.id : undefined
   const preview = editor?.moved ? draft : null
   const angleOf = (id) => (active === id && draft ? draft.angle : poses?.[id]?.angle)
-  const hint = t(
-    'Удерживайте, чтобы переместить. Стрелки — шаг, Shift со стрелками — поворот.',
-    'Hold to move. Use arrows to nudge, Shift with arrows to rotate.',
+  const tapHint = t(
+    'Нажмите, чтобы постучать. Двойное нажатие или Enter — рассмотреть.',
+    'Click or tap to knock. Double-click, double-tap or press Enter to inspect.',
   )
+  const hint = enabled
+    ? tapHint +
+      t(
+        ' Удерживайте, чтобы переместить. Стрелки — шаг, Shift со стрелками — поворот.',
+        ' Hold to move. Use arrows to nudge, Shift with arrows to rotate.',
+      )
+    : tapHint
   useLayoutEffect(() => {
     if (!selection) return
     const node = host.current
@@ -259,18 +276,18 @@ export default function FigureField({
                 data-figure={figure.id}
                 data-gnome-color={color}
                 aria-label={t('Рассмотреть фигурку ', 'Inspect figurine ') + figureName(figure, t)}
-                title={enabled ? figureName(figure, t) + ' · ' + hint : figureName(figure, t)}
+                title={figureName(figure, t) + ' · ' + hint}
                 data-angle={angleOf(figure.id)}
                 data-holding={(active === figure.id && editor.dragging) || undefined}
                 data-editing={active === figure.id || undefined}
-                aria-description={enabled ? hint : undefined}
-                aria-keyshortcuts={enabled ? 'F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : undefined}
+                aria-description={hint}
+                aria-keyshortcuts={
+                  enabled ? 'Enter Space F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : 'Enter Space'
+                }
                 onPointerDown={(event) => controls.current?.start(event, figure.id)}
                 onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
                 onContextMenu={enabled ? (event) => event.preventDefault() : undefined}
-                onClick={(event) =>
-                  controls.current ? controls.current.click(event, figure.id) : inspect(figure.id)
-                }
+                onClick={(event) => controls.current?.click(event, figure.id)}
               >
                 <span aria-hidden="true" className="snow-contact" />
                 <img alt="" draggable={false} src={figureImage(figure.id, color)} />

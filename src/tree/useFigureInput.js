@@ -1,10 +1,47 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { resolveDrag } from './figureSeats.js'
+import { exposedFigure } from './figureHit.js'
 
 const hold = 330
+const swipe = 7
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 const unit = (value) => Math.min(1, Math.max(0, value))
 const wrap = (angle) => ((angle % 360) + 360) % 360
+
+// Touch browsers can deliver detail=1 on both taps, or a compatibility
+// click after a drag. Admit one click per short, completed pointer sequence.
+export function figureTaps() {
+  let released, previous
+  function clear() {
+    released = previous = null
+  }
+  return {
+    clear,
+    release(id, down, up) {
+      if (
+        up.timeStamp - down.timeStamp >= hold ||
+        Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY) >= swipe
+      )
+        return clear()
+      released = { id, type: down.pointerType, time: up.timeStamp }
+    },
+    click(id, detail) {
+      if (!detail) {
+        clear()
+        return 'inspect'
+      }
+      if (released?.id !== id) return
+      const current = released
+      released = null
+      if (previous?.id === id && previous.type === current.type && current.time - previous.time <= 400) {
+        clear()
+        return 'inspect'
+      }
+      previous = current
+      return 'knock'
+    },
+  }
+}
 
 // Only previews are local. Acknowledgements follow the session snapshot, so
 // dropping the draft restores the authoritative pose on success or failure.
@@ -17,8 +54,11 @@ export function useFigureInput(host, tools, frame, props) {
     latest.current = props
   })
   useLayoutEffect(() => {
-    if (!enabled || !selection) return
+    if (!selection) return
     const node = host.current
+    const view = node.parentElement.querySelector(':scope > .view')
+    let indirect
+    const taps = figureTaps()
     const events = new AbortController()
     const listen = { capture: true, signal: events.signal }
     let id,
@@ -29,7 +69,6 @@ export function useFigureInput(host, tools, frame, props) {
       requested,
       moved = false,
       busy = false,
-      suppressed = false,
       key
     function paint() {
       render(id ? { id, draft, moved, busy, dragging: !!pointer?.held } : null)
@@ -41,7 +80,8 @@ export function useFigureInput(host, tools, frame, props) {
       clearTimeout(timer)
       clearTimeout(wheelTimer)
       wheelTimer = null
-      if (pointer) suppressed = true
+      taps.clear()
+      indirect = undefined
       if (focus && id) button()?.focus({ preventScroll: true })
       pointer = key = id = draft = requested = null
       moved = false
@@ -124,9 +164,8 @@ export function useFigureInput(host, tools, frame, props) {
       if (!event.isPrimary || event.button !== 0 || busy || pointer) return
       const down = event.nativeEvent
       const target = event.currentTarget
-      suppressed = false
       pointer = { down, target, next }
-      timer = setTimeout(() => lift(false), hold)
+      if (enabled) timer = setTimeout(() => lift(false), hold)
     }
     function lift(released) {
       if (!pointer || !frame.current || node.closest('[inert],[data-modal]')) return close()
@@ -139,7 +178,7 @@ export function useFigureInput(host, tools, frame, props) {
         }
       }
       latest.current.claim(down)
-      suppressed = true
+      taps.clear()
       select(next)
       const origin = current()
       if (!origin) return close()
@@ -155,8 +194,8 @@ export function useFigureInput(host, tools, frame, props) {
       const dy = event.clientY - down.clientY
       const distance = Math.hypot(dx, dy)
       // Let the camera own a swipe even on a slow frame with just a final up.
-      if (!pointer.held && distance >= 7) {
-        if (event.timeStamp - down.timeStamp < hold) return close()
+      if (!pointer.held && distance >= swipe) {
+        if (!enabled || event.timeStamp - down.timeStamp < hold) return close()
         clearTimeout(timer)
         lift(released)
       }
@@ -172,6 +211,10 @@ export function useFigureInput(host, tools, frame, props) {
       move(event, true)
       if (!pointer) return
       const commit = pointer.held || pointer.range
+      if (!commit) {
+        taps.release(pointer.next, pointer.down, event)
+        if (pointer.through) indirect = pointer.target
+      }
       pointer = null
       if (commit) {
         paint()
@@ -180,6 +223,16 @@ export function useFigureInput(host, tools, frame, props) {
     }
     function down(event) {
       if (pointer) return close()
+      indirect = undefined
+      const primary = event.isPrimary && event.button === 0
+      if (!enabled && primary && !node.closest('[data-modal],[inert]')) {
+        const target = exposedFigure(view, event)
+        if (target) {
+          pointer = { down: event, target, next: target.dataset.figure, through: true }
+          return
+        }
+      }
+      if (!node.contains(event.target) || !primary) taps.clear()
       if (wheelTimer && draft) save()
       if (tools.current?.contains(event.target)) {
         if (!busy && event.target.matches('input[type=range]')) {
@@ -190,6 +243,8 @@ export function useFigureInput(host, tools, frame, props) {
       if (id && !button()?.contains(event.target)) close()
     }
     function onKey(event, next) {
+      taps.clear()
+      if (!enabled) return
       if (busy || pointer || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
       if (event.key === 'Tab' && !event.shiftKey && next && next === id) {
         event.preventDefault()
@@ -249,14 +304,30 @@ export function useFigureInput(host, tools, frame, props) {
       clearTimeout(wheelTimer)
       wheelTimer = setTimeout(() => save(), 180)
     }
+    function activate(event, next, target = event.currentTarget) {
+      if (busy || pointer || node.closest('[inert],[data-modal]')) return
+      const action = taps.click(next, event.detail)
+      if (!action) return
+      if (action === 'knock') {
+        if (id) return close()
+        return latest.current.knock(next, target, event.clientX)
+      }
+      close()
+      latest.current.inspect(next)
+    }
+    function throughCamera(event) {
+      if (!indirect || !event.detail || event.defaultPrevented) return
+      const target = indirect
+      indirect = undefined
+      if (target !== exposedFigure(view, event)) return taps.clear()
+      event.preventDefault()
+      event.stopPropagation()
+      activate(event, target.dataset.figure, target)
+    }
     controls.current = {
       start,
       onKey,
-      click(event, next) {
-        if (event.detail && suppressed) return
-        close()
-        latest.current.inspect(next)
-      },
+      click: activate,
       reset: () => save(true),
       done() {
         if (draft && !pointer) save()
@@ -268,6 +339,7 @@ export function useFigureInput(host, tools, frame, props) {
         if (!pointer && !key) save()
       },
     }
+    if (!enabled) view.addEventListener('click', throughCamera, listen)
     window.addEventListener('pointerdown', down, listen)
     window.addEventListener('pointermove', (e) => move(e), listen)
     window.addEventListener('pointerup', up, listen)
@@ -299,7 +371,7 @@ export function useFigureInput(host, tools, frame, props) {
     window.addEventListener('blur', () => close(), { signal: events.signal })
     window.addEventListener('resize', () => close(), listen)
     document.addEventListener('visibilitychange', () => close(), listen)
-    node.parentElement.addEventListener('wheel', wheel, { ...listen, passive: false })
+    if (enabled) node.parentElement.addEventListener('wheel', wheel, { ...listen, passive: false })
     return () => {
       events.abort()
       controls.current = null

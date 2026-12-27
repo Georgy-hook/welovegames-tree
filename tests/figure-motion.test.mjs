@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { figureIds } from '../shared/figurines.mjs'
 import { startWind } from '../src/parade/wind.js'
 import { figureGiftBounds, figureSeats } from '../src/tree/figureSeats.js'
+import { figureTaps } from '../src/tree/useFigureInput.js'
 import {
   figureImpulse,
   figureRoom,
@@ -12,6 +13,30 @@ import {
 } from '../src/tree/figureMotion.js'
 
 const free = { left: 0.145, right: 0.145 }
+
+test('one knock per short tap, second tap inspects even without native double click', () => {
+  const taps = figureTaps()
+  function tap(id, time, type = 'touch', detail = 1, duration = 45, dx = 0) {
+    const down = { pointerType: type, timeStamp: time, clientX: 100, clientY: 10 }
+    taps.release(id, down, { ...down, timeStamp: time + duration, clientX: 100 + dx })
+    return taps.click(id, detail)
+  }
+  assert.equal(tap('frog', 0), 'knock')
+  assert.equal(taps.click('frog', 1), undefined)
+  assert.equal(tap('frog', 400), 'inspect')
+  assert.equal(tap('frog', 450), 'knock')
+  assert.equal(tap('frog', 851), 'knock')
+  assert.equal(tap('gnome', 900), 'knock')
+  assert.equal(tap('gnome', 1000, 'mouse'), 'knock')
+  assert.equal(tap('gnome', 1100, 'mouse', 2), 'inspect')
+  assert.equal(tap('frog', 1200, 'touch', 1, 330), undefined)
+  assert.equal(tap('frog', 1600, 'mouse', 1, 50, -7), undefined)
+  assert.equal(tap('frog', 1700), 'knock')
+  taps.clear()
+  assert.equal(taps.click('frog', 1), undefined)
+  assert.equal(tap('frog', 1800), 'knock')
+  assert.equal(taps.click('frog', 0), 'inspect')
+})
 
 test('ground impacts spread outwards in unscaled field coordinates and have finite reach', () => {
   const seat = Object.freeze({ x: 30, y: 120 })
@@ -132,7 +157,10 @@ test('the field wakes only on contact, yields to input and stops on reduced moti
   const style = new Map()
   style.setProperty = style.set
   style.removeProperty = style.delete
-  const close = watchFigureMotion(node, new Map([['frog', { button: { style }, room: free }]]))
+  const narrow = { left: 0.018, right: 0.018 }
+  const close = watchFigureMotion(node, new Map([['frog', { button: { style }, room: narrow }]]))
+  const knock = (id = 'frog', offset = 0) =>
+    node.dispatchEvent(new CustomEvent('figure-knock', { detail: { id, offset } }))
   const hit = (x = 10) =>
     game.dispatchEvent(new CustomEvent('figure-impact', { detail: { x, y: 15, radius: 20 } }))
   const tick = (time) => {
@@ -141,7 +169,25 @@ test('the field wakes only on contact, yields to input and stops on reduced moti
     run(time)
   }
   hit(200)
+  knock('gnome')
   assert.equal(next, undefined)
+  for (const [offset, sign] of [
+    [0, 1],
+    [0, -1],
+    [0.35, -1],
+    [-0.3, 1],
+  ]) {
+    knock('frog', offset)
+    const start = performance.now()
+    tick(start + 70)
+    const angle = parseFloat(style.get('--figure-lean'))
+    assert.equal(Math.sign(angle), sign)
+    assert.ok(Math.abs(angle) <= narrow.right)
+    assert.match(style.get('--figure-nod'), /^rotateX\(/)
+    for (let i = 5; i < 160 && next; i++) tick(start + i * 20)
+    assert.equal(next, undefined)
+    assert.equal(style.size, 0)
+  }
   hit()
   hit()
   tick(performance.now() + 20)
@@ -151,12 +197,14 @@ test('the field wakes only on contact, yields to input and stops on reduced moti
   assert.equal(style.size, 0)
   editing = true
   hit()
+  knock()
   assert.equal(next, undefined)
   editing = false
   hit()
   reduced = true
   tick(performance.now() + 20)
   hit()
+  knock()
   assert.equal(next, undefined)
   reduced = false
   const gust = new AbortController()
@@ -171,5 +219,6 @@ test('the field wakes only on contact, yields to input and stops on reduced moti
   hit()
   close()
   hit()
+  knock()
   assert.equal(next, undefined)
 })

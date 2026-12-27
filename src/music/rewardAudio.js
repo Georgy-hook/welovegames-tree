@@ -62,9 +62,12 @@ export async function soundBytes(path, prefix) {
   }
 }
 
-export function soundSprite(path, quickInput = false) {
+export function soundSprite(source, quickInput = false) {
   let buffer, early
   async function load() {
+    // A short procedural one-shot can share the same device, resume and
+    // idle suspension as the banks without fetching or decoding a file.
+    if (typeof source === 'function') return source(context)
     const prefix = quickInput
       ? (bytes) => {
           // Some engines reject incomplete MP3s. Keep playing the complete
@@ -79,7 +82,7 @@ export function soundSprite(path, quickInput = false) {
         }
       : null
     try {
-      return await context.decodeAudioData(await soundBytes(path, prefix))
+      return await context.decodeAudioData(await soundBytes(source, prefix))
     } finally {
       early = null
     }

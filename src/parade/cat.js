@@ -123,6 +123,24 @@ for (const [i, stance] of running.entries()) paws[low[i]] = paws[high[i]] = paws
 function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = footprint ?? x) {
   const { floor, size } = s
   const [paw, span, rear, rearSpan, clearance = 1] = paws[pose]
+  const tap = s.tap?.('kitten')
+  if (tap) {
+    // Let the toe complete its swipe through the exact contact frames.
+    // With both feet down, dip over the loaded pad and lift the other
+    // one. In flight the body can twist either way about its centre.
+    const distance =
+      s.id === 'cat-chase'
+        ? Math.min(Math.abs(s.p - 0.24), Math.abs(s.p - 0.76))
+        : s.id === 'cat-paw'
+          ? Math.abs(s.p - 0.52)
+          : 1
+    const free = ease((distance - 0.012) / 0.021)
+    const rock =
+      rear && !lift
+        ? Math.sign(paw - rear) * facing * (4.1 * tap.pulse - tap.side * facing * tap.swing)
+        : -5.3 * tap.side * tap.swing
+    angle += rock * free
+  }
   const scale = size / 320
   const rad = (angle * Math.PI) / 180
   const bottom = pose === 23 || pose === 26 || pose === 27 ? 140 : 139

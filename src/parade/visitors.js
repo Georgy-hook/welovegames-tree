@@ -175,9 +175,12 @@ function keeper(s) {
   x += shift
   const alpha = 1
   const y = floor - width * soleY
-  const anchor = inspect
-    ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, garlandFocus(source, x, y, width, s))
-    : s.model(x, y, width, t, 0, 0, 0, alpha)
+  const tap = s.tap?.('model')
+  const focus = inspect ? garlandFocus(source, x, y, width, s) : undefined
+  const anchor =
+    inspect || tap
+      ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, tap ? { ...focus, greeting: tap } : focus)
+      : s.model(x, y, width, t, 0, 0, 0, alpha)
   const feet = x + (anchor?.dx ?? 0) * width
   if (!anchor?.contacts) {
     s.ground?.('model', feet, floor, width * (inspect ? 0.29 : 0.32), 0, alpha)
@@ -199,12 +202,17 @@ function keeper(s) {
 
 function georgy(s) {
   const { clip, time, floor, prop } = s
-  const { x, y, width, altitude, opacity } = cloudFlight(s)
+  const { x, y: path, width, altitude, opacity } = cloudFlight(s)
+  // The cloud yields under the touch and springs back as one unit. Sample
+  // the existing rider pose at the same time so the glass stays in hand.
+  const tap = s.tap?.('model')
+  const y = path + (tap ? width * 0.045 * tap.swing : 0)
   // The cloud starts fully offstage. Wait for its centre to enter the
   // opening, which happens at different times on phones and wide screens.
   if (s.p < 0.238 && x >= 0 && opacity > 0.6) s.sound?.('fly', x, 0.9)
   if (s.p >= 0.8) s.sound?.('whoosh', x, 0.45, 0.94)
-  const { clipTime, yaw, pitch, roll, bank } = georgyPoseAt(clip, time)
+  const { clipTime, yaw, pitch, roll, bank: lean } = georgyPoseAt(clip, time)
+  const bank = lean - (tap ? tap.side * 0.062 * tap.swing : 0)
   const lift = Math.max(width * 0.13, floor - y - width * 0.455)
   s.ground?.('cloud', x, floor, width * 0.49, lift, opacity * 0.57)
   const ride = (px, py, weight) =>

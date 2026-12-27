@@ -7,6 +7,24 @@
   overflow: clip;
   visibility: hidden;
 }
+.game[data-scene-hover],
+.game > .view[data-scene-hover] {
+  cursor: pointer;
+}
+.parade-reply {
+  position: absolute;
+  pointer-events: none;
+  z-index: 80;
+}
+.parade .parade-cast .parade-reply > img {
+  opacity: 0;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 1px 2px #4430736e);
+}
+.parade .parade-cast .parade-reply > img:not(:first-child) {
+  width: 48%;
+}
 .parade[data-scene] {
   visibility: visible;
 }

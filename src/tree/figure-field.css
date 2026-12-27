@@ -10,6 +10,8 @@
   position: absolute;
   translate: -50% -100%;
   touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   pointer-events: auto;
   border-radius: 40% 40% 18% 18%;
   background: none;
@@ -24,6 +26,7 @@
 .figure-field > button :is(img, .figure-angle) {
   transform-origin: 50% 100%;
   rotate: var(--figure-lean, none);
+  transform: var(--figure-nod, none);
 }
 .figure-field img {
   position: relative;
@@ -73,8 +76,6 @@
 }
 .figure-field[data-editable] > button {
   cursor: grab;
-  user-select: none;
-  -webkit-touch-callout: none;
 }
 .figure-field > button[data-editing] {
   outline: 2px solid #ffdc84;
@@ -86,7 +87,7 @@
   z-index: 1;
   box-shadow: 0 0 14px #ffe3989c;
 }
-.figure-field[data-editable] > button:not(:disabled):active {
+.figure-field > button:not(:disabled):active {
   transform: none;
 }
 .figure-tools {

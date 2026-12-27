@@ -80,6 +80,11 @@ function ribbon(p, keys, rest) {
 }
 
 function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, station) {
+  const tap = s.tap?.('hero')
+  // The hands and the ribbon must bow with the elf. Rejoin the throw
+  // before the letter switches to its independent flight.
+  const free = s.id === 'elf-mail' ? ease(Math.abs(s.p - 0.46) / 0.022) : 1
+  const nod = tap ? (4.8 * tap.pulse - 1.3 * tap.side * tap.swing) * free : 0
   if (s.p < arrival || s.p >= departure) {
     // Short push-off into a steady run. A second full easing curve here
     // used to make the elf sprint across the far clearing.
@@ -97,7 +102,7 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
     const air = beat(swing, 0.11, 0.89)
     const at = x + (air - swing) * stride * 0.5
     const lift = size * 0.055 * arc(air)
-    const rock = -2.7 * Math.sin(turn * air)
+    const rock = -2.7 * Math.sin(turn * air) + nod * arc(air)
     const print = at + ((frame === 1 ? 4.5 : -22) * size) / 320
     // Approach the parcel stack along its own contour. On a slope, the
     // old path put the first landed box at eye level instead of boot level.
@@ -106,7 +111,21 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
     return [mark + 0.26 * size, s.floor - 0.56 * size, mark]
   }
   const print = mark + (4.5 * size) / 320
-  const point = pose(s, 'hero', 'elf', frame, mark, size, lean, 0, s.floor, 1, 1, print, station ?? mark)
+  const point = pose(
+    s,
+    'hero',
+    'elf',
+    frame,
+    mark,
+    size,
+    lean + nod,
+    0,
+    s.floor,
+    1,
+    1,
+    print,
+    station ?? mark,
+  )
   // While seated on the parcel, props follow the same slope as the boots.
   if (bow) return [...point(...bow), point(160, 160)[0]]
 }
@@ -183,7 +202,7 @@ export function mail(s) {
   const targetY = mix(floor - size * 0.57, by - size * 0.03, grip)
   const lx = fly ? airX : mix(mark + size * 0.56, targetX, ease(land)) + size * 0.32 * curl
   const ly = fly ? airY : mix(floor - 2.2 * size, targetY, land * land) - size * 0.15 * curl
-  const lane = mix(origin, lx, ease(fly * 3))
+  const lane = mix(fly ? mark : origin, lx, ease(fly * 3))
   const width = 0.233 * size
   s.prop(
     'letter',
@@ -308,7 +327,10 @@ function skate(
   const drawing = frame ?? stroke
   // Keep the trailing blade clear in the push pose. A steeper backward
   // lean would suddenly move the track almost half a skater behind him.
-  const pitch = lean + drive * strokeWeight
+  const tap = s.tap?.('skater')
+  let pitch = lean + drive * strokeWeight
+  // Keep the blade on the ice during the deep bank of the overtake.
+  if (tap) pitch -= 5.8 * tap.side * tap.swing * ease((10 - Math.abs(pitch)) / 7)
   pose(
     s,
     'skater',

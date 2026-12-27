@@ -139,6 +139,19 @@ export default function Showcase({ ctx }) {
           ))}
         </div>
 
+        {!reduced && (
+          <small className="scene-group-note">
+            {actor === 'wind'
+              ? t(
+                  'Нажмите на пустое место на поляне, чтобы поднять снежный вихрь.',
+                  'Tap a clear spot to stir up a swirl of snow.',
+                )
+              : t(
+                  'Нажимайте на героев и предметы во время сценки. У каждого своя реакция.',
+                  'Tap the characters and props during a scene. Each responds in its own way.',
+                )}
+          </small>
+        )}
         <div className="scene-heading">
           <h3 aria-live="polite">
             {t('Сценки', 'Scenes')} <span>{visible.length}</span>

@@ -156,6 +156,8 @@ try {
   await guestLamb.press('Shift+ArrowLeft')
   await expect(q('.figure-tools')).toHaveCount(0)
   await guestLamb.tap()
+  await expect(q('.modal-figurines')).toHaveCount(0)
+  await guestLamb.tap()
   const cabinet = q('.modal-figurines')
   await expect(cabinet.locator('canvas[data-figure-ready=true]')).toHaveAttribute(
     'data-figure-id',
@@ -177,7 +179,7 @@ try {
   const showGnome = (color) => act({ type: 'figurine', id: 'gnome', color, visible: true })
   await showGnome('pine')
   await expect(guestGnome).toHaveAttribute('data-gnome-color', 'pine')
-  await guestGnome.tap()
+  await guestGnome.press('Enter')
   const gnomePreview = cabinet.locator('canvas[data-figure-ready=true]')
   await expect(gnomePreview).toHaveAttribute('data-gnome-color', 'pine')
   await showGnome('aqua')
@@ -186,6 +188,7 @@ try {
   await cabinet.locator('.figure-toggle').tap()
   await expect(cabinet.locator('[data-gnome-id=gnome]')).toHaveAttribute('aria-pressed', 'true')
   await cabinet.locator('.close').tap()
+  await guestGnome.tap()
   await guestGnome.tap()
   await expect(gnomePreview).toHaveAttribute('data-gnome-color', 'aqua')
   await expect(cabinet.locator('.figure-toggle')).toHaveAttribute('aria-pressed', 'false')

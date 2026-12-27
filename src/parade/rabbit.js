@@ -27,11 +27,19 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
   // includes the lead change, so only remap this one stride's travel.
   const at = x + (air - t) * stride
   const lift = width * Math.max(0, height * arc(air) + (belly[phase] * Math.min(1, 7 * arc(air))) / 320)
-  const pitch =
+  let pitch =
     lean +
     (air - 0.46) * 13 * arc(air) +
     2.5 * arc(beat(t, 0.86, ends.at(-1))) -
     (height > 0.5 ? 4 : 2.2) * arc(beat(t, 0, 0.1))
+  const tap = s.tap?.('bunny')
+  if (tap) {
+    // Rock back on the haunches, then pitch the ears in flight. At
+    // touchdown the forepaws take over, so the hind legs lift instead.
+    const tuck = -3.4 * tap.pulse * arc(t / 0.2)
+    const land = 1.8 * tap.pulse * arc((t - 0.8) / 0.2)
+    pitch += mix(tuck + land, -5 * tap.side * tap.swing, ease(lift / (0.12 * width)))
+  }
   // Frames 4 and 5 push from the haunch at x=156.5. Land on the
   // forepaw at x=196.5 and keep that print while the hind legs fold.
   const pad = phase < 2 ? -3.5 : 36.5
@@ -123,7 +131,13 @@ function catchLeaf(s, mark, arrive) {
   const { p, size, floor } = s
   if (p >= arrive && p < chase) {
     const recoil = 4 * arc(beat(p, sneeze, 0.526)) - 6 * arc(beat(p, 0.546, chase))
-    const lean = 1.7 * Math.sin(turn * beat(p, arrive, 0.4)) + recoil
+    // Ease back into the authored release. The stem stays at the nose
+    // until the instant it leaves on its own independent arc.
+    const tap = s.tap?.('bunny')
+    // The brief landing on the forepaw (.518–.533) must finish
+    // before shifting weight back onto the haunches.
+    const nod = tap ? -4.5 * tap.pulse * (ease((sneeze - p) / 0.019) + ease((p - 0.533) / 0.019)) : 0
+    const lean = 1.7 * Math.sin(turn * beat(p, arrive, 0.4)) + recoil + nod
     const [, frame, dx] = sniff.find(([until]) => p < until)
     // Return the weight to the same rear paw after the sneeze. Frame
     // 15 catches the body on the forepaw just as on a normal landing.

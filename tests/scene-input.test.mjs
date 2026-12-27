@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { test } from 'node:test'
+import { scenes } from '../src/parade/catalog.js'
+import { proximity, targetAt } from '../src/parade/sceneInput.js'
+import { replyAt, responseFor } from '../src/parade/replies.js'
+import { clips } from '../src/music/fxClips.js'
+
+function company() {
+  const controller = new AbortController()
+  const fox = {
+    serial: 2,
+    key: 'hero',
+    actor: 'fox',
+    center: 100,
+    middle: 100,
+    width: 80,
+    height: 80,
+    order: 2,
+    opacity: 1,
+  }
+  const snow = { ...fox, key: 'snowman', actor: null, art: 'snow-friend', center: 128, order: 4 }
+  const stage = { size: 80, w: 400, mapHeight: 600, signal: controller.signal, actor: 'fox' }
+  const act = {
+    visible: () => true,
+    frame: () => 2,
+    model: {},
+    pieces: new Map([
+      ['hero', fox],
+      ['snowman', snow],
+    ]),
+  }
+  const acts = new Map([
+    [stage, act],
+    [
+      { ...stage, actor: 'wind', signal: new AbortController().signal },
+      { ...act, pieces: new Map() },
+    ],
+  ])
+  const hit = (x, background = true) => targetAt(acts, { x, y: 100 }, 10, background)?.body.key
+  return { hit, fox, snow, controller, act }
+}
+
+test('scene taps prefer painted layers over touch margins and wind', () => {
+  const { hit } = company()
+  assert.equal(hit(110), 'snowman')
+  assert.equal(hit(95), 'hero')
+  assert.equal(hit(65), 'hero')
+  assert.equal(hit(300), 'wind')
+  assert.equal(hit(300, false), undefined)
+  assert.equal(hit(-1), undefined)
+})
+
+test('old, hidden and cancelled poses cannot take a tap from another scene', () => {
+  const { hit, fox, snow, controller, act } = company()
+  snow.serial--
+  assert.equal(hit(110), 'hero')
+  fox.opacity = 0.15
+  assert.equal(hit(110), 'wind')
+  fox.opacity = 1
+  act.visible = () => false
+  assert.equal(hit(110), 'wind')
+  act.visible = () => true
+  controller.abort()
+  assert.equal(hit(110), 'wind')
+})
+
+test('the hit area follows the bank of an aeroplane', () => {
+  const body = { actor: 'airmail', center: 50, middle: 50, width: 100, height: 100, opacity: 1 }
+  const point = { x: 50, y: 91 }
+  assert.equal(proximity(body, point, 0), undefined)
+  assert.equal(proximity({ ...body, spin: -90 }, point, 0), 0)
+})
+
+test('tap returns to rest after one smaller counter-swing', () => {
+  assert.equal(replyAt(-1, 1), undefined)
+  assert.equal(replyAt(0, 1).swing, 0)
+  const peak = replyAt(0.145, -1)
+  assert.equal(peak.swing, 1)
+  assert.equal(peak.side, -1)
+  assert.ok(replyAt(0.545, 1).swing < 0)
+  assert.ok(Math.abs(replyAt(0.799, 1).swing) < 0.001)
+  assert.equal(replyAt(0.8, 1), undefined)
+})
+
+test('each guest has an available voice and graphic', () => {
+  for (const scene of scenes) {
+    const [sound, icon, rate] = responseFor(scene, scene.actor)
+    assert.ok(clips[sound], scene.id)
+    assert.ok(existsSync(new URL('../public/hud/' + icon + '.webp', import.meta.url)), scene.id)
+    assert.ok(rate > 0, scene.id)
+  }
+})

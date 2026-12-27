@@ -31,7 +31,7 @@ function walk(
   const index = rollAt < heel ? 0 : rollAt < 33 ? 1 : rollAt < 54 ? 2 : 3
   const frame = 10 + (leg % 2) * 4 + index
   const foot = x + face * (55 * scale - stride * phase)
-  const roll = 0.95 * face * Math.sin(turn * 2 * step)
+  const roll = 0.95 * face * Math.sin(turn * 2 * step) + flinch(s)
   // On the two contact drawings a strong backward lean would put
   // the trailing boot lower than the new heel and swap prints twice.
   const pitch = frame === 14 || frame === 10 ? face * Math.max(-1.25, face * (lean + roll)) : lean + roll
@@ -41,6 +41,11 @@ function walk(
   const transfer = ease(beat(t, -0.46, -0.04)) - 1 + ease(beat(t, 0.04, 0.46))
   const lane = foot + face * (0.5 * stride * transfer - scale)
   pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, 1, foot, lane)
+}
+
+function flinch(s) {
+  const tap = s.tap?.('hero')
+  return tap ? -4.4 * tap.side * tap.swing : 0
 }
 
 // Vertical room above the lamp on each bank. Both props use the same
@@ -61,7 +66,7 @@ function headroom(s, mark) {
 function watch(s, x, right, up, attention, recoil = 0) {
   const angle = attention * Math.atan2(up - 0.35, right + 0.15)
   const frame = angle > 0.93 ? 6 : angle > 0.28 ? 5 : angle < -0.38 ? 7 : 4
-  const lean = -3.4 * angle + recoil + 0.5 * Math.sin(turn * s.time * 0.61)
+  const lean = -3.4 * angle + recoil + 0.5 * Math.sin(turn * s.time * 0.61) + flinch(s)
   const sole = x + s.size / 320
   return pose(s, 'hero', 'fox', frame, x, s.size, Math.min(5, lean), 0, s.floor, 1, 1, sole, x)
 }
@@ -161,22 +166,28 @@ export function hide(s) {
     // Take a short step out, meet the player’s eyes, blink and retreat.
     // All three changes of direction happen under opaque snow.
     if (reveal === 0 || Math.abs(reveal) === 1) {
-      const blink = local >= 0.391 && local < 0.403
+      const tap = s.tap?.('hero')
+      const blink = (local >= 0.391 && local < 0.403) || tap?.pulse > 0.8
       const frame = local < 0.34 || local >= 0.412 ? 4 : blink ? 9 : 8
       if (frame === 8) s.sound?.('pop', x, 0.5, 1 + face * 0.05, face)
-      pose(s, 'hero', 'fox', frame, x, fox, lean, 0, ground, face, 1, x + (face * fox) / 320, x)
+      const pitch = tap ? face * Math.min(5.2, face * (lean - 4.4 * tap.side * tap.swing)) : lean
+      pose(s, 'hero', 'fox', frame, x, fox, pitch, 0, ground, face, 1, x + (face * fox) / 320, x)
     } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
   }
 
   // Tilt the snowman a little after the peek, around its contact patch.
   const d = 1.23 * width
   const laugh = beat(p, 0.654, 0.719)
-  const angle =
+  const tap = s.tap?.('snowman')
+  const sway =
     3.35 * (peek(p - 0.017) - peek(p - 0.265)) + 1.55 * arc(laugh) * Math.sin(turn * 2 * laugh)
+  const angle = sway - (tap ? 4.8 * tap.side * tap.swing : 0)
   const rad = (angle * turn) / 360
-  const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
+  const centre = (r) => stop + (d * (3 * Math.cos(r) + 154 * Math.sin(r))) / 320
+  const cx = centre(rad)
+  const lane = tap ? centre((sway * turn) / 360) : cx
   const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
-  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, cx)
+  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, lane)
   // The fox blinks first. Answer with a wink, switch gaze under a blink,
   // then laugh at the second peek. The whole pair mirrors across the square.
   let face = 1
@@ -184,7 +195,8 @@ export function hide(s) {
   else if ((p >= 0.149 && p < 0.485) || (p >= 0.758 && p < 0.855)) face = 4
   if (p >= 0.408 && p < 0.439) face = 0
   else if ((p >= 0.493 && p < 0.507) || (p >= 0.654 && p < 0.719) || (p >= 0.748 && p < 0.762)) face = 3
-  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha, cx, face)
+  if (tap && tap.age > 0.05 && tap.age < 0.19) face = 0
+  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha, lane, face)
   s.cue('warm', 0.374)
 }
 

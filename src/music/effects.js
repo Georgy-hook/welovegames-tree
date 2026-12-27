@@ -17,6 +17,7 @@ const delays = {
   coins: 260,
   bell: 260,
   glass: 140,
+  porcelain: 105,
   rustle: 125,
   pop: 50,
   land: 120,
@@ -53,13 +54,20 @@ const levels = {
 }
 const accents = { win: 1000, jackpot: 1300, coins: 680, growth: 540, hang: 330, fly: 600 }
 let unlocked = false
+let localUnlocked = false
 let warmed = false
 let warm = null
 let retryAfter = 0
 
-function allowed(scope) {
+function allowed(scope, local) {
   const mix = getMix()
-  return unlocked && mix.enabled && mix[channelFor(scope)] > 0 && globalThis.document && !document.hidden
+  return (
+    (local ? localUnlocked : unlocked) &&
+    mix.enabled &&
+    mix[channelFor(scope)] > 0 &&
+    globalThis.document &&
+    !document.hidden
+  )
 }
 
 function ready(input) {
@@ -80,9 +88,15 @@ export function stopFx(scope) {
 
 export function playFx(
   name,
-  { scope = 'ui', rate = 1, volume = 1, pan = 0, signal, incidental = false, cue } = {},
+  { scope = 'ui', rate = 1, volume = 1, pan = 0, signal, incidental = false, cue, local } = {},
 ) {
-  if (!Object.hasOwn(clips, name) || !allowed(scope) || signal?.aborted || volume <= 0) return
+  if (
+    (local ? typeof local !== 'function' : !Object.hasOwn(clips, name)) ||
+    !allowed(scope, local) ||
+    signal?.aborted ||
+    volume <= 0
+  )
+    return
   // A contact can immediately follow a tap on the same glass. Share the
   // sample and mixer controls, but let direct input take priority over it.
   const scheduled = Number.isFinite(cue?.at)
@@ -104,8 +118,7 @@ export function playFx(
     if (!old) return
     old.stop()
   }
-  const [startTime, length] = clips[name]
-  const session = ready(startTime + length <= 0.75)
+  const session = local ? local() : ready(clips[name][0] + clips[name][1] <= 0.75)
   if (!session) return
   const { context } = session
   last.set(key, at)
@@ -127,7 +140,7 @@ export function playFx(
   }
   function dispose() {
     clearTimeout(deadline)
-    if (scheduled) context.removeEventListener?.('statechange', interrupted)
+    if (scheduled || local) context.removeEventListener?.('statechange', interrupted)
     active.delete(item)
     signal?.removeEventListener('abort', stop)
     session.release()
@@ -161,7 +174,12 @@ export function playFx(
     .then((buffer) => {
       if (!active.has(item)) return
       clearTimeout(deadline)
-      if (!buffer || !allowed(scope) || context.state !== 'running' || performance.now() - at > maxDelay)
+      if (
+        !buffer ||
+        !allowed(scope, local) ||
+        context.state !== 'running' ||
+        performance.now() - at > maxDelay
+      )
         return stop()
       const choices = variants[name]
       let id = name
@@ -170,7 +188,7 @@ export function playFx(
         id = choices[index]
         rotations.set(name, index + 1)
       }
-      const [offset, length] = clips[id]
+      const [offset, length] = local ? [0, buffer.duration] : clips[id]
       node = context.createBufferSource()
       gain = context.createGain()
       node.buffer = buffer
@@ -193,7 +211,7 @@ export function playFx(
         stereo.connect(bus)
       } else gain.connect(bus)
       node.onended = clean
-      if (scheduled) context.addEventListener?.('statechange', interrupted)
+      if (scheduled || local) context.addEventListener?.('statechange', interrupted)
       node.start(start, offset, length)
       if (accents[name]) makeRoom(accents[name], scope)
     })
@@ -207,6 +225,10 @@ export function listenForEffects() {
   function unlock(e) {
     if (e.repeat || document.hidden || !getMix().enabled || (!e.isTrusted && e.type)) return
     if (e.target?.closest?.('textarea,input:not([type="range"]),[contenteditable=true]')) return
+    // Local sounds resume the device on demand, even if the winter bank
+    // failed offline. A figurine tap alone need not fetch that bank.
+    localUnlocked = true
+    if (e.target?.closest?.('.figure-field [data-figure]')) return
     // Before the first successful resume, a touch release must still be able
     // to unblock a pending touchstart. Later idle suspensions are intentional.
     if (warmed && warm && ['running', 'suspended'].includes(warm.context.state)) return
@@ -273,6 +295,7 @@ export function listenForEffects() {
     warm = null
     warmed = false
     unlocked = false
+    localUnlocked = false
     stopFx()
   }
 }

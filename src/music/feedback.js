@@ -7,6 +7,7 @@ import { motionAllowed } from '../motion.js'
 const own = [
   '.plant',
   '.topper-picker',
+  '.figure-field [data-figure]',
   '.gift-sound',
   '.fx-mixer',
   '.wg-round .wg-stage',

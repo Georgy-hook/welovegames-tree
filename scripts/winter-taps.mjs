@@ -1,0 +1,270 @@
+// Run against dist. Click moving actors using real pointer input and check
+// the independent channels on the device's AudioBufferSourceNodes.
+import { once } from 'node:events'
+import { expect } from '@playwright/test'
+import { createGameServer } from '../server/app.mjs'
+import { scenes } from '../src/parade/catalog.js'
+import { launchGraphics } from './graphics-browser.mjs'
+
+const browser = await launchGraphics({ args: ['--mute-audio'] })
+const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
+const fallback = process.argv.includes('--fallback')
+const errors = []
+
+function probe(noGL) {
+  localStorage.setItem('lang', 'ru')
+  localStorage.setItem('motion', 'on')
+  localStorage.setItem('paradeMode', 'off')
+  if (noGL) {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (name, ...rest) {
+      if (name === 'webgl2' && this.closest('.parade')) return null
+      return get.call(this, name, ...rest)
+    }
+  }
+  window.replies = []
+  window.strikes = []
+  document.addEventListener('parade-reply', ({ detail }) => replies.push(detail), true)
+  const play = AudioBufferSourceNode.prototype.start
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    if (this.buffer?.duration === 0.18 && this.buffer.sampleRate === 32000)
+      strikes.push(this.playbackRate.value)
+    return play.apply(this, args)
+  }
+}
+
+// Wait for a clear, visible patch. Stay out of the side toolbars and
+// leave a little room for the distance travelled during event delivery.
+function spot({ actor, prop, margin = 0 }) {
+  const parade = document.querySelector('.parade')
+  if (!parade?.dataset.scene) return
+  const allowed = (x, y) => {
+    const el = document.elementFromPoint(x, y)
+    return el?.matches('.game,.view')
+  }
+  if (actor === 'wind') {
+    for (const x of [0.21, 0.79, 0.14, 0.86])
+      if (allowed(x * innerWidth, innerHeight * 0.52))
+        return { x: x * innerWidth, y: innerHeight * 0.52 }
+    return
+  }
+  const viewer = prop || '[data-actor="' + actor + '"],canvas[data-model="' + actor + '"]'
+  for (const node of parade.querySelectorAll(viewer)) {
+    const body = node.closest('.sprite-track') ?? node
+    if (node.hidden || +getComputedStyle(body).opacity < 0.65) continue
+    const box = body.getBoundingClientRect()
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    if (x < 22 || x > innerWidth - 22 || y < 12 || y > innerHeight - 12 || !allowed(x, y)) continue
+    if (!allowed(x + 9, y) || !allowed(x - 9, y)) continue
+    if (x < margin * innerWidth || x > (1 - margin) * innerWidth) continue
+    return { x, y }
+  }
+}
+
+async function exercise(page, touch) {
+  const q = (s) => page.locator(s)
+  const stage = q('.parade')
+  const view = q('.view')
+  const tap = (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
+  const choose = async (id) => {
+    await q('.top .square').click()
+    await q('[data-parade]').click()
+    await q('button[data-scene=' + id + ']').click()
+  }
+  const replies = () => page.evaluate(() => window.replies)
+  const count = async () => (await replies()).length
+  const find = async (options) =>
+    (await page.waitForFunction(spot, options, { timeout: 8500 })).jsonValue()
+  const waitReply = async (n) => {
+    await expect.poll(count, { timeout: 900 }).toBe(n + 1)
+    return (await replies()).at(-1)
+  }
+
+  await q('.view .winter-fir[data-presents=solid]').waitFor()
+  await q('.tree-tabs button').nth(1).click()
+  const figures = q('.figure-field [data-figure]')
+  await expect(figures).toHaveCount(5)
+  const strike = async (i) => {
+    const box = await figures.nth(i).boundingBox()
+    await tap(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  const pitches = () => page.evaluate(() => window.strikes)
+  await strike(0)
+  await expect.poll(pitches).toHaveLength(1)
+  const level = async (key, value) =>
+    page.evaluate(
+      ({ key, value }) => {
+        localStorage.setItem(key, value)
+        window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
+      },
+      { key, value },
+    )
+  await page.waitForTimeout(140)
+  await level('treeSounds', 'off')
+  await strike(1)
+  await page.waitForTimeout(170)
+  expect(await pitches()).toHaveLength(1)
+  await level('treeSounds', 'on')
+  await strike(2)
+  await expect.poll(pitches).toHaveLength(2)
+  await expect(q('.modal-figurines')).toHaveCount(0)
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
+  await page.waitForTimeout(480)
+  // Open snow remains clickable through the zoomed viewport. Boughs
+  // still cover any figurine behind them, so use the outermost one.
+  await strike(4)
+  await expect.poll(pitches).toHaveLength(3)
+  await strike(4)
+  await expect(q('.modal-figurines')).toBeVisible()
+  expect(await pitches()).toHaveLength(3)
+  await q('.modal-figurines .close').click()
+  await expect(q('.modal-figurines')).toHaveCount(0)
+  await expect(view).not.toHaveAttribute('inert')
+  await view.press('0')
+  await expect(view).not.toHaveAttribute('data-detail')
+  await choose('playlist')
+  for (const { id, actor, kind } of scenes) {
+    await expect(stage).toHaveAttribute('data-scene', id, { timeout: 16000 })
+    const n = await count()
+    try {
+      const proof = ['keeper-window', 'cat-chase', 'santa-bells', 'wind-gust'].includes(id)
+      const { x, y } = await find({ actor, margin: proof ? 0.19 : 0 })
+      if (!touch && actor !== 'wind') await page.mouse.move(x, y)
+      await tap(x, y)
+      const reply = await waitReply(n)
+      expect(reply.id).toBe(id)
+      if (!reply.art) expect(reply.actor).toBe(actor)
+      await expect(q('.parade-reply img').first()).toBeAttached()
+      if (kind === '3d') await expect(q('.parade canvas[data-model]')).toHaveCount(fallback ? 0 : 1)
+      if (process.env.WLG_TAP_SHOTS && proof) {
+        await page.waitForTimeout(165)
+        await page.screenshot({
+          path: process.env.WLG_TAP_SHOTS + '/' + id + '-' + page.viewportSize().width + '.png',
+        })
+      }
+      if (id === 'keeper-window') {
+        await page.waitForTimeout(430)
+        await view.press('Enter')
+        expect((await waitReply(n + 1)).actor).toBe('keeper')
+      }
+      if (id === 'fox-hide') {
+        const snow = await find({ prop: '.snowman' })
+        if (reply.key !== 'snowman') {
+          await tap(snow.x, snow.y)
+          expect((await waitReply(n + 1)).key).toBe('snowman')
+        }
+      }
+      if (id === 'penguin-race') {
+        const guest = await find({ actor: 'rabbit' })
+        const before = await count()
+        await tap(guest.x, guest.y)
+        expect((await waitReply(before)).actor).toBe('rabbit')
+      }
+      if (id === 'flamingo-santa') {
+        const guest = await find({ actor: 'santa' })
+        const before = await count()
+        await tap(guest.x, guest.y)
+        expect((await waitReply(before)).actor).toBe('santa')
+      }
+      if (process.env.WLG_TAP_LOG) console.log(id, reply.key, Math.round(x), Math.round(y))
+    } catch (error) {
+      throw new Error(
+        id +
+          ' ' +
+          JSON.stringify(
+            await page.evaluate((a) => {
+              const el = document.querySelector(
+                '.parade [data-actor="' + a + '"],.parade canvas[data-model="' + a + '"]',
+              )
+              const r = el?.getBoundingClientRect()
+              return [
+                r,
+                r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className,
+                replies.slice(-2),
+              ]
+            }, actor),
+          ) +
+          ' ' +
+          error.message,
+        { cause: error },
+      )
+    }
+    await q(id === scenes.at(-1).id ? '[data-stop-scenes]' : '[data-next-scene]').click()
+  }
+  await expect(stage).toBeHidden()
+  await expect(q('.parade-reply,[data-scene-hover]')).toHaveCount(0)
+  await choose('trio')
+  await expect(stage).toHaveAttribute('data-companion', /wind-gust/)
+  const before = await count()
+  const santa = await find({ actor: 'santa' })
+  await tap(santa.x, santa.y)
+  expect((await waitReply(before)).actor).toBe('santa')
+  const bunny = await find({ actor: 'rabbit' })
+  await tap(bunny.x, bunny.y)
+  expect((await waitReply(before + 1)).actor).toBe('rabbit')
+  // Zoom and pan through the wind. Neither the swipe nor a mouse drag
+  // which comes back to the same point should create a new gust.
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
+  await page.waitForTimeout(230)
+  const point = await find({ actor: 'wind' })
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+  await page.mouse.move(point.x + 45, point.y - 29, { steps: 4 })
+  await page.mouse.move(point.x, point.y, { steps: 4 })
+  await page.mouse.up()
+  expect(await count()).toBe(before + 2)
+  await page.waitForTimeout(200)
+  const destination = await find({ actor: 'wind' })
+  await tap(destination.x, destination.y)
+  expect((await waitReply(before + 2)).actor).toBe('wind')
+  await view.press('0')
+  await page.keyboard.press('Escape')
+  await expect(stage).toBeHidden()
+  await expect(q('.parade-reply,[data-scene-hover]')).toHaveCount(0)
+  return count()
+}
+try {
+  app.server.listen(0, '127.0.0.1')
+  await once(app.server, 'listening')
+  const url = 'http://127.0.0.1:' + app.server.address().port
+  for (const touch of process.argv.includes('--mobile')
+    ? [true]
+    : process.argv.includes('--desktop')
+      ? [false]
+      : [false, true]) {
+    const viewport = touch ? { width: 390, height: 844 } : { width: 1366, height: 768 }
+    const page = await browser.newPage({
+      viewport,
+      hasTouch: touch,
+      isMobile: touch,
+      serviceWorkers: 'block',
+      reducedMotion: 'no-preference',
+    })
+    page.on('pageerror', (err) => {
+      errors.push(err.message)
+      console.log('Page error', err.message)
+    })
+    page.setDefaultTimeout(7500)
+    await page.route('**/*', (r) =>
+      new URL(r.request().url()).origin === url ? r.continue() : r.abort(),
+    )
+    await page.addInitScript(probe, fallback)
+    await page.goto(url)
+    const total = await exercise(page, touch)
+    console.log(
+      viewport.width,
+      scenes.length,
+      'acts,',
+      total,
+      'reactions, porcelain, mute, camera and trio passed',
+    )
+    await page.close()
+  }
+  expect(errors).toEqual([])
+} finally {
+  await browser.close()
+  await app.close()
+}

@@ -45,9 +45,19 @@ export function figureImpulse(seat, impact) {
   return side * Math.min(1, strength) * falloff * falloff * (3 - 2 * falloff)
 }
 
+// The wide frog base resists tipping. Slim gnomes and the lamb respond faster.
+const inertia = new Map([
+  ['frog', 1.4],
+  ['welovegames', 1.24],
+  ['juice', 1.18],
+  ['dmitry_bale', 1.1],
+  ['bigrussianmum', 1.04],
+  ['tabula', 0.94],
+  ['lamb', 0.86],
+])
+
 export function figureSpring(id) {
-  // Narrow, lighter gnomes pick up speed faster than a squat ceramic frog.
-  const weight = isGnome(id) ? 0.68 : id === 'frog' ? 1.4 : id === 'juice' ? 1.18 : 1
+  const weight = isGnome(id) ? 0.68 : (inertia.get(id) ?? 1)
   return { angle: 0, speed: 0, weight }
 }
 
@@ -78,15 +88,20 @@ export function rockFigure(body, room, seconds, wind, impulse = 0) {
 export function watchFigureMotion(node, parts) {
   const game = node.parentElement
   const bodies = new Map()
+  let nextSide = 1
   let raf,
     previous,
     windEnd = 0
 
+  function reset(button) {
+    button.style.removeProperty('--figure-lean')
+    button.style.removeProperty('--figure-nod')
+  }
   function stop() {
     if (raf !== undefined) cancelAnimationFrame(raf)
     raf = previous = undefined
     windEnd = 0
-    for (const id of bodies.keys()) parts.get(id).button.style.removeProperty('--figure-lean')
+    for (const id of bodies.keys()) reset(parts.get(id).button)
     bodies.clear()
   }
   function wake() {
@@ -96,8 +111,7 @@ export function watchFigureMotion(node, parts) {
     }
   }
   function tick(now) {
-    if (!motionAllowed() || node.inert || node.querySelector('[data-editing],button:active'))
-      return stop()
+    if (!motionAllowed() || node.inert || node.querySelector('[data-editing]')) return stop()
     const elapsed = Math.max(0, now - previous) / 1000
     previous = now
     const blowing = now < windEnd
@@ -106,15 +120,41 @@ export function watchFigureMotion(node, parts) {
       const { button, room } = parts.get(id)
       const moving = rockFigure(body, room, elapsed, wind)
       if (!moving && !blowing) {
-        button.style.removeProperty('--figure-lean')
+        reset(button)
         bodies.delete(id)
       } else {
         const lean = body.angle.toFixed(5) + 'rad'
-        if (body.lean !== lean) button.style.setProperty('--figure-lean', lean)
+        if (body.lean !== lean) {
+          button.style.setProperty('--figure-lean', lean)
+          // In tight rows the same impulse can rock into depth without
+          // sweeping across a neighbour. Orthographic pitch only shortens.
+          if (body.pitch)
+            button.style.setProperty(
+              '--figure-nod',
+              'rotateX(' + Math.min(0.22, Math.abs(body.angle) * body.pitch) + 'rad)',
+            )
+        }
         body.lean = lean
       }
     }
     raf = bodies.size ? requestAnimationFrame(tick) : undefined
+  }
+  function knock({ detail }) {
+    const part = parts.get(detail?.id)
+    if (!part?.room || !motionAllowed() || node.inert || node.querySelector('[data-editing]')) return
+    const { left, right } = part.room
+    // Push away from the contact. Alternate centred taps, favouring the
+    // open side if the other one is hemmed in by a gift or another piece.
+    let side = Math.abs(detail.offset) > 0.1 ? -Math.sign(detail.offset) : nextSide
+    if (left < 0.4 * right) side = 1
+    if (right < 0.4 * left) side = -1
+    nextSide = -side
+    const body = figureSpring(detail.id)
+    const space = side > 0 ? right : left
+    body.pitch = Math.max(0, 0.23 / Math.max(0.01, space) - 2)
+    rockFigure(body, part.room, 0, 0, side * 0.91)
+    bodies.set(detail.id, body)
+    wake()
   }
   function react({ type, detail }) {
     const gust = type === 'weloveyolki:wind'
@@ -149,7 +189,19 @@ export function watchFigureMotion(node, parts) {
   const listen = { signal: controller.signal }
   window.addEventListener('weloveyolki:wind', react, listen)
   game.addEventListener('figure-impact', react, listen)
-  node.addEventListener('pointerdown', stop, listen)
+  node.addEventListener('figure-knock', knock, listen)
+  // A run of taps across the row can ring out independently. Freeze the
+  // piece under the pointer immediately, and the whole row on edit/pinch.
+  node.addEventListener(
+    'pointerdown',
+    (event) => {
+      const id = event.target.closest?.('[data-figure]')?.dataset.figure
+      if (!id || !event.isPrimary) return stop()
+      if (bodies.delete(id)) reset(parts.get(id).button)
+      if (!bodies.size) stop()
+    },
+    listen,
+  )
   document.addEventListener('visibilitychange', stop, listen)
   window.addEventListener('pagehide', stop, listen)
   return () => {

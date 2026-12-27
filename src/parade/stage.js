@@ -3,6 +3,8 @@ import { reserveFigures } from '../tree/figureSeats.js'
 import { playFx } from '../music/effects.js'
 import { touchToy } from './treeEffects.js'
 import { sceneFeedback } from './feedback.js'
+import { sceneInput } from './sceneInput.js'
+import { sceneReplies } from './replies.js'
 import { startWind } from './wind.js'
 import { snowBand, passParcels, snowRoute, snowEntrance } from './giftLane.js'
 import { companions, corridors, fitCorridors } from './pairing.js'
@@ -231,7 +233,7 @@ function measure(game, view, side, id, grouped, previous, pair) {
   // ResizeObserver also delivers the initial sizes, sometimes after
   // another player has already fed the tree. Refit a route only if its
   // available ground changed. A flight can reduce layout.h independently.
-  const frame = [origin.width, origin.height, w, h, top, box.width, controls]
+  const frame = [origin.width, origin.height, w, h, top, box.width, controls, origin.left, origin.top]
   if (
     (previous?.gramophone || previous?.behind) &&
     frame.every((value, i) => value === previous.frame[i])
@@ -253,6 +255,8 @@ function measure(game, view, side, id, grouped, previous, pair) {
     frame,
     mapWidth: origin.width,
     mapHeight: origin.height,
+    originLeft: origin.left,
+    originTop: origin.top,
     w,
     h,
     top,
@@ -353,7 +357,11 @@ function measure(game, view, side, id, grouped, previous, pair) {
   return layout
 }
 
-function projection(layer, view, scene, side, player, decoded, play, signal, pair, initial) {
+function fallbackBank(tap) {
+  return tap ? 3.55 * tap.side * tap.swing : 0
+}
+
+function projection(layer, view, scene, side, player, decoded, play, signal, pair, initial, input) {
   const game = layer.parentElement
   const canvas = layer.firstElementChild
   const cast = document.createElement('div')
@@ -375,7 +383,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   }
   const pieces = new Map()
   const supports = new Map()
-  const liveModel = { el: canvas }
+  const liveModel = { key: 'model', actor: scene.actor, el: canvas }
 
   let serial = 0,
     order = 0,
@@ -393,6 +401,15 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     foreground,
     touch: (element, point) => touchToy(element, side, signal, point),
   }
+  const replies = sceneReplies(stage, cast, playFx)
+  stage.tap = replies.tap
+  input.add(stage, {
+    pieces,
+    model: liveModel,
+    frame: () => serial,
+    visible: () => !!serial && !player?.interrupted?.aborted,
+    answer: replies.answer,
+  })
   const feedback = sceneFeedback(stage, playFx)
   const tracks = snowTracks(feedback.impact)
   stage.sound = feedback.once
@@ -417,6 +434,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     if (aerial) layout.size = layout.airSize
     if (pair && aerial) fitCorridors(layout, scene, pair)
     const changed =
+      layout.originLeft !== stage.originLeft ||
+      layout.originTop !== stage.originTop ||
       layout.mapWidth !== stage.mapWidth ||
       layout.mapHeight !== stage.mapHeight ||
       layout.w !== stage.w ||
@@ -504,8 +523,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       ')'
     el.style.opacity = clamp(opacity)
     order += 2
+    body.serial = serial
     body.center = center
+    body.middle = top + 105 * ratio
     body.width = width
+    body.height = width * ratio
+    body.spin = sign * rotate
+    body.opacity = opacity
     body.order = order
     el.style.zIndex = order
   }
@@ -559,7 +583,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       el.src = decoded.get(src)?.src || src
       el.toggleAttribute('data-glow', src.endsWith('/top-gold.webp'))
     }
-    node.serial = serial
+    node.key = key
+    node.actor = actor
+    node.art = undefined
     if (el.hidden) el.hidden = false
     move(node, x, y, width, rotate, opacity, sign * facing, actor === 'santa' ? 336 / 624 : 1, originX)
     return el
@@ -581,6 +607,27 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   // A held object follows the ground under its owner, even when the object
   // itself is above a steeper part of the track.
   function prop(key, art, x, y, width, rotate = 0, opacity = 1, originX = x, cell) {
+    // Respond around the moving mounting point, keeping the held edge
+    // of a bell attached throughout the recoil.
+    const tapped = stage.tap(key)
+    if (tapped && art !== 'snow-friend') {
+      const turn = -tapped.side * tapped.swing
+      if (art === 'bell') {
+        const a = (rotate * Math.PI) / 180
+        rotate += turn * 22
+        const b = (rotate * Math.PI) / 180
+        const reach = width * 0.44
+        x += reach * (Math.sin(a) - Math.sin(b))
+        y += reach * (Math.cos(b) - Math.cos(a))
+      } else if (
+        art === 'top-gold' ||
+        art === 'leaf' ||
+        key.startsWith('toss') ||
+        key.startsWith('thanks')
+      ) {
+        rotate += turn * (art === 'top-gold' ? 58 : 21)
+      }
+    }
     const el = place(
       key,
       asset(art),
@@ -593,6 +640,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       art === 'box' ? sign : 1,
       originX,
     )
+    pieces.get(key).art = art
     if (art === 'snow-friend') el.lastElementChild.style.objectPosition = 'center ' + cell * 20 + '%'
     if (art !== 'snowball') return
     // The snow grains turn with the ball but the village light stays
@@ -643,7 +691,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         x + (frame.dx ?? 0) * width,
         y + settleKeeper(frame, width, x),
         width,
-        scene.actor === 'georgy' ? 0 : (-roll * 180) / Math.PI,
+        scene.actor === 'georgy' ? fallbackBank(stage.tap('model')) : (-roll * 180) / Math.PI,
         opacity,
         1,
       )
@@ -663,6 +711,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       opacity,
       1,
     )
+    // WebGL banks the aircraft inside a stationary canvas.
+    if (scene.actor === 'airmail' || scene.actor === 'flamingo')
+      liveModel.spin = (-sign * roll * 180) / Math.PI
     return anchor
   }
   function snow(key, texture, x, y, width, opacity, facing) {
@@ -700,6 +751,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     for (const piece of pieces.values()) {
       if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
     }
+    input.refresh(stage.time)
     feedback.commit(stage.size > 0 && layer.isConnected && !document.hidden)
   }
   resize()
@@ -762,6 +814,7 @@ export async function runScene(
   active.get(layer)?.()
   const canvas = layer.firstElementChild
   const primary = new AbortController()
+  const interactions = new AbortController()
   const guests = duo ? [duo] : companions(scene, allowPreparation() ? count : 1)
   if (duo && count === 3 && duo.actor !== 'wind') guests.push(scenes.find((s) => s.actor === 'wind'))
   const cast = [scene, ...guests].map((guest, index) => ({
@@ -774,6 +827,7 @@ export async function runScene(
     if (active.get(layer) !== stop) return
     clearTimeout(companionTimer)
     active.delete(layer)
+    interactions.abort()
     for (const guest of cast) guest.controller.abort()
     layer.style.removeProperty('clip-path')
     layer.lastElementChild.replaceChildren()
@@ -891,10 +945,11 @@ export async function runScene(
         .slice(1)
         .map((guest) => guest.scene.id)
         .join(' ')
+    const input = sceneInput(layer, view, interactions.signal)
     onReady?.()
     await Promise.all(
       actorsReady.map((guest) =>
-        playAct(layer, view, guest, pair, requestedAt, { keepAlive, onPause, onResume }),
+        playAct(layer, view, guest, pair, requestedAt, { keepAlive, onPause, onResume, input }),
       ),
     )
   } finally {
@@ -911,7 +966,7 @@ async function playAct(
   { scene, side, controller: local, player, frames, initial },
   pair,
   requestedAt,
-  { keepAlive, onPause, onResume },
+  { keepAlive, onPause, onResume, input },
 ) {
   const [, play] = groups.find(([entries]) => Object.hasOwn(entries, scene.id))
   const canvas = layer.firstElementChild
@@ -926,6 +981,7 @@ async function playAct(
     local.signal,
     pair,
     initial,
+    input,
   )
   keepAlive?.(projectionFrame.duration)
   if (player?.pose) canvas.dataset.model = scene.actor
