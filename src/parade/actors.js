@@ -9,7 +9,7 @@ import { georgyHeight, georgySoleY, prepareGeorgyBounds } from './georgyBounds.j
 import { createFlamingoGaze } from './gaze.js'
 import { aviatorReflections } from './aviators.js'
 import { loadModel } from '../packedModel.js'
-import { compileActor, graphicsStages, prepareRider, yieldToGame } from './graphics.js'
+import { actorPixels, compileActor, graphicsStages, prepareRider, yieldToGame } from './graphics.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
@@ -313,9 +313,9 @@ export async function createActor(canvas, actor, signal, progress, interval) {
   const compilation = new AbortController()
   let active,
     disposed = false
-  // CSS moves the square. Keep its GPU backing store stable throughout
-  // a flyby, including a change in apparent distance.
-  const pixels = Math.max(
+  // Start at the normal viewing resolution. Only a visible close-up
+  // can promote the buffer, never shrink it again in the same act.
+  let pixels = Math.max(
     128,
     Math.min(768, Math.ceil((canvas.clientWidth || 256) * Math.max(1.5, devicePixelRatio))),
   )
@@ -331,8 +331,16 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     seconds = timeSeconds,
     bank = 0,
     focus,
+    projected = 0,
   ) {
     if (disposed) return
+    if (projected && pixels < 768) {
+      const next = actorPixels(pixels, projected, devicePixelRatio)
+      if (next > pixels) {
+        renderer.setSize(next, next, false)
+        pixels = next
+      }
+    }
     const action = actions.get(clip) || actions.values().next().value
     if (action) {
       if (active !== action) {

@@ -75,7 +75,7 @@ export function snowBand(view, map, seats, seed) {
 export function snowRoute(layout, id, side, obstacles, band, pair) {
   const { gramophone: horn } = obstacles
   const route = { ...layout, ...visitorStop(id, side, layout, obstacles), behind: false }
-  passParcels(route, id, side, band)
+  const obscured = passParcels(route, id, side, band)
   if (pair) fitCorridors(route, { id }, pair)
   // Compare occupied silhouettes against the nearby porcelain; the
   // keeper fills a taller (1.65x) frame than the little woodland guests.
@@ -83,7 +83,8 @@ export function snowRoute(layout, id, side, obstacles, band, pair) {
   const minimum = id.startsWith('keeper-')
     ? Math.min(layout.size * 0.86, porcelain * 1.55)
     : Math.min(layout.size * 0.78, porcelain * (id.startsWith('elf-') ? 1.4 : 1.1))
-  if (!horn || route.size >= minimum || !hornClearance(id, side, layout.figures)) return route
+  if (!horn || !hornClearance(id, side, layout.figures) || (!obscured && route.size >= minimum))
+    return route
 
   const far = {
     ...layout,
@@ -119,7 +120,9 @@ export function snowRoute(layout, id, side, obstacles, band, pair) {
     fitCorridors(shared, { id }, pair)
     far.size = shared.size
   }
-  return far.size > route.size * 1.15 ? far : route
+  // A manually placed figurine can close the gap even on a tall screen.
+  // Never favour a larger front silhouette if part of it is hidden.
+  return obscured || far.size > route.size * 1.15 ? far : route
 }
 
 // Keep a long gesture in view. The runner in the two penguin races
@@ -224,9 +227,8 @@ export function passParcels(layout, id, side, band) {
       }
       return lo
     }
-    // On a short landscape screen the cabinet and an outer figure
-    // can touch. Keep gifts clear, then allow just that foreground
-    // figure to conceal the boots instead of shrinking the whole act.
+    // Estimate a readable front route even when a figure closes the
+    // passage. Report any omitted figure so snowRoute can go behind.
     const minimum = Math.min(layout.size, 18)
     if (figures.length && room(minimum) < 0) {
       obstacles = band.slice(0, maxPresents)
@@ -263,4 +265,5 @@ export function passParcels(layout, id, side, band) {
   }
   layout.floor = level
   layout.slope = (x) => Math.min(floor + slope(x), trail(x, width)) - level
+  return obstacles.length < band.length
 }

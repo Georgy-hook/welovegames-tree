@@ -1,10 +1,39 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
+import { clips } from '../src/music/fxClips.js'
 import { scenes } from '../src/parade/catalog.js'
 import { proximity, targetAt } from '../src/parade/sceneInput.js'
-import { replyAt, responseFor } from '../src/parade/replies.js'
-import { clips } from '../src/music/fxClips.js'
+import { replyAt, replyPlacement, responseFor } from '../src/parade/replies.js'
+
+test('Tap feedback stays readable on both sides of the zoomed field and falls away from the top toolbar', () => {
+  for (const scale of [1, 1.18, 2, 4, 5]) {
+    const x = (1 - scale) * 180
+    const y = (1 - scale) * 305
+    const stage = { game: { fieldCamera: { x, y, scale } }, top: 155, w: 360, mapHeight: 740 }
+    for (const dir of [-1, 1]) {
+      const px = dir < 0 ? 3 : 357
+      const point = { x: (px - x) / scale, y: (173 - y) / scale }
+      const body = { center: point.x + dir * 45, middle: point.y - 20, width: 192, height: 192 }
+      const arc = replyPlacement(stage, body, point, dir)
+      assert.equal(arc.dir, -dir)
+      assert.equal(arc.vertical, -1)
+      assert.ok(Math.abs(arc.y * scale + y - 173) < 1e-6)
+      const u = arc.x * scale + x
+      assert.ok(u >= 30 && u <= 330)
+      assert.ok(Math.abs(arc.size * scale - 30) < 1e-6)
+      const wind = replyPlacement(
+        { ...stage, actor: 'wind' },
+        {},
+        { ...point, y: (560 - y) / scale },
+        dir,
+      )
+      assert.equal(wind.dir, -dir)
+      assert.equal(wind.vertical, 1)
+      assert.ok(Math.abs(wind.size * scale - 27) < 1e-6)
+    }
+  }
+})
 
 function company() {
   const controller = new AbortController()

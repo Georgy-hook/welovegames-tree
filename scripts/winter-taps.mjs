@@ -58,6 +58,24 @@ function spot({ actor, prop, margin = 0 }) {
     if (x < 22 || x > innerWidth - 22 || y < 12 || y > innerHeight - 12 || !allowed(x, y)) continue
     if (!allowed(x + 9, y) || !allowed(x - 9, y)) continue
     if (x < margin * innerWidth || x > (1 - margin) * innerWidth) continue
+    // elementFromPoint sees straight through the CSS mask. On wide maps
+    // wait until the centre has emerged from the actual foreground bush.
+    if (innerWidth * 3 > innerHeight * 2) {
+      const field = document.querySelector('.village').getBoundingClientRect()
+      const unit = Math.max(field.width / 1672, field.height / 941)
+      const u = Math.floor(836 + (x - field.x - field.width / 2) / unit)
+      const v = Math.floor(470.5 + (y - field.y - field.height / 2) / unit)
+      if (
+        u < 5 ||
+        v < 5 ||
+        u >= 1667 ||
+        v >= 936 ||
+        [-4, 0, 4].some((dx) =>
+          [-4, 0, 4].some((dy) => window.bushAlpha[(v + dy) * 1672 + u + dx] < 245),
+        )
+      )
+        continue
+    }
     return { x, y }
   }
 }
@@ -82,6 +100,17 @@ async function exercise(page, touch) {
   }
 
   await q('.view .winter-fir[data-presents=solid]').waitFor()
+  if (!touch)
+    await page.evaluate(async () => {
+      const mask = new Image()
+      mask.src = '/parade/clearing.webp'
+      await mask.decode()
+      const ctx = new OffscreenCanvas(mask.width, mask.height).getContext('2d')
+      ctx.drawImage(mask, 0, 0)
+      window.bushAlpha = ctx
+        .getImageData(0, 0, mask.width, mask.height)
+        .data.filter((_, i) => i % 4 === 3)
+    })
   await q('.tree-tabs button').nth(1).click()
   const figures = q('.figure-field [data-figure]')
   await expect(figures).toHaveCount(5)
@@ -223,6 +252,111 @@ async function exercise(page, touch) {
   await page.keyboard.press('Escape')
   await expect(stage).toBeHidden()
   await expect(q('.parade-reply,[data-scene-hover]')).toHaveCount(0)
+
+  // A zoomed tree's rectangular surface covers a lot of empty sky. Reach
+  // the wind through a transparent corner, clear of the HUD and needles.
+  await choose('wind-gust')
+  await expect(stage).toHaveAttribute('data-scene', 'wind-gust')
+  if (!touch) {
+    // The rabbit enters behind these two banks. A tap on an opaque bush
+    // should not call through to a passing actor or the ambient wind.
+    const n = await count()
+    const { width, height } = page.viewportSize()
+    const unit = Math.max(width / 1672, height / 941)
+    for (const [u, v] of [
+      [182, 752],
+      [1602, 655],
+    ]) {
+      const x = Math.round(width / 2 + (u - 836) * unit)
+      const y = Math.round(height / 2 + (v - 470.5) * unit)
+      expect(
+        await page.evaluate(
+          ({ x, y }) => document.elementFromPoint(x, y)?.matches('.village,.game,.view'),
+          { x, y },
+        ),
+      ).toBe(true)
+      await tap(x, y)
+      expect(await count()).toBe(n)
+    }
+  }
+  await view.press('+')
+  await expect(view).toHaveAttribute('data-detail')
+  await expect(view).not.toHaveAttribute('data-camera')
+  const clear = await view.evaluate((view) => {
+    const plant = view.querySelector('.plant')
+    const area = view.getBoundingClientRect()
+    const tree = plant.getBoundingClientRect()
+    for (
+      let y = Math.ceil(Math.max(tree.top, area.top)) + 12;
+      y < Math.min(tree.bottom, area.bottom) - 12;
+      y += 12
+    )
+      for (
+        let x = Math.ceil(Math.max(area.left, tree.left)) + 14;
+        x < Math.min(area.right, tree.right) - 12;
+        x += 12
+      )
+        if (document.elementFromPoint(x, y) === plant && plant.coversScene?.(x, y) === false)
+          return { x, y }
+  })
+  expect(clear).toBeTruthy()
+  const gust = await count()
+  await tap(clear.x, clear.y)
+  expect((await waitReply(gust)).actor).toBe('wind')
+  const response = await q('.parade-reply').first().boundingBox()
+  expect(response.width).toBeCloseTo(27, 1)
+  await view.press('0')
+  await page.keyboard.press('Escape')
+  await expect(stage).toBeHidden()
+  // A rear lamp is still a real button. Click through its transparent hit
+  // rectangle only when a passing keeper is actually in front of it.
+  if (!touch) {
+    await q('.tree-tabs button').first().click()
+    await page.setViewportSize({ width: 1216, height: 748 })
+    await expect(q('.clearing-open')).toBeEnabled()
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await choose('keeper-hello')
+      await expect(stage).toHaveAttribute('data-scene', 'keeper-hello', { timeout: 14000 })
+      if ((await stage.getAttribute('data-side')) === 'right') break
+      await page.keyboard.press('Escape')
+      await expect(stage).toBeHidden()
+    }
+    await expect(stage).toHaveAttribute('data-side', 'right')
+    await view.press('+')
+    await expect(view).toHaveAttribute('data-detail')
+    await expect(view).not.toHaveAttribute('data-camera')
+    const keeper = await page.waitForFunction(
+      () => {
+        const model = document.querySelector(
+          '.parade canvas[data-model=keeper],.parade [data-actor=keeper]',
+        )
+        if (!model) return
+        const box = (model.closest('.sprite-track') ?? model).getBoundingClientRect()
+        const x = box.x + box.width / 2
+        for (const row of [0.5, 0.44, 0.6, 0.36, 0.69, 0.28]) {
+          const y = box.y + box.height * row
+          if (
+            document.elementFromPoint(x, y)?.matches('.clearing-open') &&
+            document.elementFromPoint(x - 8, y)?.matches('.clearing-open')
+          )
+            return { x, y }
+        }
+      },
+      null,
+      { timeout: 8500 },
+    )
+    const point = await keeper.jsonValue()
+    const n = await count()
+    await tap(point.x, point.y)
+    expect((await waitReply(n)).actor).toBe('keeper')
+    await expect(q('.modal-lantern')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(stage).toBeHidden()
+    await view.press('0')
+    await expect(view).not.toHaveAttribute('data-camera')
+    await q('.clearing-open').click()
+    await expect(q('.modal-lantern')).toBeVisible()
+  }
   return count()
 }
 try {

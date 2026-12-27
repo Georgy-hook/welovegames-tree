@@ -347,7 +347,7 @@ function measure(game, view, side, id, previous, pair) {
         treeWidth,
         gramophone: layout.gramophone,
         dock,
-        space: standingSpace(id, side, layout, dock),
+        space: standingSpace(id, side, layout),
       }
       return snowRoute(layout, id, side, obstacles, band, pair)
     }
@@ -422,6 +422,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     game.toggleAttribute('data-parade-front', front)
   }
   const grouped = layer.hasAttribute('data-companion')
+  let previousLayout
   function resize() {
     if (signal.aborted) return
     const previous = grouped || stage.figures || !aerial ? stage : null
@@ -452,6 +453,11 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       layout.stop !== stage.stop ||
       layout.floor !== stage.floor
     if (changed) {
+      // A phone rotation can change paths completely. Drop optional clearances
+      // and floor functions that still close over the previous snow bank.
+      if (previousLayout)
+        for (const key of Object.keys(previousLayout)) if (!(key in layout)) delete stage[key]
+      previousLayout = layout
       Object.assign(stage, layout)
       stage.trip = visitorTrip(stage)
       tracks.clear()
@@ -525,6 +531,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     body.middle = top + 105 * ratio
     body.width = width
     body.height = width * ratio
+    body.facing = facing
+    if (body.actor === 'flamingo') body.wingTime = stage.time
     body.spin = sign * rotate
     body.opacity = opacity
     body.order = order
@@ -698,7 +706,27 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       }
       return frame.dx == null ? undefined : frame
     }
-    const anchor = player.pose(scene.clip, seconds, sign, angle, pitch, roll, stage.time, bank, focus)
+    const camera = game.fieldCamera
+    let projected = 0
+    if (camera?.scale > 1 && opacity > 0) {
+      const px = camera.x + screenX(x) * camera.scale
+      const py = camera.y + (stage.top + y) * camera.scale
+      const half = width * camera.scale * 0.5
+      if (px > -half && px < stage.w + half && py > -half && py < stage.mapHeight + half)
+        projected = half * 2
+    }
+    const anchor = player.pose(
+      scene.clip,
+      seconds,
+      sign,
+      angle,
+      pitch,
+      roll,
+      stage.time,
+      bank,
+      focus,
+      projected,
+    )
     move(
       liveModel,
       x + (anchor?.dx ?? 0) * width,
@@ -708,6 +736,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       opacity,
       1,
     )
+    // A reused canvas still holds the previous projection until the first pose.
+    if (canvas.dataset.model !== scene.actor) canvas.dataset.model = scene.actor
+    liveModel.facing = sign
     // WebGL banks the aircraft inside a stationary canvas.
     if (scene.actor === 'airmail' || scene.actor === 'flamingo')
       liveModel.spin = (-sign * roll * 180) / Math.PI
@@ -967,7 +998,6 @@ async function playAct(
     input,
   )
   keepAlive?.(projectionFrame.duration)
-  if (player?.pose) canvas.dataset.model = scene.actor
   if (scene.actor === 'wind') layer.dataset.wind = side
   local.signal.addEventListener(
     'abort',

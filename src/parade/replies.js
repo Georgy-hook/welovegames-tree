@@ -59,9 +59,40 @@ export function responseFor(scene, actor, art) {
   return (scene.actor === actor && accents[scene.id]) || voices[actor]
 }
 
+// Choose a readable arc near the actual contact, even if the actor's
+// centre is out of frame. Convert back to map space once for the flight.
+export function replyPlacement(stage, body, point, direction) {
+  const { x = 0, y = 0, scale = 1 } = stage.game.fieldCamera ?? {}
+  const wind = stage.actor === 'wind'
+  const px = wind ? 27 : Math.max(16, Math.min(30, body.width * scale * 0.21))
+  const tapX = x + point.x * scale
+  const tapY = y + point.y * scale
+  const limit = (v, min, max) => Math.max(min, Math.min(v, max))
+  const left = Math.max(0, x)
+  const right = Math.min(stage.w, x + stage.w * scale)
+  const edge = Math.min((right - left) / 2, px * 1.16)
+  const centre = wind ? tapX : limit(x + body.center * scale, tapX - px, tapX + px)
+  const head = wind ? tapY : y + (body.middle - body.height * 0.26) * scale
+  const sy = limit(head, tapY - 1.6 * px, tapY)
+  // Near the top toolbar let the sparks cascade down from the tap.
+  const down = sy - stage.top < px * 2.8 && stage.mapHeight - tapY > px * 3
+  // Let a descending heart pass beside the rider, clear of the face.
+  const shift = down && !wind ? (centre < (left + right) / 2 ? px : -px) : 0
+  const sx = limit(centre + shift, left + edge, right - edge)
+  const dir = sx - left < px * 3 ? 1 : right - sx < px * 3 ? -1 : direction
+  return {
+    x: (sx - x) / scale,
+    y: ((down ? tapY : sy) - y) / scale,
+    size: px / scale,
+    dir,
+    vertical: down ? -1 : 1,
+    wind,
+  }
+}
+
 // The stage already has a bank of miniature artwork. A brief wake in
 // village coordinates stays put when the camera moves. No extra paint loop.
-function echo(layer, signal, x, y, size, dir, icon, wind) {
+function echo(layer, signal, icon, { x, y, size, dir, vertical, wind }) {
   const group = document.createElement('div')
   group.className = 'parade-reply'
   group.style.left = x + 'px'
@@ -84,7 +115,7 @@ function echo(layer, signal, x, y, size, dir, icon, wind) {
     group.append(node)
     const lane = wind ? (i - 3) / 3 : [0.27, -0.5, 0.88][i]
     const dx = (wind ? 1.76 + lane : lane) * dir * size
-    const lift = size * (wind ? 1.9 - 0.86 * lane : i ? 1.48 : 2.26)
+    const lift = vertical * size * (wind ? 1.9 - 0.86 * lane : i ? 1.48 : 2.26)
     const angle = dir * (wind ? 154 : i ? 93 : 16)
     const bend = wind ? dir * size * (i % 2 ? -1.08 : 0.42) : 0
     const pose = (x, y, turn, scale, opacity, offset) => ({
@@ -155,18 +186,7 @@ export function sceneReplies(stage, cast, playFx) {
         { duration: 340, easing: 'ease-out' },
       )
     }
-    const size = wind ? 27 : Math.max(16, Math.min(30, body.width * 0.21))
-    const y = wind ? point.y : body.middle - body.height * 0.26
-    echo(
-      layer,
-      signal,
-      wind ? point.x : body.center,
-      Math.max(size * 1.35, y),
-      size,
-      wind ? dir : away,
-      icon,
-      wind,
-    )
+    echo(layer, signal, icon, replyPlacement(stage, body, point, wind ? dir : away))
     if (wind || art === 'snowball' || art === 'snow-friend') {
       game.dispatchEvent(
         new CustomEvent('figure-impact', {

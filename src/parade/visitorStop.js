@@ -13,7 +13,7 @@ const reach = {
 
 // Plan a fixed mark in the clearing. Panning may crop a bank but must
 // never change a guest's height or pull their feet along the snow.
-export function standingSpace(id, side, layout, dock) {
+export function standingSpace(id, side, layout) {
   if (!Object.hasOwn(reach, id)) return
   const { w, h, mapWidth, mapHeight, treeWidth } = layout
   const right = side === 'right'
@@ -24,7 +24,7 @@ export function standingSpace(id, side, layout, dock) {
     keeper &&
     layout.rail &&
     (right || (layout.gramophone?.bottom + 0.07 * h >= layout.buttonsBottom && w < 1.4 * h))
-  const margin = Math.max(below ? 0 : layout.rail, right && dock != null ? w - dock : 0)
+  const margin = below ? 0 : layout.rail
   // Asymmetric safe areas can offset the fir. The bushes still follow
   // the full panorama, mirrored about the entrance axis on the right.
   const scale = Math.max(mapWidth / 1672, mapHeight / 941)
@@ -180,6 +180,29 @@ export function visitorStop(id, side, layout, obstacles) {
 function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, space }) {
   const { w, h, top, floor, stop, size, slope: path } = layout
   const original = { stop, size, floor }
+  // The phone's first centred zoom crops about 8% off each bank. Frame
+  // the complete pose (tail, snowman or tower), not just its pivot.
+  // Reserve this once in world coordinates, never chase the moving lens.
+  if (
+    !rail &&
+    w * 1.5 <= layout.mapHeight &&
+    (id === 'elf-gifts' || id === 'fox-star' || id === 'fox-hide')
+  ) {
+    const [outer, inner] = id === 'elf-gifts' ? [0.71, 0.54] : reach[id]
+    const edge = w * 0.08
+    const bank = w / 2 - treeWidth * (id === 'elf-gifts' ? 0.31 : 0.29)
+    // The snowman's hat is taller than the fox. Reserve both the crown
+    // and the little mound of snow below it in front of the cabinet.
+    const base =
+      id === 'fox-hide' && side === 'left' && gramophone ? gramophone.bottom - top + 4 : -Infinity
+    const span = Math.min(size, (bank - edge) / (outer + inner), (h - base - 8) / 1.24)
+    if (span > 0)
+      return {
+        stop: Math.min(bank - inner * span, Math.max(stop, edge + outer * span)),
+        size: span,
+        floor: Math.max(floor, base + 1.24 * span),
+      }
+  }
   // Two-sided acts cannot switch entrances to escape pinned chat. Fit the
   // two marks together so the runner keeps one stride across the clearing.
   if (dock != null && ['fox-lantern', 'cat-chase', 'rabbit-hurdles', 'penguin-bells'].includes(id)) {
@@ -242,7 +265,6 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
   const gap = Math.min(7, size * 0.08)
   // The camera is mirrored on a right-hand entrance. Only that bank can
   // be shortened by chat. In portrait the path crosses higher on the fir.
-  const edge = (space?.edge ?? Math.max(rail, side === 'right' && dock != null ? w - dock : 0)) + gap
   const spread = rail ? 0.36 + 0.08 * ease((w / h - 1) / 0.8) : 0.35 + 0.035 * ease((w / h - 0.9) / 0.25)
   // On a phone the keeper stands next to the thin upper boughs.
   // Allow the outer edge of the wide coat to touch their transparent
@@ -253,6 +275,15 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
       w / 2 - treeWidth * (mobile ? 0.28 : spread),
       (space?.crown ?? Infinity) + (mobile ? size * 0.24 : 0),
     ) - gap
+
+  let edge = (space?.edge ?? rail) + gap
+  if (side === 'right' && dock != null) {
+    // At entry dockEntrance can choose the opposite bank. A resize
+    // mid-act must keep this entrance, even if the dock now covers it.
+    // Keep the gesture beside the crown instead of shrinking to a sliver.
+    const closest = tree - 0.78 * size * (outside + inside)
+    edge = Math.max(edge, Math.min(w - dock + gap, closest))
+  }
 
   function fit(start, end, limit = size) {
     const scale = Math.min(limit, (end - start) / (outside + inside))

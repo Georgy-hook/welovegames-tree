@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { onPath } from '../src/parade/clearing.js'
 import { playCat } from '../src/parade/cat.js'
 import { passParcels, snowBand } from '../src/parade/giftLane.js'
+import { maxSize, projection } from '../src/tree/cameraMath.js'
+import { fieldProjection } from '../src/tree/fieldCamera.js'
+import { nudge, currentAngle } from '../src/tree/sway.js'
 
 const phone = { w: 390, size: 67, stop: 48, treeWidth: 322 }
 const wide = { w: 1366, size: 94, stop: 443, treeWidth: 368, rail: 86 }
@@ -278,6 +281,78 @@ test('A high pendant gets a jump and a downward glance, a low one gets a planted
       near(play(0.6).paw.lift, 0)
       assert.ok(ahead(play(0.805).cat.pose))
     }
+})
+
+test('a zoom to the base mid-jump keeps the toe on a swinging bauble in viewport pixels', (t) => {
+  globalThis.document = { documentElement: { dataset: {} } }
+  globalThis.window = { matchMedia: () => ({ matches: false }) }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const area = { left: 47, top: 16, width: 390, height: 844 }
+  const view = { ...area, top: area.top + 219, height: 484 }
+  const rail = { width: 290, right: 320 }
+  const top = view.top - area.top
+  for (const side of ['left', 'right']) {
+    const right = side === 'right'
+    function zoom(size) {
+      const camera = projection(view.width / view.height, 880, { size, side: right ? 0.26 : -0.26 })
+      return fieldProjection(camera, view, area, rail)
+    }
+    const field = zoom(0)
+    const root = {
+      contains: () => true,
+      getBoundingClientRect() {
+        const { left, width, top, height } = field.plant
+        return { left: area.left + left, right: area.left + left + width, top: area.top + top, height }
+      },
+    }
+    const bauble = { animate: () => ({ currentTime: 125 }) }
+    const target = {
+      dataset: { shape: 'round' },
+      querySelector: () => bauble,
+      getBoundingClientRect() {
+        const { left, width, top, height } = field.plant
+        const d = width * 0.07
+        return {
+          left: area.left + left + width * (right ? 0.775 : 0.155),
+          bottom: area.top + top + height * 0.81,
+          width: d,
+          height: d,
+        }
+      },
+    }
+    let impact
+    const run = scene('cat-paw', {
+      ...phone,
+      side,
+      target,
+      layer: { dataset: {} },
+      game: { fieldCamera: field, querySelector: () => root },
+      plant: { bottom: field.plant.top + field.plant.height - top, height: field.plant.height },
+      local: ({ x, y }) => onPath({ x: x - area.left, y: y - area.top }, field, area.width, top, side),
+      touch(_, point) {
+        impact = point
+        return true
+      },
+    })
+    run(0.29)
+    run(0.48)
+    Object.assign(field, zoom(maxSize))
+    nudge(target, right ? -1.35 : 1.35)
+    const { cat } = run(0.52)
+    const [x, y] = cat.point(275, 63)
+    const rect = target.getBoundingClientRect()
+    const tilt = currentAngle(target)
+    assert.ok(Math.abs(tilt) > 0.05)
+    near(impact.x, area.left + field.x + (right ? area.width - x : x) * field.scale)
+    near(impact.y, area.top + field.y + (top + y) * field.scale)
+    const dx = (impact.x - rect.left) / rect.width - 0.5
+    const dy = (impact.y - rect.bottom) / rect.height + 1
+    near(dx * Math.cos(tilt) + dy * Math.sin(tilt), right ? 0.17 : -0.17)
+    near(dy * Math.cos(tilt) - dx * Math.sin(tilt), 0.94)
+  }
 })
 
 test('The planted paw stays put until takeoff and the raised toe follows the rim of a moving branch', () => {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { hop, hurdles, leaf } from '../src/parade/rabbit.js'
+import { replyAt } from '../src/parade/replies.js'
 import { visitorStop } from '../src/parade/visitorStop.js'
 
 function stage(w = 1366, size = 105, stop = 441) {
@@ -92,9 +93,24 @@ test('On a phone neither the muzzle at take-off nor the hind feet on landing ent
     }
     outlines[frame] = points
   }
-  for (const s of [stage(320, 51, 34), stage(360, 53.7, 40.3), stage(390, 67, 47)]) {
-    for (let i = 0; i <= 480; i++) {
-      s.p = i / 480
+  // The route bends steeply around crowded gifts on a narrow phone and
+  // descends again near the cabinet after rotating into landscape.
+  const ascent = {
+    ...stage(320, 51.168, 41.74),
+    side: 'right',
+    slope: (x) => Math.min(20, Math.max(0, 0.72 * (x - 286))),
+    tap: () => replyAt(0.145, -1),
+  }
+  const descent = {
+    ...stage(844, 43.617, 259.71),
+    side: 'right',
+    slope: (x) => Math.min(65, Math.max(0, 0.87 * (286 - x))),
+    tap: () => replyAt(0.145, 1),
+  }
+  for (const s of [stage(320, 51, 34), stage(360, 53.7, 40.3), stage(390, 67, 47), ascent, descent]) {
+    const bank = (x) => s.slope?.(s.w - x) ?? 0
+    for (let i = 0; i <= 1000; i++) {
+      s.p = i / 1000
       hurdles(s)
       const { frame, x, y, d, deg } = s.rabbit
       const sin = (d / 320) * Math.sin((deg * Math.PI) / 180)
@@ -103,9 +119,10 @@ test('On a phone neither the muzzle at take-off nor the hind feet on landing ent
         if (Math.abs(drift.x - x) > d) continue
         // The rotating 329px snowball extends up to 167.1px from centre.
         const radius = (drift.d * 167.1) / 329
+        const dy0 = y + bank(s.rabbit.lane) - drift.y - bank(drift.x)
         for (const [u, v] of outlines[frame]) {
           const dx = x - drift.x + u * cos - v * sin
-          const dy = y - drift.y + u * sin + v * cos
+          const dy = dy0 + u * sin + v * cos
           assert.ok(dx * dx + dy * dy > radius * radius)
         }
       }

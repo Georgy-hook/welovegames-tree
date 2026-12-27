@@ -43,7 +43,20 @@ export function georgyPoseAt(clip, seconds) {
 // Sail into the upper opening, coast while greeting chat, then climb out.
 // Keep the arc independent of both the snow slope and the keeper's footprint.
 export function cloudFlight(
-  { size, w, h, stop, treeWidth = 0, rail = 0, skyRoom = h, time, duration },
+  {
+    size,
+    w,
+    h,
+    stop,
+    treeWidth = 0,
+    rail = 0,
+    skyRoom = h,
+    time,
+    duration,
+    side,
+    mapHeight,
+    gramophone,
+  },
   seconds = time,
 ) {
   const p = (seconds * 1000) / duration
@@ -56,14 +69,18 @@ export function cloudFlight(
   // Leave one half-cloud plus its drift on each side of the mark.
   const edge = w / 2 - 0.237 * treeWidth
   const reach = 0.438
+  // Leave headroom for the first zoom step with the phone's fixed toolbar.
+  // The right-hand cloud stays on its own bank throughout the greeting.
+  const portrait = !rail && w * 1.5 <= mapHeight
+  const open = portrait && side === 'right' && gramophone?.right < w * 0.35
   const span = Math.min(
     290,
     size * 1.94,
     h * 0.436,
-    skyRoom / 1.26,
+    skyRoom / (portrait && !open ? 1.51 : 1.26),
     Math.max(1, edge - rail) / (2 * reach),
   )
-  const altitude = Math.min(h * 0.345, skyRoom - 0.533 * span)
+  const altitude = Math.min(h * 0.345, (open ? h : skyRoom) - 0.533 * span)
   const width = span * (1 - 0.21 * distance)
   const preferred = Math.min(w * 0.336, Math.max(w * 0.201, stop + w * 0.029))
   const mark = Math.min(edge - reach * span, Math.max(rail + reach * span, preferred))

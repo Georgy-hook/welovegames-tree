@@ -1,6 +1,7 @@
 import { arc, ease, mix } from './math.js'
 import {
   beat,
+  bankRise,
   cycle,
   driftPastHorn,
   fade,
@@ -38,7 +39,8 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
     // touchdown the forepaws take over, so the hind legs lift instead.
     const tuck = -3.4 * tap.pulse * arc(t / 0.2)
     const land = 1.8 * tap.pulse * arc((t - 0.8) / 0.2)
-    pitch += mix(tuck + land, -5 * tap.side * tap.swing, ease(lift / (0.12 * width)))
+    const twist = height > 0.5 ? 2 : 5
+    pitch += mix(tuck + land, -twist * tap.side * tap.swing, ease(lift / (0.12 * width)))
   }
   // Frames 4 and 5 push from the haunch at x=156.5. Land on the
   // forepaw at x=196.5 and keep that print while the hind legs fold.
@@ -83,8 +85,16 @@ export function hurdles(s) {
   const room = Math.min(0.85 * size, Math.max(0.39 * size, stop - size / 2), (w - 2 * stop) / 4)
   const firstLand = stop + room
   const end = w - stop + room
-  const firstHalf = Math.max(0.535 * size, room)
-  const lastHalf = Math.max(0.625 * size, room)
+  // Leave room for the muzzle and trailing toes to swing on a tap,
+  // even when a row of presents pushes the ball up a steep bank.
+  const firstHalf = Math.max(0.615 * size, room)
+  const lastHalf = Math.max(0.68 * size, room)
+  const rise = (at, half) => {
+    // Keep headroom beneath the gramophone when passing in front.
+    const x = s.side === 'right' ? w - at : at
+    if (!s.behind && s.gramophone && x < s.gramophone.right + 0.5 * size) return 0
+    return 0.22 * bankRise(s, at, half)
+  }
   const start = firstLand - 2 * firstHalf
   const lastStart = end - 2 * lastHalf
   const steps = Math.max(8, Math.min(15, Math.round(span / size / 1.32)))
@@ -101,11 +111,11 @@ export function hurdles(s) {
     packedSnow(s, 'drift' + i, at + 0.15 * d * kick, d, 17 * kick, fade(p))
   }
   if (first < 0) run(s, edge, start, extra, lane / extra, 0.29)
-  else if (first < 1) run(s, start, firstLand, 1, first, 0.68)
+  else if (first < 1) run(s, start, firstLand, 1, first, 0.68 + rise(start, firstHalf))
   else if (last < 0) {
     const middle = steps - 2 * extra - 2
     run(s, firstLand, lastStart, middle, (first - 1) / middle, 0.35)
-  } else if (last < 1) run(s, lastStart, end, 1, last, 0.87)
+  } else if (last < 1) run(s, lastStart, end, 1, last, 0.87 + rise(end, lastHalf))
   else run(s, end, w - edge, extra, (last - 1) / extra, 0.3)
   if (first >= 0.5) s.cue('frost', 0)
 }

@@ -1,5 +1,13 @@
 import { BufferGeometry, Vector4 } from 'three'
 
+// Two steps at most per appearance. A slight change in perspective or
+// zoom should not allocate a new framebuffer for every animation frame.
+export function actorPixels(current, projected, dpr) {
+  const requested = projected * Math.min(2, Math.max(1, dpr))
+  if (requested <= current * 1.08) return current
+  return Math.max(current, requested <= 512 ? 512 : 768)
+}
+
 export function yieldToGame() {
   // Use ordinary priority. A chain of boosted scheduler.yield continuations
   // can still run through several animation frames on a busy phone.

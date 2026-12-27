@@ -9,6 +9,9 @@ import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packedSnow } from '../src/parade/forestMotion.js'
 import { snowTracks } from '../src/parade/snow.js'
+import { cloudFlight } from '../src/parade/cloudFlight.js'
+import { playCat } from '../src/parade/cat.js'
+import { playForest } from '../src/parade/forest.js'
 
 const panorama = (name) => fileURLToPath(new URL('../public/' + name + '.webp', import.meta.url))
 
@@ -111,6 +114,110 @@ test('Stationary guests fit the side openings as aspect, tree and chat width cha
     else {
       const lamp = width / 2 - 397 * Math.max(width / 1672, height / 941)
       assert.ok(Math.abs(lamp - stop) >= 0.55 * size)
+    }
+  }
+})
+
+test('A right-hand gesture keeps its scale if a resize closes the gap beside pinned chat', () => {
+  const width = 1080,
+    height = 860,
+    h = 616,
+    rail = 132
+  const treeWidth = projection((width - 2 * rail) / h, 1760).fit * h * 0.8
+  const base = {
+    width,
+    height,
+    w: width,
+    top: 95,
+    h,
+    rail,
+    treeWidth,
+    mapWidth: width,
+    mapHeight: height,
+  }
+  const layout = { ...base, ...clearing(base) }
+  const dock = 766
+  for (const id of ['keeper-window', 'keeper-hello', 'fox-hide', 'fox-star']) {
+    assert.equal(dockEntrance(id, 'right', layout, dock), 'left')
+    // An actor already on the right cannot switch banks or disappear.
+    const space = standingSpace(id, 'right', layout)
+    const { stop, size } = visitorStop(id, 'right', layout, { ...layout, space, dock })
+    assert.ok(size >= 0.77 * layout.size, id)
+    assert.ok(stop + 0.5 * size < space.crown, id)
+  }
+})
+
+test('The first zoom leaves the tower, fox, crouching kitten and rider visible on a tall phone', () => {
+  for (const [w, height, top, h] of [
+    [320, 568, 178, 270],
+    [360, 740, 206, 402],
+    [390, 844, 219, 484],
+    [430, 932, 232, 548],
+  ]) {
+    const view = { left: 0, top, width: w, height: h }
+    const area = { left: 0, top: 0, width: w, height }
+    const fit = projection(w / h, 1760).fit
+    const { x, y, scale, treeWidth, horn } = fieldProjection(
+      projection(w / h, 1760, { size: fit * 1.18, page: 0 }),
+      view,
+      area,
+      { width: w, right: w },
+    )
+    const gramophone = {
+      left: horn.x - horn.size / 2,
+      right: horn.x + horn.size / 2,
+      top: horn.y - horn.size / 2,
+      bottom: horn.y + horn.size / 2,
+    }
+    const base = {
+      width: w,
+      height,
+      w,
+      h,
+      top,
+      rail: 0,
+      treeWidth,
+      mapHeight: height,
+      mapWidth: w,
+      portrait: true,
+      gramophone,
+    }
+    const room = { ...base, ...clearing(base) }
+    for (const side of ['left', 'right']) {
+      for (const [id, p] of [
+        ['fox-star', 0.48],
+        ['fox-hide', 0.35],
+        ['elf-gifts', 0.42],
+        ['cat-ambush', 0.46],
+      ]) {
+        const space = standingSpace(id, side, room)
+        const route = snowRoute(room, id, side, { ...room, space }, growthBand(view, area))
+        const shown = []
+        const stage = {
+          ...route,
+          id,
+          p,
+          time: p * 10,
+          side,
+          ground() {},
+          cue() {},
+          prop() {},
+          sprite(key, actor, pose, at, cy, width = route.size) {
+            const u = x + at * scale
+            shown.push(u)
+            assert.ok(u >= Math.max(14, 0.28 * width * scale), [id, w, side, u, width].join(' '))
+          },
+        }
+        if (id === 'cat-ambush') playCat(stage)
+        else playForest(stage)
+        assert.ok(shown.length, id)
+      }
+      const skyRoom = gramophone.top - top - Math.min(14, h * 0.028)
+      for (const time of [2.4, 3.8, 5.1]) {
+        const pose = cloudFlight({ ...room, side, skyRoom, time, duration: 8100, size: room.airSize })
+        const head = y + (top + pose.y - 0.42 * pose.width) * scale
+        assert.ok(head > top - 12, [w, side, head, top].join(' '))
+      }
     }
   }
 })

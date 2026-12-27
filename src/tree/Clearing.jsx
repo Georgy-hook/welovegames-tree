@@ -40,8 +40,10 @@ function useLanternGround(ref, pinned) {
       const unit = Math.max(w / (portrait ? 628 : 1672), h / 941)
       const minSize = 42
       size = Math.max(minSize, Math.min(126, h * 0.126, w * 0.154))
-      // Keep the bases clear of the right-hand fence on the wide panorama.
-      cx = Math.min(w * (w < h * 1.15 ? 0.81 : 0.766), w - size * 1.07)
+      // Leave room for a visitor to stop between the canopy and the lights.
+      // Do not move the feet out to the fence or under an open chat.
+      const centre = w < h * 1.15 ? w * 0.81 : dock ? w * 0.766 : Math.min(w * 0.837, w * 0.754 + size)
+      cx = Math.min(centre, w - size * 1.07)
       const edge = dock ? dock.offsetLeft - 12 : w
       const canopyEdge = w / 2 + h / 4
       const room = (edge - canopyEdge) / 2
@@ -134,6 +136,12 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
             </span>
           )
         })}
+        {!guest && !blocked && available > 0 && (
+          <span className="lamp-counter">
+            <img src={spark} alt="" />
+            {available}
+          </span>
+        )}
       </div>
       {!guest && (
         <button
@@ -147,19 +155,11 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
             const rect = event.currentTarget.getBoundingClientRect()
             const p = (event.clientX - rect.left) / rect.width
             const target = p < 0.34 ? 0 : p > 0.66 ? 2 : 1
-            open(
-              'lantern',
-              event.detail && event.target === event.currentTarget ? lanterns[target].key : undefined,
-            )
+            const counter = root.current?.querySelector('.lamp-counter')?.getBoundingClientRect()
+            const onCounter = counter && event.clientY <= counter.bottom && event.clientX >= counter.left
+            open('lantern', event.detail && !onCounter ? lanterns[target].key : undefined)
           }}
-        >
-          {available > 0 && (
-            <span className="lamp-counter" aria-hidden="true">
-              <img src={spark} alt="" />
-              {available}
-            </span>
-          )}
-        </button>
+        />
       )}
     </div>
   )

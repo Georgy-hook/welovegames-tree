@@ -1,7 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Mesh, MeshStandardMaterial, OrthographicCamera, Scene, Vector4 } from 'three'
-import { compileActor, graphicsStages, prepareRider } from '../src/parade/graphics.js'
+import { actorPixels, compileActor, graphicsStages, prepareRider } from '../src/parade/graphics.js'
+
+test('Close-ups only promote a visible model twice despite repeated zooming and never exceed 768 px', () => {
+  for (const ratio of [1, 1.5, 2, 3]) {
+    let n = 315
+    const resized = []
+    for (const width of [
+      0, 95, 160, 166, 172, 212, 340, 355, 412, 500, 509, 515, 555, 704, 1000, 90, 0, 350,
+    ]) {
+      const next = actorPixels(n, width, ratio)
+      assert.ok(next >= n && next <= 768)
+      if (next !== n) resized.push(next)
+      n = next
+    }
+    assert.deepEqual(resized, [512, 768])
+  }
+})
 
 function driver(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })

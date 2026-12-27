@@ -12,8 +12,12 @@
   height: 100%;
   transition: none;
 }
+/* The spark count shares the lamps' depth, including on the rear path. */
 .clearing-art {
-  z-index: -1;
+  z-index: -2;
+}
+.clearing-lamps[inert] .lamp-counter {
+  visibility: hidden;
 }
 .clearing-post,
 .lamp-snow,
@@ -53,6 +57,7 @@
 }
 .lamp-counter {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 1px;

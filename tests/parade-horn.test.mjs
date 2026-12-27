@@ -15,7 +15,8 @@ import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packages, maxPresents, presentLayout } from '../src/tree/presentLayout.js'
 import { snowBand, passParcels, snowRoute, snowEntrance } from '../src/parade/giftLane.js'
-import { figureSeats, reserveFigures } from '../src/tree/figureSeats.js'
+import { growthScale } from '../src/tree/stages.js'
+import { figureSeats, outerPresents, reserveFigures } from '../src/tree/figureSeats.js'
 import { playSky } from '../src/parade/sky.js'
 
 // Width, height, view top and height, rail, left and top of the HUD.
@@ -64,13 +65,22 @@ function sample(
   const field = fieldProjection(camera, view, area, controls)
   const seed = figures === 'world' ? WORLD_TREE.seed : cm + 1
   const gifts = air || figures ? presentLayout(seed, maxPresents, cm > 880 ? 0.76 : 1) : []
-  const displayed =
-    figures === 'moved'
-      ? figureSeats(view, area, controls, ['lamb', 'tabula'], 1, {
-          lamb: { x: 0.72, y: 0.71, angle: 90 },
-          tabula: { x: 0.29, y: 0.79, angle: 180 },
-        })
-      : []
+  let displayed = []
+  if (figures === 'moved')
+    displayed = figureSeats(view, area, controls, ['lamb', 'tabula'], 1, {
+      lamb: { x: 0.72, y: 0.71, angle: 90 },
+      tabula: { x: 0.29, y: 0.79, angle: 180 },
+    })
+  if (figures === 'crowded') {
+    const poses = {
+      tabula: { x: 0.22, y: 0.65, angle: 0 },
+      lamb: { x: 0.27, y: 0.5, angle: 90 },
+      juice: { x: 0.76, y: 0.6, angle: 0 },
+    }
+    displayed = figureSeats(view, area, controls, undefined, growthScale(cm), poses, undefined, {
+      outerGifts: outerPresents(cm, cm),
+    })
+  }
   const seats = figures ? reserveFigures(view, area, controls, figures === 'world', displayed) : []
   if (figures) assert.ok(seats.length > 0)
   const band = (air || figures) && snowBand(view, area, seats, seed)
@@ -153,14 +163,19 @@ function sample(
     const px = screen(x),
       py = top + y + (delivery ? 0 : stage.slope(screen(origin)))
     seen = true
-    if (key === 'keeper' && flightBottom && stage.time * 1000 < air.duration)
-      assert.ok(py - 0.5 * d > flightBottom, label + ' keeper and sleigh at ' + stage.time)
+    // Include the bend at the actor's current footprint. An exit may
+    // climb behind the horn only once the other guest has flown away.
+    if (flightBottom && stage.time * 1000 < air.duration) {
+      const highest = py - (key === 'keeper' ? 0.5 : ry) * d
+      assert.ok(highest > flightBottom, label + ' flight over ' + key + ' at ' + stage.time)
+    }
     for (const box of projected) {
       if (px + rx * d <= box.left || px - rx * d >= box.right || py + ry * d < box.ceiling) continue
-      // Only a figure tight against the cabinet in a short landscape
-      // view can conceal a passing guest. Never allow this for a gift.
+      // Only a forced foreground path, before the actual route selection,
+      // can be obscured by the figures below a low cabinet.
       assert.ok(
-        box.figure &&
+        !chooseRoute &&
+          box.figure &&
           height <= 360 &&
           !delivery &&
           box.left < gramophone.right + 54 &&
@@ -338,6 +353,24 @@ test('Chosen foreground and background routes clear the presents, cabinet base a
         sample(screen, scene, side, null, 0, 170, 'world', true)
         if (compatible(scene, bells)) sample(screen, scene, side, bells, 0.24, 880, 'moved', true)
       }
+  }
+})
+
+test('Manually placed figures can close the gap below the horn even on tall screens', () => {
+  for (const screen of screens.filter(([width]) => [320, 734, 1024].includes(width))) {
+    for (const scene of scenes.filter((s) =>
+      ['cat', 'keeper', 'rabbit', 'fox', 'elf', 'penguin'].includes(s.actor),
+    )) {
+      const flights = scenes.filter((air) => compatible(scene, air))
+      for (const side of ['left', 'right']) {
+        for (const air of [null, ...flights]) {
+          const start = sample(screen, scene, side, air, 0, 110, 'crowded', true)
+          const zoom = sample(screen, scene, side, air, 1, 110, 'crowded', true)
+          assert.equal(start, zoom)
+          sample(screen, scene, side, air, -1, 880, 'crowded', true)
+        }
+      }
+    }
   }
 })
 

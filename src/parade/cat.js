@@ -141,6 +141,12 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
         : -5.3 * tap.side * tap.swing
     angle += rock * free
   }
+  // The wide pads and low tail limit how far a loaded pose can rock.
+  // On the hand-off stride the back toes already touch the snow.
+  if (!lift) {
+    const back = pose === low[5] || pose === high[5] || pose === forward[5] ? 2.5 : 4
+    angle = facing * Math.max(-back, Math.min(rear ? 4 : 5, angle * facing))
+  }
   const scale = size / 320
   const rad = (angle * Math.PI) / 180
   const bottom = pose === 23 || pose === 26 || pose === 27 ? 140 : 139
@@ -551,8 +557,12 @@ function ambush(stage) {
   const { p, w, stop, treeWidth = 0, rail = 0 } = stage
   // Keep the entire landing, including the nose, outside the lower boughs.
   // Narrow banks shorten the jump and scale the snowball with its hunter.
-  const edge = rail + 0.04 * stage.size
-  const room = Math.max(stage.size * 0.92, w / 2 - treeWidth * 0.39 - rail - 0.08 * stage.size)
+  // On a tall phone the snowball crosses higher, beside the narrower
+  // middle boughs. Reserve the tail on the approach as well as the nose.
+  const portrait = !rail && w * 1.5 <= stage.mapHeight
+  const edge = rail + (portrait ? w * 0.074 : 0.04 * stage.size)
+  const bank = w / 2 - treeWidth * (portrait ? 0.29 : 0.39)
+  const room = Math.max(stage.size * 0.92, bank - edge - 0.04 * stage.size)
   const size = Math.min(stage.size, room / 1.28)
   const span = Math.min(0.28 * size, room / 2 - size * 0.45)
   const inset = span + size * 0.45

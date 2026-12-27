@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { playCat } from '../src/parade/cat.js'
+import { replyAt } from '../src/parade/replies.js'
 
 const layouts = [
   { w: 390, size: 67, stop: 48, treeWidth: 322 },
@@ -58,12 +59,45 @@ function act(id, layout, side, hit) {
       }
     },
   }
-  return (p) => {
+  return (p, tap) => {
+    foot = undefined
+    stage.tap = () => tap
     stage.p = p
     playCat(stage)
     return { cat, foot, ball }
   }
 }
+
+test('a tap cannot roll a planted kitten through the snow, even on landing', async () => {
+  const soles = new Map()
+  for (const id of ['cat-ambush', 'cat-chase', 'cat-paw'])
+    for (const layout of layouts)
+      for (const side of ['left', 'right']) {
+        const run = act(id, layout, side)
+        const scale = layout.size / 320
+        for (const tap of [undefined, replyAt(0.145, -1), replyAt(0.145, 1), replyAt(0.545, 1)])
+          for (let i = 0; i < 250; i++) {
+            const { cat, foot } = run(i / 250, tap)
+            if (!foot || foot.lift) continue
+            if (!soles.has(cat.pose)) {
+              const opaque = await alpha('parade/cat/' + cat.pose)
+              const points = []
+              for (let x = 0; x < 320; x++) {
+                let y = 319
+                while (y >= 0 && opaque(x, y) < 128) y--
+                if (y >= 0) points.push([x + 0.5, y + 1])
+              }
+              soles.set(cat.pose, points)
+            }
+            const lane = side === 'left' ? foot.lane : layout.w - foot.lane
+            const floor = foot.y + 24 * Math.sin(lane / 64)
+            let bottom = -Infinity
+            for (const [x, y] of soles.get(cat.pose)) bottom = Math.max(bottom, cat.at(x, y)[1])
+            const depth = (bottom - floor) / scale
+            assert.ok(Math.abs(depth) < 3, [id, cat.pose, i, depth].join(' '))
+          }
+      }
+})
 
 async function alpha(path) {
   const file = fileURLToPath(new URL('../public/' + path + '.webp', import.meta.url))
