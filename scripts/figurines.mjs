@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
 import { pinchTree } from './camera-gestures.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
+import { figureIds, figureType, gnomeIds, gnomeColors, gnomeColor } from '../shared/figurines.mjs'
 import { figureRevision } from '../src/tree/figureAssets.js'
 
 const ids = ['tabula', 'welovegames', 'bigrussianmum', 'dmitry_bale', 'juice']
@@ -26,7 +27,8 @@ function inspect({ field, buttons, base }) {
   for (const button of document.querySelectorAll(buttons)) {
     const id = button.dataset.figure
     const img = button.querySelector('img')
-    const r = box(img)
+    const art = button.querySelector('canvas[data-figure-angle]') ?? img
+    const r = box(art)
     const x = r.x + r.width / 2
     feet[id] = [(x - map.x) / scale, (r.bottom - map.y) / scale]
     if (base) {
@@ -38,7 +40,7 @@ function inspect({ field, buttons, base }) {
     if (
       !img.naturalWidth ||
       !new URL(img.currentSrc).pathname.endsWith('.webp') ||
-      !img.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+      !art.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
       r.left < 0 ||
       r.top < 0 ||
       r.right > innerWidth ||
@@ -53,7 +55,7 @@ function inspect({ field, buttons, base }) {
           id + ' overlaps ' + (other.closest('[data-figure]')?.dataset.figure ?? other.className),
         )
     }
-    obstacles.push(img)
+    obstacles.push(art)
   }
   return { feet, issues }
 }
@@ -75,7 +77,7 @@ async function moveFigure(page, touch, button, target, editable = true) {
     const tools = page.locator('.figure-tools')
     if (editable) {
       await expect(button).toHaveAttribute('data-holding')
-      await expect(tools).toHaveAttribute('data-edit-figure', 'lamb')
+      await expect(tools).toHaveAttribute('data-edit-figure', await button.getAttribute('data-figure'))
     } else {
       // Exceed the hold threshold on the shared tree before trying to drag.
       await page.waitForTimeout(500)
@@ -184,7 +186,8 @@ async function checkSpacing(lamb, neighbour, gift) {
 async function personal(page, touch, press, lamb, ready) {
   const token = (await page.context().cookies()).find((c) => c.name === 'wlgtree').value
   const owner = app.store.session(token)
-  const pose = () => app.store.me(owner).figurePoses?.lamb
+  const me = () => app.store.me(owner)
+  const pose = () => me().figurePoses?.lamb
   // Keep the original sapling and inventory checks, then unlock the first present.
   app.store.act(owner, { type: 'buy', key: 'food' })
   for (let i = 0; i < 4; i++) app.store.act(owner, { type: 'feed' })
@@ -273,7 +276,200 @@ async function personal(page, touch, press, lamb, ready) {
   await expect(tools).toHaveAttribute('aria-busy', 'false')
   await page.keyboard.press('Escape')
   await expect(tools).toHaveCount(0)
-  return pose
+  return me
+}
+
+// The shelf groups all gnomes under a single model. The clearing and the
+// server must still distinguish two identical copies after edits and reloads.
+async function company(page, touch, press, ready, me) {
+  const modal = page.locator('.modal-figurines')
+  const cabinet = modal.locator('.figure-cabinet')
+  const canvas = cabinet.locator('canvas[data-figure-ready=true]')
+  const toggle = cabinet.locator('.figure-toggle')
+  const add = cabinet.locator('.gnome-add')
+  const shelf = (id) => cabinet.locator('.figure-shelf [data-figure="' + id + '"]')
+  const slot = (id) => cabinet.locator('button[data-gnome-id="' + id + '"]')
+  const onSnow = (id) => page.locator(buttons + '[data-figure="' + id + '"]')
+  const close = () => press(modal.locator('.close'))
+  const placed = (id) => gnomeColor(id, me().gnomeColors)
+  const petite = () =>
+    page.evaluate(
+      () =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => new URL(e.name).pathname === '/parade/petite.meshopt.glb').length,
+    )
+  async function choose(color) {
+    const paint = cabinet.locator('button[data-gnome-color="' + color + '"]')
+    await press(paint)
+    await expect(paint).toHaveAttribute('aria-pressed', 'true')
+    await expect(canvas).toHaveAttribute('data-gnome-color', color)
+  }
+  async function active(id) {
+    await expect(slot(id)).toHaveAttribute('aria-pressed', 'true')
+    await expect(canvas).toHaveAttribute('data-figure-id', id)
+    await expect(cabinet).toHaveAttribute('aria-busy', 'false')
+  }
+  async function place(id) {
+    await press(shelf(id))
+    await expect(canvas).toHaveAttribute('data-figure-id', id)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await press(toggle)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(cabinet).toHaveAttribute('aria-busy', 'false')
+  }
+
+  expect(await petite()).toBe(0)
+  await press(onSnow('welovegames'))
+  await expect(shelf('frog')).toHaveAccessibleName('Лягушка')
+  await expect(shelf('gnome').locator('img')).toHaveCSS('object-fit', 'contain')
+  await place('frog')
+  await press(shelf('gnome'))
+  await expect(cabinet.locator('.gnome-palette button')).toHaveCount(gnomeColors.length)
+  await choose('blue')
+  await press(toggle)
+  await active('gnome')
+  await press(add)
+  await active('gnome2')
+  await choose('pine')
+  expect(placed('gnome2')).toBe('blue')
+  await press(add)
+  await active('gnome3')
+  expect(await petite()).toBe(1)
+  await close()
+  await ready('my', 5)
+  await expect(onSnow('frog')).toBeVisible()
+  expect(gnomeIds.slice(0, 3).map(placed)).toEqual(['blue', 'blue', 'pine'])
+  const photo = (id) => onSnow(id).locator('img').getAttribute('src')
+  expect(await photo('gnome2')).toBe(await photo('gnome'))
+  expect(await photo('gnome3')).not.toBe(await photo('gnome'))
+
+  const second = onSnow('gnome2')
+  const view = await page.locator('.view').boundingBox()
+  const old = await second.boundingBox()
+  await moveFigure(page, touch, second, {
+    x: page.viewportSize().width * 0.27,
+    y: view.y + view.height * 0.94,
+  })
+  const moved = await second.boundingBox()
+  expect(Math.hypot(moved.x - old.x, moved.y - old.y)).toBeGreaterThan(10)
+  await second.press('Shift+ArrowRight')
+  await expect.poll(() => me().figurePoses?.gnome2?.angle).toBe(10)
+  await expect(page.locator('.figure-tools')).toHaveAttribute('aria-busy', 'false')
+  await press(page.locator('.figure-done'))
+  const saved = me().figurePoses.gnome2
+  expect(me().figurePoses).toEqual({ gnome2: saved })
+  const model = second.locator('canvas[data-figure-angle="10"]')
+  // Changing the paint at the same angle must invalidate the cached pixels.
+  const pixels = () =>
+    model.evaluate((canvas) => {
+      const { width, height } = canvas
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+      return data.reduce((hash, byte) => Math.imul(hash, 31) ^ byte, 0)
+    })
+  await expect(model).toHaveAttribute('data-gnome-color', 'blue')
+  await frameAt(second, 10)
+  const blue = await pixels()
+  expect(blue).not.toBe(0)
+  await press(second)
+  await active('gnome2')
+  await choose('violet')
+  await press(cabinet.locator('.gnome-apply'))
+  await expect.poll(() => placed('gnome2')).toBe('violet')
+  await expect(model).toHaveAttribute('data-gnome-color', 'violet')
+  const violet = await pixels()
+  expect(violet).not.toBe(0)
+  expect(violet).not.toBe(blue)
+  await press(slot('gnome'))
+  await active('gnome')
+  await expect(canvas).toHaveAttribute('data-gnome-color', 'blue')
+  await press(toggle)
+  await expect(slot('gnome')).toHaveCount(0)
+  await close()
+  await page.reload()
+  await ready('my', 4)
+  await expect(onSnow('gnome')).toHaveCount(0)
+  await expect(onSnow('gnome3')).toHaveAttribute('data-gnome-color', 'pine')
+  await expect(model).toHaveAttribute('data-gnome-color', 'violet')
+  expect(me().figurePoses).toEqual({ gnome2: saved })
+  expect(me().gnomeColors?.gnome).toBeUndefined()
+  expect(await second.boundingBox()).toEqual(moved)
+
+  // Reuse the gap before filling the higher slots. The two existing gnomes
+  // keep their numbers, poses and colours even at maximum capacity.
+  await press(second)
+  await active('gnome2')
+  const existing = me().figurines
+  const remaining = gnomeColors.filter((c) => c !== 'violet' && c !== 'pine')
+  for (const id of gnomeIds.filter((key) => !existing.includes(key))) {
+    await choose(remaining.shift())
+    await press(add)
+    await active(id)
+  }
+  await expect(add).toHaveCount(0)
+  await expect(cabinet.locator('button[data-gnome-id]')).toHaveCount(8)
+  await expect(slot('gnome8')).toBeInViewport({ ratio: 0.98 })
+  if (touch) {
+    const original = page.viewportSize()
+    for (const [width, height] of [
+      [320, 568],
+      [568, 320],
+      [480, 280],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await expect
+        .poll(() =>
+          cabinet.evaluate((box) =>
+            [...box.querySelectorAll('button')].every((button) => {
+              const r = button.getBoundingClientRect()
+              return (
+                r.width > 0 &&
+                r.left >= 0 &&
+                r.top >= 0 &&
+                r.right <= innerWidth &&
+                r.bottom <= innerHeight &&
+                button.scrollWidth <= button.clientWidth + 1
+              )
+            }),
+          ),
+        )
+        .toBe(true)
+    }
+    await page.setViewportSize(original)
+  }
+  const selected = me().figurines
+  for (const id of figureIds.filter((key) => !selected.includes(key))) await place(id)
+  await close()
+  await ready('my', 15)
+  await page.reload()
+  await ready('my', 15)
+  await expect(model).toHaveAttribute('data-gnome-color', 'violet')
+  const all = page.locator(buttons)
+  await all.locator('img').evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())))
+  const { feet, issues } = await page.evaluate(inspect, { field, buttons })
+  expect(Object.keys(feet).sort()).toEqual([...figureIds].sort())
+  expect(issues).toEqual([])
+  expect(me().figurePoses).toEqual({ gnome2: saved })
+  expect(gnomeIds.map(placed).sort()).toEqual([...gnomeColors].sort())
+  expect(new Set(await Promise.all(gnomeIds.map(photo))).size).toBe(gnomeColors.length)
+  for (const id of gnomeIds) await expect(onSnow(id)).toHaveAttribute('data-gnome-color', placed(id))
+  await press(onSnow('gnome8'))
+  await active('gnome8')
+  await expect(add).toHaveCount(0)
+  await close()
+  const frog = onSnow('frog')
+  await frog.press('F2')
+  await expect(page.locator('.figure-tools')).toHaveAttribute('data-edit-figure', 'frog')
+  const slider = page.locator('.figure-tools input[type=range]')
+  for (const degrees of [25, 55, 180, 310]) {
+    await slider.fill(String(degrees))
+    await frameAt(frog, degrees)
+    await expect(page.locator('.figure-tools')).toHaveAttribute('aria-busy', 'false')
+  }
+  await press(page.locator('.figure-reset'))
+  await expect(frog.locator('canvas')).toHaveCount(0)
+  await expect(model).toHaveAttribute('data-gnome-color', 'violet')
+  await press(page.locator('.figure-done'))
 }
 
 async function exercise(page, touch) {
@@ -382,7 +578,9 @@ async function exercise(page, touch) {
   await press(page.locator('.rail .bag'))
   await press(entry)
   await expect(canvas).toHaveAttribute('data-figure-id', 'lamb')
-  await expect(modal.locator('.figure-shelf button')).toHaveCount(6)
+  await expect(modal.locator('.figure-shelf button')).toHaveCount(
+    new Set(figureIds.map(figureType)).size,
+  )
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await press(toggle)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
@@ -400,7 +598,7 @@ async function exercise(page, touch) {
   await expect(lamb).toHaveCount(0)
   await press(tabs.first())
   await ready('my', 1)
-  const pose = await personal(page, touch, press, lamb, ready)
+  const me = await personal(page, touch, press, lamb, ready)
   await press(lamb)
   await expect(canvas).toHaveAttribute('data-figure-id', 'lamb')
   await press(toggle)
@@ -408,8 +606,9 @@ async function exercise(page, touch) {
   await page.keyboard.press('Escape')
   await ready('my', 1)
   await expect(lamb).toHaveCount(0)
-  expect(pose()).toBeUndefined()
+  expect(me().figurePoses?.lamb).toBeUndefined()
   await expect(bag).toHaveCount(0)
+  await company(page, touch, press, ready, me)
 }
 
 const browser = await launchGraphics({
@@ -430,6 +629,7 @@ try {
     const viewport = touch ? { width: 390, height: 844 } : { width: 1366, height: 768 }
     const page = await browser.newPage({
       viewport,
+      locale: 'ru-RU',
       isMobile: touch,
       hasTouch: touch,
       serviceWorkers: 'block',
@@ -440,7 +640,10 @@ try {
     await page.route('**/*', (r) =>
       new URL(r.request().url()).origin === url ? r.continue() : r.abort(),
     )
-    await page.addInitScript(() => localStorage.setItem('paradeMode', 'off'))
+    await page.addInitScript(() => {
+      localStorage.setItem('lang', 'ru')
+      localStorage.setItem('paradeMode', 'off')
+    })
     await page.goto(url)
     const models = []
     page.on('response', (res) => {

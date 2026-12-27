@@ -30,7 +30,7 @@ import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
-import { figureIds } from '../shared/figurines.mjs'
+import { figureIds, gnomeColors, gnomeIds, isGnome } from '../shared/figurines.mjs'
 import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
@@ -184,6 +184,10 @@ function checkFigureAction(a) {
   if (a.type === 'figurine') {
     check(typeof a.visible === 'boolean')
     keys.push('visible')
+    if (a.visible && isGnome(a.id) && Object.hasOwn(a, 'color')) {
+      check(gnomeColors.includes(a.color))
+      keys.push('color')
+    }
   } else if (a.reset === true) {
     keys.push('reset')
   } else {
@@ -199,6 +203,17 @@ function clearFigurePose(player, id) {
   if (!player.figurePoses?.[id]) return
   delete player.figurePoses[id]
   if (!Object.keys(player.figurePoses).length) delete player.figurePoses
+}
+
+function setGnomeColor(player, id, color) {
+  if (color === 'red') {
+    if (!player.gnomeColors) return
+    delete player.gnomeColors[id]
+    if (!Object.keys(player.gnomeColors).length) delete player.gnomeColors
+  } else {
+    player.gnomeColors ??= {}
+    player.gnomeColors[id] = color
+  }
 }
 
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
@@ -225,6 +240,7 @@ function fingerprint(action, tinsel) {
     angle: type === 'figurePose' ? action.angle : undefined,
     avatar,
     before: type === 'kindle' ? action.before : undefined,
+    color: type === 'figurine' ? action.color : undefined,
     id,
     key,
     name,
@@ -373,6 +389,13 @@ function publicData(p, online, previous) {
     ...(p.decorRevision && { decorRevision: p.decorRevision }),
     ...(p.figurines && { figurines: publicList(p.figurines, previous?.figurines) }),
     ...(p.figurePoses && { figurePoses: publicPoses(p.figurePoses, previous?.figurePoses) }),
+    ...(p.gnomeColors && {
+      gnomeColors:
+        previous?.gnomeColors &&
+        gnomeIds.every((key) => previous.gnomeColors[key] === p.gnomeColors[key])
+          ? previous.gnomeColors
+          : { ...p.gnomeColors },
+    }),
     ...(p.clearing && {
       clearing: publicList(p.clearing, previous?.clearing),
       ...(p.lights && { lights: p.lights }),
@@ -528,6 +551,7 @@ export function createStore(
         ...(p.clearing && { clearing: [...p.clearing] }),
         ...(p.figurines && { figurines: [...p.figurines] }),
         ...(p.figurePoses && { figurePoses: structuredClone(p.figurePoses) }),
+        ...(p.gnomeColors && { gnomeColors: { ...p.gnomeColors } }),
         ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
         online: online(id),
       }
@@ -724,6 +748,7 @@ export function createStore(
         prev.tinsel !== next.tinsel ||
         prev.figurines !== next.figurines ||
         prev.figurePoses !== next.figurePoses ||
+        prev.gnomeColors !== next.gnomeColors ||
         Object.keys(next).some((key) => next[key] !== prev[key])
       ) {
         // A second SQLite connection may have committed between our cached
@@ -1116,6 +1141,8 @@ export function createStore(
         }
         case 'figurine': {
           if (!a.visible) clearFigurePose(p, a.id)
+          if (isGnome(a.id) && (!a.visible || Object.hasOwn(a, 'color')))
+            setGnomeColor(p, a.id, a.visible ? a.color : 'red')
           const figures = figureIds.filter((key) =>
             key === a.id ? a.visible : p.figurines?.includes(key),
           )

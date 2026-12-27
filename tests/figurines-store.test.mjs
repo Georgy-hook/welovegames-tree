@@ -7,17 +7,26 @@ import { join } from 'node:path'
 import { io } from 'socket.io-client'
 import { createStore } from '../server/store.mjs'
 import { createGameServer } from '../server/app.mjs'
-import { figureIds } from '../shared/figurines.mjs'
+import {
+  figureIds,
+  figureMask,
+  figureType,
+  gnomeIds,
+  gnomeColors,
+  gnomeColor,
+  isGnome,
+} from '../shared/figurines.mjs'
 import { listenPlayers, packRoster, unpackRoster } from '../shared/live-tree.mjs'
 import { sessionAuth } from '../src/session.js'
 import { readVisits, recentVisits, rememberVisit } from '../src/social/visits.js'
 
 const figure = (id, visible = true) => ({ type: 'figurine', id, visible })
+const color = (id, color) => ({ ...figure(id), color })
 const spot = { x: 0.125, y: 1, angle: 359.999 }
 const move = (id, pose = spot) => ({ type: 'figurePose', id, ...pose })
 const reset = (id) => move(id, { reset: true })
 
-test('all six free figurines survive restart in canonical order and leave the bag and world intact', (t) => {
+test('all free figurines survive restart in canonical order and leave the bag and world intact', (t) => {
   const work = fileURLToPath(new URL('../work/', import.meta.url))
   mkdirSync(work, { recursive: true })
   assert.ok(!lstatSync(work).isSymbolicLink())
@@ -42,12 +51,13 @@ test('all six free figurines survive restart in canonical order and leave the ba
   }
   assert.deepEqual(store.me(id), {
     ...before,
-    treeRevision: before.treeRevision + 6,
+    treeRevision: before.treeRevision + figureIds.length,
     figurines: figureIds,
   })
   assert.deepEqual(store.world(), world)
   store.act(id, move('lamb'))
   store.act(id, move('juice'))
+  for (const [index, slot] of gnomeIds.entries()) store.act(id, color(slot, gnomeColors[index]))
   store.close()
   store = null
   store = createStore(path)
@@ -55,6 +65,14 @@ test('all six free figurines survive restart in canonical order and leave the ba
   assert.deepEqual(store.player(id).figurines, figureIds)
   assert.deepEqual(store.me(id).figurines, figureIds)
   assert.equal(store.me(guest.id).figurines, undefined)
+  const hats = store.me(id).gnomeColors
+  assert.deepEqual(
+    gnomeIds.map((slot) => gnomeColor(slot, hats)),
+    gnomeColors,
+  )
+  assert.equal(store.me(guest.id).gnomeColors, undefined)
+  store.tree(id).gnomeColors.gnome8 = 'red'
+  assert.deepEqual(store.player(id).gnomeColors, hats)
   const expected = { juice: spot, lamb: spot }
   store.tree(id).figurePoses.juice.angle = 12
   assert.deepEqual(store.player(id).figurePoses, expected)
@@ -64,12 +82,16 @@ test('all six free figurines survive restart in canonical order and leave the ba
   const rows = readVisits(guest.id)
   const [packed] = unpackRoster(JSON.parse(JSON.stringify(packRoster([store.player(id)]))))
   assert.deepEqual(packed.figurePoses, expected)
+  assert.deepEqual(packed.gnomeColors, hats)
   assert.equal(recentVisits(rows, [{ ...packed, treeRevision: packed.treeRevision + 1 }]).changed, 0)
   store.act(id, reset('juice'))
   assert.equal(recentVisits(rows, [store.player(id)]).changed, 1)
   assert.deepEqual(store.player(id).figurePoses, { lamb: spot })
   store.act(id, figure('lamb', false))
   assert.equal(store.player(id).figurePoses, undefined)
+  for (const slot of gnomeIds) store.act(id, figure(slot, false))
+  assert.equal(store.player(id).gnomeColors, undefined)
+  // Every pre-gnome bit pattern must remain readable after extending the catalog.
   for (let mask = 0; mask < 64; mask++) {
     const player = store.player(id)
     if (mask) player.figurines = figureIds.filter((_, i) => mask & (1 << i))
@@ -78,6 +100,84 @@ test('all six free figurines survive restart in canonical order and leave the ba
     assert.ok(Array.isArray(rows[0]))
     assert.deepEqual(unpackRoster(JSON.parse(JSON.stringify(rows)))[0].figurines, player.figurines)
   }
+})
+
+test('frog and eight independent gnomes extend the legacy mask and reject forged colors', (t) => {
+  const store = createStore(':memory:')
+  t.after(() => store.close())
+  const { id } = store.login().result
+  const act = (a) => store.act(id, a)
+  assert.equal(
+    figureMask(['juice', 'tabula', 'welovegames', 'bigrussianmum', 'dmitry_bale', 'lamb']),
+    63,
+  )
+  assert.equal(figureMask(['frog']), 64)
+  assert.equal(figureMask(gnomeIds), 0x7f80)
+  assert.equal(figureType('frog'), 'frog')
+  assert.equal(figureType('gnome8'), 'gnome')
+  assert.equal(isGnome('gnome1'), false)
+  const before = store.me(id)
+  for (const request of [
+    color('frog', 'pine'),
+    color('lamb', 'pine'),
+    color('gnome9', 'pine'),
+    color('gnome', '__proto__'),
+    color('gnome', ['pine']),
+    color('gnome', null),
+    { ...color('gnome', 'rose'), visible: false },
+    { ...move('gnome'), color: 'blue' },
+    { ...figure('gnome'), gnomeColors: { gnome8: 'blue' } },
+  ])
+    assert.throws(() => act(request), /INVALID/)
+  assert.deepEqual(store.me(id), before)
+  const first = { ...color('gnome8', 'rose'), requestId: 'hat' }
+  act(first)
+  act(move('gnome8'))
+  for (const slot of gnomeIds) act(color(slot, 'rose'))
+  assert.equal(act(figure('gnome8')).public, false)
+  assert.equal(act(color('gnome8', 'rose')).public, false)
+  const rosters = packRoster([store.player(id)])
+  assert.ok(Array.isArray(rosters[0]))
+  const wire = JSON.stringify(rosters)
+  assert.doesNotMatch(wire, /gnome8|rose/)
+  const [packed] = unpackRoster(JSON.parse(wire))
+  assert.deepEqual(packed.figurines, gnomeIds)
+  assert.deepEqual(packed.gnomeColors, Object.fromEntries(gnomeIds.map((id) => [id, 'rose'])))
+  assert.deepEqual(packed.figurePoses, { gnome8: spot })
+  const guest = 'gnome-viewer'
+  rememberVisit(guest, store.tree(id))
+  const rows = readVisits(guest)
+  assert.equal(act(color('gnome8', 'pine')).public, true)
+  assert.throws(() => act({ ...first, color: 'blue' }), /INVALID/)
+  assert.equal(act(first).public, false)
+  assert.equal(store.me(id).gnomeColors.gnome8, 'pine')
+  assert.deepEqual(store.player(id).figurePoses, packed.figurePoses)
+  assert.equal(recentVisits(rows, [store.player(id)]).changed, 1)
+  act(figure('gnome8', false))
+  act(figure('gnome8'))
+  assert.equal(store.me(id).figurePoses, undefined)
+  assert.equal(gnomeColor('gnome8', store.player(id).gnomeColors), 'red')
+  assert.equal(store.me(id).gnomeColors.gnome, 'rose')
+  assert.equal(store.me(id).coins, before.coins)
+  assert.deepEqual(store.me(id).items, before.items)
+})
+
+test('visit history retains full precision on a fully arranged clearing', (t) => {
+  const store = createStore(':memory:')
+  t.after(() => store.close())
+  const { id } = store.login().result
+  const tiny = 1.2345678901234567e-180
+  const pins = Array.from({ length: 15 }, (_, i) => ({ slot: 300 + i, x: 95, y: 88 }))
+  store.act(id, { type: 'tinsel', turns: 5, phase: 359, sag: 100, pins })
+  for (const key of figureIds) {
+    store.act(id, isGnome(key) ? color(key, 'aqua') : figure(key))
+    store.act(id, move(key, { x: tiny, y: tiny, angle: tiny }))
+  }
+  const owner = 'full-clearing'
+  assert.ok(rememberVisit(owner, store.tree(id)))
+  const rows = readVisits(owner)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].id, id)
 })
 
 test('only visible figures accept a complete pose, and delayed retries cannot undo newer edits', (t) => {
@@ -159,8 +259,8 @@ test('visibility is bound to the receipt and cannot be set for someone else', (t
 })
 
 test(
-  'a guest receives both placement and final removal, including a batched feed',
-  { timeout: 10000 },
+  'a guest receives placement, recoloring and final removal, including a batched feed',
+  { timeout: 18000 },
   async (t) => {
     const game = createGameServer({ dbPath: ':memory:', twitch: () => false })
     const owner = game.store.login().result
@@ -195,7 +295,7 @@ test(
     }
     const actor = await connect(owner)
     const visitor = await connect(guest)
-    async function change(action, poses) {
+    async function change(action, poses, colors) {
       const revision = card.treeRevision
       const ack = await actor.timeout(2000).emitWithAck('act', action)
       assert.ok(ack.ok, ack.error)
@@ -206,15 +306,22 @@ test(
         await once(visitor, 'updates', { signal: t.signal })
       const tree = await (await fetch(url + '/api/tree/' + owner.id, { headers: headers(guest) })).json()
       assert.equal(tree.treeRevision, card.treeRevision)
-      assert.deepEqual(tree.figurines, action.visible === false ? undefined : ['juice'])
+      assert.deepEqual(tree.figurines, action.visible === false ? undefined : [action.id])
       assert.deepEqual(card.figurines, tree.figurines)
       assert.deepEqual(card.figurePoses, poses)
       assert.deepEqual(tree.figurePoses, poses)
+      assert.deepEqual(tree.gnomeColors, colors)
+      assert.deepEqual(card.gnomeColors, colors)
     }
     await change(figure('juice'))
     await change(move('juice'), { juice: spot })
     await change(reset('juice'))
     await change(move('juice'), { juice: spot })
     await change(figure('juice', false))
+    await change(color('gnome8', 'pine'), undefined, { gnome8: 'pine' })
+    await change(move('gnome8'), { gnome8: spot }, { gnome8: 'pine' })
+    await change(color('gnome8', 'red'), { gnome8: spot })
+    await change(color('gnome8', 'amber'), { gnome8: spot }, { gnome8: 'amber' })
+    await change(figure('gnome8', false))
   },
 )

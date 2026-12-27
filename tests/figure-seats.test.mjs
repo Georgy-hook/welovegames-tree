@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { figureIds } from '../shared/figurines.mjs'
-import { figureSeats, giftClearance, reserveFigures, resolveDrag } from '../src/tree/figureSeats.js'
+import { figureIds, gnomeIds } from '../shared/figurines.mjs'
+import {
+  cabinetFigures,
+  communityFigures,
+  figures,
+  figureName,
+  figureSeats,
+  giftClearance,
+  projectFigures,
+  reserveFigures,
+  resolveDrag,
+} from '../src/tree/figureSeats.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { growthScale } from '../src/tree/stages.js'
@@ -34,6 +44,63 @@ function separate(a, b) {
   )
 }
 
+test('Eight cabinet entries identify fifteen distinct pieces without changing the world roster', () => {
+  assert.deepEqual(communityFigures, ['juice', 'tabula', 'welovegames', 'bigrussianmum', 'dmitry_bale'])
+  assert.deepEqual(
+    cabinetFigures.map((f) => f.id),
+    [...communityFigures, 'lamb', 'frog', 'gnome'],
+  )
+  assert.deepEqual(
+    figures.map((f) => f.id),
+    figureIds,
+  )
+  assert.equal(new Set(figures.map((f) => f.name)).size, 15)
+  for (const [i, f] of figures.slice(6).entries()) {
+    assert.equal(
+      figureName(f, (ru) => ru),
+      i ? 'Гномик ' + i : 'Лягушка',
+    )
+    assert.equal(
+      figureName(f, (_, en) => en),
+      i ? 'Gnome ' + i : 'Frog',
+    )
+  }
+})
+
+test('The frog and eight gnomes fill gaps in either order without moving existing neighbours', () => {
+  for (const field of fields)
+    for (const scale of [growthScale(110), 1]) {
+      const full = figureSeats(...field, figureIds, scale)
+      const size = full.find((s) => s.id === 'welovegames').height
+      for (const [i, seat] of full.entries()) {
+        for (const other of full.slice(0, i)) separate(seat, other)
+        if (gnomeIds.includes(seat.id)) assert.ok(Math.abs(seat.height / size - 0.75) < 1e-6)
+      }
+      for (const order of [figureIds.slice(6), figureIds.slice(6).reverse()]) {
+        const ids = figureIds.slice(0, 6)
+        for (const id of order) {
+          const before = figureSeats(...field, ids, scale)
+          ids.push(id)
+          const after = figureSeats(...field, ids, scale)
+          assert.deepEqual(
+            after.filter((s) => s.id !== id),
+            before,
+          )
+          assert.equal(after.length, ids.length)
+        }
+      }
+      const reserved = reserveFigures(...field, false, full)
+      for (const seat of full)
+        assert.ok(
+          reserved.some(
+            (s) =>
+              s.y - s.height <= seat.y - seat.height &&
+              Math.abs(s.x - seat.x) + seat.width / 2 <= s.width / 2,
+          ),
+        )
+    }
+})
+
 test('Unedited rows keep the original seats and close empty spaces towards the presents', () => {
   const full = figureSeats(...desktop)
   assert.deepEqual(figureSeats(...desktop, figureIds, 1, {}), full)
@@ -51,6 +118,47 @@ test('The automatic outer seat clears the gramophone even in a 480×280 window',
   const { horn } = fieldProjection(projection(318 / 135, 1760), ...field)
   for (const seat of figureSeats(...field))
     separate(seat, { x: horn.x, y: horn.y + horn.size / 2, width: horn.size, height: horn.size })
+})
+
+test('The automatic second row leaves a running lane below the gramophone on tablets', () => {
+  for (const field of [
+    frame(960, 640, 76, 443, 96),
+    frame(1024, 690, 76, 490, 96),
+    frame(1024, 768, 92, 551, 106),
+  ]) {
+    const [view] = field
+    const { horn } = fieldProjection(projection(view.width / view.height, 1760), ...field)
+    // Include a running elf's hat in the usable passage below the cabinet.
+    const lane = {
+      x: horn.x,
+      y: horn.y + horn.size / 2 + 40,
+      width: horn.size + 72,
+      height: horn.size + 40,
+    }
+    for (const seat of figureSeats(...field)) separate(seat, lane)
+  }
+})
+
+test('A full automatic collection stays on its snow marks throughout a centred zoom', () => {
+  for (const [view, map, rail] of fields) {
+    for (const cm of [140, 150, 440, 880, 1760]) {
+      const scale = growthScale(cm)
+      const reserve = giftClearance(7, cm, cm)
+      const base = figureSeats(view, map, rail, figureIds, scale, {}, undefined, { reserve })
+      for (const [i, seat] of base.entries()) {
+        for (const other of base.slice(0, i)) separate(seat, other)
+      }
+      for (const size of [0.85, 1, 1.26, 1.5, 1.68]) {
+        const camera = projection(view.width / view.height, cm, { size })
+        const field = { ...fieldProjection(camera, view, map, rail), presents: reserve }
+        assert.deepEqual(
+          projectFigures(view, map, rail, base, scale, field),
+          base,
+          [map.width, cm, size].join('/'),
+        )
+      }
+    }
+  }
 })
 
 test('A zoom avoids only visible parcels and restores the original snow seats after a pan', () => {
@@ -203,7 +311,7 @@ test('An exact drag stays put and the nearest free point beside a neighbour move
 })
 
 test('Saving a long series of edge-to-edge drops cannot displace a neighbouring figure', () => {
-  for (const field of [desktop, phone]) {
+  for (const field of fields) {
     const args = [...field, figureIds, 1]
     const { width, height } = field[1]
     const poses = {}

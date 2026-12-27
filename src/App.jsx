@@ -76,20 +76,21 @@ const Studio = deferred(() => import('./profile/Studio'))
 const Painter = deferred(() => import('./paint/Painter'))
 const preload = { games: GamePanel.preload, social: Social.preload, bag: Inventory.preload }
 
-function Figurines({ ctx, initial }) {
+function Figurines({ ctx, initial, color }) {
   const { me, act, t } = ctx
   const selected = me.figurines ?? []
   const [busy, setBusy] = useState(false)
   const [showHint, setShowHint] = useState(false)
-  async function toggle(id) {
-    if (busy) return
+  async function toggle(id, visible, color) {
+    if (busy) return false
     setBusy(true)
     try {
-      const visible = !selected.includes(id)
-      await act({ type: 'figurine', id, visible })
+      await act({ type: 'figurine', id, visible, ...(visible && color ? { color } : {}) })
       if (visible && !selected.length) setShowHint(true)
+      return true
     } catch {
       // useSession surfaces the server error. Keep the last confirmed selection.
+      return false
     } finally {
       setBusy(false)
     }
@@ -104,7 +105,16 @@ function Figurines({ ctx, initial }) {
           )}
         </small>
       )}
-      <FigureCabinet initial={initial} t={t} selected={selected} toggle={toggle} busy={busy} />
+      <FigureCabinet
+        initial={initial}
+        guestColors={ctx.guest ? (ctx.tree.gnomeColors ?? {}) : null}
+        initialColor={color}
+        colors={me.gnomeColors}
+        t={t}
+        selected={selected}
+        toggle={toggle}
+        busy={busy}
+      />
     </>
   )
 }
@@ -680,7 +690,7 @@ export default function App() {
   const panels = kind && {
     figurines: [
       t('Фигурки под ёлкой', 'Figurines under the tree'),
-      <Figurines ctx={ctx} initial={extra?.id ?? extra} />,
+      <Figurines ctx={ctx} initial={extra?.id ?? extra} color={extra?.color} />,
     ],
     worldLab: [
       t('Мутация общей ёлки', 'Shared tree mutation'),

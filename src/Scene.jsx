@@ -1056,6 +1056,7 @@ function Scene({ ctx }) {
         frameHeight={frameHeight}
         liveHeight={sharedHeight}
         poses={community ? undefined : tree.figurePoses}
+        gnomeColors={community ? undefined : tree.gnomeColors}
         editable={own && !ctx.modalOpen && !ctx.screening && ctx.status === 'online'}
         act={act}
         claim={claim}

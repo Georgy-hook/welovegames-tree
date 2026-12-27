@@ -1,8 +1,10 @@
+import { figureType, figureIds } from '../../shared/figurines.mjs'
+
 // One WebGL work surface per page. The visible canvases retain 2D copies
 // independently of the renderer, including after the GPU has been released.
 const pending = new Map()
 const cache = new Map()
-const capacity = 12
+const capacity = figureIds.length
 let surface,
   frame,
   idle,
@@ -19,13 +21,13 @@ function release() {
   view?.dispose()
 }
 
-async function prepare(job) {
-  const { createFigureView } = await import('./figureView.js')
+async function prepare(job, { id, type }) {
+  const { createFigureView, prepareFigure } = await import('./figureView.js')
   if (surface !== job) return
   const { canvas, controller } = job
   const { signal } = controller
-  // createFigureView applies DPR itself. Keep the actual backing store
-  // near 184 x 252 even on a high-density phone.
+  // createFigureView applies DPR itself. Aim for 252 pixels in height
+  // even on a high-density phone. The width follows the footprint.
   const ratio = window.devicePixelRatio || 1
   Object.assign(canvas.style, {
     position: 'fixed',
@@ -33,7 +35,6 @@ async function prepare(job) {
     pointerEvents: 'none',
     left: '0',
     top: '0',
-    width: Math.round(184 / ratio) + 'px',
     height: Math.round(252 / ratio) + 'px',
   })
   canvas.addEventListener('webglcontextlost', () => fail(job), { signal })
@@ -42,10 +43,32 @@ async function prepare(job) {
   host.style.position = 'fixed'
   host.append(canvas)
   document.body.append(host)
-  const view = await createFigureView(canvas, signal, 'field')
+  const view = await createFigureView(canvas, signal, 'field', id)
   if (signal.aborted) return view.dispose()
+  job.ready = new Set([type])
+  job.loading = new Set()
+  job.prepareFigure = prepareFigure
   job.view = view
   schedule()
+}
+
+// Keep other snapshots usable while a different collection loads or fails.
+async function prepareType(job, { id, type }) {
+  job.loading.add(type)
+  try {
+    await job.prepareFigure(id)
+    if (surface === job) job.ready.add(type)
+  } catch {
+    if (surface !== job) return
+    for (const [target, request] of pending) {
+      if (request.type !== type) continue
+      pending.delete(target)
+      delete target.dataset.figureAngle
+    }
+  } finally {
+    job.loading.delete(type)
+    if (surface === job) schedule()
+  }
 }
 
 function fail(job) {
@@ -65,15 +88,19 @@ function copy(source, target) {
   ctx.drawImage(source, 0, 0)
 }
 
-function snapshot({ id, angle, key }) {
+function snapshot({ id, type, angle, color, key }) {
   let saved = cache.get(key)
   if (saved) cache.delete(key)
   else {
     const { canvas, view } = surface
+    // Match the narrow coat and the frog's wide stance at every azimuth.
+    const width = type === 'gnome' ? 102 : type === 'frog' ? 210 : 184
+    canvas.style.width = Math.round(width / (window.devicePixelRatio || 1)) + 'px'
     delete canvas.dataset.figureReady
-    view.show(id, angle)
+    view.show(id, angle, color)
     if (
       canvas.dataset.figureId !== id ||
+      (color && canvas.dataset.gnomeColor !== color) ||
       !canvas.dataset.figureReady ||
       canvas.getContext('webgl2')?.isContextLost()
     )
@@ -104,8 +131,12 @@ function flush() {
       if (!surface) {
         const job = { canvas: document.createElement('canvas'), controller: new AbortController() }
         surface = job
-        prepare(job).catch(() => fail(job))
+        prepare(job, request).catch(() => fail(job))
       }
+      continue
+    }
+    if (!cache.has(request.key) && !surface.ready.has(request.type)) {
+      if (!surface.loading.has(request.type)) prepareType(surface, request)
       continue
     }
     pending.delete(target)
@@ -118,7 +149,7 @@ function flush() {
   }
   if (surface?.view) {
     clearTimeout(idle)
-    idle = setTimeout(release, 3000)
+    if (!pending.size) idle = setTimeout(release, 3000)
   }
 }
 
@@ -126,9 +157,10 @@ function schedule() {
   frame ??= requestAnimationFrame(flush)
 }
 
-export function requestFigure(target, id, angle) {
+export function requestFigure(target, id, angle, color) {
   users++
-  pending.set(target, { id, angle, key: id + ':' + angle })
+  const type = figureType(id)
+  pending.set(target, { id, type, color, angle, key: [type, color, angle].join(':') })
   schedule()
   return () => {
     pending.delete(target)

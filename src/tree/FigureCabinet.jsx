@@ -1,74 +1,152 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { figureImage as image } from './figureAssets.js'
-import { figureName, figures } from './figureSeats.js'
+import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { figureType, gnomeColor, gnomeColors, gnomeIds, isGnome } from '../../shared/figurines.mjs'
+import { figureImage as image, gnomePaint } from './figureAssets.js'
+import { cabinetFigures, figureName, figures } from './figureSeats.js'
 import './figure-cabinet.css'
 
 const angles = [0, 45, 90, 135, 180, -135, -90, -45]
 
-function useFigureView(canvas, id, angle) {
-  const [view, setView] = useState(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (failed) {
-      delete canvas.current.dataset.figureReady
-      return
-    }
-    const controller = new AbortController()
-    const { signal } = controller
-    const node = canvas.current
-    let renderer
-    function unavailable() {
-      if (!signal.aborted) setFailed(true)
-    }
-    node.addEventListener('webglcontextlost', unavailable)
-    async function open() {
-      const { createFigureView } = await import('./figureView.js')
-      if (signal.aborted) return
-      renderer = await createFigureView(node, signal)
-      if (signal.aborted) renderer?.dispose()
-      else setView(renderer)
-    }
-    open().catch(unavailable)
-    return () => {
-      node.removeEventListener('webglcontextlost', unavailable)
-      controller.abort()
-      renderer?.dispose()
-    }
-  }, [canvas, failed])
-
-  useLayoutEffect(() => {
-    if (!view || failed) return
-    try {
-      view.show(id, angle)
-    } catch {
-      setFailed(true)
-    }
-  }, [view, failed, id, angle])
-  return !!view && !failed
+const paints = {
+  red: ['Красный', 'Red'],
+  amber: ['Янтарный', 'Amber'],
+  lemon: ['Лимонный', 'Lemon'],
+  pine: ['Хвойный', 'Pine'],
+  aqua: ['Бирюзовый', 'Aqua'],
+  blue: ['Синий', 'Blue'],
+  violet: ['Фиолетовый', 'Violet'],
+  rose: ['Розовый', 'Rose'],
 }
 
-export default function FigureCabinet({ initial, t, selected = [], toggle, busy }) {
+function useFigureView(canvas, id, angle, color) {
+  const view = useRef(null)
+  const [shown, setShown] = useState(null)
+  const [lost, setLost] = useState(false)
+  useLayoutEffect(() => {
+    const node = canvas.current
+    function dispose() {
+      view.current?.controller.abort()
+      view.current?.renderer.dispose()
+      view.current = null
+      delete node.dataset.figureReady
+    }
+    function unavailable() {
+      dispose()
+      setLost(true)
+    }
+    node.addEventListener('webglcontextlost', unavailable)
+    return () => {
+      node.removeEventListener('webglcontextlost', unavailable)
+      dispose()
+    }
+  }, [canvas])
+
+  useLayoutEffect(() => {
+    if (lost) return
+    const node = canvas.current
+    const type = figureType(id)
+    let current = true
+    let opening
+    async function show() {
+      if (!view.current) {
+        const { createFigureView, prepareFigure } = await import('./figureView.js')
+        if (!current) return
+        opening = new AbortController()
+        const renderer = await createFigureView(node, opening.signal, false, id)
+        if (!current || opening.signal.aborted) {
+          renderer?.dispose()
+          return
+        }
+        view.current = { renderer, controller: opening, prepareFigure, loaded: new Set([type]) }
+      }
+      const active = view.current
+      if (!active.loaded.has(type)) {
+        delete node.dataset.figureReady
+        await active.prepareFigure(id)
+        if (!current || active.controller.signal.aborted) return
+        active.loaded.add(type)
+      }
+      active.renderer.show(id, angle, color)
+      setShown(id)
+    }
+    // A slow collection must not replace a more recent choice. A failed
+    // request leaves the still image and other loaded models available.
+    show().catch(() => {
+      if (current) {
+        delete node.dataset.figureReady
+        setShown(null)
+      }
+    })
+    return () => {
+      current = false
+      // Only abort an unfinished first load. Reuse an established renderer
+      // across colours, camera angles and the two independent archives.
+      if (opening && view.current?.controller !== opening) opening.abort()
+    }
+  }, [canvas, id, angle, color, lost])
+  return shown === id && !lost
+}
+
+export default function FigureCabinet({
+  initial,
+  t,
+  selected = [],
+  colors,
+  guestColors,
+  initialColor,
+  toggle,
+  busy,
+}) {
   const [id, setId] = useState(() => figures.find((item) => item.id === initial)?.id ?? figures[0].id)
   const [step, setStep] = useState(0)
   const canvas = useRef(null)
   const swipe = useRef(null)
-  const name = figureName(
-    figures.find((item) => item.id === id),
-    t,
+  // Visiting a slot with the same number as one of ours must never select
+  // our copy for editing. Freeze the clicked colour across guest updates.
+  const [guest, setGuest] = useState(() => isGnome(initial) && !!guestColors)
+  const [paint, setPaint] = useState(() =>
+    guest
+      ? gnomeColors.includes(initialColor)
+        ? initialColor
+        : gnomeColor(initial, guestColors)
+      : null,
   )
-  const placed = selected.includes(id)
+  const gnome = isGnome(id)
+  const mine = gnomeIds.filter((slot) => selected.includes(slot))
+  const free = gnomeIds.find((slot) => !selected.includes(slot))
+  const placed = !guest && selected.includes(id)
+  const color = gnome ? (paint ?? gnomeColor(id, colors)) : undefined
+  const dirty = gnome && placed && color !== gnomeColor(id, colors)
+  const name = guest
+    ? t('Гномик в гостях', 'Guest gnome')
+    : figureName(
+        figures.find((item) => item.id === id),
+        t,
+      )
   const angle = angles[step]
-  const ready = useFigureView(canvas, id, angle)
+  const ready = useFigureView(canvas, id, angle, color)
   const label = angle === 0 ? t('Анфас', 'Front') : angle === 180 ? t('Сзади', 'Back') : angle + '°'
 
   function turn(direction) {
     setStep((current) => (current + direction + angles.length) % angles.length)
   }
 
-  function select(next) {
-    setId(next)
-    setStep(0)
+  function select(next, type = false) {
+    if (busy) return
+    setGuest(false)
+    setPaint(null)
+    setId(type && isGnome(next) ? (mine[0] ?? free) : next)
+    if (type) setStep(0)
+  }
+
+  async function save(slot, visible) {
+    if (!slot || busy) return
+    const saved = await toggle(slot, visible, color)
+    if (!saved || !gnome) return
+    setGuest(false)
+    const other = mine.find((item) => item !== slot)
+    setId(visible ? slot : (other ?? slot))
+    setPaint(!visible && !other ? color : null)
   }
 
   // The dialog itself holds focus when opened. Keep Tab and Escape with Modal.
@@ -79,12 +157,12 @@ export default function FigureCabinet({ initial, t, selected = [], toggle, busy 
         return
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
       if (!direction) return
-      const choice = event.target.closest('[data-figure]')
+      const choice = event.target.closest('[data-figure], [data-gnome-color], [data-gnome-id]')
       if (choice) {
-        const choices = [...choice.parentElement.children]
+        const choices = [...choice.parentElement.querySelectorAll('button:not(.gnome-add)')]
         const next = choices[(choices.indexOf(choice) + direction + choices.length) % choices.length]
         next.focus({ preventScroll: true })
-        select(next.dataset.figure)
+        next.click()
       } else if (ready) turn(direction)
       else return
       event.preventDefault()
@@ -108,7 +186,16 @@ export default function FigureCabinet({ initial, t, selected = [], toggle, busy 
   }
 
   return (
-    <div className="figure-cabinet">
+    <div
+      className="figure-cabinet"
+      data-current-figure={id}
+      data-color={color}
+      data-guest={guest || undefined}
+      aria-busy={busy}
+      onKeyDown={(event) => {
+        if (event.repeat && event.key === 'Enter') event.preventDefault()
+      }}
+    >
       <div
         className="figure-stage"
         role="img"
@@ -117,7 +204,7 @@ export default function FigureCabinet({ initial, t, selected = [], toggle, busy 
         onPointerUp={finish}
         onPointerCancel={() => (swipe.current = null)}
       >
-        {!ready && <img key={id} src={image(id)} alt="" draggable={false} />}
+        {!ready && <img key={id} src={image(id, color)} alt="" draggable={false} />}
         <canvas
           ref={canvas}
           data-angle={ready ? angle : 0}
@@ -125,62 +212,150 @@ export default function FigureCabinet({ initial, t, selected = [], toggle, busy 
           style={{ visibility: ready ? 'visible' : 'hidden' }}
         />
       </div>
-      <div className="figure-angles">
-        {ready && (
-          <button
-            type="button"
-            aria-label={t('Предыдущий ракурс', 'Previous view')}
-            onClick={() => turn(-1)}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </button>
-        )}
-        <div role="status" aria-atomic="true">
-          <h3>{name}</h3>
-          {ready && <small>{label}</small>}
+      <div className="figure-choices">
+        <div className="figure-angles">
+          {ready && (
+            <button
+              type="button"
+              aria-label={t('Предыдущий ракурс', 'Previous view')}
+              onClick={() => turn(-1)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </button>
+          )}
+          <div role="status" aria-atomic="true">
+            <h3>{name}</h3>
+            {(ready || gnome) && (
+              <small>{[gnome && t(...paints[color]), ready && label].filter(Boolean).join(' · ')}</small>
+            )}
+          </div>
+          {ready && (
+            <button
+              type="button"
+              aria-label={t('Следующий ракурс', 'Next view')}
+              onClick={() => turn(1)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          )}
         </div>
-        {ready && (
-          <button type="button" aria-label={t('Следующий ракурс', 'Next view')} onClick={() => turn(1)}>
-            <ChevronRight aria-hidden="true" />
-          </button>
+        {gnome && (
+          <div className="gnome-palette" role="group" aria-label={t('Цвет гномика', 'Gnome colour')}>
+            {gnomeColors.map((value) => (
+              <button
+                type="button"
+                key={value}
+                data-gnome-color={value}
+                style={{ '--paint': gnomePaint[value] }}
+                aria-label={t(...paints[value])}
+                title={t(...paints[value])}
+                aria-pressed={value === color}
+                disabled={busy}
+                onClick={() => setPaint(value)}
+              >
+                {value === color && <Check size={17} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+        )}
+        {gnome && mine.length > 0 && (
+          <div className="gnome-copies" role="group" aria-label={t('Мои гномики', 'My gnomes')}>
+            {mine.map((slot) => {
+              const saved = gnomeColor(slot, colors)
+              const title = figureName({ id: slot }, t) + ' · ' + t(...paints[saved])
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  data-gnome-id={slot}
+                  aria-label={title}
+                  title={title}
+                  aria-pressed={placed && id === slot}
+                  style={{ '--paint': gnomePaint[saved] }}
+                  disabled={busy}
+                  onClick={() => select(slot)}
+                >
+                  {gnomeIds.indexOf(slot) + 1}
+                </button>
+              )
+            })}
+            {free && toggle && placed && (
+              <button
+                className="gnome-add"
+                type="button"
+                disabled={busy}
+                aria-label={t('Добавить ещё гномика под мою ёлку', 'Add another gnome under my tree')}
+                title={t('Добавить ещё гномика', 'Add another gnome')}
+                onClick={() => save(free, true)}
+              >
+                <Plus size={18} aria-hidden="true" />
+                {mine.length < 6 && t('Ещё', 'More')}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="figure-shelf" role="group" aria-label={t('Фигурки', 'Figurines')}>
+          {cabinetFigures.map((item) => {
+            const isGroup = isGnome(item.id)
+            const title = isGroup ? t('Гномики', 'Gnomes') : figureName(item, t)
+            const under = isGroup ? mine.length > 0 : selected.includes(item.id)
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-figure={item.id}
+                aria-label={toggle && under ? title + t(', под моей ёлкой', ', under my tree') : title}
+                aria-pressed={item.id === figureType(id)}
+                title={title}
+                aria-disabled={busy}
+                onClick={() => select(item.id, true)}
+              >
+                <img
+                  src={image(item.id, isGroup ? (color ?? gnomeColor(mine[0], colors)) : undefined)}
+                  alt=""
+                  draggable={false}
+                />
+                {toggle && under && <Check size={16} aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </div>
+        {toggle && (
+          <div className="figure-actions">
+            {gnome &&
+              placed &&
+              (dirty ? (
+                <button
+                  type="button"
+                  className="btn gnome-apply"
+                  disabled={busy}
+                  onClick={() => save(id, true)}
+                >
+                  {t('Перекрасить', 'Repaint')}
+                </button>
+              ) : (
+                <span className="gnome-count">
+                  {t('Мои гномики', 'My gnomes')} {mine.length}/{gnomeIds.length}
+                </span>
+              ))}
+            <button
+              type="button"
+              className={placed ? 'btn figure-toggle soft' : 'btn figure-toggle'}
+              aria-pressed={placed}
+              disabled={busy || (gnome && !placed && !free)}
+              onClick={() => save(gnome && !placed ? free : id, !placed)}
+            >
+              {gnome && placed
+                ? t('Убрать', 'Remove')
+                : placed
+                  ? t('Убрать с моей ёлки', 'Remove from my tree')
+                  : gnome && !free
+                    ? t('Уже 8 гномиков под моей ёлкой', '8 gnomes already under my tree')
+                    : t('Поставить под мою ёлку', 'Place under my tree')}
+            </button>
+          </div>
         )}
       </div>
-      <div className="figure-shelf" role="group" aria-label={t('Фигурки', 'Figurines')}>
-        {figures.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            data-figure={item.id}
-            aria-label={
-              toggle && selected.includes(item.id)
-                ? figureName(item, t) + t(', под моей ёлкой', ', under my tree')
-                : figureName(item, t)
-            }
-            aria-pressed={item.id === id}
-            title={figureName(item, t)}
-            onClick={() => select(item.id)}
-          >
-            <img src={image(item.id)} alt="" draggable={false} />
-            {toggle && selected.includes(item.id) && <Check size={16} aria-hidden="true" />}
-          </button>
-        ))}
-      </div>
-      {toggle && (
-        <button
-          type="button"
-          className={placed ? 'btn figure-toggle soft' : 'btn figure-toggle'}
-          aria-pressed={placed}
-          disabled={busy}
-          onKeyDown={(event) => {
-            if (event.repeat && event.key === 'Enter') event.preventDefault()
-          }}
-          onClick={() => toggle(id)}
-        >
-          {placed
-            ? t('Убрать с моей ёлки', 'Remove from my tree')
-            : t('Поставить под мою ёлку', 'Place under my tree')}
-        </button>
-      )}
     </div>
   )
 }

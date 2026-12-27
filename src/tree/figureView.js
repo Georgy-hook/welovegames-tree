@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadModel } from '../packedModel.js'
-import { figureRevision } from './figureAssets.js'
+import { figureRevision, petiteRevision, petite, gnomePaint } from './figureAssets.js'
+import { figureType, gnomeColors } from '../../shared/figurines.mjs'
 import { webglOptions } from '../webglOptions.js'
 
 // Automatic placements use baked WebPs. The shelf, print camera and custom
@@ -13,23 +14,37 @@ export const printAngles = {
   bigrussianmum: -8,
   dmitry_bale: -10,
   lamb: 5,
+  frog: 6,
+  gnome: -6,
 }
-let loaded
-function porcelain() {
-  loaded ??= loadModel('/parade/porcelain', undefined, import.meta.env.PROD, {
-    revision: figureRevision,
-  })
-    .then(({ scene }) => scene)
-    .catch((error) => {
-      loaded = null
-      throw error
-    })
-  return loaded
+const archives = new Map()
+const requests = new Map()
+const archiveKey = (id) => (petite(id) ? 'petite' : 'porcelain')
+
+// A player turning eight gnomes needs just one download and one decoded mesh.
+// Defer the large collection until it is actually shown.
+export function prepareFigure(id) {
+  const key = archiveKey(id)
+  if (!requests.has(key)) {
+    const revision = petite(id) ? petiteRevision : figureRevision
+    requests.set(
+      key,
+      loadModel('/parade/' + key, undefined, import.meta.env.PROD, { revision })
+        .then(({ scene }) => {
+          archives.set(key, scene)
+        })
+        .catch((error) => {
+          requests.delete(key)
+          throw error
+        }),
+    )
+  }
+  return requests.get(key)
 }
 
-export async function createFigureView(canvas, signal, print = false) {
+export async function createFigureView(canvas, signal, print = false, initial = 'juice') {
   const field = print === 'field'
-  const archive = await porcelain()
+  await prepareFigure(initial)
   signal.throwIfAborted()
   const renderer = new THREE.WebGLRenderer({ ...webglOptions, canvas, alpha: true, antialias: true })
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 12)
@@ -69,6 +84,8 @@ export async function createFigureView(canvas, signal, print = false) {
   scene.environmentIntensity = 0.305
 
   let current,
+    tint,
+    coat,
     model,
     observer,
     angle,
@@ -87,14 +104,28 @@ export async function createFigureView(canvas, signal, print = false) {
     // Keep feet at the same height when switching still views of a sculpture.
     const aspect = width / height
     const mid = (bounds.max.y + bounds.min.y) * 0.5
-    const theta = ((angle + (field ? printAngles[current] : 0)) * Math.PI) / 180
+    const theta = ((angle + (field ? printAngles[figureType(current)] : 0)) * Math.PI) / 180
     // Include the leading edge of the oval foot in the camera frustum.
     // The projected foot stays on the same snow pixel at every azimuth.
     const pitch = Math.atan((print ? 0.73 : 0.44) / 5)
-    const radius = Math.hypot(0.483 * Math.sin(theta), 0.434 * Math.cos(theta))
+    const type = figureType(current)
+    const frog = type === 'frog'
+    const gnome = type === 'gnome'
+    // A circular pedestal would clip the tips of the frog's toes in three-quarter
+    // view and lift its belly off the snow from behind. Project the contact points.
+    const radius = frog
+      ? Math.max(
+          0.83 * Math.abs(Math.sin(theta)) + 0.48 * Math.cos(theta),
+          0.69 * Math.abs(Math.sin(theta)) + 0.56 * Math.cos(theta),
+          0.67 * Math.abs(Math.sin(theta)) - 0.32 * Math.cos(theta),
+        )
+      : gnome
+        ? 0.333
+        : Math.hypot(0.483 * Math.sin(theta), 0.434 * Math.cos(theta))
     const floor = (bounds.min.y - mid) * Math.cos(pitch) - radius * Math.sin(pitch) + 0.006
     const head = (bounds.max.y - mid) * Math.cos(pitch) + (print ? 0.071 : 0.046)
-    const span = Math.max(head - floor, 1.85 / aspect) / (field ? 0.994 : print ? 0.974 : 0.92)
+    const safeWidth = frog ? 2.11 : gnome ? 1.04 : 1.85
+    const span = Math.max(head - floor, safeWidth / aspect) / (field ? 0.994 : print ? 0.974 : 0.92)
     const bottom = field ? floor - 0.006 : (head + floor - span) / 2
     Object.assign(camera, {
       left: (-span * aspect) / 2,
@@ -112,29 +143,45 @@ export async function createFigureView(canvas, signal, print = false) {
     camera.lookAt(0, mid, 0)
     renderer.render(scene, camera)
     canvas.dataset.figureId = current
+    if (gnome) canvas.dataset.gnomeColor = tint
+    else delete canvas.dataset.gnomeColor
     canvas.dataset.figureReady = 'true'
   }
-  function show(id, degrees) {
+  function show(id, degrees, color) {
     if (gone || signal.aborted) return
-    if (current !== id) {
-      const source = archive.getObjectByName('doll_' + id)
-      if (!source) throw new Error('Unknown ceramic')
+    const type = figureType(id)
+    if (!current || figureType(current) !== type) {
+      const source = archives.get(archiveKey(id))?.getObjectByName('doll_' + type)
+      if (!source) throw new Error('Unprepared ceramic ' + type)
       pivot.clear()
-      let entry = views.get(id)
+      let entry = views.get(type)
       if (!entry) {
         model = source.clone()
         model.position.set(0, 0, 0)
+        let paint
         model.traverse((part) => {
-          if (part.isMesh) part.castShadow = part.receiveShadow = true
+          if (!part.isMesh) return
+          part.castShadow = part.receiveShadow = true
+          // Change the glaze only. Face, ink, and other open WebGL views keep their colours.
+          if (part.name === 'gnome_coat') {
+            paint = part.material.clone()
+            paint.vertexColors = false
+            part.material = paint
+          }
         })
-        entry = { model, bounds: new THREE.Box3().setFromObject(model, true) }
-        views.set(id, entry)
+        entry = { model, paint, bounds: new THREE.Box3().setFromObject(model, true) }
+        views.set(type, entry)
       }
       model = entry.model
+      coat = entry.paint
       pivot.add(model)
       renderer.shadowMap.needsUpdate = true
       bounds.copy(entry.bounds)
-      current = id
+    }
+    current = id
+    if (coat) {
+      tint = gnomeColors.includes(color) ? color : 'red'
+      coat.color.set(gnomePaint[tint])
     }
     angle = degrees
     draw()
@@ -147,6 +194,7 @@ export async function createFigureView(canvas, signal, print = false) {
     if (gone) return
     gone = true
     observer?.disconnect()
+    for (const { paint } of views.values()) paint?.dispose()
     views.clear()
     key.shadow.dispose()
     environment.dispose()

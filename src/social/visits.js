@@ -1,7 +1,7 @@
 import { lanterns, lanternLevel, defaultLights } from '../../shared/clearing.mjs'
 import { treeLimit } from '../../shared/ornaments.mjs'
 import { DEFAULT_TINSEL } from '../../shared/tinsels.mjs'
-import { packFigurePoses } from '../../shared/figurines.mjs'
+import { packFigurePoses, packGnomeColors } from '../../shared/figurines.mjs'
 import { prefs } from '../prefs.js'
 import { crownFor } from '../tree/stages.js'
 
@@ -25,7 +25,9 @@ function chooseScene(rows) {
 const maxHanging = treeLimit(Number.MAX_SAFE_INTEGER)
 const maxIdLength = 80
 // At most six trees with 150 UUIDs each, plus the existing public snapshots.
-const storageLimit = 16384 + limit * maxHanging * (maxIdLength + 3)
+// Include the full precision of 15 poses, pinned garlands and hat colors.
+const lookLimit = 2048
+const storageLimit = 16384 + limit * (lookLimit + maxHanging * (maxIdLength + 3))
 const empty = { entries: [], changed: 0 }
 const validId = (id) => typeof id === 'string' && id.length > 0 && id.length <= maxIdLength
 const revision = (value) => Number.isSafeInteger(value) && value >= 0
@@ -69,7 +71,11 @@ function appearance(tree) {
         ]
       : null
   const decor = tree.figurines?.length ? [garland, tree.figurines] : garland
-  if (tree.figurines?.length && tree.figurePoses) decor.push(packFigurePoses(tree.figurePoses))
+  if (tree.figurines?.length) {
+    if (tree.figurePoses) decor.push(packFigurePoses(tree.figurePoses))
+    const colors = tree.gnomeColors && packGnomeColors(tree.gnomeColors)
+    if (colors) decor.push(colors)
+  }
   return JSON.stringify([
     tree.species,
     tree.color,
@@ -92,7 +98,7 @@ export function readVisits(owner) {
     for (const row of saved) {
       if (!validTree(row) || row.id === owner || result.some((item) => item.id === row.id)) continue
       const { id, treeRevision, height, look, decorRevision, lights, lit } = row
-      if (typeof look !== 'string' || look.length > 1024) continue
+      if (typeof look !== 'string' || look.length > lookLimit) continue
       try {
         const fields = JSON.parse(look)
         if (!Array.isArray(fields) || fields.length !== 7) continue

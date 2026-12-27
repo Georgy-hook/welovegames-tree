@@ -1,14 +1,22 @@
-import { figureIds } from '../../shared/figurines.mjs'
-import { fullFit, limit, projection } from './cameraMath.js'
+import { figureIds, gnomeIds, figureType, isGnome } from '../../shared/figurines.mjs'
+import { frameAtFit, fullFit, limit, maxSize, projection } from './cameraMath.js'
 import { fieldProjection } from './fieldCamera.js'
 import { packages, minSpread, presentCount, presentLayout } from './presentLayout.js'
 import { growthScale } from './stages.js'
 
-const names = ['Juice', 'Tabula', 'WELOVEGAMES', 'BIGRUSSIANMUM', 'DMITRY_BALE', 'Барашек']
-export const figures = figureIds.map((id, i) => ({ id, name: names[i] }))
+const names = ['Juice', 'Tabula', 'WELOVEGAMES', 'BIGRUSSIANMUM', 'DMITRY_BALE', 'Барашек', 'Лягушка']
+export const figures = figureIds.map((id, i) => ({
+  id,
+  name: names[i] ?? 'Гномик ' + (gnomeIds.indexOf(id) + 1),
+}))
+export const cabinetFigures = figures.filter(({ id }) => figureType(id) === id)
 export const communityFigures = figureIds.slice(0, 5)
-export const figureName = (figure, t) =>
-  figure.id === 'lamb' ? t('Барашек', 'Little lamb') : figure.name
+export function figureName({ id, name }, t) {
+  if (id === 'lamb') return t('Барашек', 'Little lamb')
+  if (id === 'frog') return t('Лягушка', 'Frog')
+  const index = gnomeIds.indexOf(id)
+  return index < 0 ? name : t('Гномик ', 'Gnome ') + (index + 1)
+}
 
 // Measured on the snow, before camera projection. Close empty slots
 // towards the trunk and leave room for all gifts at the current fit.
@@ -45,6 +53,40 @@ function rowSeats(view, map, rail, ids, scale) {
       y: bottom - size * arc[row],
       width: size * 0.73,
       height: size * factor,
+    })
+  }
+  // Fill the low arc first. The smaller pieces can stand in a second
+  // arc behind it without covering the shoulders of the first row.
+  // Lay out all the small slots together before filtering the roster.
+  // Replacing a missing gnome or adding the frog must not move its siblings.
+  const gnomes = ids.some(isGnome)
+  const frog = ids.includes('frog') || gnomes
+  if (frog) {
+    const back = right === 3
+    seats.push({
+      id: 'frog',
+      x: centre + inner + (back ? 0.38 : (right + 0.5) * 0.765) * size,
+      y: bottom - size * (back ? 1.09 : arc[right]),
+      width: size * 0.68,
+      height: size * 0.8,
+    })
+  }
+  if (!gnomes) return seats
+  for (const [i, id] of gnomeIds.entries()) {
+    const side = i % 2 ? 1 : -1
+    const large = side < 0 ? left : right + 1
+    const rank = Math.floor(i / 2)
+    const front = Math.max(0, Math.floor((2.35 - large * 0.765) / 0.46))
+    const back = rank >= front
+    const offset = back ? (large > 3 ? 0.76 : 0) : large * 0.765
+    const pitch = back && large > 3 ? 0.39 : 0.46
+    const across = offset + (rank - (back ? front : 0) + 0.5) * pitch
+    seats.push({
+      id,
+      x: centre + side * (inner + across * size),
+      y: bottom - size * ((back ? 1.07 : 0.02) + 0.1 * across),
+      width: size * 0.31,
+      height: size * 0.75,
     })
   }
   return seats
@@ -156,7 +198,6 @@ function visibleGifts(view, map, field) {
 // point must project onto a boundary or the intersection of two boundaries.
 function nearest(area, map, seat, pose, neighbours) {
   const { width, height } = seat
-  const gap = Math.min(3, width * 0.04)
   // Dividing by the map dimensions and restoring a saved pose may
   // put it a fraction of a float inside a shared boundary.
   const epsilon = 1e-6
@@ -167,6 +208,7 @@ function nearest(area, map, seat, pose, neighbours) {
   const xs = [limit(x, left, right)]
   const ys = [limit(y, area.top, area.bottom)]
   const blocks = [...area.gifts, ...area.blocked, ...neighbours].map((other) => {
+    const gap = Math.min(3, Math.max(width, other.id ? other.width : 0) * 0.04)
     const span = (width + other.width) / 2 + gap
     const block = {
       left: other.x - span,
@@ -181,7 +223,7 @@ function nearest(area, map, seat, pose, neighbours) {
   let best,
     distance = Infinity
   for (const u of xs) {
-    if (u < left || u > right) continue
+    if (u < left || u > right || (u - x) ** 2 >= distance) continue
     for (const v of ys) {
       if (v < area.top || v > area.bottom) continue
       const d = (u - x) ** 2 + (v - y) ** 2
@@ -198,6 +240,7 @@ function nearest(area, map, seat, pose, neighbours) {
         continue
       distance = d
       best = { ...seat, x: u, y: v }
+      if (u === xs[0] && v === ys[0]) return best
     }
   }
   return best
@@ -206,13 +249,29 @@ function nearest(area, map, seat, pose, neighbours) {
 function arrange(seats, area, map, poses, dragId) {
   const priority = ({ id }) => (id === dragId ? 2 : valid(poses?.[id]) ? 0 : 1)
   const order = [...seats].sort((a, b) => priority(a) - priority(b))
+  const { horn } = area
+  // Keep the taller second row out of the running lane under the
+  // gramophone. In the shortest landscape windows there is no such
+  // lane: the parade can pass behind the nearest foreground pieces.
+  const clearance = limit(map.height * 0.07, 40, 52)
+  const lane = {
+    ...horn,
+    width: horn.width + 168,
+    y: horn.y + clearance,
+    height: horn.height + clearance,
+  }
+  const corridor =
+    map.height <= 360 && map.width < 540 ? null : { ...area, blocked: [...area.blocked, lane] }
   // Resolve a rare packing failure on a rotated, crowded screen locally.
   // Leave the stored positions untouched for the return to the original view.
   for (let k = 1; k > 0.25; k *= 0.9) {
     const placed = []
     for (const item of order) {
       const seat = { ...item, width: item.width * k, height: item.height * k }
-      const next = nearest(area, map, seat, poses?.[item.id], placed)
+      const auto = corridor && isGnome(item.id) && !valid(poses?.[item.id])
+      const next =
+        (auto && nearest(corridor, map, seat, null, placed)) ||
+        nearest(area, map, seat, poses?.[item.id], placed)
       if (!next) break
       placed.push(next)
     }
@@ -221,18 +280,62 @@ function arrange(seats, area, map, poses, dragId) {
   return seats
 }
 
+// The fir and its presents move faster than the village. Reserve the sweep
+// of a centred zoom once for automatic seats, including the first present
+// before it appears. Keep deliberate placements free to use the whole bank.
+function automaticArea(view, map, rail, scale, area, presents) {
+  if (!presents?.length) return area
+  const ratio = view.width / view.height
+  const camera = frameAtFit(ratio, fullFit(ratio) * scale, { size: maxSize })
+  const field = fieldProjection(camera, view, map, rail)
+  const strip = area.gifts[0]
+  let left = strip.x - strip.width / 2
+  let right = strip.x + strip.width / 2
+  for (const gift of visibleGifts(view, map, { ...field, presents })) {
+    left = Math.min(left, gift.x - gift.width / 2)
+    right = Math.max(right, gift.x + gift.width / 2)
+  }
+  return {
+    ...area,
+    gifts: [{ ...strip, x: (left + right) / 2, width: right - left }],
+  }
+}
+
 export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses = {}, dragId, field) {
   const rows = rowSeats(view, map, rail, ids, scale)
   if (!rows.length) return rows
   const area = snow(view, map, rail, scale)
-  const custom = rows.some((seat) => valid(poses?.[seat.id]) || overlaps(seat, area.horn))
-  const seats = custom ? arrange(rows, area, map, poses, dragId) : rows
+  // Resolve the automatic layout before applying user marks. When a
+  // neighbour is lifted, keep its old slot empty instead of pulling an
+  // unedited piece there on narrow screens.
+  const auto = automaticArea(view, map, rail, scale, area, field?.reserve)
+  if (auto !== area) {
+    // Shift each arc as a group first. Otherwise its outermost pieces win
+    // the race for the same patch of snow and pile up above one another.
+    const strip = auto.gifts[0]
+    const centre = area.gifts[0].x
+    for (const seat of rows) {
+      const side = Math.sign(seat.x - centre)
+      seat.x += strip.x - centre + (side * (strip.width - area.gifts[0].width)) / 2
+    }
+  }
+  const crowded = auto !== area || rows.some((seat) => overlaps(seat, area.horn) || seat.id === 'frog')
+  const defaults = crowded ? arrange(rows, auto, map).filter((seat) => ids.includes(seat.id)) : rows
+  const custom = defaults.some((seat) => valid(poses?.[seat.id]))
+  const seats = custom ? arrange(defaults, area, map, poses, dragId) : defaults
+  return projectFigures(view, map, rail, seats, scale, field)
+}
+
+// During a camera move reuse the original seats. Resolve only real contact,
+// e.g. after a sideways pan or a custom placement beside the tree.
+export function projectFigures(view, map, rail, seats, scale, field) {
   const gifts = visibleGifts(view, map, field)
   if (!gifts.length) return seats
   const fixed = seats.filter((seat) => !gifts.some((gift) => overlaps(seat, gift)))
   if (fixed.length === seats.length) return seats
   // During a temporary correction use the actual boxes instead of the
   // original centre strip. A sideways pan may have freed that very spot.
+  const area = snow(view, map, rail, scale)
   area.gifts = gifts
   // The correction is temporary. Do not feed a camera offset back
   // into the user's saved mark, or move an unrelated neighbour.
@@ -241,7 +344,7 @@ export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses =
     if (fixed.includes(seat)) result.push(seat)
     else {
       const next = nearest(area, map, seat, null, fixed)
-      if (!next) return arrange(seats, area, map, null, dragId)
+      if (!next) return arrange(seats, area, map)
       fixed.push(next)
       result.push(next)
     }
@@ -250,7 +353,7 @@ export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses =
 }
 
 export function resolveDrag(view, map, rail, ids, scale = 1, poses, id, requested, field) {
-  const seats = figureSeats(view, map, rail, ids, scale, poses, undefined, field)
+  const seats = field?.seats ?? figureSeats(view, map, rail, ids, scale, poses, undefined, field)
   const current = seats.find((s) => s.id === id)
   if (!current || !valid(requested)) return current
   const rest = seats.filter((s) => s !== current)
@@ -262,7 +365,9 @@ export function resolveDrag(view, map, rail, ids, scale = 1, poses, id, requeste
 // A guest can change the personal collection mid-act. Protect the entire
 // range from a single piece at sapling height to the full row.
 export function reserveFigures(view, map, rail, world, displayed) {
-  const ids = world ? communityFigures : figureIds
+  // Only the original six have fixed single-row positions. Use the
+  // actual second row below so a lone guest never reserves fifteen seats.
+  const ids = world ? communityFigures : figureIds.slice(0, 6)
   const seats = figureSeats(view, map, rail, ids)
   const close = figureSeats(view, map, rail, ids, growthScale(110))
   for (const [i, seat] of seats.entries()) {

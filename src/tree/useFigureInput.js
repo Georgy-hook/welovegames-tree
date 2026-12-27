@@ -79,7 +79,7 @@ export function useFigureInput(host, tools, frame, props) {
         poses,
         id,
         { x: unit(x), y: unit(y) },
-        field,
+        { ...field, seats: frame.current.projected },
       )
       if (!seat) return
       moved = true
@@ -255,7 +255,7 @@ export function useFigureInput(host, tools, frame, props) {
       click(event, next) {
         if (event.detail && suppressed) return
         close()
-        latest.current.open('figurines', next)
+        latest.current.inspect(next)
       },
       reset: () => save(true),
       done() {

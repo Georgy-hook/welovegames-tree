@@ -1,10 +1,11 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import { RotateCcw, X } from 'lucide-react'
+import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { useFigureInput } from './useFigureInput'
 import { measureField } from './fieldCamera.js'
-import { figureName, figures, figureSeats, giftClearance } from './figureSeats.js'
+import { figureName, figures, figureSeats, giftClearance, projectFigures } from './figureSeats.js'
 import { snowPatch } from '../snowSeat.js'
 import './figure-field.css'
 
@@ -53,6 +54,7 @@ export default function FigureField({
   locked,
   scale,
   poses,
+  gnomeColors,
   editable,
   act,
   claim,
@@ -67,6 +69,8 @@ export default function FigureField({
   }, [seed, frameHeight, liveHeight, selection])
   const layout = useRef(null)
   const enabled = editable && !locked
+  const inspect = (id) =>
+    open('figurines', isGnome(id) ? { id, color: gnomeColor(id, gnomeColors) } : id)
   const { editor, controls } = useFigureInput(host, tools, frameRef, {
     enabled,
     selection,
@@ -75,7 +79,7 @@ export default function FigureField({
     poses,
     act,
     claim,
-    open,
+    inspect,
   })
   const draft = editor?.draft
   const active = ids.includes(editor?.id) ? editor.id : undefined
@@ -126,7 +130,9 @@ export default function FigureField({
       const { viewport, area, rail } = frame
       // Keep canonical positions separate. A temporary detour around a
       // foreground gift must never become a saved mark on a turn.
-      frame.base = figureSeats(viewport, area, rail, selected, state.scale, state.poses)
+      frame.base = figureSeats(viewport, area, rail, selected, state.scale, state.poses, undefined, {
+        reserve: state.row,
+      })
       draw()
     }
     function project() {
@@ -135,12 +141,12 @@ export default function FigureField({
     }
     function draw() {
       const { viewport, area, rail } = frame
-      const { scale, poses, row } = state
+      const { scale, row } = state
       lastCamera = game.fieldCamera
       frame.field = row && lastCamera?.detail ? { ...lastCamera, presents: row } : undefined
       frame.projected =
         frame.field && row.length
-          ? figureSeats(viewport, area, rail, selected, scale, poses, undefined, frame.field)
+          ? projectFigures(viewport, area, rail, frame.base, scale, frame.field)
           : frame.base
       paint()
     }
@@ -186,7 +192,8 @@ export default function FigureField({
           height: height + 'px',
         })
         const line = y - height * 0.006
-        rim.place(x, line, height * 0.55, height * 0.097, 0.9, 1, x, line, area.width, area.height)
+        const baseWidth = isGnome(id) ? width * 0.85 : height * (id === 'frog' ? 0.76 : 0.55)
+        rim.place(x, line, baseWidth, height * 0.097, 0.9, 1, x, line, area.width, area.height)
       }
     }
     layout.current = place
@@ -225,32 +232,34 @@ export default function FigureField({
       >
         {figures
           .filter(({ id }) => ids.includes(id))
-          .map((figure) => (
-            <button
-              type="button"
-              key={figure.id}
-              data-figure={figure.id}
-              aria-label={t('Рассмотреть фигурку ', 'Inspect figurine ') + figureName(figure, t)}
-              title={enabled ? figureName(figure, t) + ' · ' + hint : figureName(figure, t)}
-              data-angle={angleOf(figure.id)}
-              data-holding={(active === figure.id && editor.dragging) || undefined}
-              data-editing={active === figure.id || undefined}
-              aria-description={enabled ? hint : undefined}
-              aria-keyshortcuts={enabled ? 'F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : undefined}
-              onPointerDown={(event) => controls.current?.start(event, figure.id)}
-              onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
-              onContextMenu={enabled ? (event) => event.preventDefault() : undefined}
-              onClick={(event) =>
-                controls.current
-                  ? controls.current.click(event, figure.id)
-                  : open('figurines', figure.id)
-              }
-            >
-              <span aria-hidden="true" className="snow-contact" />
-              <img alt="" draggable={false} src={figureImage(figure.id)} />
-              <FigureAngle id={figure.id} angle={angleOf(figure.id)} />
-            </button>
-          ))}
+          .map((figure) => {
+            const color = isGnome(figure.id) ? gnomeColor(figure.id, gnomeColors) : undefined
+            return (
+              <button
+                type="button"
+                key={figure.id}
+                data-figure={figure.id}
+                data-gnome-color={color}
+                aria-label={t('Рассмотреть фигурку ', 'Inspect figurine ') + figureName(figure, t)}
+                title={enabled ? figureName(figure, t) + ' · ' + hint : figureName(figure, t)}
+                data-angle={angleOf(figure.id)}
+                data-holding={(active === figure.id && editor.dragging) || undefined}
+                data-editing={active === figure.id || undefined}
+                aria-description={enabled ? hint : undefined}
+                aria-keyshortcuts={enabled ? 'F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : undefined}
+                onPointerDown={(event) => controls.current?.start(event, figure.id)}
+                onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
+                onContextMenu={enabled ? (event) => event.preventDefault() : undefined}
+                onClick={(event) =>
+                  controls.current ? controls.current.click(event, figure.id) : inspect(figure.id)
+                }
+              >
+                <span aria-hidden="true" className="snow-contact" />
+                <img alt="" draggable={false} src={figureImage(figure.id, color)} />
+                <FigureAngle id={figure.id} angle={angleOf(figure.id)} color={color} />
+              </button>
+            )
+          })}
       </div>
       {active && enabled && (
         <div

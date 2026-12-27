@@ -3,6 +3,7 @@
 import { once } from 'node:events'
 import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
+import { figureIds, gnomeColors, gnomeIds } from '../shared/figurines.mjs'
 import { scenes } from '../src/parade/catalog.js'
 import { pinchTree } from './camera-gestures.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
@@ -197,6 +198,7 @@ async function exercise(page, touch, session) {
 
 const full = process.argv.includes('--full')
 const figurines = process.argv.includes('--figurines')
+const collection = process.argv.includes('--collection')
 const browser = await launchGraphics({ args: ['--mute-audio'] })
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const errors = []
@@ -228,8 +230,20 @@ try {
       localStorage.setItem('paradeMode', 'off')
       localStorage.setItem('motion', 'on')
     })
+    if (collection) {
+      // The tallest row on the personal clearing sits near the lane below the horn.
+      const owner = app.store.login().result
+      for (const id of figureIds) {
+        const color = gnomeColors[gnomeIds.indexOf(id)]
+        app.store.act(owner.id, { type: 'figurine', id, visible: true, ...(color && { color }) })
+      }
+      app.store.act(owner.id, { type: 'buy', key: 'food' })
+      for (let i = 0; i < 4; i++) app.store.act(owner.id, { type: 'feed' })
+      await page.context().addCookies([{ name: 'wlgtree', value: owner.token, url }])
+    }
     await page.goto(url)
     await page.locator('.view .winter-fir[data-presents=solid]').waitFor()
+    if (collection) await expect(page.locator('.figure-field button')).toHaveCount(figureIds.length)
     if (figurines) {
       await page.locator('.tree-tabs button').nth(1).click()
       await expect(page.locator('.figure-field button')).toHaveCount(5)

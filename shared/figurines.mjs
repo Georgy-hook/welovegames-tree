@@ -1,3 +1,52 @@
+export const gnomeIds = Object.freeze([
+  'gnome',
+  'gnome2',
+  'gnome3',
+  'gnome4',
+  'gnome5',
+  'gnome6',
+  'gnome7',
+  'gnome8',
+])
+export const gnomeColors = Object.freeze([
+  'red',
+  'amber',
+  'lemon',
+  'pine',
+  'aqua',
+  'blue',
+  'violet',
+  'rose',
+])
+
+export const isGnome = (id) => gnomeIds.includes(id)
+export const figureType = (id) => (isGnome(id) ? 'gnome' : id)
+export function gnomeColor(id, colors) {
+  if (!isGnome(id)) return 'red'
+  const color = colors?.[id]
+  return gnomeColors.includes(color) ? color : 'red'
+}
+
+// Three bits per slot, in permanent palette order. Red is implicit. This
+// keeps all eight hats in one optional 24-bit number on joins and visits.
+export function packGnomeColors(colors) {
+  let bits = 0
+  for (let i = 0; i < gnomeIds.length; i++) {
+    const index = gnomeColors.indexOf(colors[gnomeIds[i]])
+    if (index > 0) bits |= index << (i * 3)
+  }
+  return bits
+}
+
+export function unpackGnomeColors(bits) {
+  const colors = {}
+  for (const [i, id] of gnomeIds.entries()) {
+    const index = (bits >>> (i * 3)) & 7
+    if (index) colors[id] = gnomeColors[index]
+  }
+  return colors
+}
+
 // Append only. The compact roster uses one bit per position.
 export const figureIds = Object.freeze([
   'juice',
@@ -6,6 +55,8 @@ export const figureIds = Object.freeze([
   'bigrussianmum',
   'dmitry_bale',
   'lamb',
+  'frog',
+  ...gnomeIds,
 ])
 
 export function figureMask(ids) {
