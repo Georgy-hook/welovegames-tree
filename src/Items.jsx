@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ArrowLeft, Move, MinusCircle } from 'lucide-react'
+import { figureImage } from './tree/figureAssets.js'
 import { TinselCollection } from './tree/TinselCollection'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
 import { treeLimit, treeSpace } from '../shared/ornaments.mjs'
@@ -892,7 +893,7 @@ export function Inventory({ ctx, initial }) {
             title={t('Фигурки под ёлкой', 'Figurines under the tree')}
             aria-label={t('Фигурки под ёлкой', 'Figurines under the tree')}
           >
-            <img alt="" src="/tree/figurines/lamb.webp" draggable={false} />
+            <img alt="" src={figureImage('lamb')} draggable={false} />
           </button>,
           header,
         )}

@@ -341,7 +341,10 @@ function measure(game, view, side, id, grouped, previous) {
     // Reserve the snow once, including deliveries, so that a new gift
     // or a pan cannot redirect a runner or a parcel already in flight.
     const seed = Number(view.dataset.treeSeed)
-    const seats = layout.figures ? reserveFigures(box, origin, rail, view.dataset.view === 'world') : []
+    const world = view.dataset.view === 'world'
+    const displayed =
+      layout.figures && !world ? game.querySelector(':scope > .figure-field')?.figureSeats : null
+    const seats = layout.figures ? reserveFigures(box, origin, rail, world, displayed) : []
     const band = snowBand(box, origin, rail, seats, Number.isFinite(seed) ? seed : undefined, grouped)
     passParcels(layout, id, side, band)
   }

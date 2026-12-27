@@ -178,6 +178,29 @@ function checkRequestId(id) {
   check(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id))
 }
 
+function checkFigureAction(a) {
+  check(figureIds.includes(a.id))
+  const keys = ['type', 'id', 'requestId', 'includeMe']
+  if (a.type === 'figurine') {
+    check(typeof a.visible === 'boolean')
+    keys.push('visible')
+  } else if (a.reset === true) {
+    keys.push('reset')
+  } else {
+    check(Number.isFinite(a.x) && a.x >= 0 && a.x <= 1)
+    check(Number.isFinite(a.y) && a.y >= 0 && a.y <= 1)
+    check(Number.isFinite(a.angle) && a.angle >= 0 && a.angle < 360)
+    keys.push('x', 'y', 'angle')
+  }
+  check(Object.keys(a).every((key) => keys.includes(key)))
+}
+
+function clearFigurePose(player, id) {
+  if (!player.figurePoses?.[id]) return
+  delete player.figurePoses[id]
+  if (!Object.keys(player.figurePoses).length) delete player.figurePoses
+}
+
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
 function fingerprint(action, tinsel) {
   if (action.type === 'paint') {
@@ -199,6 +222,7 @@ function fingerprint(action, tinsel) {
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
+    angle: type === 'figurePose' ? action.angle : undefined,
     avatar,
     before: type === 'kindle' ? action.before : undefined,
     id,
@@ -209,6 +233,7 @@ function fingerprint(action, tinsel) {
     preview: type === 'offer' || type === 'accept' ? action.preview : undefined,
     price: type === 'offer' || type === 'buyTinsel' ? action.price : undefined,
     purchase,
+    reset: type === 'figurePose' ? action.reset : undefined,
     round: type === 'labDonate' || type === 'labVote' ? action.round : undefined,
     sag: type === 'tinsel' ? action.sag : undefined,
     shape: type === 'place' ? action.shape : undefined,
@@ -321,6 +346,19 @@ function publicList(values, previous) {
     : [...values]
 }
 
+function publicPoses(poses, previous) {
+  if (
+    previous &&
+    figureIds.every((id) => {
+      const a = poses[id]
+      const b = previous[id]
+      return a === b || (a && b && a.x === b.x && a.y === b.y && a.angle === b.angle)
+    })
+  )
+    return previous
+  return structuredClone(poses)
+}
+
 function publicData(p, online, previous) {
   const { id, name, avatar, twitch, height, votes, contribution, color, secondary, species, seed } = p
   return {
@@ -334,6 +372,7 @@ function publicData(p, online, previous) {
     treeRevision: p.treeRevision ?? 1,
     ...(p.decorRevision && { decorRevision: p.decorRevision }),
     ...(p.figurines && { figurines: publicList(p.figurines, previous?.figurines) }),
+    ...(p.figurePoses && { figurePoses: publicPoses(p.figurePoses, previous?.figurePoses) }),
     ...(p.clearing && {
       clearing: publicList(p.clearing, previous?.clearing),
       ...(p.lights && { lights: p.lights }),
@@ -488,6 +527,7 @@ export function createStore(
         style: { ...p.style },
         ...(p.clearing && { clearing: [...p.clearing] }),
         ...(p.figurines && { figurines: [...p.figurines] }),
+        ...(p.figurePoses && { figurePoses: structuredClone(p.figurePoses) }),
         ...(p.tinsel && { tinsel: copyTinsel(p.tinsel) }),
         online: online(id),
       }
@@ -677,12 +717,13 @@ export function createStore(
       const prev = players.get(p.id)
       const next = publicData(p, false, prev)
       if (prev && slots.every((slot) => prev.style[slot] === next.style[slot])) next.style = prev.style
-      // Hiding tinsel or the last figurine removes a field from the new card.
+      // Hiding a decoration or resetting the last pose can remove a field.
       if (
         !prev ||
         events.decor.has(p.id) ||
         prev.tinsel !== next.tinsel ||
         prev.figurines !== next.figurines ||
+        prev.figurePoses !== next.figurePoses ||
         Object.keys(next).some((key) => next[key] !== prev[key])
       ) {
         // A second SQLite connection may have committed between our cached
@@ -939,14 +980,7 @@ export function createStore(
     return transact((save, events) => {
       const time = now()
       const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
-      if (a.type === 'figurine') {
-        check(figureIds.includes(a.id) && typeof a.visible === 'boolean')
-        check(
-          Object.keys(a).every((key) =>
-            ['type', 'id', 'visible', 'requestId', 'includeMe'].includes(key),
-          ),
-        )
-      }
+      if (a.type === 'figurine' || a.type === 'figurePose') checkFigureAction(a)
       const paintSignature = a.type === 'paint' ? fingerprint(a) : undefined
       if (a.requestId !== undefined) {
         const record = receipt(id, a.requestId, time)
@@ -1071,7 +1105,17 @@ export function createStore(
           events.message = message
           break
         }
+        case 'figurePose': {
+          check(p.figurines?.includes(a.id))
+          if (a.reset) clearFigurePose(p, a.id)
+          else {
+            p.figurePoses ??= {}
+            p.figurePoses[a.id] = { x: a.x, y: a.y, angle: a.angle }
+          }
+          break
+        }
         case 'figurine': {
+          if (!a.visible) clearFigurePose(p, a.id)
           const figures = figureIds.filter((key) =>
             key === a.id ? a.visible : p.figurines?.includes(key),
           )

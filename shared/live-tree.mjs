@@ -1,6 +1,6 @@
 import { CROWN_IDS } from './genes.mjs'
 import { expandBurst } from './bursts.mjs'
-import { figureIds, figureMask } from './figurines.mjs'
+import { figureIds, figureMask, packFigurePoses, unpackFigurePoses } from './figurines.mjs'
 
 // Shared copies are immutable and append-only. A contributor (or a new tab)
 // can already have part of a broadcast. Never re-add that overlapping prefix.
@@ -141,6 +141,7 @@ export function packRoster(players) {
         'clearing',
         'lights',
         'figurines',
+        'figurePoses',
       ].filter((key) => Object.hasOwn(player, key)).length
     if (
       Object.keys(player).length !== count ||
@@ -183,6 +184,7 @@ export function packRoster(players) {
         c: player.clearing?.slice(),
         l: player.lights,
         f: player.figurines && figureMask(player.figurines),
+        p: player.figurePoses && packFigurePoses(player.figurePoses),
       })
     }
     if (player.twitchName !== undefined) row.push(player.twitchName)
@@ -204,8 +206,19 @@ export function unpackRoster(players) {
       player.grafts = 0
     }
     if (row[i] && typeof row[i] === 'object') {
-      const { grafts, tips, tinsel, tinselKey, d: decorRevision, c: clearing, l: lights, f } = row[i++]
+      const {
+        grafts,
+        tips,
+        tinsel,
+        tinselKey,
+        d: decorRevision,
+        c: clearing,
+        l: lights,
+        f,
+        p,
+      } = row[i++]
       if (f) player.figurines = figureIds.filter((_, i) => f & (1 << i))
+      if (p) player.figurePoses = unpackFigurePoses(p)
       if (decorRevision != null) player.decorRevision = decorRevision
       if (clearing) player.clearing = [...clearing]
       if (lights) player.lights = lights

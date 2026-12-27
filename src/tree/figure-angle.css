@@ -1,0 +1,20 @@
+.figure-field .figure-angle {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+}
+.figure-field .figure-angle:not([data-figure-angle]) {
+  visibility: hidden;
+}
+.figure-field img:has(+ .figure-angle[data-figure-angle]) {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .figure-field button:hover .figure-angle {
+    filter: brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
+  }
+}

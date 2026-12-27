@@ -142,6 +142,8 @@ export function hide(s) {
       const snow = ground + (s.top ?? 0) + (s.slope?.(x) ?? 0)
       const clearance = Math.min(horn.bottom + fox * 0.96, (s.growth?.top ?? Infinity) - 3)
       dip = near * Math.max(0, clearance - snow)
+      // Rejoin a route that already bends around a moved figure.
+      if (s.dipLimit) dip = Math.min(dip, Math.max(0, s.dipLimit(x)))
     }
     walk(s, x, stop, {
       face: entering ? 1 : -1,

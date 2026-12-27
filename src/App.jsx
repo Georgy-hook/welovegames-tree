@@ -84,7 +84,15 @@ function Figurines({ ctx, initial }) {
     if (busy) return
     setBusy(true)
     try {
-      await act({ type: 'figurine', id, visible: !selected.includes(id) })
+      const visible = !selected.includes(id)
+      await act({ type: 'figurine', id, visible })
+      if (visible && !selected.length)
+        ctx.notify(
+          t(
+            'На своей поляне зажмите фигурку, чтобы передвинуть или повернуть её.',
+            'Hold the figurine on your own clearing to move or turn it.',
+          ),
+        )
     } catch {
       // useSession surfaces the server error. Keep the last confirmed selection.
     } finally {

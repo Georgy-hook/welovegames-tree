@@ -1,6 +1,7 @@
 import { lanterns, lanternLevel, defaultLights } from '../../shared/clearing.mjs'
 import { treeLimit } from '../../shared/ornaments.mjs'
 import { DEFAULT_TINSEL } from '../../shared/tinsels.mjs'
+import { packFigurePoses } from '../../shared/figurines.mjs'
 import { prefs } from '../prefs.js'
 import { crownFor } from '../tree/stages.js'
 
@@ -67,6 +68,8 @@ function appearance(tree) {
           trim.pins?.map(({ slot, x, y }) => [slot, x, y]).sort((a, b) => a[0] - b[0]) || [],
         ]
       : null
+  const decor = tree.figurines?.length ? [garland, tree.figurines] : garland
+  if (tree.figurines?.length && tree.figurePoses) decor.push(packFigurePoses(tree.figurePoses))
   return JSON.stringify([
     tree.species,
     tree.color,
@@ -74,7 +77,7 @@ function appearance(tree) {
     crownFor(tree).id,
     tree.tips,
     tree.topper || 'gold',
-    tree.figurines?.length ? [garland, tree.figurines] : garland,
+    decor,
   ])
 }
 

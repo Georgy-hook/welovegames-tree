@@ -1052,6 +1052,13 @@ function Scene({ ctx }) {
       </div>
       <FigureField
         ids={figures}
+        seed={community ? null : seed}
+        frameHeight={frameHeight}
+        liveHeight={sharedHeight}
+        poses={community ? undefined : tree.figurePoses}
+        editable={own && !ctx.modalOpen && !ctx.screening && ctx.status === 'online'}
+        act={act}
+        claim={claim}
         scale={figures.length ? growthScale(frameHeight) : 1}
         t={t}
         open={open}

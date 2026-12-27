@@ -1,14 +1,24 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadModel } from '../packedModel.js'
+import { figureRevision } from './figureAssets.js'
 import { webglOptions } from '../webglOptions.js'
 
-// The same six Blender sculptures are used for the shelf and the field prints.
-// The clearing never starts a GL context. This viewer draws only on a change
-// of object, viewpoint or size. Keep only the CPU geometry between openings.
+// Automatic placements use baked WebPs. The shelf, print camera and custom
+// placements share one decoded scene. Only a change of view needs a draw.
+export const printAngles = {
+  juice: 10,
+  tabula: 7,
+  welovegames: -6,
+  bigrussianmum: -8,
+  dmitry_bale: -10,
+  lamb: 5,
+}
 let loaded
 function porcelain() {
-  loaded ??= loadModel('/parade/porcelain', undefined, import.meta.env.PROD, { revision: 1 })
+  loaded ??= loadModel('/parade/porcelain', undefined, import.meta.env.PROD, {
+    revision: figureRevision,
+  })
     .then(({ scene }) => scene)
     .catch((error) => {
       loaded = null
@@ -18,6 +28,7 @@ function porcelain() {
 }
 
 export async function createFigureView(canvas, signal, print = false) {
+  const field = print === 'field'
   const archive = await porcelain()
   signal.throwIfAborted()
   const renderer = new THREE.WebGLRenderer({ ...webglOptions, canvas, alpha: true, antialias: true })
@@ -28,7 +39,7 @@ export async function createFigureView(canvas, signal, print = false) {
   key.position.set(-3.2, 5.8, 4.7)
   key.target.position.y = 1.15
   key.castShadow = true
-  key.shadow.mapSize.setScalar(print ? 1024 : 512)
+  key.shadow.mapSize.setScalar(field ? 384 : 1024)
   key.shadow.normalBias = 0.009
   key.shadow.bias = -0.00055
   key.shadow.intensity = 0.46
@@ -45,7 +56,9 @@ export async function createFigureView(canvas, signal, print = false) {
   rim.position.set(3.2, 3.8, -3.2)
   const fill = new THREE.HemisphereLight(0xe7eeff, 0xb8b3ea, 0.84)
   scene.add(key, key.target, rim, fill, pivot)
+  // Rotating the camera leaves both sculpture and key light stationary.
   renderer.shadowMap.enabled = true
+  renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = THREE.PCFShadowMap
   const room = new RoomEnvironment()
   const maker = new THREE.PMREMGenerator(renderer)
@@ -61,25 +74,40 @@ export async function createFigureView(canvas, signal, print = false) {
     angle,
     gone = false
   const bounds = new THREE.Box3()
+  const views = new Map()
   function draw() {
     if (gone || !model || signal.aborted) return
     const width = canvas.clientWidth,
       height = canvas.clientHeight
     if (!height || !width) return
     const ratio = Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height))
-    renderer.setSize(Math.round(width * ratio), Math.round(height * ratio), false)
+    const w = Math.round(width * ratio),
+      h = Math.round(height * ratio)
+    if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false)
     // Keep feet at the same height when switching still views of a sculpture.
     const aspect = width / height
-    const span = Math.max(bounds.max.y - bounds.min.y, 1.96 / aspect) / (print ? 0.983 : 0.903)
-    const half = span * 0.5
-    Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half })
-    camera.updateProjectionMatrix()
     const mid = (bounds.max.y + bounds.min.y) * 0.5
-    canvas.parentElement?.style.setProperty(
-      '--ceramic-floor',
-      50 + ((mid - bounds.min.y) * 100) / span + '%',
-    )
-    const theta = (angle * Math.PI) / 180
+    const theta = ((angle + (field ? printAngles[current] : 0)) * Math.PI) / 180
+    // Include the leading edge of the oval foot in the camera frustum.
+    // The projected foot stays on the same snow pixel at every azimuth.
+    const pitch = Math.atan((print ? 0.73 : 0.44) / 5)
+    const radius = Math.hypot(0.483 * Math.sin(theta), 0.434 * Math.cos(theta))
+    const floor = (bounds.min.y - mid) * Math.cos(pitch) - radius * Math.sin(pitch) + 0.006
+    const head = (bounds.max.y - mid) * Math.cos(pitch) + (print ? 0.071 : 0.046)
+    const span = Math.max(head - floor, 1.85 / aspect) / (field ? 0.994 : print ? 0.974 : 0.92)
+    const bottom = field ? floor - 0.006 : (head + floor - span) / 2
+    Object.assign(camera, {
+      left: (-span * aspect) / 2,
+      right: (span * aspect) / 2,
+      top: bottom + span,
+      bottom,
+    })
+    camera.updateProjectionMatrix()
+    if (!field)
+      canvas.parentElement?.style.setProperty(
+        '--ceramic-floor',
+        ((bottom + span - floor) * 100) / span + '%',
+      )
     camera.position.set(5 * Math.sin(theta), mid + (print ? 0.73 : 0.44), 5 * Math.cos(theta))
     camera.lookAt(0, mid, 0)
     renderer.render(scene, camera)
@@ -92,24 +120,34 @@ export async function createFigureView(canvas, signal, print = false) {
       const source = archive.getObjectByName('doll_' + id)
       if (!source) throw new Error('Unknown ceramic')
       pivot.clear()
-      model = source.clone()
-      model.position.set(0, 0, 0)
-      model.traverse((part) => {
-        if (part.isMesh) part.castShadow = part.receiveShadow = true
-      })
+      let entry = views.get(id)
+      if (!entry) {
+        model = source.clone()
+        model.position.set(0, 0, 0)
+        model.traverse((part) => {
+          if (part.isMesh) part.castShadow = part.receiveShadow = true
+        })
+        entry = { model, bounds: new THREE.Box3().setFromObject(model, true) }
+        views.set(id, entry)
+      }
+      model = entry.model
       pivot.add(model)
-      bounds.setFromObject(model, true)
+      renderer.shadowMap.needsUpdate = true
+      bounds.copy(entry.bounds)
       current = id
     }
     angle = degrees
     draw()
   }
-  observer = new ResizeObserver(draw)
-  observer.observe(canvas)
+  if (!field) {
+    observer = new ResizeObserver(draw)
+    observer.observe(canvas)
+  }
   function dispose() {
     if (gone) return
     gone = true
-    observer.disconnect()
+    observer?.disconnect()
+    views.clear()
     key.shadow.dispose()
     environment.dispose()
     renderer.dispose()

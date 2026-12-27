@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { figureImage as image } from './figureAssets.js'
 import { figureName, figures } from './figureSeats.js'
 import './figure-cabinet.css'
 
-const image = (id) => '/tree/figurines/' + id + '.webp'
 const angles = [0, 45, 90, 135, 180, -135, -90, -45]
 
 function useFigureView(canvas, id, angle) {

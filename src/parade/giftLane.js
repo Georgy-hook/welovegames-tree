@@ -104,7 +104,15 @@ export function passParcels(layout, id, side, band) {
   if (!band?.length || !layout.size) return
   const { floor, slope, gramophone: horn, top } = layout
   const height = hornClearance(id, side, layout.figures)
-  const foot = id === 'cat-chase' || id === 'cat-paw' ? 0.7 : id.startsWith('keeper-') ? 0.46 : 0.51
+  // The elf and his stack of gifts share a mark at the bottom parcel.
+  const foot =
+    id === 'elf-gifts'
+      ? 1
+      : id === 'cat-chase' || id === 'cat-paw'
+        ? 0.7
+        : id.startsWith('keeper-')
+          ? 0.46
+          : 0.51
   // The keeper transfers weight between boots and the rolling glass
   // leans on its loop. Leave room below the centre of either footprint.
   const extra = id.startsWith('keeper-') ? 0.05 : id.startsWith('cat-') ? 0.035 : 0
@@ -187,6 +195,7 @@ export function passParcels(layout, id, side, band) {
   }
   const level = Math.min(floor, ...obstacles.map((box) => box.ceiling - gap))
   const width = layout.size
+  if (id === 'fox-hide' && figures.length) layout.dipLimit = (x) => trail(x, width) - (floor + slope(x))
   if (id === 'cat-paw') {
     // At full stretch the nose is behind the glass. Fit the stance
     // against the figures on this bank before committing to a jump.

@@ -28,7 +28,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   // The frame stays still while the plant moves. Read the latest measurement
   // on each sample, including after a resize during a two-finger gesture.
   const viewport = () => readViewport?.() ?? view.getBoundingClientRect()
-  let pan, pair, consumed, frame, idle, goal, focus
+  let pan, pair, consumed, frame, idle, goal, focus, figurePress
   const blocked = () => view.closest('[inert],[data-modal]') || document.hidden
 
   function stop() {
@@ -142,6 +142,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
     if (e.isPrimary) {
       clear()
       consumed = false
+      if (e.currentTarget === figures) figurePress = e
       pan = !selected && read().detail && !horn?.contains(e.target) ? { start: e, camera: read() } : null
     } else if (!fingers.size || e.pointerType !== 'touch') return
     fingers.set(e.pointerId, e)
@@ -204,6 +205,13 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   }
   function up(e) {
     if (!fingers.delete(e.pointerId)) return
+    // At overview there is no pan. Touch capture may still synthesize a
+    // click on a shared figurine after a swipe ends far outside its bounds.
+    if (figurePress?.pointerId === e.pointerId) {
+      if (Math.hypot(e.clientX - figurePress.clientX, e.clientY - figurePress.clientY) >= 8)
+        consumed = true
+      figurePress = null
+    }
     if (consumed) e.preventDefault()
     if (!fingers.size && plant) delete plant.dataset.panning
     pan = null
@@ -213,7 +221,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
     stop()
     fingers.clear()
     if (plant) delete plant.dataset.panning
-    pan = pair = null
+    pan = pair = figurePress = null
   }
   // A pinch can start over a lamp and end over a branch. Use the same
   // gesture and suppress the compatibility click on either surface.
@@ -280,6 +288,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
       return next
     },
     claim(e) {
+      if (figurePress?.pointerId === e.pointerId) figurePress = null
       if (pan?.start.pointerId === e.pointerId) pan = null
     },
     dispose() {

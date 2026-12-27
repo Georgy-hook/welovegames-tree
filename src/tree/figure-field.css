@@ -62,10 +62,83 @@
 }
 /* The close-up moves boughs and gift boxes in front of this row.
    Restore the entire playing surface for placements and two-finger pans. */
-.game > .view:is([data-detail], [data-dragging], [data-placing]) ~ .figure-field,
+.game > .view[data-detail] ~ .figure-field:not([data-editable]),
+.game > .view:is([data-dragging], [data-placing]) ~ .figure-field,
 .game[data-threading] > .figure-field {
   z-index: -1;
 }
 .figure-field[inert] button {
   pointer-events: none;
+}
+.figure-field[data-editable] > button {
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.figure-field > button[data-editing] {
+  outline: 2px solid #ffdc84;
+  outline-offset: 2px;
+  background: #ffe39826;
+}
+.figure-field > button[data-holding] {
+  cursor: grabbing;
+  z-index: 1;
+  box-shadow: 0 0 14px #ffe3989c;
+}
+.figure-field[data-editable] > button:not(:disabled):active {
+  transform: none;
+}
+.figure-tools {
+  position: absolute;
+  z-index: 8;
+  width: min(292px, calc(100% - 16px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px 44px 44px;
+  align-items: center;
+  gap: 1px 5px;
+  padding: 7px 8px 8px 12px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 2px #dbb779,
+    0 2px 0 2px #122249,
+    0 9px 24px #04163566;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  touch-action: none;
+}
+.figure-tools[data-dragging] {
+  visibility: hidden;
+}
+.figure-tools small {
+  grid-column: 1 / -1;
+  color: var(--ink);
+  text-align: center;
+  font-size: 13px;
+}
+.figure-tools span {
+  color: var(--gold);
+  text-align: center;
+}
+.figure-tools input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.figure-tools button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.figure-tools :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }

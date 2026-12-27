@@ -15,7 +15,7 @@ import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packages, maxPresents, presentLayout } from '../src/tree/presentLayout.js'
 import { snowBand, passParcels } from '../src/parade/giftLane.js'
-import { reserveFigures } from '../src/tree/figureSeats.js'
+import { figureSeats, reserveFigures } from '../src/tree/figureSeats.js'
 import { playSky } from '../src/parade/sky.js'
 
 // Width, height, view top and height, rail, left and top of the HUD.
@@ -63,7 +63,14 @@ function sample(
   const field = fieldProjection(camera, view, area, controls)
   const seed = figures === 'world' ? WORLD_TREE.seed : cm + 1
   const gifts = air || figures ? presentLayout(seed, maxPresents, cm > 880 ? 0.76 : 1) : []
-  const seats = figures ? reserveFigures(view, area, controls, figures === 'world') : []
+  const displayed =
+    figures === 'moved'
+      ? figureSeats(view, area, controls, ['lamb', 'tabula'], 1, {
+          lamb: { x: 0.72, y: 0.71, angle: 90 },
+          tabula: { x: 0.29, y: 0.79, angle: 180 },
+        })
+      : []
+  const seats = figures ? reserveFigures(view, area, controls, figures === 'world', displayed) : []
   if (figures) assert.ok(seats.length > 0)
   const band = (air || figures) && snowBand(view, area, controls, seats, seed, !!air)
   // All five boxes can appear on a route chosen at sapling height.
@@ -241,6 +248,7 @@ test('Both entrances, rolling props and falling deliveries clear the figures on 
       for (const side of ['left', 'right']) {
         sample(screen, scene, side, null, 0, 880, 'world')
         sample(screen, scene, side, null, 0, 880, 'my')
+        sample(screen, scene, side, null, 0, 880, 'moved')
         if (compatible(scene, sky)) sample(screen, scene, side, sky, 0.24, 110, 'my')
       }
   }

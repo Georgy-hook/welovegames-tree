@@ -32,21 +32,19 @@ try {
   )
   await p.goto(base + 'studio-print')
   await p.evaluate(async () => {
-    let { createFigureView } = await import('/src/tree/figureView.js')
+    const { createFigureView, printAngles } = await import('/src/tree/figureView.js')
+    window.printAngles = printAngles
     window.camera = await createFigureView(
       document.querySelector('canvas'),
       new AbortController().signal,
       true,
     )
   })
-  for (const [i, id] of figureIds.entries()) {
-    let data = await p.evaluate(
-      ([id, angle]) => {
-        window.camera.show(id, angle)
-        return document.querySelector('canvas').toDataURL().split(',')[1]
-      },
-      [id, [10, 7, -6, -8, -10, 5][i]],
-    )
+  for (const id of figureIds) {
+    const data = await p.evaluate((id) => {
+      window.camera.show(id, window.printAngles[id])
+      return document.querySelector('canvas').toDataURL().split(',')[1]
+    }, id)
     const png = Buffer.from(data, 'base64')
     const img = await sharp(png).trim({ threshold: 1 }).png().toBuffer()
     const file = await sharp(img)

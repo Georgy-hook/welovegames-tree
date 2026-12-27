@@ -148,6 +148,26 @@ try {
   const guestLamb = q('.figure-field [data-figure=lamb]')
   await act({ type: 'figurine', id: 'lamb', visible: true })
   await expect(guestLamb).toBeVisible()
+  // Live pose updates belong to the host. A visitor can only inspect the model.
+  await act({ type: 'figurePose', id: 'lamb', x: 0.73, y: 0.74, angle: 67 })
+  const turned = guestLamb.locator('canvas[data-figure-angle="67"]')
+  await expect(turned).toBeVisible()
+  await guestLamb.press('F2')
+  await guestLamb.press('Shift+ArrowLeft')
+  await expect(q('.figure-tools')).toHaveCount(0)
+  await guestLamb.tap()
+  const cabinet = q('.modal-figurines')
+  await expect(cabinet.locator('canvas[data-figure-ready=true]')).toHaveAttribute(
+    'data-figure-id',
+    'lamb',
+  )
+  await cabinet.locator('.figure-angles button').last().tap()
+  await expect(cabinet.locator('canvas')).toHaveAttribute('data-angle', '45')
+  await cabinet.locator('.close').tap()
+  await expect(turned).toBeVisible()
+  expect(game.store.me(id).figurePoses.lamb).toEqual({ x: 0.73, y: 0.74, angle: 67 })
+  await act({ type: 'figurePose', id: 'lamb', reset: true })
+  await expect(turned).toHaveCount(0)
   await act({ type: 'figurine', id: 'lamb', visible: false })
   await expect(guestLamb).toHaveCount(0)
   await quiet()

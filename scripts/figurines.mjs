@@ -57,6 +57,224 @@ function inspect({ field, buttons, base }) {
   return { feet, issues }
 }
 
+// Drive a single real pointer all the way through capture and release.
+// Aim at the base of the model, keeping the original grab offset.
+async function moveFigure(page, touch, button, target, editable = true) {
+  const box = await button.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const session = touch && (await page.context().newCDPSession(page))
+  const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+  try {
+    if (touch) await send('touchStart', { x, y, id: 1 })
+    else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+    }
+    const tools = page.locator('.figure-tools')
+    if (editable) {
+      await expect(button).toHaveAttribute('data-holding')
+      await expect(tools).toHaveAttribute('data-edit-figure', 'lamb')
+    } else {
+      // Exceed the hold threshold on the shared tree before trying to drag.
+      await page.waitForTimeout(500)
+      await expect(tools).toHaveCount(0)
+    }
+    const endY = target.y - box.height / 2
+    if (touch) {
+      await send('touchMove', { x: target.x, y: endY, id: 1 })
+      await send('touchEnd')
+    } else {
+      await page.mouse.move(target.x, endY, { steps: 4 })
+      await page.mouse.up()
+    }
+    if (editable) await expect(tools).toHaveAttribute('aria-busy', 'false')
+    else await expect(tools).toHaveCount(0)
+    await expect(page.locator('.modal-figurines')).toHaveCount(0)
+  } finally {
+    if (session) await session.detach()
+  }
+}
+
+// Inspect the actual 2D copy. A ready flag can survive an empty WebGL readback
+// or a stale frame, and the WebP underneath can otherwise mask both failures.
+async function frameAt(button, angle) {
+  const model = button.locator('canvas[data-figure-angle="' + angle + '"]')
+  await expect(model).toBeVisible()
+  await expect(button.locator('img')).toHaveCSS('opacity', '0')
+  const frame = await model.evaluate((canvas) => {
+    const { width, height } = canvas
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+    let clear = 0,
+      solid = 0,
+      bottom = 0,
+      hash = 0
+    let left = width,
+      right = -1,
+      top = height,
+      base = -1
+    for (let i = 0; i < width * height; i++) {
+      const alpha = data[4 * i + 3]
+      if (!alpha) clear++
+      if (alpha < 240) continue
+      const x = i % width
+      const y = Math.floor(i / width)
+      solid++
+      if (y === height - 1) bottom++
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      base = Math.max(base, y)
+      hash = Math.imul(hash ^ i, 31) + data[4 * i + 1]
+    }
+    const area = width * height
+    return {
+      clear: clear / area,
+      solid: solid / area,
+      margin: Math.min(left, width - 1 - right, top),
+      baseGap: height - 1 - base,
+      bottom: bottom / width,
+      hash,
+    }
+  })
+  const label = angle + '° ' + JSON.stringify(frame)
+  expect(frame.clear, label).toBeGreaterThan(0.1)
+  expect(frame.solid, label).toBeGreaterThan(0.1)
+  expect(frame.margin, label).toBeGreaterThan(0)
+  // The rounded pedestal rests on the last row. A wide flat cut does not.
+  expect(frame.baseGap, label).toBeLessThan(5)
+  expect(frame.bottom, label).toBeLessThan(0.2)
+  return frame.hash
+}
+
+async function zoomIn(page, touch, gifts = false) {
+  const view = page.locator('.view')
+  if (touch) await pinchTree(page)
+  else {
+    const box = await view.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(0, -240)
+    await expect(view).toHaveAttribute('data-detail')
+    if (gifts) await page.mouse.wheel(0, -240)
+  }
+  await expect(view).not.toHaveAttribute('data-camera')
+  if (gifts) {
+    await view.press('PageDown')
+    await expect(view).toHaveAttribute('data-page', '0')
+    await expect(view).not.toHaveAttribute('data-camera')
+  }
+}
+
+async function checkSpacing(lamb, neighbour, gift) {
+  const rects = await Promise.all([lamb, neighbour, gift].map((el) => el.boundingBox()))
+  for (const [i, j] of [
+    [0, 1],
+    [0, 2],
+    [1, 2],
+  ]) {
+    const a = rects[i],
+      b = rects[j]
+    const dx = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+    const dy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+    expect(Math.min(dx, dy), 'lamb, neighbour, gift: ' + JSON.stringify(rects)).toBeLessThan(1)
+  }
+}
+
+async function personal(page, touch, press, lamb, ready) {
+  const token = (await page.context().cookies()).find((c) => c.name === 'wlgtree').value
+  const owner = app.store.session(token)
+  const pose = () => app.store.me(owner).figurePoses?.lamb
+  // Keep the original sapling and inventory checks, then unlock the first present.
+  app.store.act(owner, { type: 'buy', key: 'food' })
+  for (let i = 0; i < 4; i++) app.store.act(owner, { type: 'feed' })
+  app.store.act(owner, { type: 'figurine', id: 'welovegames', visible: true })
+  await page.reload()
+  await ready('my', 2)
+  const gift = page.locator('.view .plant button[data-present]')
+  const neighbour = page.locator(field + ' [data-figure=welovegames]')
+  const tools = page.locator('.figure-tools')
+  const map = await page.locator('.game > .village').boundingBox()
+  const view = await page.locator('.view').boundingBox()
+  const original = await lamb.boundingBox()
+  const target = { x: map.x + map.width * 0.27, y: view.y + view.height * 0.94 }
+  await expect(gift).toBeVisible()
+  await moveFigure(page, touch, lamb, target)
+  await expect.poll(pose).toBeDefined()
+  const first = await lamb.boundingBox()
+  expect(Math.hypot(first.x - original.x, first.y - original.y)).toBeGreaterThan(10)
+  for (const obstacle of [neighbour, gift]) {
+    const rect = await obstacle.boundingBox()
+    await moveFigure(page, touch, lamb, { x: rect.x + rect.width / 2, y: rect.y + rect.height })
+    await checkSpacing(lamb, neighbour, gift)
+  }
+
+  // Free movement only needs the baked view. After a reload this test
+  // has a fresh resource list with no cabinet requests.
+  const meshRequests = () =>
+    page.evaluate(
+      () =>
+        performance
+          .getEntriesByType('resource')
+          .filter((entry) => new URL(entry.name).pathname.startsWith('/parade/porcelain.')).length,
+    )
+  expect(await meshRequests()).toBe(0)
+  // Leave the lamb next to the parcel so zoom can bring them into contact.
+  const slider = tools.locator('input[type=range]')
+  await press(slider)
+  await expect.poll(() => pose()?.angle).toBeGreaterThan(0)
+  await expect(tools).toHaveAttribute('aria-busy', 'false')
+  const back = await frameAt(lamb, pose().angle)
+  await slider.press('Home')
+  await expect.poll(() => pose()?.angle).toBe(0)
+  await expect(tools).toHaveAttribute('aria-busy', 'false')
+  // Verify wraparound at the front rather than clamping the model to zero.
+  await slider.press('ArrowLeft')
+  await expect.poll(() => pose()?.angle).toBe(359)
+  await expect(tools).toHaveAttribute('aria-busy', 'false')
+  await press(tools.locator('.figure-done'))
+  await expect(tools).toHaveCount(0)
+  const saved = pose()
+  const model = lamb.locator('canvas[data-figure-angle="359"]')
+  async function checkSaved() {
+    await expect(model).toBeVisible()
+    const r = await lamb.boundingBox()
+    expect(Math.abs(r.x + r.width / 2 - map.x - saved.x * map.width)).toBeLessThan(1.4)
+    expect(Math.abs(r.y + r.height - map.y - saved.y * map.height)).toBeLessThan(1.4)
+  }
+  await checkSaved()
+  expect(await frameAt(lamb, 359)).not.toBe(back)
+  expect(await meshRequests()).toBe(1)
+  await zoomIn(page, touch, true)
+  await expect(gift).toBeInViewport()
+  await checkSpacing(lamb, neighbour, gift)
+  await page.locator('.view').press('0')
+  await expect.poll(() => page.locator('.game > .village').boundingBox()).toEqual(map)
+  await checkSaved()
+  expect(pose()).toEqual(saved)
+  await page.reload()
+  await ready('my', 2)
+  await checkSaved()
+  await frameAt(lamb, 359)
+
+  await lamb.press('F2')
+  await press(tools.locator('.figure-reset'))
+  await expect.poll(pose).toBeUndefined()
+  await expect(lamb).not.toHaveAttribute('data-angle')
+  await expect(lamb.locator('canvas')).toHaveCount(0)
+  await expect(lamb.locator('img')).toHaveCSS('opacity', '1')
+  await expect.poll(() => lamb.boundingBox()).toEqual(original)
+  await press(tools.locator('.figure-done'))
+  await expect(tools).toHaveCount(0)
+  // Removing a manually positioned model must discard the pose as well.
+  await lamb.press('F2')
+  await lamb.press('Shift+ArrowRight')
+  await expect.poll(() => pose()?.angle).toBe(10)
+  await expect(tools).toHaveAttribute('aria-busy', 'false')
+  await page.keyboard.press('Escape')
+  await expect(tools).toHaveCount(0)
+  return pose
+}
+
 async function exercise(page, touch) {
   const press = (el) => (touch ? el.tap() : el.click())
   const view = page.locator('.view')
@@ -105,14 +323,7 @@ async function exercise(page, touch) {
 
   const village = page.locator('.game > .village')
   const overview = await village.boundingBox()
-  if (touch) await pinchTree(page)
-  else {
-    const box = await view.boundingBox()
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await page.mouse.wheel(0, -240)
-    await expect(view).toHaveAttribute('data-detail')
-  }
-  await expect(view).not.toHaveAttribute('data-camera')
+  await zoomIn(page, touch)
   expect((await village.boundingBox()).width).toBeGreaterThan(overview.width + 1)
   const zoom = await page.evaluate(inspect, { field, buttons, base: feet })
   expect(Object.keys(zoom.feet).sort()).toEqual([...ids].sort())
@@ -120,6 +331,10 @@ async function exercise(page, touch) {
   await view.press('0')
   await expect.poll(() => village.boundingBox()).toEqual(overview)
 
+  const shared = page.locator(field + ' [data-figure=tabula]')
+  const before = await shared.boundingBox()
+  await moveFigure(page, touch, shared, { x: before.x - 55, y: before.y + before.height }, false)
+  expect(await shared.boundingBox()).toEqual(before)
   const meshes = () =>
     page.evaluate(
       () =>
@@ -184,14 +399,15 @@ async function exercise(page, touch) {
   await expect(lamb).toHaveCount(0)
   await press(tabs.first())
   await ready('my', 1)
-  await page.reload()
-  await ready('my', 1)
+  const pose = await personal(page, touch, press, lamb, ready)
   await press(lamb)
   await expect(canvas).toHaveAttribute('data-figure-id', 'lamb')
   await press(toggle)
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Escape')
-  await ready('my', 0)
+  await ready('my', 1)
+  await expect(lamb).toHaveCount(0)
+  expect(pose()).toBeUndefined()
   await expect(bag).toHaveCount(0)
 }
 
