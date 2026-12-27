@@ -14,6 +14,7 @@ scene.updateMatrixWorld(true)
 // Angles refer to adjacent face normals, not the bend of a finger.
 const maxFold = 60
 const contactTolerance = 0.004
+const maxPenetration = 0.005
 const fmt = (v) =>
   v
     .toArray()
@@ -236,6 +237,24 @@ function analyze(name, parts) {
   } else console.log(name, faces.length + ' triangles, max bend ' + worst.toFixed(1) + '°')
 }
 
+// A ray exactly on a shared edge can count both triangles, especially after
+// meshopt quantization. Break ties with a third, unrelated direction.
+const directions = [new V(0.87, 0.31, 0.51), new V(-0.49, 0.81, -0.29), new V(0.33, -0.57, 0.91)].map(
+  (v) => v.normalize(),
+)
+function insideProp(point, faces) {
+  let votes = 0
+  for (const direction of directions) {
+    ray.set(point, direction)
+    let hits = 0
+    for (const f of faces)
+      if (ray.intersectsBox(f.box) && ray.intersectTriangle(f.a, f.b, f.c, false, hit)) hits++
+    votes += hits % 2 ? 1 : -1
+    if (Math.abs(votes) === 2) break
+  }
+  return votes > 0
+}
+
 // Test the hand vertices against the actual prop triangles.
 // The opposed pads should meet both sides of the shaft. With the larger fruit
 // the two contact zones are the thumb and the underside of the mandarin.
@@ -248,18 +267,44 @@ function grip(name, part, prop, fruit) {
   const vertices = new Set(part.faces.flatMap((f) => [f.a, f.b, f.c]))
   const pad = new V()
   const contacts = [0, 0]
-  for (const v of vertices) {
-    if (prop.box.distanceToPoint(v) > contactTolerance) continue
-    const cut = fruit ? v.z - prop.center.z : v.y - prop.center.y
-    if (Math.abs(cut) < (fruit ? 0.026 : 0.007)) continue
-    if (
-      prop.faces.some((f) => f.closestPointToPoint(v, pad).distanceToSquared(v) < contactTolerance ** 2)
-    ) {
-      contacts[cut < 0 ? 0 : 1]++
+  for (const f of prop.faces) f.box ??= new Box3().setFromPoints([f.a, f.b, f.c])
+  let deepest = 0,
+    at
+  function probe(v, vertex) {
+    if (prop.box.distanceToPoint(v) > (vertex ? contactTolerance : 0)) return
+    let distance = Infinity
+    for (const f of prop.faces) {
+      if (f.box.distanceToPoint(v) >= distance) continue
+      distance = Math.min(distance, f.closestPointToPoint(v, pad).distanceTo(v))
+    }
+    if (vertex && distance < contactTolerance) {
+      const cut = fruit ? v.z - prop.center.z : v.y - prop.center.y
+      if (Math.abs(cut) >= (fruit ? 0.026 : 0.007)) contacts[cut < 0 ? 0 : 1]++
+    }
+    if (distance > deepest && prop.box.containsPoint(v) && insideProp(v, prop.faces)) {
+      deepest = distance
+      at = fmt(v)
     }
   }
+  for (const v of vertices) probe(v, true)
+  // Sample between vertices too, without inflating the original contact counts.
+  const middle = new V()
+  for (const f of part.faces) {
+    if (!prop.box.intersectsBox(f.box)) continue
+    probe(f.getMidpoint(middle), false)
+    for (let i = 0; i < 3; i++) {
+      const a = f.v[i],
+        b = f.v[(i + 1) % 3]
+      if (a.id < b.id) probe(middle.lerpVectors(a, b, 0.5), false)
+    }
+  }
+  const target = fruit ? 'mandarin' : 'wand'
+  if (deepest > maxPenetration) {
+    console.error(name, target, 'penetration', deepest.toFixed(6), 'at', at, 'limit', maxPenetration)
+    process.exitCode = 1
+  } else console.log(name, target, 'penetration', deepest.toFixed(6))
   if (contacts.some((count) => count < 3)) {
-    console.error(name, 'Lost contact with ' + (fruit ? 'mandarin' : 'wand'), contacts)
+    console.error(name, 'Lost contact with ' + target, contacts)
     process.exitCode = 1
   }
 }
