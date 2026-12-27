@@ -4,15 +4,15 @@
 .duck-album {
   display: grid;
   min-width: 0;
-  gap: 14px;
+  gap: var(--stack-gap);
   text-align: left;
 }
 .duck-score {
   display: flex;
   gap: 12px;
   align-items: center;
-  font-size: 16px;
-  font-weight: 800;
+  font-size: var(--text-body);
+  font-weight: var(--weight-ui);
   line-height: 1.2;
 }
 .duck-score b {
@@ -165,11 +165,11 @@
 }
 @media (max-width: 400px), (max-height: 580px) {
   .duck-album {
-    gap: 8px;
+    gap: var(--gap-md);
   }
   .duck-score {
-    gap: 6px;
-    font-size: 14px;
+    gap: var(--gap-sm);
+    font-size: var(--text-small);
   }
   .duck-stickers {
     gap: 6px;
@@ -201,14 +201,23 @@
     padding-inline: 6px;
   }
 }
-@media (max-height: 430px) and (orientation: landscape) {
+@media (max-height: 470px) and (orientation: landscape) {
   .game .modal-discoveries .dialog {
     width: min(100%, 720px);
   }
   .duck-album {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
-    column-gap: 12px;
+    gap: var(--gap-xs) 12px;
+  }
+  .duck-score {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: var(--gap-xs);
+  }
+  .duck-score progress {
+    flex-basis: 100%;
+    order: 1;
   }
   .duck-stickers {
     grid-column: 1;

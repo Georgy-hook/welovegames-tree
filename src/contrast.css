@@ -22,7 +22,7 @@
     box-shadow: none;
     text-shadow: none;
   }
-  .game :is(.wg-pad-switch, .motion-switch) i::after {
+  .game .setting-toggle i::after {
     forced-color-adjust: none;
     background: ButtonText;
   }

@@ -255,9 +255,14 @@
   margin-bottom: 6px;
 }
 .studio-grid {
+  --choice-min: max(18%, 6.25rem);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--choice-min)), 1fr));
+  gap: var(--row-gap);
+}
+.grid-badge {
+  --choice-min: min(7.75rem, calc(50% - var(--gap-xs)));
+  gap: var(--gap-sm);
 }
 .studio-choice {
   position: relative;
@@ -519,7 +524,7 @@
     min-height: 94px;
   }
   .studio-grid {
-    gap: 7px;
+    gap: var(--gap-sm);
   }
   .studio-tabs button {
     font-size: 13px;
@@ -586,9 +591,6 @@
     opacity: 0.65;
     color: var(--muted);
   }
-  .studio-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
   .studio .studio-tabs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -633,13 +635,6 @@
   }
 }
 @media (max-width: 410px) {
-  .studio-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .grid-title,
-  .grid-ink {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .studio-footer small {
     font-size: 12px;
   }
@@ -694,6 +689,8 @@
     min-width: 38px;
     min-height: 38px;
   }
+}
+@media (min-width: 681px) and (max-height: 680px) {
   .studio-tabs button {
     flex-direction: row;
     gap: 4px;
@@ -773,7 +770,7 @@
   }
   .studio {
     position: static;
-    grid-template-columns: 37% minmax(0, 1fr);
+    grid-template-columns: max(11.25rem, 37%) minmax(0, 1fr);
     grid-template-areas: 'preview rack' 'tabs rack' 'footer footer';
     grid-template-rows: auto minmax(0, 1fr) auto;
     gap: 5px 9px;
@@ -795,15 +792,15 @@
     padding: 4px 5px;
     border-radius: 9px;
   }
-  .studio .look-card .look-name {
-    font-size: 13px;
+  .game .studio .look-card .look-name {
+    font-size: var(--text-caption);
     line-height: 1.04;
   }
   .studio .look-card .look-title {
     font-size: 11px;
   }
   .studio .studio-tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 1.15fr 1fr 1fr;
     align-content: start;
     grid-auto-rows: minmax(34px, 1fr);
     padding: 0;
@@ -844,9 +841,6 @@
     color: var(--ink);
     border-color: var(--line);
   }
-  .studio-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .studio .grid-banner {
     grid-template-columns: 1fr;
   }
@@ -872,9 +866,6 @@
 }
 @media (min-width: 480px) and (max-height: 390px) {
   .studio-tabs img {
-    display: none;
-  }
-  .studio .look-tools button svg {
     display: none;
   }
   .studio .look-tools button {
@@ -953,7 +944,7 @@
 }
 .example-msg .look-name {
   color: var(--look-dark, var(--accent));
-  font-weight: 1000;
+  font-weight: var(--weight-title);
   margin-right: 4px;
 }
 .day .example-msg .look-name {
@@ -995,11 +986,6 @@
   }
 }
 @media (max-width: 554px) {
-  .studio-grid .choice-title {
-    overflow-wrap: normal;
-    word-break: normal;
-    hyphens: auto;
-  }
   .studio .studio-footer .studio-earn {
     flex-wrap: nowrap;
     gap: 2px;
@@ -1060,6 +1046,9 @@
   }
 }
 @media (min-width: 480px) and (max-width: 554px) and (max-height: 540px) {
+  .studio .look-tools button svg {
+    display: none;
+  }
   .game .modal-studio .dialog > header h2 {
     max-width: 39%;
     padding: 0 4%;
@@ -1067,9 +1056,6 @@
   }
   .studio .studio-back span {
     display: none;
-  }
-  .studio .studio-tabs {
-    grid-template-columns: 1.15fr 1fr 1fr;
   }
   .studio .studio-head {
     right: 56px;
@@ -1082,7 +1068,6 @@
   }
 }
 @media (min-width: 480px) and (max-height: 320px) {
-  .studio .look-card .look-name,
   .studio .look-card .look-title {
     font-size: 11px;
   }

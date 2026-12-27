@@ -74,7 +74,7 @@
   background: #ffda7d;
   outline: 1px solid #193763;
   font-size: clamp(10px, min(3cqw, 3cqh), 14px);
-  font-weight: 1000;
+  font-weight: var(--weight-title);
   line-height: 1.1;
 }
 .wg-spark-value {
@@ -99,7 +99,7 @@
   color: #fff;
   background: #122e5dbe;
   font-size: min(5.5cqw, 5.5cqh);
-  font-weight: 1000;
+  font-weight: var(--weight-title);
   line-height: 1;
 }
 .wg-turn[data-occupied] {

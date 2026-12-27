@@ -3,8 +3,8 @@
   left: 0;
   top: 50%;
   translate: 0 -50%;
-  width: 44px;
-  height: 44px;
+  width: var(--hit);
+  height: var(--hit);
   padding: 0;
   display: grid;
   place-items: center;
@@ -25,18 +25,14 @@
 .game .mixer-button[aria-pressed='true'] {
   background: #29599a;
 }
-.game .modal-menu .dialog > header:has(.mixer-button) > h2 {
-  max-width: min(260px, 100% - 88px);
-  margin-inline: auto;
-}
 .game .fx-mixer {
   display: flex;
   flex-direction: column;
   gap: 9px;
   width: 100%;
   min-width: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--text-control);
+  font-weight: var(--weight-ui);
   text-shadow: none;
   line-height: 1.28;
   text-align: left;
@@ -56,27 +52,25 @@
   gap: 9px;
   align-items: center;
   min-height: 46px;
-  border-radius: 14px;
+  border-radius: var(--radius);
   color: #f9fbff;
   background: #163564;
   border: 1px solid #648bb8;
   padding: 9px 12px;
   font: inherit;
-  text-align: left;
   width: 100%;
-  box-sizing: border-box;
 }
 .game .fx-mixer > * {
   flex-shrink: 0;
 }
 .fx-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--gap-md);
 }
 .fx-channel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) var(--hit);
   align-items: center;
   gap: 2px;
   padding: 2px 6px 0 3px;
@@ -89,13 +83,14 @@
 .game .fx-channel .fx-fader {
   align-self: stretch;
   grid-template-rows: 1fr auto;
+  padding-inline: 2px;
 }
 .fx-channel .fx-fader img {
   flex: none;
   object-fit: contain;
 }
 .game .fx-mixer .fx-mute {
-  min-height: 44px;
+  min-height: var(--hit);
   padding: 0;
   justify-content: center;
   border-radius: 50%;
@@ -110,37 +105,6 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-.game .fx-switch i {
-  margin-left: auto;
-  flex: none;
-  width: 39px;
-  height: 23px;
-  border-radius: 20px;
-  background: #091e42;
-  box-shadow: inset 0 0 0 1px #98b5de;
-}
-.fx-switch i::after {
-  content: '';
-  display: block;
-  width: 17px;
-  height: 17px;
-  margin: 3px;
-  border-radius: 50%;
-  background: #c9dcf9;
-}
-.game .fx-switch[aria-checked='true'] i {
-  background: #20766e;
-  box-shadow: inset 0 0 0 1px #95e9db;
-}
-.fx-switch[aria-checked='true'] i::after {
-  translate: 16px;
-  background: #ffe395;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .fx-switch i::after {
-    transition: translate 0.15s ease-out;
-  }
-}
 .game .fx-fader {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;
@@ -152,7 +116,7 @@
 .fx-fader > span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--gap-xs);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -164,8 +128,8 @@
   background: transparent;
   margin: 0;
   padding: 0;
-  height: 44px;
-  min-height: 44px;
+  height: var(--hit);
+  min-height: var(--hit);
   min-width: 0;
   width: 100%;
   cursor: pointer;
@@ -175,8 +139,8 @@
   touch-action: pan-y;
 }
 .game .fx-mixer p {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-copy);
   line-height: 1.42;
   margin: 0 6px 6px;
   max-width: 62ch;
@@ -191,7 +155,7 @@
 }
 @media (max-width: 360px) {
   .game .fx-mixer {
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .game .fx-mixer button {
     gap: 7px;

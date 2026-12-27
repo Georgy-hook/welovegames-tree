@@ -964,7 +964,7 @@
   gap: 5px;
   min-height: 44px;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: var(--weight-ui);
   color: var(--muted);
   line-height: 1.15;
 }

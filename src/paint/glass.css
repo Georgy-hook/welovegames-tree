@@ -185,7 +185,7 @@
   border-radius: 12px;
   padding: 5px 10px;
   font-size: 13px;
-  font-weight: 850;
+  font-weight: var(--weight-title);
   line-height: 1.12;
 }
 .game .paint-stage > .paint-retry {

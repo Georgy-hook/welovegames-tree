@@ -3,10 +3,25 @@
   box-sizing: border-box;
 }
 :root {
-  font:
-    800 16px/1.35 Nunito,
-    Arial,
-    sans-serif;
+  --ui-font: Nunito, Arial, sans-serif;
+  --weight-copy: 600;
+  --weight-ui: 800;
+  --weight-title: 900;
+  --text-label: 0.75rem;
+  --text-caption: 0.8125rem;
+  --text-small: 0.875rem;
+  --text-control: 0.9375rem;
+  --text-body: 1rem;
+  --text-section: 1.1875rem;
+  --text-title: 1.4375rem;
+  --gap-xs: 4px;
+  --gap-sm: 6px;
+  --gap-md: 8px;
+  --row-gap: 10px;
+  --stack-gap: 14px;
+  --radius: 14px;
+  --hit: 44px;
+  font: var(--weight-ui) 100%/1.35 var(--ui-font);
   font-synthesis: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -78,11 +93,11 @@ b,
 strong,
 h2,
 h3 {
-  font-weight: 900;
+  font-weight: var(--weight-title);
 }
 small {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-small);
   display: block;
 }
 .row,
@@ -95,7 +110,7 @@ small {
 .textbtn {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--row-gap);
 }
 .grow {
   flex: 1;
@@ -110,7 +125,7 @@ small {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--stack-gap);
   min-width: 0;
 }
 .game {
@@ -179,7 +194,7 @@ small {
 .glass,
 .shortcut span {
   color: white;
-  font-weight: 900;
+  font-weight: var(--weight-title);
   background: linear-gradient(180deg, #223d77f7, #152752ed);
   border: 1.5px solid #95c7ff9e;
   border-radius: 40px;
@@ -221,21 +236,6 @@ small {
   position: relative;
   gap: 16px;
 }
-.brand {
-  font:
-    400 clamp(18px, 1.65vw, 28px)/1 'Russo One',
-    sans-serif;
-  letter-spacing: -0.7px;
-  color: white;
-  text-shadow:
-    0 3px 0 #132452,
-    0 2px 12px #081332;
-  white-space: nowrap;
-  transform: skew(-6deg);
-}
-.brand span {
-  color: #ff5974;
-}
 .square {
   width: 50px;
   height: 50px;
@@ -257,7 +257,7 @@ small {
   min-height: 38px;
   border-radius: 40px;
   padding: 0 18px;
-  font-weight: 900;
+  font-weight: var(--weight-title);
   white-space: nowrap;
 }
 .tree-tabs button[aria-pressed='true'] {
@@ -279,8 +279,8 @@ small {
   bottom: -14px;
   left: 50%;
   translate: -50% 0;
-  font-size: 13px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-title);
   color: white;
   background: #1a3064;
   border: 1px solid #a9cbff9c;
@@ -316,9 +316,9 @@ small {
   bottom: 0;
 }
 .coins {
-  gap: 6px;
+  gap: var(--gap-sm);
   white-space: nowrap;
-  font-weight: 900;
+  font-weight: var(--weight-title);
 }
 .coins img {
   width: 24px;
@@ -345,16 +345,16 @@ small {
 }
 .btn.market {
   position: relative;
-  font-size: 16px;
+  font-size: var(--text-body);
   border-radius: 16px;
-  min-height: 44px;
+  min-height: var(--hit);
   padding: 0 16px 0 5px;
   box-shadow:
     inset 0 2px 1px #ffffc2,
     0 4px 0 #b5641b,
     0 6px 0 #321f37,
     0 8px 10px #14224152;
-  gap: 6px;
+  gap: var(--gap-sm);
 }
 .market img {
   width: 44px;
@@ -373,7 +373,7 @@ small {
   border-radius: 50%;
   background: linear-gradient(#f64557, #be092e);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 1;
   text-shadow: 0 1px 2px #8d0921;
   box-shadow:
@@ -387,7 +387,7 @@ small {
     right: -4px;
     width: 20px;
     height: 20px;
-    font-size: 13px;
+    font-size: var(--text-caption);
   }
 }
 @media (max-height: 455px) {
@@ -419,7 +419,7 @@ small {
   filter: drop-shadow(0 3px 0 #192251bf) drop-shadow(0 4px 8px #11173aa8);
 }
 .shortcut span {
-  font-size: 15px;
+  font-size: var(--text-control);
   line-height: 1.1;
   white-space: nowrap;
   min-width: 85px;
@@ -456,7 +456,7 @@ small {
   border-radius: 20px;
   border: 2px solid #fff;
   box-shadow: 0 2px 3px #19114788;
-  font-size: 15px;
+  font-size: var(--text-control);
   text-align: center;
 }
 .chat-button {
@@ -465,7 +465,7 @@ small {
   left: var(--edge);
   padding: 0 16px;
   gap: 9px;
-  font-size: 15px;
+  font-size: var(--text-control);
 }
 .growth i {
   background: #c9e6ff55;
@@ -513,7 +513,7 @@ small {
   justify-content: center;
   border-radius: 22px;
   gap: 9px;
-  font-weight: 900;
+  font-weight: var(--weight-title);
   min-height: 60px;
   color: white;
   font-size: clamp(18px, 1.46vw, 23px);
@@ -534,7 +534,7 @@ small {
   filter: drop-shadow(0 3px 2px #082a5388);
 }
 .gamebtn strong {
-  font-size: 16px;
+  font-size: var(--text-body);
   display: grid;
   place-items: center;
   min-width: 30px;
@@ -554,8 +554,8 @@ small {
 .growth,
 .place-help {
   bottom: calc(var(--bottom) + 78px);
-  font-size: 15px;
-  gap: 8px;
+  font-size: var(--text-control);
+  gap: var(--gap-md);
   min-height: 36px;
   padding: 7px 16px;
 }
@@ -586,7 +586,7 @@ small {
 .toast,
 .offline {
   top: calc(var(--head) + 65px);
-  font-size: 16px;
+  font-size: var(--text-body);
   padding: 12px 20px;
   z-index: 30;
   max-width: 90vw;
@@ -660,12 +660,9 @@ small {
   outline: none;
 }
 @media (max-width: 1040px) {
-  .brand {
-    font-size: 18px;
-  }
   .identity,
   .userbar {
-    gap: 10px;
+    gap: var(--row-gap);
   }
   .btn.market {
     padding: 0 4px;
@@ -674,7 +671,7 @@ small {
     display: none;
   }
   .tree-tabs button {
-    font-size: 15px;
+    font-size: var(--text-control);
     padding: 0 12px;
   }
   .gamebtn {
@@ -686,7 +683,7 @@ small {
     height: 48px;
   }
   .chat-button {
-    font-size: 14px;
+    font-size: var(--text-small);
   }
 }
 @media (max-width: 780px) {
@@ -705,21 +702,18 @@ small {
     width: 43px;
     height: 43px;
   }
-  .brand {
-    font-size: clamp(13px, 3.6vw, 18px);
-  }
   .tree-tabs {
     top: 57px;
   }
   .tree-tabs button {
-    font-size: 14px;
+    font-size: var(--text-small);
     min-height: 33px;
     padding: 0 14px;
   }
   .purse {
     height: 34px;
-    font-size: 16px;
-    gap: 6px;
+    font-size: var(--text-body);
+    gap: var(--gap-sm);
   }
   .purse .coins img {
     width: 34px;
@@ -739,7 +733,7 @@ small {
   }
   .rail {
     left: 10px;
-    gap: 14px;
+    gap: var(--stack-gap);
     top: 44%;
   }
   .shortcut {
@@ -751,7 +745,7 @@ small {
   }
   .shortcut span {
     min-width: 58px;
-    font-size: 12px;
+    font-size: var(--text-label);
     padding: 4px 6px;
   }
   .shortcut.hourly {
@@ -759,16 +753,16 @@ small {
     top: calc(var(--sky) + 9px);
   }
   .badge {
-    font-size: 12px;
+    font-size: var(--text-label);
     min-width: 19px;
     right: 0;
   }
   .chat-button {
     bottom: calc(var(--bottom) + 68px);
-    font-size: 13px;
+    font-size: var(--text-caption);
     height: 34px;
     padding: 0 10px;
-    gap: 6px;
+    gap: var(--gap-sm);
   }
   .chat-button {
     bottom: calc(var(--bottom) + 110px);
@@ -782,14 +776,14 @@ small {
   }
   .gamebtn {
     min-height: 49px;
-    gap: 6px;
+    gap: var(--gap-sm);
     padding: 0 12px;
     font-size: clamp(14px, 3.8vw, 18px);
     border-radius: 17px;
   }
   .gamebtn strong {
     min-width: 22px;
-    font-size: 13px;
+    font-size: var(--text-caption);
     padding: 3px 5px;
   }
   .actions {
@@ -800,7 +794,7 @@ small {
   }
   .growth {
     bottom: calc(var(--bottom) + 65px);
-    font-size: 14px;
+    font-size: var(--text-small);
     min-height: 32px;
     padding: 5px 13px;
   }
@@ -810,14 +804,11 @@ small {
   .toast,
   .offline {
     top: 115px;
-    font-size: 14px;
+    font-size: var(--text-small);
     min-width: 220px;
   }
 }
 @media (max-width: 405px) {
-  .brand {
-    font-size: 13px;
-  }
   .purse svg {
     display: none;
   }
@@ -839,9 +830,6 @@ small {
   }
 }
 @media (max-width: 360px) {
-  .brand {
-    font-size: 11px;
-  }
   .gamebtn img {
     width: 26px;
     margin-left: -2px;
@@ -878,11 +866,11 @@ small {
   }
   .tree-tabs button {
     min-height: 32px;
-    font-size: 13px;
+    font-size: var(--text-caption);
   }
   .gamebtn {
     min-height: 43px;
-    font-size: 15px;
+    font-size: var(--text-control);
   }
   .gamebtn img {
     width: 40px;
@@ -890,7 +878,7 @@ small {
   }
   .growth {
     bottom: 70px;
-    font-size: 13px;
+    font-size: var(--text-caption);
     min-height: 28px;
     padding: 4px 12px;
   }
@@ -901,7 +889,7 @@ small {
     width: 46px;
   }
   .shortcut span {
-    font-size: 12px;
+    font-size: var(--text-label);
     padding: 3px 6px;
   }
   .avatar,
@@ -961,12 +949,12 @@ small {
 }
 @media (max-width: 375px) {
   .actions {
-    gap: 6px;
+    gap: var(--gap-sm);
   }
   .gamebtn {
-    font-size: 13px;
+    font-size: var(--text-caption);
     padding: 0 6px;
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .gamebtn img {
     width: 29px;
@@ -975,7 +963,7 @@ small {
   }
   .growth {
     gap: 5px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .growth span {
     max-width: 87px;

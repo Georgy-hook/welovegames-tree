@@ -38,7 +38,7 @@
     left: 15px;
     color: var(--gold);
     font-size: 21px;
-    font-weight: 1000;
+    font-weight: var(--weight-title);
     text-shadow:
       0 2px 2px #221642,
       0 0 4px #221642;

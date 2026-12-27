@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronRight, LockKeyhole, RotateCcw, Shuffle, Upload } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, LockKeyhole, RotateCcw, Shuffle } from 'lucide-react'
 import { medalCount } from '../../shared/arcade.mjs'
 import { byId, cosmetics, slots } from '../../shared/cosmetics.mjs'
 import { discoveryCount } from '../../shared/discoveries.mjs'
 import { art } from '../session'
 import { Coins } from '../Wardrobe'
 import { Portrait, StyledName, IdentityCard, labelOf } from './Identity'
-import PhotoCrop from './PhotoCrop'
+import PhotoCrop, { PhotoUpload } from './PhotoCrop'
 import './studio.css'
 
 const shelf = Object.fromEntries(slots.map((slot) => [slot, cosmetics.filter((i) => i.slot === slot)]))
@@ -122,10 +122,9 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
   const [file, crop] = useState(null)
   const [checking, checkout] = useState(false)
   const [busy, wait] = useState(false)
-  const lock = useRef(false),
-    input = useRef(),
-    rack = useRef(),
-    panel = useRef()
+  const lock = useRef(false)
+  const rack = useRef()
+  const panel = useRef()
   const upload = useRef()
   const previous = useRef({})
   const focusReward = useRef(initial.focusReward)
@@ -306,11 +305,10 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
     return (
       <PhotoCrop
         {...{ t, file, notify }}
-        onCancel={() => crop(null)}
+        onClose={() => crop(null)}
         onApply={(source) => {
           photo(source)
           set({ ...edits, portrait: '' })
-          crop(null)
         }}
       />
     )
@@ -427,10 +425,15 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
           <>
             {slot === 'portrait' && (
               <div className="studio-upload">
-                <button ref={upload} type="button" onClick={() => input.current.click()} disabled={busy}>
-                  <Upload size={17} />
-                  {t('Загрузить фото', 'Upload photo')}
-                </button>
+                <PhotoUpload
+                  t={t}
+                  ref={upload}
+                  disabled={busy}
+                  onSelect={(file) => {
+                    savedScroll.current = rack.current.scrollTop
+                    crop(file)
+                  }}
+                />
                 {look.avatar && (
                   <button
                     type="button"
@@ -445,17 +448,6 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                     {t('Убрать фото', 'Remove photo')}
                   </button>
                 )}
-                <input
-                  ref={input}
-                  hidden
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    savedScroll.current = rack.current.scrollTop
-                    crop(e.target.files[0] || null)
-                    e.target.value = ''
-                  }}
-                />
               </div>
             )}
             <div

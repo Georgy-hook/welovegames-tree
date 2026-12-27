@@ -4,11 +4,10 @@
   scroll-padding-bottom: 12px;
 }
 .shade:not(.modal-games) .dialog .stack {
-  min-width: 0;
   max-width: 100%;
 }
 .shade:not(.modal-games) .dialog :is(.btn, .textbtn, .switch button, summary) {
-  min-height: 44px;
+  min-height: var(--hit);
 }
 .shade:not(.modal-games) .dialog :is(.btn, .textbtn) {
   line-height: 1.24;
@@ -23,8 +22,8 @@
   scroll-margin-block: 4px;
 }
 .shade:not(.modal-games) .dialog :is(input, select) {
-  font-size: 16px;
-  min-height: 44px;
+  font-size: var(--text-body);
+  min-height: var(--hit);
 }
 .shade:not(.modal-games) .dialog :is(button, select, a, summary):focus-visible {
   outline: 3px solid var(--accent);
@@ -34,34 +33,16 @@
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.shade:not(.modal-games) .dialog .switch button {
-  min-width: 0;
-  justify-content: center;
-}
-.shade:not(.modal-games) .dialog :is(.stock, .shelves, .coins, .user-photo, .menulist) img {
+.shade:not(.modal-games) .dialog :is(.stock, .shelves, .coins, .menulist) img {
   flex: none;
-}
-.modal-menu .menulist > * {
-  min-width: 0;
-}
-.modal-menu :is(.wg-pad-switch, .motion-switch) img {
-  max-width: 38px;
-  max-height: 38px;
 }
 .modal-about .reading h3 {
   line-height: 1.28;
 }
 .modal-profile .stats {
-  gap: 8px;
-}
-.modal-profile .user-photo .stack {
-  gap: 0;
-}
-.modal-profile .user-photo .textbtn {
-  align-self: flex-start;
+  gap: var(--gap-md);
 }
 .modal-guide .guide {
-  object-fit: contain;
   height: auto;
   max-height: min(38dvh, 350px);
 }
@@ -70,7 +51,7 @@
   gap: 7px;
 }
 .modal-guide .guide-actions {
-  gap: 8px;
+  gap: var(--gap-md);
 }
 .modal-guide .guide-actions small {
   white-space: nowrap;
@@ -79,40 +60,19 @@
   padding-inline: 12px;
 }
 :is(.modal-shop, .modal-bag) .dialog .switch.shelves button {
-  display: flex;
-  align-items: center;
   padding-inline: 4px;
-  gap: 4px;
+  gap: var(--gap-xs);
 }
 :is(.modal-shop, .modal-bag) .search-toys {
   padding: 0 10px;
-  gap: 6px;
+  gap: var(--gap-sm);
 }
 :is(.modal-shop, .modal-bag) .filters select {
   max-width: 100%;
   padding-inline: 6px;
 }
-:is(.modal-bag, .modal-shop) .product-card :is(b, small, .rarity) {
-  text-align: center;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-:is(.modal-bag, .modal-shop) .product-card {
-  justify-content: flex-start;
-  padding-inline: 6px;
-}
 .modal-bag .product-card:has(.copied) {
   padding-bottom: 30px;
-}
-:is(.modal-bag, .modal-shop) .products {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
-}
-:is(.modal-shop, .modal-bag) .product-card .rarity {
-  font-size: 12px;
-}
-:is(.modal-bag, .modal-shop) .product-card :is(.coins, small) {
-  margin-top: auto;
 }
 :is(.modal-bag, .modal-shop) .fitting > div {
   min-width: 0;
@@ -127,7 +87,7 @@
 .modal-bag .sale-choice {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  gap: 8px;
+  gap: var(--gap-md);
 }
 .modal-bag .sale-choice .btn {
   padding-inline: 6px;
@@ -147,7 +107,7 @@
   flex: none;
 }
 .modal-chat .chat-body {
-  gap: 8px;
+  gap: var(--gap-md);
   min-height: 0;
 }
 .modal-chat .chat-log,
@@ -156,12 +116,10 @@
   overscroll-behavior: contain;
 }
 .modal-chat .chat-form {
-  gap: 6px;
+  gap: var(--gap-sm);
   align-items: center;
 }
 .modal-chat .chat-form button {
-  min-width: 44px;
-  min-height: 44px;
   padding: 6px;
 }
 .modal-chat .chat-form .field {
@@ -169,29 +127,9 @@
   width: auto;
   padding-inline: 10px;
 }
-.modal-chat .chat-msg button {
-  max-width: 100%;
-  min-height: 30px;
-  text-align: left;
-}
 .modal-chat .blank {
   height: auto;
   min-height: 100%;
-}
-.modal-chat .emote-grid {
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-  min-height: 52px;
-  max-height: 152px;
-  overscroll-behavior: contain;
-}
-.modal-chat .emote-grid button {
-  min-height: 44px;
-}
-.modal-chat .chat-body:has(.emote-grid) .chat-log {
-  display: none;
-}
-.modal-chat .chat-body .emote-grid {
-  max-height: min(44dvh, 500px);
 }
 .modal-chat .dialog:has(.chat-body) {
   padding-bottom: 14px;
@@ -238,51 +176,48 @@
 @media (max-width: 560px) {
   :is(.modal-bag, .modal-shop) .dialog .switch.shelves button {
     flex-direction: column;
-    font-size: 13px;
+    font-size: var(--text-caption);
     padding: 5px 1px;
     gap: 2px;
   }
   :is(.modal-bag, .modal-shop) .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    gap: var(--gap-sm);
   }
   :is(.modal-bag, .modal-shop) .search-toys {
     grid-column: 1/-1;
   }
   :is(.modal-bag, .modal-shop) .product-card b {
-    font-size: 13px;
+    font-size: var(--text-caption);
   }
   :is(.modal-bag, .modal-shop) .product-card:has(.copied) {
     padding-bottom: 23px;
   }
   :is(.modal-bag, .modal-shop) .product {
     padding: 8px;
-    gap: 6px;
+    gap: var(--gap-sm);
   }
   :is(.modal-bag, .modal-shop) .product .price {
     min-width: 65px;
     padding: 5px;
   }
   .modal-guide .guide-actions {
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .modal-guide .guide-actions .btn {
     padding-inline: 9px;
   }
   .modal-guide .guide-copy p {
-    font-size: 15px;
+    font-size: var(--text-control);
   }
   .modal-about .reading h3 {
     font-size: 17px;
-  }
-  .modal-profile .user-photo {
-    gap: 12px;
   }
 }
 @media (max-width: 380px) {
   .modal-menu .menulist > * {
     padding-inline: 3px;
-    gap: 8px;
+    gap: var(--gap-md);
   }
   .modal-menu .menulist img {
     width: 29px;
@@ -290,14 +225,14 @@
   }
   .modal-menu .switch button {
     padding-inline: 2px;
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .modal-menu .dialog .switch img {
     width: 20px;
     height: 20px;
   }
   .modal-bag .stock {
-    font-size: 13px;
+    font-size: var(--text-caption);
     gap: 3px;
   }
   .modal-bag .stock img,
@@ -329,13 +264,9 @@
   .modal-social .dialog .soc-tools .soc-search img {
     left: 6px;
   }
-  .modal-profile .user-photo > img {
-    width: 66px;
-    height: 66px;
-  }
 }
 @media (max-height: 650px) {
-  .shade:not(.modal-games) .dialog .stack {
+  .shade:not(.modal-games, .modal-menu) .dialog .stack {
     gap: 9px;
   }
   .modal-chat .chat-log {
@@ -354,7 +285,7 @@
     padding: 4px 8px;
   }
   .modal-guide .guide-copy p {
-    font-size: 14px;
+    font-size: var(--text-small);
     line-height: 1.35;
   }
   :is(.modal-bag, .modal-shop) .fitting {
@@ -382,19 +313,12 @@
     font-size: 17px;
   }
   .modal-guide .guide-copy {
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .modal-profile .dialog,
   .modal-prize .dialog,
   .modal-chat .dialog {
     max-width: 540px;
-  }
-  .modal-profile .user-photo > img {
-    width: 54px;
-    height: 54px;
-  }
-  .modal-profile .user-photo .stack {
-    flex-flow: row wrap;
   }
   .modal-prize .prize-body {
     display: grid;
@@ -408,36 +332,20 @@
     display: none;
   }
   .modal-chat .chat-body .switch {
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .modal-chat .blank {
     gap: 2px;
   }
 }
-/* Reserve an independent hit area at the right of short title plaques. */
-.game .shade .dialog > header > h2 {
-  max-width: calc(100% - 88px);
-}
-.game .shade .dialog > header > .close {
-  right: 0;
-}
 .game .guide-actions .textbtn {
-  min-width: 44px;
-}
-@media (max-width: 355px) {
-  .game .shade .dialog > header > h2 {
-    margin-right: 12px;
-    max-width: calc(100% - 76px);
-    padding-inline: 5%;
-    font-size: clamp(14px, 4.6vw, 16px);
-    text-wrap: balance;
-  }
+  min-width: var(--hit);
 }
 @media (max-width: 304px) {
   .game .modal-menu .menulist button {
     padding-inline: 3px;
     gap: 3px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .game .modal-menu .menulist button img {
     width: 20px;

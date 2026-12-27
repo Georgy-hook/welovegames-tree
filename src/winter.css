@@ -85,7 +85,7 @@ button.replace-star:hover {
   display: block;
   color: #fff;
   font-size: 1.6em;
-  font-weight: 900;
+  font-weight: var(--weight-title);
   letter-spacing: 0.035em;
 }
 .game .chat-button {
@@ -110,7 +110,7 @@ button.replace-star:hover {
   min-height: 76px;
   padding: 8px 26px 0 16px;
   text-shadow: 0 2px 3px #001635ca;
-  gap: 8px;
+  gap: var(--gap-md);
 }
 .actions .gamebtn.azure {
   background-image: url(/hud/blue.webp);
@@ -129,47 +129,10 @@ button.replace-star:hover {
 }
 .actions {
   bottom: calc(var(--bottom) - 9px);
-  gap: 10px;
+  gap: var(--row-gap);
 }
 .game .growth {
   padding: 7px 16px;
-}
-.game .dialog {
-  border: 2px solid #dbb779;
-  border-radius: 36px 36px 26px 26px;
-  box-shadow:
-    0 0 0 3px #122249,
-    0 6px 0 3px #081430ae,
-    0 18px 70px #06143575,
-    inset 0 3px 0 #ffffff17;
-}
-.game .dialog > header {
-  padding: 5px 0 9px;
-  min-height: 74px;
-  justify-content: center;
-  position: sticky;
-  z-index: 6;
-}
-.dialog > header h2 {
-  color: #fff7d9;
-  text-shadow:
-    0 2px 2px #240906,
-    0 0 7px #2b0d0a;
-  text-align: center;
-  display: grid;
-  place-items: center;
-  line-height: 1.06;
-  font-size: 23px;
-  width: min(78%, 320px);
-  height: 60px;
-  background: url(/art/wood.webp) center/100% 100% no-repeat;
-  padding: 8px 10% 1px;
-}
-.dialog > header .close {
-  position: absolute;
-  width: 40px;
-  height: 40px;
-  right: -6px;
 }
 .modal-social .dialog,
 .modal-bag .dialog,
@@ -186,26 +149,15 @@ button.replace-star:hover {
   background-image: var(--wg-ribbon, var(--wg-ribbon-preview, none));
   padding-top: 0;
 }
-.modal-menu .dialog {
-  border-radius: 26px 50px 28px 46px;
-  max-width: 389px;
-}
 .menulist img {
   width: 35px;
   height: 35px;
   filter: drop-shadow(0 2px 1px #0b134448);
 }
-.menulist > * {
-  padding: 6px 9px;
-  min-height: 44px;
-}
 .menulist button:hover,
 .menulist a:hover {
   background: var(--tile);
   border-radius: 12px;
-}
-.menulist span {
-  border: none;
 }
 .dialog .switch img {
   width: 25px;
@@ -217,9 +169,6 @@ button.replace-star:hover {
   width: 64%;
   height: 56px;
   padding: 0 12px 3px;
-}
-.game .chat-dock {
-  border-radius: 33px 33px 12px 33px;
 }
 .chat-msg {
   background: var(--panel);
@@ -250,11 +199,8 @@ button.replace-star:hover {
 }
 .emote-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-  gap: 4px;
-  max-height: 132px;
+  gap: var(--gap-xs);
   overflow: auto;
-  padding: 3px;
   scrollbar-width: thin;
 }
 .emote-grid button {
@@ -266,18 +212,15 @@ button.replace-star:hover {
   width: 100%;
   height: 34px;
 }
-.shelves button {
-  gap: 5px;
-}
 .filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(2, auto);
-  gap: 8px;
+  gap: var(--gap-md);
 }
 .filters select,
 .search-toys {
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-small);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 13px;
@@ -338,7 +281,7 @@ button.replace-star:hover {
   height: 62px;
 }
 .wardrobe .product-card small {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .product-card:has(.rarity.epic) {
   border-color: #c988e9;
@@ -367,7 +310,7 @@ button.replace-star:hover {
   top: 6px;
   background: var(--panel);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   padding: 2px 6px;
   border-radius: 11px;
 }
@@ -375,30 +318,17 @@ button.replace-star:hover {
   align-self: center;
 }
 @media (max-width: 500px) {
-  .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
-  }
-  .search-toys {
-    grid-column: span 2;
-  }
-  .shelves button {
-    flex-direction: column;
-    font-size: 13px;
-    gap: 3px;
-    padding: 4px 1px;
-  }
   .stock,
   .stock .coins {
     gap: 3px;
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .stock img {
     width: 28px;
   }
   .dialog .textbtn {
-    font-size: 14px;
-    gap: 4px;
+    font-size: var(--text-small);
+    gap: var(--gap-xs);
   }
   .stock .coins img {
     width: 22px;
@@ -418,9 +348,6 @@ button.replace-star:hover {
   .fitting > img {
     width: 60px;
     height: 60px;
-  }
-  .wardrobe .products {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .wardrobe .product-card {
     padding: 10px 2px;
@@ -468,7 +395,7 @@ button.replace-star:hover {
     height: 50px;
     bottom: calc(var(--bottom) + 108px);
     padding: 0 13px 3px 14px;
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .game .chat-button img {
     width: 35px;
@@ -499,29 +426,10 @@ button.replace-star:hover {
     padding-inline: 10px;
   }
 }
-@media (max-height: 650px), (max-width: 540px) {
-  .game .dialog > header {
-    min-height: 60px;
-    padding: 4px 0 6px;
-  }
-  .dialog > header h2 {
-    height: 50px;
-    font-size: clamp(16px, 5vw, 20px);
-    padding-inline: 9%;
-  }
-  .dialog > header .close {
-    width: 34px;
-    height: 34px;
-    right: -5px;
-  }
-  .game .dialog {
-    border-radius: 26px;
-  }
-}
 @media (max-height: 650px) {
   .actions .gamebtn {
     min-height: 48px;
-    font-size: 15px;
+    font-size: var(--text-control);
     padding: 4px 14px 0 10px;
   }
   .game .growth {
@@ -536,7 +444,7 @@ button.replace-star:hover {
     bottom: 4px;
     min-width: 0;
     height: 50px;
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .game .chat-button img {
     width: 33px;
@@ -549,7 +457,7 @@ button.replace-star:hover {
   }
   .game .tree-tabs button {
     padding-inline: 7px;
-    gap: 4px;
+    gap: var(--gap-xs);
   }
 }
 @media (max-height: 650px) and (max-width: 580px) {
@@ -559,11 +467,11 @@ button.replace-star:hover {
 }
 @media (max-width: 400px) {
   .actions {
-    gap: 4px;
+    gap: var(--gap-xs);
   }
   .actions .gamebtn {
     padding-inline: 9px 11px;
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .actions .gamebtn.azure {
     padding-right: 14px;
@@ -577,7 +485,7 @@ button.replace-star:hover {
 @media (max-width: 360px) {
   .actions .gamebtn {
     gap: 3px;
-    font-size: 13px;
+    font-size: var(--text-caption);
     min-height: 49px;
   }
   .actions .gamebtn img {
@@ -587,49 +495,6 @@ button.replace-star:hover {
   }
 }
 
-/* Keep the carved corners intact on tall menus and short screens. */
-.game .dialog {
-  border-radius: 27px;
-  border-image: url(/art/panel.webp) 290 255 245 255 / 58px 51px 49px 51px / 26px 16px 19px stretch;
-  box-shadow: 0 12px 45px #061435a8;
-}
-/* The original corners carry five source pixels per CSS pixel. These
-   cuts match the physical border exactly on small 1x and 2x displays. */
-@media (max-width: 480px) and (max-resolution: 2dppx) {
-  .game .dialog {
-    border-image-source: url(/art/panel-2x.webp);
-    border-image-slice: 116 102 98 102;
-  }
-}
-@media (max-width: 480px) and (max-resolution: 1dppx) {
-  .game .dialog {
-    border-image-source: url(/art/panel-1x.webp);
-    border-image-slice: 58 51 49 51;
-  }
-}
-/* The arcade has its own frame, including while its code loads. */
-.game .modal-games .dialog {
-  border-image-source: none;
-}
-.shade {
-  padding-block: max(25px, env(safe-area-inset-top)) max(19px, env(safe-area-inset-bottom));
-}
-.game .dialog > header {
-  background-clip: padding-box;
-}
-.dialog > header .close {
-  top: 22px;
-  right: -5px;
-}
-.dialog > header h2 {
-  padding-inline: 7%;
-}
-.game .dialog > header h2 {
-  max-width: calc(100% - 74px);
-}
-.modal-prize h2 {
-  font-size: 20px;
-}
 .soc-toys img.gift-placed {
   width: 18px;
   height: 20px;
@@ -663,8 +528,8 @@ button.replace-star:hover {
     left: 43%;
   }
   .game .tree-tabs button {
-    font-size: 14px;
-    gap: 4px;
+    font-size: var(--text-small);
+    gap: var(--gap-xs);
     padding-inline: 8px;
   }
   .game .purse {
@@ -700,23 +565,6 @@ button.replace-star:hover {
   }
 }
 @media (max-width: 540px), (max-height: 650px) {
-  .game .dialog {
-    border-radius: 18px;
-    border-image-width: 40.6px 35.7px 34.3px 35.7px;
-    border-image-outset: 18px 11px 13px;
-  }
-  .shade {
-    padding: 18px 12px 13px;
-  }
-  .dialog > header .close {
-    top: 15px;
-    right: -6px;
-  }
-  .game .dialog > header h2 {
-    max-width: calc(100% - 54px);
-    padding-inline: 8%;
-    font-size: clamp(15px, 4.7vw, 19px);
-  }
   .game .modal-prize h2 {
     font-size: clamp(14px, 4vw, 18px);
   }

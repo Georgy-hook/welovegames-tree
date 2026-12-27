@@ -101,6 +101,7 @@
 }
 .game .modal-lantern .dialog {
   --title-h: clamp(52px, 10dvh, 72px);
+  --tool-inset: 12px;
   --shelf: clamp(200px, min(61vw, 39dvh), 330px);
   width: min(100%, 550px);
   color: #fffaf0;
@@ -117,7 +118,6 @@
   pointer-events: none;
 }
 .game .modal-lantern .dialog > header .close {
-  right: 12px;
   top: 50%;
   translate: 0 -43%;
   pointer-events: auto;
@@ -152,7 +152,7 @@
   color: #d5ecff;
   font-size: clamp(13px, 3.55vw, 17px);
   line-height: 1.13;
-  font-weight: 850;
+  font-weight: var(--weight-title);
 }
 .game .lamplight-row button:focus-visible {
   outline: 0;
@@ -364,10 +364,8 @@
 @media (max-width: 380px), (max-height: 620px) {
   .game .modal-lantern .dialog {
     --title-h: 49px;
+    --tool-inset: 7px;
     --shelf: clamp(158px, min(59vw, 36dvh), 226px);
-  }
-  .game .modal-lantern .dialog > header .close {
-    right: 7px;
   }
   .lamp-caption {
     gap: 2px;
@@ -397,6 +395,7 @@
 @media (max-height: 475px) and (min-width: 460px) {
   .game .modal-lantern .dialog {
     --title-h: 46px;
+    --tool-inset: var(--gap-xs);
     --shelf: clamp(144px, min(36vw, 55dvh), 230px);
     width: min(100%, 816px);
   }
@@ -420,9 +419,6 @@
     width: 39%;
     padding-inline: 1%;
     font-size: clamp(14px, 2.5vw, 17px);
-  }
-  .game .modal-lantern .dialog > header .close {
-    right: 4px;
   }
   .lamp-controls {
     gap: 6px;
@@ -477,8 +473,7 @@
     gap: 4px;
   }
   .game .modal-lantern .dialog > header .close {
-    height: 32px;
-    width: 32px;
+    padding: 10px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

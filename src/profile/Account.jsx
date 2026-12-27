@@ -1,11 +1,11 @@
 import React, { useRef, useState, useEffect } from 'react'
-import { Upload, LogOut } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { art } from '../session'
 import { NICK_MIN, NICK_MAX, nicknameInfo, limitNickname } from '../../shared/nickname.mjs'
 import TwitchMark from './TwitchMark'
 import ProfileTallies from './ProfileTallies'
 import { IdentityCard } from './Identity'
-import PhotoCrop from './PhotoCrop'
+import PhotoCrop, { PhotoUpload } from './PhotoCrop'
 
 export function Profile({ ctx, draft }) {
   const { me, t, open, notify, act, twitchEnabled, shared, guest } = ctx
@@ -22,7 +22,6 @@ export function Profile({ ctx, draft }) {
   const [avatar, pick] = useState(draft?.avatar)
   const [file, crop] = useState(null)
   const [busy, wait] = useState(false)
-  const input = useRef()
   const upload = useRef()
   const form = useRef()
   const wasCropping = useRef(false)
@@ -58,17 +57,7 @@ export function Profile({ ctx, draft }) {
       wait(false)
     }
   }
-  if (file)
-    return (
-      <PhotoCrop
-        {...{ t, file, notify }}
-        onCancel={() => crop(null)}
-        onApply={(data) => {
-          pick(data)
-          crop(null)
-        }}
-      />
-    )
+  if (file) return <PhotoCrop {...{ t, file, notify }} onClose={() => crop(null)} onApply={pick} />
   return (
     <form ref={form} aria-busy={busy} className="stack account-form" onSubmit={save}>
       <IdentityCard player={preview} t={t} profile />
@@ -83,26 +72,7 @@ export function Profile({ ctx, draft }) {
           <img alt="" src={art('profile/f4')} className="ui-icon" />
           {t('Примерочная', 'Dressing room')}
         </button>
-        <button
-          ref={upload}
-          type="button"
-          className="textbtn"
-          disabled={busy}
-          onClick={() => input.current.click()}
-        >
-          <Upload size={17} />
-          {t('Загрузить фото', 'Upload photo')}
-        </button>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            crop(e.target.files[0] || null)
-            e.target.value = ''
-          }}
-        />
+        <PhotoUpload t={t} ref={upload} className="textbtn" disabled={busy} onSelect={crop} />
       </div>
       {(changed || preview.avatar) && (
         <button

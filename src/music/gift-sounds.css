@@ -1,13 +1,10 @@
-.game .shade .dialog > header:has(.gift-sound) > .close {
-  top: auto;
-}
 .dialog > header > .gift-sound {
   position: absolute;
   left: 0;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--hit);
+  height: var(--hit);
   padding: 0;
   color: #ffeaab;
   border-radius: 50%;
@@ -40,10 +37,4 @@
 }
 .gift-sound:active {
   translate: 0 1px;
-}
-@media (max-width: 355px) {
-  .game .shade .dialog > header:has(.gift-sound) > h2 {
-    margin-right: 0;
-    max-width: calc(100% - 88px);
-  }
 }

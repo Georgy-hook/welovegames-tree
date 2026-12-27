@@ -70,11 +70,6 @@ html[data-motion='off'] .game *::after {
   left: 0;
   pointer-events: none;
 }
-.game .motion-switch small {
-  display: block;
-  font-size: 0.81em;
-  line-height: 1.2;
-}
 .game .motion-switch:disabled {
   opacity: 1;
 }

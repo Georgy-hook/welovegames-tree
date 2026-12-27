@@ -76,12 +76,12 @@
 }
 .wg-records td {
   color: var(--muted);
-  font-weight: 700;
+  font-weight: var(--weight-ui);
   white-space: nowrap;
 }
 .wg-records td[data-won] {
   color: var(--ink);
-  font-weight: 1000;
+  font-weight: var(--weight-title);
 }
 .wg-records tbody tr {
   border-bottom: 1px solid var(--line);

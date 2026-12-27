@@ -1,72 +1,170 @@
+/* Insets stay independent so a notch on one edge doesn't consume both. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --available-height: 100dvh;
+}
+.game {
+  --above: 26px;
+  --below: 19px;
+  --side-gap: 16px;
+  --frame-edge: 16px;
+  --frame-inset: 22px;
+  --header-height: 74px;
+}
 .shade {
   position: absolute;
-  inset: 0;
+  inset: var(--visible-top, 0px) 0 auto;
+  height: var(--available-height);
   background: #030d2d7a;
   backdrop-filter: blur(5px);
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 16px;
+  padding: max(var(--above), var(--safe-top)) max(var(--side-gap), var(--safe-right))
+    max(var(--below), var(--safe-bottom)) max(var(--side-gap), var(--safe-left));
   z-index: 10;
 }
 .dialog {
   width: min(100%, 520px);
-  border: 1.5px solid var(--line);
-  border-radius: 26px;
+  min-width: 0;
+  max-height: 100%;
+  padding: 0 var(--frame-inset) 22px;
   background: var(--panel);
   color: var(--ink);
-  box-shadow:
-    0 6px 0 #0c193c9c,
-    0 22px 70px #06143585;
-  max-height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 22px 22px;
+  scroll-padding-top: calc(var(--header-height) + var(--gap-xs));
   scrollbar-width: thin;
   scrollbar-color: #84b1e166 transparent;
   outline: none;
 }
-.dialog > header {
+.game .dialog {
+  border: 2px solid #dbb779;
+  border-radius: 27px;
+  border-image: url(/art/panel.webp) 290 255 245 255 / 58px 51px 49px 51px / var(--above)
+    var(--frame-edge) var(--below) stretch;
+  box-shadow: 0 12px 45px #061435a8;
+}
+.game .dialog > header {
   position: sticky;
   top: 0;
-  background: var(--panel);
-  padding: 19px 0 15px;
-  z-index: 4;
+  z-index: 6;
+  min-height: var(--header-height);
+  padding: 5px 0 9px;
+  background: var(--panel) padding-box;
+  justify-content: center;
 }
-.dialog h2 {
-  font-size: 25px;
-  letter-spacing: -0.6px;
-}
-.dialog h3 {
-  font-size: 19px;
-}
-.dialog p {
-  font-weight: 800;
-  line-height: 1.5;
-}
-.close {
+.dialog > header h2 {
+  --title-room: calc(100% - 2 * (var(--hit) + var(--gap-xs) + var(--tool-inset, 0px)));
   display: grid;
   place-items: center;
-  background: var(--tile);
-  color: var(--ink);
-  border-radius: 50%;
-  width: 36px;
-  height: 36px;
+  width: min(78%, 320px, var(--title-room));
+  max-width: var(--title-room);
+  height: 60px;
+  padding: 8px 7% 1px;
+  font-size: var(--text-title);
+  line-height: 1.06;
+  letter-spacing: -0.6px;
+  text-align: center;
+  text-wrap: balance;
+  background: url(/art/wood.webp) center/100% 100% no-repeat;
+  color: #fff7d9;
+  text-shadow:
+    0 2px 2px #240906,
+    0 0 7px #2b0d0a;
 }
-.close svg {
-  width: 21px;
+.dialog > header .close {
+  position: absolute;
+  right: var(--tool-inset, 0px);
+  display: grid;
+  place-items: center;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 2px;
+}
+.dialog > header .close img {
+  pointer-events: none;
+}
+.dialog h3 {
+  font-size: var(--text-section);
+}
+.dialog p {
+  line-height: 1.5;
+}
+/* The original corners carry five source pixels per CSS pixel. These
+   cuts match the physical border exactly on small 1x and 2x displays. */
+@media (max-width: 480px) and (max-resolution: 2dppx) {
+  .game .dialog {
+    border-image-source: url(/art/panel-2x.webp);
+    border-image-slice: 116 102 98 102;
+  }
+}
+@media (max-width: 480px) and (max-resolution: 1dppx) {
+  .game .dialog {
+    border-image-source: url(/art/panel-1x.webp);
+    border-image-slice: 58 51 49 51;
+  }
+}
+/* The arcade has its own frame, including while its code loads. */
+.game .modal-games .dialog {
+  border-image-source: none;
+}
+@media (max-width: 540px), (max-height: 650px) {
+  .game {
+    --above: 18px;
+    --below: 13px;
+    --side-gap: 12px;
+    --frame-edge: 11px;
+    --header-height: 60px;
+  }
+  .game .dialog {
+    border-radius: 18px;
+    border-image-width: 40.6px 35.7px 34.3px 35.7px;
+  }
+  .game .dialog > header {
+    padding: 4px 0 6px;
+  }
+  .game .dialog > header h2 {
+    height: 50px;
+    padding-inline: 8%;
+    font-size: clamp(15px, 4.7vw, var(--text-section));
+  }
+  .game .dialog > header .close {
+    padding: 5px;
+  }
+}
+@media (max-height: 420px) {
+  .game {
+    --above: 10px;
+    --below: 9px;
+    --side-gap: 10px;
+    --frame-edge: 6px;
+  }
+  .game .dialog {
+    border-image-width: 24px 21px 20px 21px;
+    border-image-outset: var(--above) var(--frame-edge) 7px;
+    border-radius: 11px;
+  }
+}
+@media (max-width: 355px) {
+  .game .shade .dialog > header > h2 {
+    padding-inline: 5%;
+    font-size: clamp(14px, 4.6vw, 16px);
+  }
 }
 .btn,
 .textbtn {
   min-height: 42px;
-  font-weight: 900;
-  gap: 7px;
+  font-weight: var(--weight-title);
   justify-content: center;
 }
 .btn {
   padding: 9px 16px;
   background: linear-gradient(#ffdf65, #ffb834);
-  border-radius: 14px;
+  border-radius: var(--radius);
   color: #422715;
   box-shadow: 0 3px 0 #b06722;
   line-height: 1.15;
@@ -90,7 +188,7 @@
   min-height: 30px;
   align-self: start;
   color: var(--accent);
-  font-size: 15px;
+  font-size: var(--text-control);
   text-align: left;
 }
 .field {
@@ -99,7 +197,7 @@
   min-width: 0;
   background: var(--tile);
   border: 1.5px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius);
   padding: 11px 14px;
   outline: none;
 }
@@ -117,27 +215,30 @@ label > .field {
   background: var(--tile);
   border-radius: 18px;
   padding: 4px;
-  gap: 2px;
 }
 .switch button {
   flex: 1;
+  min-width: 0;
   color: var(--muted);
-  padding: 5px 8px;
-  border-radius: 14px;
-  font-size: 15px;
+  font-size: var(--text-control);
 }
 .switch button[aria-pressed='true'] {
   background: var(--panel);
   color: var(--ink);
   box-shadow: 0 2px 6px #0001;
 }
-.modal-menu,
-.modal-chat {
+.modal-menu {
   align-items: flex-start;
   justify-content: flex-start;
-  padding: var(--head) var(--edge);
 }
-.modal-menu .dialog,
+.modal-menu .dialog {
+  max-width: 389px;
+}
+@media (min-width: 541px) and (min-height: 651px) {
+  .game :is(.modal-menu, .modal-chat) {
+    --side-gap: var(--edge);
+  }
+}
 .modal-chat .dialog,
 .modal-profile .dialog,
 .modal-prize .dialog {
@@ -161,7 +262,9 @@ label > .field {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 4px;
+  min-width: 0;
+  min-height: var(--hit);
+  padding: 6px 9px;
   border-bottom: 1px solid var(--line);
 }
 .menulist svg {
@@ -169,26 +272,8 @@ label > .field {
   height: 19px;
   color: var(--muted);
 }
-.menulist > span {
-  font-size: 13px;
-  color: var(--muted);
-}
 .menulist svg:last-child {
   margin-left: auto;
-}
-.reading p {
-  font-size: 15px;
-  color: var(--muted);
-}
-.user-photo > img {
-  width: 86px;
-  height: 86px;
-  object-fit: cover;
-  border-radius: 50%;
-  background: var(--tile);
-}
-.user-photo {
-  gap: 20px;
 }
 .stats {
   border-top: 1px solid var(--line);
@@ -199,7 +284,7 @@ label > .field {
   background: var(--tile);
   width: 100%;
   aspect-ratio: 16/10;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 16px;
 }
 .product,
@@ -214,31 +299,37 @@ label > .field {
   padding: 6px 9px;
 }
 .product small {
-  font-size: 13px;
+  font-size: var(--text-caption);
   margin-top: 3px;
 }
 .products {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
+  gap: var(--row-gap);
 }
 .product-card {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 5px;
   min-width: 0;
-  padding: 12px 4px;
+  padding: 12px 6px;
   line-height: 1.2;
 }
+.product-card :is(b, small, .rarity) {
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .product-card b {
-  font-size: 14px;
-  word-break: break-word;
+  font-size: var(--text-small);
+}
+.product-card :is(.coins, small) {
+  margin-top: auto;
 }
 .product-card .coins {
-  margin-top: 3px;
   background: #ffcd50;
   border-radius: 18px;
   color: #4b2609;
@@ -254,10 +345,10 @@ label > .field {
   width: 36px;
 }
 .stock {
-  gap: 6px;
+  gap: var(--gap-sm);
 }
 .rarity {
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.2;
   text-align: center;
   color: var(--muted);
@@ -287,7 +378,7 @@ label > .field {
   padding: 8px 0;
 }
 .reward .rarity {
-  font-size: 15px;
+  font-size: var(--text-control);
 }
 .reward img {
   filter: drop-shadow(0 6px 12px #08072136);
@@ -306,7 +397,7 @@ label > .field {
 .chat-log,
 .twitch-chat {
   height: clamp(150px, 44dvh, 500px);
-  border-radius: 14px;
+  border-radius: var(--radius);
   overflow: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -322,33 +413,18 @@ label > .field {
 }
 .chat-dock {
   position: absolute;
-  right: var(--edge);
-  bottom: var(--bottom);
-  width: min(27vw, 374px);
   padding: 0 15px 15px;
-  max-height: calc(100dvh - 128px);
-}
-.chat-dock > header {
-  padding: 10px 0;
-}
-.chat-dock h2 {
-  font-size: 20px;
-}
-.chat-dock .chat-log,
-.chat-dock .twitch-chat {
-  height: clamp(120px, 42dvh, 590px);
 }
 .chat-dock .stack {
   gap: 9px;
 }
 .chat-msg {
-  padding: 5px 0;
   line-height: 1.4;
-  font-size: 15px;
+  font-size: var(--text-control);
 }
 .chat-msg button {
   color: var(--accent);
-  font-weight: 900;
+  font-weight: var(--weight-title);
   margin-right: 3px;
   overflow-wrap: anywhere;
 }
@@ -356,64 +432,34 @@ label > .field {
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--gap-sm);
   align-items: center;
   justify-content: center;
   text-align: center;
 }
 @media (max-width: 540px) {
-  .shade {
-    padding: 10px;
+  .game {
+    --frame-inset: 14px;
   }
   .dialog {
-    padding: 0 14px 18px;
-    border-radius: 22px;
+    padding-bottom: 18px;
   }
-  .dialog > header {
-    padding: 14px 0;
-  }
-  .dialog h2 {
-    font-size: 22px;
-  }
-  .modal-menu .dialog,
   .modal-chat .dialog {
     max-width: none;
   }
   .products {
-    gap: 6px;
-  }
-  .product-card b {
-    font-size: 12px;
-  }
-  .product-card .rarity {
-    font-size: 10px;
-  }
-  .product {
-    padding: 9px;
-    gap: 8px;
+    gap: var(--gap-sm);
   }
   .product > img {
     width: 44px;
   }
-  .product .price {
-    min-width: 70px;
-  }
   .product b {
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .product small {
-    font-size: 12px;
-  }
-  .four button {
-    font-size: 13px;
-    padding: 3px;
+    font-size: var(--text-label);
   }
   .dialog .btn {
-    font-size: 15px;
-  }
-}
-@media (max-width: 360px) {
-  .products {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: var(--text-control);
   }
 }

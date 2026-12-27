@@ -170,7 +170,7 @@
   box-shadow: inset 3px 0 var(--accent);
 }
 .wg-rank-list tbody td:first-child {
-  font-weight: 1000;
+  font-weight: var(--weight-title);
   color: var(--muted);
 }
 .wg-rank-list tr:is([data-place='1'], [data-place='2'], [data-place='3']) td:first-child {

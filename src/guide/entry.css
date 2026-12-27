@@ -11,7 +11,7 @@
   border: none;
   border-radius: 24px;
   color: #482500;
-  font-weight: 900;
+  font-weight: var(--weight-title);
   font-size: clamp(13px, 3vw, 16px);
   box-shadow: none;
   text-shadow: 0 1px 1px #ffefa8aa;
@@ -50,16 +50,16 @@
     height: 34px;
   }
   .game .modal-guide .guide-copy .duck-replay-row h3 {
-    font-size: 14px;
+    font-size: var(--text-small);
   }
   .game .modal-guide .guide-copy p {
-    font-size: 13px;
+    font-size: var(--text-caption);
     line-height: 1.22;
   }
   .game .dialog .guide-actions :is(.btn, .textbtn) {
     width: 40%;
     padding-inline: 3px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 }
 .game .top .identity .square > img.duck-reward {
@@ -82,13 +82,13 @@
     url('/guide/blue.webp') center / 100% 100% no-repeat,
     linear-gradient(#114ca0, #114ca0) center 57% / 85% 58% no-repeat;
   color: #fff;
-  min-height: 44px;
+  min-height: var(--hit);
   padding: 4px 14px 0 0;
   filter: drop-shadow(0 2px 2px #0618326b);
   border-radius: 22px;
   text-shadow: 0 1px 2px #091c3b;
-  font-size: 14px;
-  font-weight: 800;
+  font-size: var(--text-small);
+  font-weight: var(--weight-ui);
   line-height: 1.05;
   flex: none;
 }
@@ -109,21 +109,9 @@
     transform: translateY(-2px) rotate(-7deg) scale(1.13);
   }
 }
-.game .modal-menu .dialog > header .duck-album-link {
-  position: absolute;
-  right: 46px;
-  top: 50%;
-  translate: 0 -50%;
-}
 .game .duck-album-link b {
   color: #ffd86f;
   font-variant-numeric: tabular-nums;
-}
-.game .modal-menu .dialog > header:has(.duck-album-link) > h2 {
-  width: min(190px, 100% - 270px);
-  margin-left: 54px;
-  margin-right: auto;
-  padding-inline: 4%;
 }
 .game .duck-replay-row {
   display: flex;
@@ -140,11 +128,10 @@
   flex: 0 0 auto;
 }
 @media (max-width: 480px), (max-height: 430px) {
-  .game .modal-menu .dialog > header .duck-album-link {
-    right: 43px;
+  .game .duck-album-link {
     padding: 4px 9px 0 0;
     gap: 1px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .game .duck-album-link img {
     width: 40px;
@@ -153,14 +140,8 @@
   .game .duck-album-link span {
     display: none;
   }
-  .game .modal-menu .dialog > header:has(.duck-album-link) > h2 {
-    width: min(158px, 100% - 180px);
-    padding-inline: 2px;
-    margin-left: 48px;
-    font-size: clamp(15px, 4.7vw, 20px);
-  }
   .game .duck-replay {
-    font-size: 12px;
+    font-size: var(--text-label);
     gap: 3px;
     padding-inline: 0 10px;
   }
@@ -169,15 +150,6 @@
     height: 42px;
   }
   .game .duck-replay-row h3 {
-    font-size: 15px;
-  }
-}
-@media (max-width: 320px) {
-  .game .modal-menu .dialog > header .duck-album-link {
-    right: 40px;
-  }
-  .game .modal-menu .dialog > header:has(.duck-album-link) > h2 {
-    margin-left: 45px;
-    width: calc(100% - 166px);
+    font-size: var(--text-control);
   }
 }

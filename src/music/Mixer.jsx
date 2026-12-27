@@ -1,4 +1,5 @@
 import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX, Music2 } from 'lucide-react'
+import SettingToggle from '../SettingToggle'
 import { useMix } from './useEffects.js'
 import { channels, getMix, setChannelEnabled, setMix } from './mix.js'
 import { playFx } from './effects.js'
@@ -67,17 +68,15 @@ export function Mixer({ t, back, fromLibrary = false }) {
   ]
   return (
     <div className="fx-mixer">
-      <button
-        type="button"
+      <SettingToggle
+        icon={enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
         role="switch"
         aria-checked={enabled}
         className="fx-switch"
         onClick={() => setMix('enabled', !enabled)}
       >
-        {enabled ? <Volume2 size={21} /> : <VolumeX size={21} />}
-        <span>{t('Все эффекты', 'All effects')}</span>
-        <i aria-hidden="true" />
-      </button>
+        {t('Все эффекты', 'All effects')}
+      </SettingToggle>
       <Fader
         name="effects"
         label={t('Громкость эффектов', 'Effects volume')}

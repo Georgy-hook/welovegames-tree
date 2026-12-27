@@ -132,7 +132,7 @@
 }
 .twitch-tools a small {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--weight-ui);
 }
 .twitch-tools a:is(:hover, :focus-visible) span {
   text-decoration: underline;

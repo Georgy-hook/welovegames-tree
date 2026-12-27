@@ -11,7 +11,7 @@
 .match-stats b,
 .match-note b {
   color: var(--gold);
-  font-weight: 1000;
+  font-weight: var(--weight-title);
 }
 .match-request {
   display: flex;

@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, ExternalLink, Copy, Check } from 'lucide-react
 import { art, hud } from './session'
 import { motionAllowed } from './motion'
 import { PadSwitch } from './games/PadSwitch'
+import SettingToggle from './SettingToggle'
 import { CloseIcon, FlipIcon } from './FlipIcon'
 import './github-banner.css'
 
@@ -297,21 +298,17 @@ export function Menu({ ctx }) {
           ))}
         </div>
         <PadSwitch pad={ctx.pad} togglePad={ctx.togglePad} t={t} />
-        <button
-          type="button"
+        <SettingToggle
           className="motion-switch"
+          icon={<FlipIcon name="snow" src={hud('snow')} />}
           data-motion-toggle
           aria-pressed={!ctx.reduced}
           disabled={ctx.systemReduced}
           onClick={ctx.toggleMotion}
         >
-          <FlipIcon name="snow" src={hud('snow')} />
-          <span>
-            {t('Анимации', 'Animations')}
-            {ctx.systemReduced && <small>{t('Отключены в системе', 'Off in system settings')}</small>}
-          </span>
-          <i aria-hidden="true" />
-        </button>
+          {t('Анимации', 'Animations')}
+          {ctx.systemReduced && <small>{t('Отключены в системе', 'Off in system settings')}</small>}
+        </SettingToggle>
       </div>
       <nav className="menulist" aria-label={t('Разделы игры', 'Game menu')}>
         <Share ctx={ctx} />

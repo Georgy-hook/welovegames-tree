@@ -1,4 +1,5 @@
 import TapButton from '../TapButton'
+import SettingToggle from '../SettingToggle'
 import { FlipIcon } from '../FlipIcon'
 import { prefs } from '../prefs'
 import React, { useCallback, useEffect, useState } from 'react'
@@ -38,17 +39,17 @@ export function PadSwitch({ pad, togglePad, t, compact = false }) {
   const label = t('Виртуальные кнопки', 'On-screen controls')
   const help = pad ? t('Скрыть кнопки', 'Hide controls') : t('Показать кнопки', 'Show controls')
   return (
-    <TapButton
+    <SettingToggle
+      as={TapButton}
       className={'wg-pad-switch' + (compact ? ' compact' : '')}
+      icon={<FlipIcon name="joystick" src="/art/joystick.webp" />}
       aria-label={label}
       aria-pressed={pad}
       title={help + (compact ? ' (G)' : '')}
       aria-keyshortcuts={compact ? 'G' : undefined}
       onClick={togglePad}
     >
-      <FlipIcon name="joystick" src="/art/joystick.webp" />
-      <span>{label}</span>
-      <i aria-hidden="true" />
-    </TapButton>
+      {label}
+    </SettingToggle>
   )
 }

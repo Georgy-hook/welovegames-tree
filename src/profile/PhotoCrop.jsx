@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw } from 'lucide-react'
+import { Minus, Plus, RotateCcw, Upload } from 'lucide-react'
 import './crop.css'
 
 const MAX_ZOOM = 4
@@ -46,14 +46,36 @@ function gesture(points) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }
 }
 
-export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
+export function PhotoUpload({ t, onSelect, ...buttonProps }) {
+  const input = useRef()
+  return (
+    <>
+      <button type="button" {...buttonProps} onClick={() => input.current.click()}>
+        <Upload size={17} />
+        {t('Загрузить фото', 'Upload photo')}
+      </button>
+      <input
+        hidden
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => {
+          onSelect(e.target.files[0] || null)
+          e.target.value = ''
+        }}
+      />
+    </>
+  )
+}
+
+export default function PhotoCrop({ file, t, onClose, onApply, notify }) {
   const root = useRef()
   const hint = useId()
   useEffect(() => {
     const dialog = root.current.closest('.dialog')
     const cancel = (e) => {
       e.preventDefault()
-      callbacks.current.onCancel()
+      callbacks.current.onClose()
     }
     dialog.addEventListener('cancel', cancel)
     return () => dialog.removeEventListener('cancel', cancel)
@@ -63,7 +85,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
   const source = useRef(null)
   const pointers = useRef(new Map())
   const callbacks = useRef()
-  callbacks.current = { t, onCancel, notify }
+  callbacks.current = { t, onClose, notify }
   const [loaded, setLoaded] = useState(null)
   const [frame, setFrame] = useState(centered)
   const ready = !!file && loaded === file
@@ -74,11 +96,11 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
     const photo = new Image()
     const reject = () => {
       if (closed) return
-      const { t, onCancel, notify } = callbacks.current
+      const { t, onClose, notify } = callbacks.current
       notify(
         t('Выберите фото PNG, JPG или WebP до 10 МБ.', 'Choose a PNG, JPG or WebP photo up to 10 MB.'),
       )
-      onCancel()
+      onClose()
     }
     setLoaded(null)
     setFrame(centered)
@@ -112,14 +134,14 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
     try {
       drawCrop(canvas.current, source.current, frame)
     } catch {
-      const { t, onCancel, notify } = callbacks.current
+      const { t, onClose, notify } = callbacks.current
       notify(
         t(
           'Не удалось открыть фото. Выберите файл поменьше.',
           'Could not open this photo. Try a smaller image.',
         ),
       )
-      onCancel()
+      onClose()
     }
   }, [frame, ready])
   useEffect(() => {
@@ -233,6 +255,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
       return
     }
     onApply(result)
+    onClose()
   }
   return (
     <div
@@ -241,7 +264,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
-          onCancel()
+          onClose()
         }
       }}
     >
@@ -312,7 +335,7 @@ export default function PhotoCrop({ file, t, onCancel, onApply, notify }) {
           </button>
         </div>
         <div className="photo-crop-actions">
-          <button type="button" className="btn soft" onClick={onCancel}>
+          <button type="button" className="btn soft" onClick={onClose}>
             {t('Отмена', 'Cancel')}
           </button>
           <button type="button" className="btn" disabled={!ready} onClick={apply}>
