@@ -23,10 +23,11 @@ function startingLamp(levels, initial) {
 
 // Place the brass feet in the same panorama as the gramophone. Project only
 // the two layers on camera motion. Snow colour and seating change on resize.
-function useLanternGround(ref) {
+function useLanternGround(ref, pinned) {
   useLayoutEffect(() => {
     const spot = ref.current
     const game = spot.parentElement
+    const dock = pinned && game.querySelector(':scope > .chat-dock')
     const feet = Array.from(spot.querySelectorAll('.clearing-post'), (el) => ({
       el,
       seat: createSnowSeat(el.querySelector('.lamp-snow'), 'lantern'),
@@ -37,10 +38,24 @@ function useLanternGround(ref) {
       height = h
       const portrait = w * 3 <= h * 2
       const unit = Math.max(w / (portrait ? 628 : 1672), h / 941)
-      size = Math.max(42, Math.min(126, h * 0.126, w * 0.154))
+      const minSize = 42
+      size = Math.max(minSize, Math.min(126, h * 0.126, w * 0.154))
       // Keep the bases clear of the right-hand fence on the wide panorama.
       cx = Math.min(w * (w < h * 1.15 ? 0.81 : 0.766), w - size * 1.07)
-      cy = Math.min(h - 72, h / 2 + unit * (portrait ? 60 : 135)) - size * 0.33
+      const edge = dock ? dock.offsetLeft - 12 : w
+      const canopyEdge = w / 2 + h / 4
+      const room = (edge - canopyEdge) / 2
+      if (dock && room < minSize) {
+        size = Math.min(size, dock.offsetWidth / 4)
+        cx = dock.offsetLeft + dock.offsetWidth / 2
+        cy = h - 32 - size / 2
+        game.style.setProperty('--lamp-clearance', h - cy + size * 0.7 + 12 + 'px')
+      } else {
+        if (dock) size = Math.min(size, room)
+        cx = Math.min(cx, edge - size)
+        cy = Math.min(h - 72, h / 2 + unit * (portrait ? 60 : 135)) - size * 0.33
+        game.style.removeProperty('--lamp-clearance')
+      }
       Object.assign(spot.style, {
         left: cx - size + 'px',
         top: cy - size / 2 + 'px',
@@ -101,14 +116,15 @@ function useLanternGround(ref) {
     project(game.fieldCamera)
     return () => {
       game.removeEventListener('field-camera', move)
+      game.style.removeProperty('--lamp-clearance')
       for (const { seat } of feet) seat.remove()
     }
-  }, [ref])
+  }, [ref, pinned])
 }
 
-export function Clearing({ tree, guest, t, blocked, open }) {
+export function Clearing({ tree, guest, t, blocked, open, pinned }) {
   const root = useRef(null)
-  useLanternGround(root)
+  useLanternGround(root, pinned)
   const { levels, available } = clearingStatus(tree)
   const label =
     t('Огни поляны', 'Clearing lights') + (available ? t(' · Искр ', ' · Sparks ') + available : '')

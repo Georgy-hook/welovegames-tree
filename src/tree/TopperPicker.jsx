@@ -15,16 +15,19 @@ function usePlacement(anchor, panel) {
     const view = star.closest('.view') || box.parentElement
     function position() {
       const area = view.getBoundingClientRect()
+      const dock = box.parentElement.querySelector(':scope > .chat-dock')
+      const right = dock ? Math.min(area.right, dock.offsetLeft - 12) : area.right
       const rect = star.getBoundingClientRect()
       const center = rect.left + rect.width / 2
       const half = Math.max(22, rect.width / 2)
       const mid = Math.max(area.top + 22, rect.top + rect.height / 2)
-      box.toggleAttribute('data-compact', area.height < 270 && area.width >= 290 && area.width < 600)
+      box.toggleAttribute('data-compact', area.height < 270 && area.width < 640)
       const width = box.offsetWidth
+      const height = box.offsetHeight
       const centered =
         area.width < width
           ? (area.left + area.right - width) / 2
-          : Math.min(area.right - width, Math.max(area.left, center - width / 2))
+          : Math.min(right - width, Math.max(area.left, center - width / 2))
       const gap = half + 9
       let prev = center - gap - 44
       let next = center + gap
@@ -32,15 +35,26 @@ function usePlacement(anchor, panel) {
       if (prev < area.left) {
         prev = next
         next += 51
-      } else if (next + 44 > area.right) {
+      } else if (next + 44 > right) {
         next = prev
         prev -= 51
       }
       // Leave the canopy visible wherever a side rail is available.
-      const beside = next + 56
-      const fits = next > center && beside + width <= area.right
-      const left = fits ? beside : centered
-      const top = fits ? mid - 22 : Math.max(rect.bottom, mid + 22) + 7
+      const fitsRight = next > center && next + 56 + width <= right
+      const fitsLeft = prev < center && prev - 12 - width >= area.left
+      const left = fitsRight ? next + 56 : fitsLeft ? prev - 12 - width : centered
+      const below = Math.max(rect.bottom, mid + 22) + 7
+      const above = Math.min(rect.top, mid - 22) - 7 - height
+      const belowFits = below + height <= area.bottom
+      const beside = fitsRight || fitsLeft
+      const docked = !beside && (width > area.width || (!belowFits && above < area.top))
+      box.toggleAttribute('data-docked', docked)
+      let top = belowFits ? below : above
+      if (beside) top = Math.min(mid - 22, area.bottom - height)
+      if (docked) {
+        const actions = box.parentElement.querySelector('.actions').getBoundingClientRect()
+        top = actions.top + (actions.height - height) / 2
+      }
       box.style.left = left + 'px'
       box.style.top = top + 'px'
       box.style.setProperty('--step-top', mid - 22 - top + 'px')
@@ -48,7 +62,7 @@ function usePlacement(anchor, panel) {
       box.style.setProperty('--step-right', next - left + 'px')
     }
     const observer = new ResizeObserver(position)
-    for (const el of [star, view]) observer.observe(el)
+    for (const el of [star, view, box]) observer.observe(el)
     position()
     window.addEventListener('resize', position)
     plant?.addEventListener('transitionend', position)

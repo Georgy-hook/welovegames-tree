@@ -2,14 +2,21 @@
   width: min(100%, 560px);
   height: min(100%, 810px);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   padding: 0 clamp(15px, 4vw, 22px) 20px;
 }
 
+.figure-hint {
+  text-align: center;
+  text-wrap: balance;
+  padding-bottom: 6px;
+}
+
 .figure-cabinet {
+  grid-row: 3;
   display: grid;
-  grid-template-rows: minmax(65px, 1fr) auto auto;
+  grid-template-rows: minmax(44px, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr);
   gap: clamp(6px, 1.4dvh, 12px);
 }

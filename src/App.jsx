@@ -80,26 +80,33 @@ function Figurines({ ctx, initial }) {
   const { me, act, t } = ctx
   const selected = me.figurines ?? []
   const [busy, setBusy] = useState(false)
+  const [showHint, setShowHint] = useState(false)
   async function toggle(id) {
     if (busy) return
     setBusy(true)
     try {
       const visible = !selected.includes(id)
       await act({ type: 'figurine', id, visible })
-      if (visible && !selected.length)
-        ctx.notify(
-          t(
-            'На своей поляне зажмите фигурку, чтобы передвинуть или повернуть её.',
-            'Hold the figurine on your own clearing to move or turn it.',
-          ),
-        )
+      if (visible && !selected.length) setShowHint(true)
     } catch {
       // useSession surfaces the server error. Keep the last confirmed selection.
     } finally {
       setBusy(false)
     }
   }
-  return <FigureCabinet initial={initial} t={t} selected={selected} toggle={toggle} busy={busy} />
+  return (
+    <>
+      {showHint && selected.length > 0 && (
+        <small className="figure-hint" role="status">
+          {t(
+            'На своей поляне зажмите фигурку, чтобы передвинуть или повернуть её.',
+            'Hold the figurine on your own clearing to move or turn it.',
+          )}
+        </small>
+      )}
+      <FigureCabinet initial={initial} t={t} selected={selected} toggle={toggle} busy={busy} />
+    </>
+  )
 }
 
 export default function App() {
@@ -806,6 +813,7 @@ export default function App() {
       {!shared && (
         <Clearing
           tree={guest || me}
+          pinned={pinned}
           t={t}
           guest={!!guest}
           open={open}

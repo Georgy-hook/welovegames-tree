@@ -14,7 +14,7 @@
 }
 .game.with-chat {
   --chat-w: clamp(288px, calc(50vw - var(--right-edge) - max(280px, 39dvh - 74px)), min(27vw, 374px));
-  --chat-bottom: max(var(--chat-base), var(--figure-clearance, 0px));
+  --chat-bottom: max(var(--chat-base), var(--figure-clearance, 0px), var(--lamp-clearance, 0px));
   --chat-base: calc(var(--safe-bottom, 0px) + 23px);
   --chat-top: calc(var(--sky) + 24px);
 }
@@ -136,7 +136,11 @@
   min-height: var(--action-h);
 }
 .game .growth {
+  --accent: #80ebdd;
   bottom: calc(var(--bottom) + var(--action-h) + 5px);
+}
+.game .growth .tree-votes {
+  flex: none;
 }
 .game .date {
   left: var(--left-edge);
@@ -705,9 +709,6 @@
   .game .growth .world-short {
     display: block;
   }
-  .game .growth .tree-votes {
-    flex: none;
-  }
 }
 
 /* Leave room for the last shortcut beside the height meter. */
@@ -749,6 +750,7 @@
   display: flex;
   flex-direction: column;
   height: min(820px, calc(43dvh + 215px));
+  container: chat-dock / size;
 }
 .game > .chat-dock .chat-body {
   min-height: 0;
@@ -777,6 +779,9 @@
   }
 }
 @container dock-history (height < 82px) {
+  .chat-dock .chat-msg.long button {
+    position: static;
+  }
   .chat-dock .blank h3 {
     display: none;
   }
@@ -795,6 +800,8 @@
   .game > .chat-dock:has(.chat-body) {
     padding: 0 12px 10px;
   }
+}
+@container chat-dock (height < 270px) {
   .game > .chat-dock.dialog > header {
     min-height: 44px;
     padding: 0;
@@ -826,6 +833,20 @@
   }
   .game > .chat-dock .blank small {
     font-size: 12px;
+  }
+}
+@container chat-dock (height < 200px) {
+  .game > .chat-dock.dialog > header {
+    position: absolute;
+    width: 44px;
+    right: 10px;
+    background: none;
+  }
+  .game > .chat-dock.dialog > header h2 {
+    display: none;
+  }
+  .game > .chat-dock .switch {
+    margin: 4px 44px 0 0;
   }
 }
 @media (max-width: 400px) {

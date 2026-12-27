@@ -92,15 +92,16 @@
 
 /* Short playfields need to leave room for the bottom toolbar as well. */
 .topper-picker[data-compact] {
-  width: 290px;
+  width: min(290px, calc(100vw - 12px));
+  padding-block: 3px 4px;
   grid-template-columns: minmax(0, 1fr) 89px 44px;
   align-items: center;
 }
 .topper-picker[data-compact] .topper-info {
   grid-column: auto;
   grid-template-columns: minmax(0, 1fr);
-  line-height: 1.18;
-  font-size: 14px;
+  line-height: 1.1;
+  font-size: 13px;
   padding-inline: 3px 0;
 }
 .topper-picker[data-compact] .topper-info span {
@@ -113,4 +114,7 @@
   flex-direction: column;
   gap: 0;
   font-size: 14px;
+}
+.topper-picker[data-docked] ~ .actions {
+  visibility: hidden;
 }
