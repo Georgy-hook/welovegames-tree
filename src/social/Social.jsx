@@ -17,7 +17,7 @@ import './motion.css'
 const tabs = [
   ['height', 'ruler', 'Высота', 'Height'],
   ['votes', 'love', 'Голоса', 'Votes'],
-  ['contribution', 'sprout', 'Вклад', 'Points'],
+  ['contribution', 'sprout', 'Помощь', 'Help'],
 ]
 
 const Board = memo(function Board({
@@ -65,8 +65,8 @@ const Board = memo(function Board({
       {board === 'contribution' && (
         <small>
           {t(
-            'По очку за подкормку или украшение общей ёлки',
-            'One point for each feeding or decoration on the shared tree',
+            'По очку за подкормку своей ёлки и за игрушку для общей',
+            'One point for feeding your tree or sharing an ornament with the shared tree',
           )}
         </small>
       )}

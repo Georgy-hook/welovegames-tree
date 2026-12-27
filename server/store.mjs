@@ -31,6 +31,7 @@ import { byId, slots } from '../shared/cosmetics.mjs'
 import { toppers } from '../src/toppers.js'
 import { DEFAULT_TINSEL, tinsels } from '../shared/tinsels.mjs'
 import { figureIds, gnomeColors, gnomeIds, isGnome } from '../shared/figurines.mjs'
+import { nicknameInfo, playerText } from '../shared/nickname.mjs'
 import { branchPoint, findRoom } from './placement.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomInt, randomUUID, randomBytes, hash as digest } from 'node:crypto'
@@ -272,19 +273,6 @@ function fingerprint(action, tinsel) {
   if (payload.style && typeof payload.style === 'object' && !Array.isArray(payload.style))
     payload.style = sorted(payload.style)
   return hash(JSON.stringify(payload))
-}
-
-function clean(value, min, max) {
-  check(typeof value === 'string')
-  const s = value.normalize('NFKC').trim().replace(/\s+/gu, ' ')
-  // Emoji sequences can contain joiners. Keep rejecting control characters and invisible-only names.
-  const visible = s.replace(
-    /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic})/gu,
-    '',
-  )
-  check(!/[\p{Cc}\p{Cs}\p{Cf}]/u.test(visible) && [...s].length >= min && [...s].length <= max)
-  check(/[^\s\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u.test(s))
-  return s
 }
 
 const hasCustomShape = ({ shape }) => shape !== 'classic' && shapes.includes(shape)
@@ -1094,7 +1082,9 @@ export function createStore(
         case 'profile': {
           check(a.name !== undefined || a.avatar !== undefined || a.style !== undefined)
           if (a.name !== undefined) {
-            const name = clean(a.name, 2, 24)
+            check(typeof a.name === 'string')
+            const { normalized: name, valid } = nicknameInfo(a.name, p.registered ? p.name : '')
+            check(valid)
             check(
               !sql('SELECT id FROM players WHERE nickname=? AND id<>?').get(name.toLowerCase(), id),
               'NAME_TAKEN',
@@ -1117,11 +1107,14 @@ export function createStore(
           break
         }
         case 'chat': {
+          check(typeof a.text === 'string')
+          const text = playerText(a.text)
+          check(text.valid && text.length <= 200)
           const message = {
             id: uuid(),
             playerId: id,
             name: p.name,
-            text: clean(a.text, 1, 200),
+            text: text.normalized,
             at: time,
           }
           events.history = [...history.slice(-49), message]

@@ -1,0 +1,158 @@
+/* The profile is a live preview. Keep the cropped photo still, including
+   during the shared dressing room entrance animation. */
+.account-form .look-card[data-profile] :is(.look-face, .look-sign) {
+  animation: none;
+}
+
+.look-card[data-profile] .look-name:has(.look-twitch) {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.look-card[data-profile] .look-name:has(.look-twitch) bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.look-card[data-profile] .look-badge {
+  flex: none;
+}
+
+.look-twitch {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.18em;
+  height: 1.18em;
+  margin-inline-end: 0.26em;
+  color: #fff;
+  background: #772ce8;
+  border-radius: 0.32em;
+  box-shadow:
+    inset 0 0 0 1px #e6cdff80,
+    0 1px 2px #090b29a8;
+}
+
+.look-twitch svg {
+  width: 0.83em;
+  height: 0.83em;
+}
+
+.look-snow {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion='on'] .look-snow {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: flex;
+    justify-content: space-around;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .look-snow i {
+    width: 10px;
+    background: url(/hud/flakes/1.webp) center top / contain no-repeat;
+    animation: look-snowfall 6.4s linear infinite;
+    animation-play-state: paused;
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+
+  html[data-motion='on'] .look-card[data-profile]:is(:hover, :has([data-greeting])) .look-snow i,
+  html[data-motion='on'] .account-form:has(input[autocomplete='nickname']:focus-visible) .look-snow i {
+    animation-play-state: running;
+    opacity: var(--density, 0.71);
+  }
+
+  .look-snow i:nth-child(3n) {
+    width: 7px;
+    --density: 0.65;
+    animation-duration: 9.1s;
+  }
+
+  .look-snow i:nth-child(3n + 1) {
+    width: 13px;
+    background-image: url(/hud/flakes/2.webp);
+    --density: 0.92;
+    animation-duration: 6s;
+  }
+
+  .account-form .look-card[data-profile] .look-face > .look-portrait:not(.is-framed) {
+    border: 0;
+    overflow: visible;
+  }
+  .look-card[data-profile] .look-face > .look-portrait:not(.is-framed)::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 3px solid #fff3d4;
+    pointer-events: none;
+  }
+
+  html[data-motion='on'] .look-card[data-profile]:is(:hover, :has([data-greeting])) .look-ring,
+  html[data-motion='on']
+    .look-card[data-profile]:is(:hover, :has([data-greeting]))
+    .look-portrait:not(.is-framed)::after,
+  html[data-motion='on'] .account-form:has(input[autocomplete='nickname']:focus-visible) .look-ring {
+    animation: look-ring-sway 1.65s ease-in-out infinite;
+  }
+
+  html[data-motion='on'] .account-form .look-card[data-profile] .look-sign[data-greeting],
+  html[data-motion='on']
+    .account-form:has(input[autocomplete='nickname']:focus-visible)
+    .look-card[data-profile]
+    .look-sign {
+    animation: look-sign-sway 760ms ease-in-out;
+  }
+}
+
+@keyframes look-snowfall {
+  from {
+    transform: translate(-4px, -15px);
+  }
+  45% {
+    transform: translate(7px, calc(45% - 8px));
+  }
+  to {
+    transform: translate(-2px, 100%);
+  }
+}
+
+@keyframes look-ring-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: translateY(-1px) scale(1.026) rotate(3deg);
+  }
+  75% {
+    transform: translateY(0.5px) scale(0.986) rotate(-2.6deg);
+  }
+}
+
+@keyframes look-sign-sway {
+  0%,
+  100% {
+    transform: none;
+  }
+  24% {
+    transform: translateY(-1px) rotate(-1.5deg);
+  }
+  56% {
+    transform: rotate(0.9deg);
+  }
+  80% {
+    transform: rotate(-0.3deg);
+  }
+}

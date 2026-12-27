@@ -7,6 +7,7 @@ import { expect } from '@playwright/test'
 import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { slots, cosmetics, byId } from '../shared/cosmetics.mjs'
+import { NICK_MAX } from '../shared/nickname.mjs'
 
 const paid = slots.map((slot) => cosmetics.find((item) => item.slot === slot && item.price > 0))
 const total = paid.reduce((sum, item) => sum + item.price, 0)
@@ -83,6 +84,24 @@ async function register(mobile) {
   await get('.offline').waitFor({ state: 'hidden' })
   await click('.avatar')
   const nickname = get('.modal-profile input[autocomplete=nickname]')
+  const stats = get('.profile-tallies')
+  const help = stats.locator('.profile-help-toggle')
+  const tip = stats.getByRole('tooltip')
+  await expect(stats).toContainText(mobile ? 'Shared tree help' : 'Помощь общей ёлке')
+  await expect(tip).toBeHidden()
+  if (mobile) await help.tap()
+  else await help.hover()
+  await expect(tip).toBeVisible()
+  await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(tip).toBeInViewport({ ratio: 0.98 })
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+  await expect(get('.modal-profile')).toBeVisible()
+  await help.focus()
+  await page.keyboard.press('Enter')
+  await expect(tip).toBeVisible()
+  await nickname.focus()
+  await expect(tip).toBeHidden()
   await nickname.fill(name)
   // Use only bundled artwork. Exercise a real upload, crop and cancellation.
   await get('.modal-profile input[type=file]').setInputFiles('dist/art/toy1.webp')
@@ -304,8 +323,9 @@ try {
   await second.goto(url)
   await second.locator('.avatar').click()
   const nameInput = '.modal-profile input[autocomplete=nickname]'
-  const longName = '🌲'.repeat(23) + 'W'
-  await second.locator(nameInput).fill(longName)
+  const longName = '🌲'.repeat(NICK_MAX - 1) + 'W'
+  await second.locator(nameInput).fill(longName + 'X')
+  await expect(second.locator(nameInput)).toHaveValue(longName)
   await second.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(b.get(nameInput)).toHaveValue(longName)
   await b.get(nameInput).fill('Local draft')

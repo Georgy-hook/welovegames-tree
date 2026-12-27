@@ -1,6 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { Upload, LogOut } from 'lucide-react'
 import { art } from '../session'
+import { NICK_MIN, NICK_MAX, nicknameInfo, limitNickname } from '../../shared/nickname.mjs'
+import TwitchMark from './TwitchMark'
+import ProfileTallies from './ProfileTallies'
 import { IdentityCard } from './Identity'
 import PhotoCrop from './PhotoCrop'
 
@@ -11,8 +14,11 @@ export function Profile({ ctx, draft }) {
   const [nameDraft, edit] = useState(draft?.name)
   const savedName = me.registered ? me.name : ''
   const name = nameDraft ?? savedName
-  const normalized = name.normalize('NFKC').trim().replace(/\s+/gu, ' ')
-  const length = [...normalized].length
+  const { normalized, length, valid, unchanged } = nicknameInfo(name, savedName)
+  function changeName(value) {
+    const next = limitNickname(value, savedName, name)
+    edit(next === savedName ? undefined : next)
+  }
   const [avatar, pick] = useState(draft?.avatar)
   const [file, crop] = useState(null)
   const [busy, wait] = useState(false)
@@ -26,7 +32,7 @@ export function Profile({ ctx, draft }) {
   }, [file])
   const changed = avatar !== undefined && avatar !== me.avatar
   const photoOnly = changed && !me.registered && !name.trim()
-  const invalid = !photoOnly && (length < 2 || length > 24)
+  const invalid = !photoOnly && !valid
   const preview = {
     ...me,
     name: normalized || me.name,
@@ -40,7 +46,7 @@ export function Profile({ ctx, draft }) {
     try {
       await act({
         type: 'profile',
-        ...(photoOnly || (changed && nameDraft === undefined) ? {} : { name: normalized }),
+        ...(photoOnly || (changed && unchanged) ? {} : { name: normalized }),
         ...(changed ? { avatar } : {}),
         ...(changed && avatar ? { style: { portrait: '' } } : {}),
       })
@@ -65,7 +71,8 @@ export function Profile({ ctx, draft }) {
     )
   return (
     <form ref={form} aria-busy={busy} className="stack account-form" onSubmit={save}>
-      <IdentityCard player={preview} t={t} />
+      <IdentityCard player={preview} t={t} profile />
+      <ProfileTallies me={me} t={t} />
       <div className="account-tools">
         <button
           type="button"
@@ -108,9 +115,20 @@ export function Profile({ ctx, draft }) {
           {changed ? t('Отменить смену фото', 'Undo photo change') : t('Убрать фото', 'Remove photo')}
         </button>
       )}
-      {me.twitch && <small>Twitch · {me.twitchName}</small>}
-      <label>
-        {t('Ник в игре', 'Display name')}
+      {me.twitchName && me.twitchName !== savedName && (
+        <small>
+          Twitch · <bdi>{me.twitchName}</bdi>
+        </small>
+      )}
+      <label className="account-nickname">
+        <span>
+          {t('Ник в игре', 'Display name')}
+          {!(unchanged && length > NICK_MAX) && (
+            <small aria-hidden="true" data-full={length >= NICK_MAX}>
+              {length} / {NICK_MAX}
+            </small>
+          )}
+        </span>
         <input
           className="field"
           placeholder={me.name}
@@ -118,14 +136,25 @@ export function Profile({ ctx, draft }) {
           enterKeyHint="done"
           required={!photoOnly}
           disabled={busy}
-          maxLength={48}
+          aria-invalid={invalid && !!name.length}
+          aria-describedby={invalid && name.length ? 'nickname-error' : undefined}
+          maxLength={Math.max(NICK_MAX * 3, savedName.length)}
           value={name}
-          onChange={(e) => edit(e.target.value === savedName ? undefined : e.target.value)}
+          onChange={(e) => {
+            if (e.nativeEvent.isComposing) edit(e.target.value)
+            else changeName(e.target.value)
+          }}
+          onCompositionEnd={(e) => changeName(e.currentTarget.value)}
         />
       </label>
       {invalid && name.length > 0 && (
-        <small role="status">
-          {t('Ник должен содержать от 2 до 24 символов.', 'Use 2 to 24 characters for your name.')}
+        <small id="nickname-error" role="status">
+          {length < NICK_MIN || length > NICK_MAX
+            ? t(
+                `В нике должно быть от ${NICK_MIN} до ${NICK_MAX} символов.`,
+                `Use ${NICK_MIN} to ${NICK_MAX} characters.`,
+              )
+            : t('Убери невидимые символы из ника.', 'Remove invisible characters from your name.')}
         </small>
       )}
       <button className="btn" disabled={busy || invalid}>
@@ -146,6 +175,7 @@ export function Profile({ ctx, draft }) {
           {twitchEnabled ? (
             <>
               <a className="btn twitch" href={'/auth/twitch' + view}>
+                <TwitchMark />
                 {t('Войти через Twitch', 'Sign in with Twitch')}
               </a>
               <small>
@@ -184,14 +214,6 @@ export function Profile({ ctx, draft }) {
           {t('Выйти', 'Sign out')}
         </button>
       )}
-      <div className="spread stats">
-        <span>
-          {t('Голоса', 'Votes')} · {me.votes}
-        </span>
-        <span>
-          {t('Вклад', 'Points')} · {me.contribution}
-        </span>
-      </div>
     </form>
   )
 }

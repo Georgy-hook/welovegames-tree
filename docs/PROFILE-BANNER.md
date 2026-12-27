@@ -1,0 +1,11 @@
+# Показатели в профиле
+
+[Баннер](../public/art/profile/score.webp) создан встроенным ImageGen. Прозрачные поля обрезаны, изображение сохранено в WebP размером 1140 × 196. Заголовки и числа выводит [ProfileTallies](../src/profile/ProfileTallies.jsx), поэтому они обновляются и переводятся вместе с игрой.
+
+Знак Twitch в профиле и на кнопке входа взят из [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/twitch.svg). Права на знак принадлежат Twitch.
+
+## Запрос для ImageGen
+
+```text
+Create a single ultra-wide landscape decorative HUD banner asset for a cozy, beautifully painted Christmas game about decorating a streamer’s Christmas tree together. Transparent image, landscape 3:1 canvas or wider. One physical ornamental nameplate seen straight on, level, symmetrical, ratio about 5.4 wide by 1 tall, width 96 percent of canvas, isolated with a small transparent margin on the left and right, centred vertically. It is an elegant handcrafted winter collectible in a premium whimsical storybook game, with plump soft rounded edges, high contrast, teal midnight-blue enamel with a delicately engraved thin double champagne gold beveled rim. The entire middle 80 percent of the horizontal plate is very dark uniform rich midnight petrol blue and EMPTY, a smooth deep satin surface, blank for two dynamic text labels to be added later. Centerline in the middle a single tiny golden four point glint with two hairfine delicate short golden vertical strokes pointing up and down like a subtle separator, no other marks there. At the extreme LEFT end is a small dimensional glossy strawberry-red heart Christmas ornament with a tiny gold loop, a few soft green pine needles, a mound of snow. At the extreme RIGHT end is an adorable hand-painted tiny dark emerald Christmas tree with snowy branches and gold star, in a small gold pot. These two motifs are offset to the outermost edges only. Very fine snowy dust on the top corners, gentle bevel and sparse stars along trim only. Restrained colors with crisp rendered rounded ceramic details. Emblems large enough to read when the asset is 400x76, no text, letters, digits or glyphs anywhere. Do not include any other UI, no backdrop, no large vertical extensions, no cast shadow off the asset, no light behind it, no empty panels inside, no frames inside. True transparent background.
+```

@@ -11,6 +11,7 @@ import { createGameServer } from '../server/app.mjs'
 import { toggle } from './arcade-strategy.mjs'
 import { byId } from '../shared/cosmetics.mjs'
 import { kinds } from '../shared/arcade.mjs'
+import { NICK_MAX } from '../shared/nickname.mjs'
 
 const capture = process.argv.includes('--capture')
 if (capture) mkdirSync('work/arcade', { recursive: true })
@@ -82,7 +83,7 @@ const names = [
   'Arcade',
   'Кедр',
 ]
-const longName = 'Щ'.repeat(24)
+const longName = 'Щ'.repeat(NICK_MAX)
 function seed() {
   const members = names.map((name, i) => {
     const player = app.store.login().result

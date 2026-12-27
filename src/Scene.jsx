@@ -1118,7 +1118,7 @@ function Scene({ ctx }) {
               : '') +
             ' · ' +
             (shared
-              ? t('Общий вклад', 'Total contribution') + ' ' + world.contribution
+              ? t('Очки помощи общей ёлке', 'Shared tree help points') + ' ' + world.contribution
               : t('Голоса', 'Votes') + ' ' + tree.votes) +
             ' · ' +
             t('Подробнее', 'Details')
@@ -1158,7 +1158,10 @@ function Scene({ ctx }) {
                 </strong>
               ) : shared ? (
                 <>
-                  <img src={hud('friend')} alt={t('Общий вклад', 'Total contribution')} />
+                  <img
+                    src={hud('friend')}
+                    alt={t('Очки помощи общей ёлке', 'Shared tree help points')}
+                  />
                   {world.contribution}
                 </>
               ) : (

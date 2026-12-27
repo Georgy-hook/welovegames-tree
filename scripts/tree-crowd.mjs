@@ -112,7 +112,7 @@ try {
     )
     await expect(page.locator('.growth.glass')).toHaveAttribute(
       'aria-label',
-      new RegExp('Общий вклад ' + store.world().contribution + ' ·'),
+      new RegExp('Очки помощи общей ёлке ' + store.world().contribution + ' ·'),
     )
   }
   await sendGifts(40, 90)

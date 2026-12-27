@@ -514,7 +514,7 @@ test(
     // Cyrillic profiles put the packet above 32 KiB while its JS length stays below.
     for (let i = 200; i < 230; i++) {
       const { id } = store.login().result
-      store.act(id, { type: 'profile', name: 'Полярная звезда ' + i })
+      store.act(id, { type: 'profile', name: 'Северная ель ' + i })
     }
     const packet = '42' + JSON.stringify(['players', packRoster(store.players())])
     assert.ok(packet.length < 32 * 1024 && Buffer.byteLength(packet) >= 32 * 1024)
