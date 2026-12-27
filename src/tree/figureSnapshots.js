@@ -3,49 +3,44 @@ import { figureType, figureIds } from '../../shared/figurines.mjs'
 // One WebGL work surface per page. The visible canvases retain 2D copies
 // independently of the renderer, including after the GPU has been released.
 const pending = new Map()
+const turning = new WeakMap()
+const liveAngles = new WeakMap()
 const cache = new Map()
 const capacity = figureIds.length
+const failedUntil = new Map()
+// Physical pixels, independent of page layout and device scale factor.
+const sizes = {
+  gnome: { width: 102, height: 252 },
+  frog: { width: 210, height: 252 },
+  regular: { width: 184, height: 252 },
+}
 let surface,
   frame,
   idle,
   users = 0,
+  spins = 0,
   retryAt = 0
 
 function release() {
   clearTimeout(idle)
+  if (!users) cache.clear()
   if (!surface) return
-  const { controller, canvas, view } = surface
+  const { controller, view } = surface
   surface = null
   controller.abort()
-  canvas.parentElement?.remove()
   view?.dispose()
 }
 
-async function prepare(job, { id, type }) {
+async function prepare(job) {
   const { createFigureView, prepareFigure } = await import('./figureView.js')
   if (surface !== job) return
   const { canvas, controller } = job
   const { signal } = controller
-  // createFigureView applies DPR itself. Aim for 252 pixels in height
-  // even on a high-density phone. The width follows the footprint.
-  const ratio = window.devicePixelRatio || 1
-  Object.assign(canvas.style, {
-    position: 'fixed',
-    visibility: 'hidden',
-    pointerEvents: 'none',
-    left: '0',
-    top: '0',
-    height: Math.round(252 / ratio) + 'px',
-  })
   canvas.addEventListener('webglcontextlost', () => fail(job), { signal })
-  // The viewer sets a CSS floor position on its parent. Keep it local.
-  const host = document.createElement('div')
-  host.style.position = 'fixed'
-  host.append(canvas)
-  document.body.append(host)
-  const view = await createFigureView(canvas, signal, 'field', id)
+  // Load each requested type independently, including on the very first frame.
+  const view = await createFigureView(canvas, signal, 'field', null)
   if (signal.aborted) return view.dispose()
-  job.ready = new Set([type])
+  job.ready = new Set()
   job.loading = new Set()
   job.prepareFigure = prepareFigure
   job.view = view
@@ -60,6 +55,7 @@ async function prepareType(job, { id, type }) {
     if (surface === job) job.ready.add(type)
   } catch {
     if (surface !== job) return
+    failedUntil.set(type, performance.now() + 3000)
     for (const [target, request] of pending) {
       if (request.type !== type) continue
       pending.delete(target)
@@ -74,9 +70,9 @@ async function prepareType(job, { id, type }) {
 function fail(job) {
   if (surface !== job) return
   retryAt = performance.now() + 3000
-  for (const canvas of pending.keys()) delete canvas.dataset.figureAngle
-  pending.clear()
   release()
+  // Cached frames remain usable without WebGL, including queued copies.
+  if (pending.size) schedule()
 }
 
 function copy(source, target) {
@@ -89,15 +85,12 @@ function copy(source, target) {
 }
 
 function snapshot({ id, type, angle, color, key }) {
-  let saved = cache.get(key)
+  let saved = key && cache.get(key)
   if (saved) cache.delete(key)
   else {
     const { canvas, view } = surface
-    // Match the narrow coat and the frog's wide stance at every azimuth.
-    const width = type === 'gnome' ? 102 : type === 'frog' ? 210 : 184
-    canvas.style.width = Math.round(width / (window.devicePixelRatio || 1)) + 'px'
     delete canvas.dataset.figureReady
-    view.show(id, angle, color)
+    view.show(id, angle, color, sizes[type] ?? sizes.regular)
     if (
       canvas.dataset.figureId !== id ||
       (color && canvas.dataset.gnomeColor !== color) ||
@@ -105,6 +98,9 @@ function snapshot({ id, type, angle, color, key }) {
       canvas.getContext('webgl2')?.isContextLost()
     )
       throw Error('Missing figure')
+    // The target can take the current WebGL frame directly. Only committed
+    // poses get a second copy, so one spin cannot evict the other pieces.
+    if (!key) return canvas
     if (cache.size === capacity) {
       const oldest = cache.keys().next().value
       saved = cache.get(oldest)
@@ -131,12 +127,15 @@ function flush() {
       if (!surface) {
         const job = { canvas: document.createElement('canvas'), controller: new AbortController() }
         surface = job
-        prepare(job, request).catch(() => fail(job))
+        prepare(job).catch(() => fail(job))
       }
       continue
     }
     if (!cache.has(request.key) && !surface.ready.has(request.type)) {
-      if (!surface.loading.has(request.type)) prepareType(surface, request)
+      if (performance.now() < (failedUntil.get(request.type) ?? 0)) {
+        pending.delete(target)
+        delete target.dataset.figureAngle
+      } else if (!surface.loading.has(request.type)) prepareType(surface, request)
       continue
     }
     pending.delete(target)
@@ -149,7 +148,7 @@ function flush() {
   }
   if (surface?.view) {
     clearTimeout(idle)
-    if (!pending.size) idle = setTimeout(release, 3000)
+    if (!spins && !pending.size) idle = setTimeout(release, 3000)
   }
 }
 
@@ -157,29 +156,68 @@ function schedule() {
   frame ??= requestAnimationFrame(flush)
 }
 
-export function requestFigure(target, id, angle, color) {
+// A pointer can move before React mounts the preview. Keep only the latest
+// sample for that button; subsequent samples update the same queued job.
+export function turnFigure(button, degrees) {
+  if (!button || !Number.isFinite(degrees)) return
+  const angle = degrees >= 0 && degrees < 360 ? degrees : ((degrees % 360) + 360) % 360
+  button.dataset.angle = String(angle)
+  liveAngles.set(button, angle)
+  turning.get(button)?.(angle)
+}
+
+export function endFigureTurn(button) {
+  liveAngles.delete(button)
+}
+
+export function requestFigure(target, id, angle, color, live = false) {
   users++
+  const button = target.parentElement
   const type = figureType(id)
-  pending.set(target, { id, type, color, angle, key: [type, color, angle].join(':') })
-  schedule()
+  const request = { id, type, color, angle, key: live ? null : [type, color, angle].join(':') }
+  function queue() {
+    pending.set(target, request)
+    schedule()
+  }
+  function update(next) {
+    if (request.angle === next && target.dataset.figureAngle === String(next)) return
+    request.angle = next
+    queue()
+  }
+  function lost() {
+    delete target.dataset.figureAngle
+  }
+  target.addEventListener('contextlost', lost)
+  target.addEventListener('contextrestored', queue)
+  if (live) {
+    spins++
+    clearTimeout(idle)
+    turning.set(button, update)
+    request.angle = liveAngles.get(button) ?? angle
+    button.dataset.angle = String(request.angle)
+  } else endFigureTurn(button)
+  queue()
   return () => {
-    pending.delete(target)
-    // A changed angle immediately resubscribes the same canvas. Leave its
+    target.removeEventListener('contextlost', lost)
+    target.removeEventListener('contextrestored', queue)
+    if (live) {
+      spins--
+      turning.delete(button)
+    }
+    if (pending.get(target) === request) pending.delete(target)
+    // A changed pose immediately resubscribes the same canvas. Leave its
     // previous frame visible during that handoff, even on a slow device.
-    if (--users === 0)
+    if (--users === 0 || (live && spins === 0))
       queueMicrotask(() => {
-        if (users) return
-        if (frame != null) cancelAnimationFrame(frame)
-        frame = null
-        // Keep the warm renderer when a gesture crosses zero (the baked
-        // front view). Never create a WebGL context per turn of the dial.
-        if (document.querySelector('.figure-tools')) {
+        if (spins || pending.size) return
+        if (users || live) {
           clearTimeout(idle)
           idle = setTimeout(release, 3000)
           return
         }
+        if (frame != null) cancelAnimationFrame(frame)
+        frame = null
         release()
-        cache.clear()
       })
   }
 }

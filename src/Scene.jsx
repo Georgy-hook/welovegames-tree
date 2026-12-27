@@ -1077,6 +1077,8 @@ function Scene({ ctx }) {
         />
       </div>
       <FigureField
+        scope={key}
+        visiting={!own && !ctx.screening}
         ids={figures}
         overview={overview}
         outerGifts={community || outerPresents(frameHeight, sharedHeight)}

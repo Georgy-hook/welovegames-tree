@@ -154,6 +154,12 @@ try {
   await expect(turned).toBeVisible()
   await guestLamb.press('F2')
   await guestLamb.press('Shift+ArrowLeft')
+  await expect(guestLamb.locator('canvas[data-figure-angle="77"]')).toBeVisible()
+  expect(game.store.me(id).figurePoses.lamb.angle).toBe(67)
+  await act({ type: 'figurePose', id: 'lamb', angle: 87 })
+  await expect(guestLamb.locator('canvas[data-figure-angle="87"]')).toBeVisible()
+  await act({ type: 'figurePose', id: 'lamb', angle: 67 })
+  await expect(turned).toBeVisible()
   await expect(q('.figure-tools')).toHaveCount(0)
   await guestLamb.tap()
   await expect(q('.modal-figurines')).toHaveCount(0)
@@ -163,8 +169,8 @@ try {
     'data-figure-id',
     'lamb',
   )
-  await cabinet.locator('.figure-angles button').last().tap()
-  await expect(cabinet.locator('canvas')).toHaveAttribute('data-angle', '45')
+  await cabinet.locator('.figure-stage').press('ArrowLeft')
+  await expect(cabinet.locator('canvas')).toHaveAttribute('data-angle', '15')
   await cabinet.locator('.close').tap()
   await expect(turned).toBeVisible()
   expect(game.store.me(id).figurePoses.lamb).toEqual({ x: 0.73, y: 0.74, angle: 67 })

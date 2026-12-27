@@ -224,6 +224,37 @@ test('A swipe delivered in the up alone pans without capture, unless claimed or 
   input.dispose()
 })
 
+test('a figurine reserves horizontal motion but lets the camera take a vertical swipe', (t) => {
+  const { fire, read, input, view } = controls(t, false, undefined, 1760, true)
+  const start = () => {
+    const down = fire('pointerdown', { surface: '.figure-field' })
+    input.claim(down, (e) => {
+      const dx = Math.abs(e.clientX - down.clientX)
+      const dy = Math.abs(e.clientY - down.clientY)
+      if (dx + dy >= 7) return dy > dx
+    })
+  }
+  const original = read()
+  start()
+  fire('pointermove', { clientY: 252 })
+  fire('pointerrawupdate', { clientY: 270 })
+  fire('pointermove', { clientX: 155, clientY: 270 })
+  fire('pointerup', { clientY: 388 })
+  assert.equal(read(), original)
+  start()
+  fire('pointerup', { clientX: 155 })
+  assert.equal(read(), original)
+  start()
+  fire('pointermove', { clientY: 290 })
+  assert.equal(view.captured, 7)
+  fire('pointerup', { clientY: 290 })
+  assert.notEqual(read(), original)
+  const after = read()
+  start()
+  fire('pointerup', { clientY: 280 })
+  assert.notEqual(read(), after)
+})
+
 test('an empty bank, the gramophone and a branch share one gesture', (t) => {
   const { fire, read } = controls(t)
   const start = read()

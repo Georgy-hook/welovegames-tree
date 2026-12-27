@@ -72,7 +72,8 @@ export function packFigurePoses(poses) {
   const rows = []
   for (const [index, id] of figureIds.entries()) {
     const pose = poses[id]
-    if (pose) rows.push(index, pose.x, pose.y, pose.angle)
+    // Keep the four-column wire format. A pair of nulls denotes an automatic seat.
+    if (pose) rows.push(index, pose.x ?? null, pose.y ?? null, pose.angle)
   }
   return rows
 }
@@ -81,7 +82,10 @@ export function unpackFigurePoses(rows) {
   const poses = {}
   for (let i = 0; i < rows.length; i += 4) {
     const id = figureIds[rows[i]]
-    if (id) poses[id] = { x: rows[i + 1], y: rows[i + 2], angle: rows[i + 3] }
+    const x = rows[i + 1]
+    const y = rows[i + 2]
+    const angle = rows[i + 3]
+    if (id) poses[id] = x === null && y === null ? { angle } : { x, y, angle }
   }
   return poses
 }

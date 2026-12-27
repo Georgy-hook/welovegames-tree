@@ -1,11 +1,10 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Check, Plus } from 'lucide-react'
 import { figureType, gnomeColor, gnomeColors, gnomeIds, isGnome } from '../../shared/figurines.mjs'
 import { figureImage as image, gnomePaint } from './figureAssets.js'
 import { cabinetFigures, figureName, figures } from './figureSeats.js'
+import { useCabinetTurn } from './useCabinetTurn.js'
 import './figure-cabinet.css'
-
-const angles = [0, 45, 90, 135, 180, -135, -90, -45]
 
 const paints = {
   red: ['Красный', 'Red'],
@@ -18,10 +17,33 @@ const paints = {
   rose: ['Розовый', 'Rose'],
 }
 
-function useFigureView(canvas, id, angle, color) {
+function useFigureView(canvas, id, color) {
   const view = useRef(null)
+  const angle = useRef(0)
   const [shown, setShown] = useState(null)
   const [lost, setLost] = useState(false)
+  const type = figureType(id)
+  useLayoutEffect(() => {
+    angle.current = 0
+  }, [type])
+  // Only changing the sculpture or glaze goes through React. Reuse its
+  // renderer and keep the last displayed angle when comparing gnome colours.
+  const draw = useCallback(
+    (degrees) => {
+      if (!view.current) return
+      const node = canvas.current
+      try {
+        view.current.renderer.show(id, degrees, color)
+        angle.current = degrees
+        node.dataset.angle = String(degrees)
+        return true
+      } catch {
+        delete node.dataset.figureReady
+        setShown(null)
+      }
+    },
+    [canvas, id, color],
+  )
   useLayoutEffect(() => {
     const node = canvas.current
     function dispose() {
@@ -44,7 +66,6 @@ function useFigureView(canvas, id, angle, color) {
   useLayoutEffect(() => {
     if (lost) return
     const node = canvas.current
-    const type = figureType(id)
     let current = true
     let opening
     async function show() {
@@ -66,8 +87,7 @@ function useFigureView(canvas, id, angle, color) {
         if (!current || active.controller.signal.aborted) return
         active.loaded.add(type)
       }
-      active.renderer.show(id, angle, color)
-      setShown(id)
+      if (draw(angle.current)) setShown(id)
     }
     // A slow collection must not replace a more recent choice. A failed
     // request leaves the still image and other loaded models available.
@@ -83,8 +103,10 @@ function useFigureView(canvas, id, angle, color) {
       // across colours, camera angles and the two independent archives.
       if (opening && view.current?.controller !== opening) opening.abort()
     }
-  }, [canvas, id, angle, color, lost])
-  return shown === id && !lost
+  }, [canvas, id, type, draw, lost])
+  const ready = shown === id && !lost
+  const turn = useCabinetTurn(canvas, ready, angle, draw)
+  return { ready, turn }
 }
 
 export default function FigureCabinet({
@@ -98,9 +120,7 @@ export default function FigureCabinet({
   busy,
 }) {
   const [id, setId] = useState(() => figures.find((item) => item.id === initial)?.id ?? figures[0].id)
-  const [step, setStep] = useState(0)
   const canvas = useRef(null)
-  const swipe = useRef(null)
   // Visiting a slot with the same number as one of ours must never select
   // our copy for editing. Freeze the clicked colour across guest updates.
   const [guest, setGuest] = useState(() => isGnome(initial) && !!guestColors)
@@ -123,20 +143,13 @@ export default function FigureCabinet({
         figures.find((item) => item.id === id),
         t,
       )
-  const angle = angles[step]
-  const ready = useFigureView(canvas, id, angle, color)
-  const label = angle === 0 ? t('Анфас', 'Front') : angle === 180 ? t('Сзади', 'Back') : angle + '°'
-
-  function turn(direction) {
-    setStep((current) => (current + direction + angles.length) % angles.length)
-  }
+  const { ready, turn } = useFigureView(canvas, id, color)
 
   function select(next, type = false) {
     if (busy) return
     setGuest(false)
     setPaint(null)
     setId(type && isGnome(next) ? (mine[0] ?? free) : next)
-    if (type) setStep(0)
   }
 
   async function save(slot, visible) {
@@ -156,34 +169,19 @@ export default function FigureCabinet({
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing)
         return
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
-      if (!direction) return
       const choice = event.target.closest('[data-figure], [data-gnome-color], [data-gnome-id]')
       if (choice) {
+        if (!direction) return
         const choices = [...choice.parentElement.querySelectorAll('button:not(.gnome-add)')]
         const next = choices[(choices.indexOf(choice) + direction + choices.length) % choices.length]
         next.focus({ preventScroll: true })
         next.click()
-      } else if (ready) turn(direction)
-      else return
+      } else if (!turn.current?.(event)) return
       event.preventDefault()
     }
     dialog?.addEventListener('keydown', key)
     return () => dialog?.removeEventListener('keydown', key)
-  }, [ready])
-
-  function start(event) {
-    if (!ready || !event.isPrimary || event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    swipe.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY }
-  }
-
-  function finish(event) {
-    const origin = swipe.current
-    if (!ready || origin?.pointer !== event.pointerId) return
-    swipe.current = null
-    const dx = event.clientX - origin.x
-    if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(event.clientY - origin.y)) turn(dx < 0 ? 1 : -1)
-  }
+  }, [turn])
 
   return (
     <div
@@ -198,46 +196,27 @@ export default function FigureCabinet({
     >
       <div
         className="figure-stage"
-        role="img"
-        aria-label={ready ? name + ', ' + label : name}
-        onPointerDown={start}
-        onPointerUp={finish}
-        onPointerCancel={() => (swipe.current = null)}
+        role={ready ? 'slider' : 'img'}
+        tabIndex={ready ? 0 : undefined}
+        aria-valuemin={ready ? 0 : undefined}
+        aria-valuemax={ready ? 359 : undefined}
+        aria-label={ready ? t('Поворот', 'Rotate') + ' · ' + name : name}
+        aria-description={
+          ready
+            ? t(
+                'Потяните в сторону или нажмите ← и →. Home вернёт исходный вид.',
+                'Drag sideways or press ← and →. Home resets the view.',
+              )
+            : undefined
+        }
       >
         {!ready && <img key={id} src={image(id, color)} alt="" draggable={false} />}
-        <canvas
-          ref={canvas}
-          data-angle={ready ? angle : 0}
-          aria-hidden="true"
-          style={{ visibility: ready ? 'visible' : 'hidden' }}
-        />
+        <canvas ref={canvas} aria-hidden="true" style={{ visibility: ready ? 'visible' : 'hidden' }} />
       </div>
       <div className="figure-choices">
-        <div className="figure-angles">
-          {ready && (
-            <button
-              type="button"
-              aria-label={t('Предыдущий ракурс', 'Previous view')}
-              onClick={() => turn(-1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </button>
-          )}
-          <div role="status" aria-atomic="true">
-            <h3>{name}</h3>
-            {(ready || gnome) && (
-              <small>{[gnome && t(...paints[color]), ready && label].filter(Boolean).join(' · ')}</small>
-            )}
-          </div>
-          {ready && (
-            <button
-              type="button"
-              aria-label={t('Следующий ракурс', 'Next view')}
-              onClick={() => turn(1)}
-            >
-              <ChevronRight aria-hidden="true" />
-            </button>
-          )}
+        <div className="figure-caption" role="status" aria-atomic="true">
+          <h3>{name}</h3>
+          {gnome && <small>{t(...paints[color])}</small>}
         </div>
         {gnome && (
           <div className="gnome-palette" role="group" aria-label={t('Цвет гномика', 'Gnome colour')}>

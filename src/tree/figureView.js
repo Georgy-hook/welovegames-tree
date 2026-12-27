@@ -44,7 +44,7 @@ export function prepareFigure(id) {
 
 export async function createFigureView(canvas, signal, print = false, initial = 'juice') {
   const field = print === 'field'
-  await prepareFigure(initial)
+  if (initial != null) await prepareFigure(initial)
   signal.throwIfAborted()
   const renderer = new THREE.WebGLRenderer({ ...webglOptions, canvas, alpha: true, antialias: true })
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 12)
@@ -77,9 +77,16 @@ export async function createFigureView(canvas, signal, print = false, initial = 
   renderer.shadowMap.type = THREE.PCFShadowMap
   const room = new RoomEnvironment()
   const maker = new THREE.PMREMGenerator(renderer)
-  const environment = maker.fromScene(room, 0.04, 0.1, 100, { size: 128 })
-  room.dispose()
-  maker.dispose()
+  let environment
+  try {
+    environment = maker.fromScene(room, 0.04, 0.1, 100, { size: 128 })
+  } catch (error) {
+    renderer.dispose()
+    throw error
+  } finally {
+    room.dispose()
+    maker.dispose()
+  }
   scene.environment = environment.texture
   scene.environmentIntensity = 0.305
 
@@ -92,12 +99,26 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     gone = false
   const bounds = new THREE.Box3()
   const views = new Map()
+  // Keep the decoded geometry shared. Materials carry renderer disposal
+  // listeners; retaining those in the archive would pin every closed view.
+  const materials = new Set()
+  let width, height
+  function measure() {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight
+    if (width === w && height === h) return
+    width = w
+    height = h
+    draw()
+  }
   function draw() {
     if (gone || !model || signal.aborted) return
-    const width = canvas.clientWidth,
+    if (!field && (!width || !height)) {
+      width = canvas.clientWidth
       height = canvas.clientHeight
+    }
     if (!height || !width) return
-    const ratio = Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height))
+    const ratio = field ? 1 : Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height))
     const w = Math.round(width * ratio),
       h = Math.round(height * ratio)
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false)
@@ -142,12 +163,13 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     camera.position.set(5 * Math.sin(theta), mid + (print ? 0.73 : 0.44), 5 * Math.cos(theta))
     camera.lookAt(0, mid, 0)
     renderer.render(scene, camera)
-    canvas.dataset.figureId = current
-    if (gnome) canvas.dataset.gnomeColor = tint
-    else delete canvas.dataset.gnomeColor
-    canvas.dataset.figureReady = 'true'
+    if (canvas.dataset.figureId !== current) canvas.dataset.figureId = current
+    if (gnome) {
+      if (canvas.dataset.gnomeColor !== tint) canvas.dataset.gnomeColor = tint
+    } else if (canvas.dataset.gnomeColor) delete canvas.dataset.gnomeColor
+    if (!canvas.dataset.figureReady) canvas.dataset.figureReady = 'true'
   }
-  function show(id, degrees, color) {
+  function show(id, degrees, color, size) {
     if (gone || signal.aborted) return
     const type = figureType(id)
     if (!current || figureType(current) !== type) {
@@ -162,11 +184,12 @@ export async function createFigureView(canvas, signal, print = false, initial = 
         model.traverse((part) => {
           if (!part.isMesh) return
           part.castShadow = part.receiveShadow = true
+          part.material = part.material.clone()
+          materials.add(part.material)
           // Change the glaze only. Face, ink, and other open WebGL views keep their colours.
           if (part.name === 'gnome_coat') {
-            paint = part.material.clone()
+            paint = part.material
             paint.vertexColors = false
-            part.material = paint
           }
         })
         entry = { model, paint, bounds: new THREE.Box3().setFromObject(model, true) }
@@ -179,7 +202,11 @@ export async function createFigureView(canvas, signal, print = false, initial = 
       bounds.copy(entry.bounds)
     }
     current = id
-    if (coat) {
+    if (field) {
+      width = size.width
+      height = size.height
+    }
+    if (coat && (!tint || tint !== color)) {
       tint = gnomeColors.includes(color) ? color : 'red'
       coat.color.set(gnomePaint[tint])
     }
@@ -187,14 +214,15 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     draw()
   }
   if (!field) {
-    observer = new ResizeObserver(draw)
+    observer = new ResizeObserver(measure)
     observer.observe(canvas)
   }
   function dispose() {
     if (gone) return
     gone = true
     observer?.disconnect()
-    for (const { paint } of views.values()) paint?.dispose()
+    for (const material of materials) material.dispose()
+    materials.clear()
     views.clear()
     key.shadow.dispose()
     environment.dispose()

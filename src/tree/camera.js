@@ -190,7 +190,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     edge: 0.965 / size - 0.06,
     onPage: (p) => p.y >= top && p.y <= bottom,
     autoPan: (event, dt, elapsed) => input.current?.autoPan(event, dt, elapsed),
-    claim: (e) => input.current?.claim(e),
+    claim: (e, allowPan) => input.current?.claim(e, allowPan),
     zoomKeys: (e) => input.current?.keys(e),
     overview: () => input.current?.overview(),
   }

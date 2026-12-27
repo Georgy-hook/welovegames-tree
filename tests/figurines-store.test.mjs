@@ -15,6 +15,8 @@ import {
   gnomeColors,
   gnomeColor,
   isGnome,
+  packFigurePoses,
+  unpackFigurePoses,
 } from '../shared/figurines.mjs'
 import { listenPlayers, packRoster, unpackRoster } from '../shared/live-tree.mjs'
 import { sessionAuth } from '../src/session.js'
@@ -57,6 +59,7 @@ test('all free figurines survive restart in canonical order and leave the bag an
   assert.deepEqual(store.world(), world)
   store.act(id, move('lamb'))
   store.act(id, move('juice'))
+  store.act(id, move('frog', { angle: 12.5 }))
   for (const [index, slot] of gnomeIds.entries()) store.act(id, color(slot, gnomeColors[index]))
   store.close()
   store = null
@@ -73,7 +76,7 @@ test('all free figurines survive restart in canonical order and leave the bag an
   assert.equal(store.me(guest.id).gnomeColors, undefined)
   store.tree(id).gnomeColors.gnome8 = 'red'
   assert.deepEqual(store.player(id).gnomeColors, hats)
-  const expected = { juice: spot, lamb: spot }
+  const expected = { juice: spot, lamb: spot, frog: { angle: 12.5 } }
   store.tree(id).figurePoses.juice.angle = 12
   assert.deepEqual(store.player(id).figurePoses, expected)
   assert.deepEqual(store.me(id).figurePoses, expected)
@@ -84,8 +87,13 @@ test('all free figurines survive restart in canonical order and leave the bag an
   assert.deepEqual(packed.figurePoses, expected)
   assert.deepEqual(packed.gnomeColors, hats)
   assert.equal(recentVisits(rows, [{ ...packed, treeRevision: packed.treeRevision + 1 }]).changed, 0)
+  store.act(id, move('frog', { angle: 0 }))
+  assert.equal(recentVisits(rows, [store.player(id)]).changed, 1)
+  store.act(id, move('frog', { angle: 12.5 }))
+  assert.equal(recentVisits(rows, [store.player(id)]).changed, 0)
   store.act(id, reset('juice'))
   assert.equal(recentVisits(rows, [store.player(id)]).changed, 1)
+  store.act(id, reset('frog'))
   assert.deepEqual(store.player(id).figurePoses, { lamb: spot })
   store.act(id, figure('lamb', false))
   assert.equal(store.player(id).figurePoses, undefined)
@@ -178,6 +186,61 @@ test('visit history retains full precision on a fully arranged clearing', (t) =>
   const rows = readVisits(owner)
   assert.equal(rows.length, 1)
   assert.equal(rows[0].id, id)
+})
+
+test('packed turns keep automatic seats distinct from zero coordinates across JSON', () => {
+  const poses = { gnome8: { angle: 45 }, juice: { x: 0, y: 0, angle: 0 } }
+  const rows = packFigurePoses(poses)
+  assert.deepEqual(rows, [0, 0, 0, 0, 14, null, null, 45])
+  assert.deepEqual(unpackFigurePoses(rows), poses)
+  assert.deepEqual(unpackFigurePoses(JSON.parse(JSON.stringify(rows))), poses)
+})
+
+test('a turn preserves automatic seats and follows the latest move or reset from another tab', (t) => {
+  const store = createStore(':memory:')
+  t.after(() => store.close())
+  const { id } = store.login().result
+  const act = (a) => store.act(id, a)
+  const turn = { ...move('juice', { angle: 359.999 }), requestId: 'turn' }
+  const front = move('juice', { angle: 0 })
+  assert.throws(() => act(turn), /INVALID/)
+  act(figure('juice'))
+  const before = store.me(id)
+  for (const patch of [
+    {},
+    { x: 0 },
+    { y: 1 },
+    { angle: -1 },
+    { angle: 360 },
+    { angle: '90' },
+    { angle: 90, x: 0 },
+    { angle: 90, y: 0 },
+    { angle: 90, x: null, y: null },
+    { angle: 90, reset: true },
+    { angle: 90, target: 'world' },
+  ])
+    assert.throws(() => act(move('juice', patch)), /INVALID/)
+  assert.equal(act(front).public, false)
+  assert.deepEqual(store.me(id), before)
+  assert.equal(act(turn).public, true)
+  assert.deepEqual(store.me(id).figurePoses, { juice: { angle: turn.angle } })
+  assert.throws(() => act({ ...turn, ...spot }), /INVALID/)
+  assert.throws(() => act({ ...turn, angle: 30 }), /INVALID/)
+  assert.equal(act(front).public, true)
+  assert.equal(store.me(id).figurePoses, undefined)
+
+  const edge = { x: 0, y: 1, angle: 45 }
+  act(move('juice', edge))
+  assert.equal(act(turn).public, false)
+  assert.deepEqual(store.me(id).figurePoses, { juice: edge })
+  act(front)
+  assert.deepEqual(store.me(id).figurePoses, { juice: { ...edge, angle: 0 } })
+  assert.equal(act(front).public, false)
+  act(reset('juice'))
+  act(move('juice', { angle: 90 }))
+  assert.deepEqual(store.me(id).figurePoses, { juice: { angle: 90 } })
+  act(figure('juice', false))
+  assert.equal(store.me(id).figurePoses, undefined)
 })
 
 test('only visible figures accept a complete pose, and delayed retries cannot undo newer edits', (t) => {
@@ -314,7 +377,9 @@ test(
       assert.deepEqual(card.gnomeColors, colors)
     }
     await change(figure('juice'))
+    await change(move('juice', { angle: 80 }), { juice: { angle: 80 } })
     await change(move('juice'), { juice: spot })
+    await change(move('juice', { angle: 0 }), { juice: { ...spot, angle: 0 } })
     await change(reset('juice'))
     await change(move('juice'), { juice: spot })
     await change(figure('juice', false))

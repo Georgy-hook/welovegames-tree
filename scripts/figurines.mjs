@@ -113,6 +113,158 @@ async function singleKnock(page, press, lamb) {
   await expect(page.locator('.modal-figurines, .figure-tools')).toHaveCount(0)
 }
 
+// Keep the pointer down while observing distinct rendered angles. A swipe
+// that changes the angle only on release (or merely updates a label) fails.
+async function spin(page, touch, target, { stage = false, hold = false, cancel = false, check } = {}) {
+  const box = await target.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const sign = x < page.viewportSize().width / 2 ? 1 : -1
+  const session = touch && (await page.context().newCDPSession(page))
+  const send = (type, dx) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: dx === undefined ? [] : [{ x: x + sign * dx, y, id: 1 }],
+    })
+  const image = target.locator('canvas')
+  const active = stage ? 'data-turning' : 'data-rotating'
+  const attr = stage ? 'data-angle' : 'data-figure-angle'
+  const read = async () => Number(await (stage ? image : target).getAttribute('data-angle'))
+  const from = await read()
+  const village = page.locator('.game > .village')
+  const map = await village.boundingBox()
+  try {
+    if (touch) await send('touchStart', 0)
+    else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+    }
+    if (hold) await page.waitForTimeout(390)
+    const seen = new Set([from])
+    for (const delta of [19, 61, 93, 46]) {
+      if (touch) await send('touchMove', delta)
+      else await page.mouse.move(x + sign * delta, y)
+      await expect(target).toHaveAttribute(active)
+      await expect.poll(async () => seen.has(await read())).toBe(false)
+      const angle = await read()
+      await expect(image).toHaveAttribute(attr, String(angle))
+      seen.add(angle)
+      if (check) check()
+      if (delta === 19) {
+        const change = ((angle - from + 540) % 360) - 180
+        expect(Math.sign(change)).toBe(-sign)
+        expect(Math.abs(change)).toBeLessThan(42)
+      }
+    }
+    await expect(page.locator('.figure-angles, .figure-tools')).toHaveCount(0)
+    const last = await read()
+    if (touch) expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(false)
+    if (touch) await send(cancel ? 'touchCancel' : 'touchEnd')
+    else {
+      if (cancel) await page.keyboard.press('Escape')
+      await page.mouse.up()
+    }
+    await expect(target).not.toHaveAttribute(active)
+    if (!stage) {
+      expect(await target.boundingBox()).toEqual(box)
+      expect(await village.boundingBox()).toEqual(map)
+      await expect(page.locator('.modal-figurines, .figure-tools')).toHaveCount(0)
+    }
+    const result = await read()
+    if (cancel) expect(result).toBe(from)
+    else expect(Math.abs(last - result)).toBeLessThan(0.06)
+    return result
+  } finally {
+    if (session) await session.detach()
+  }
+}
+
+// Change from one-finger inspection to a two-finger camera zoom without
+// moving the piece, committing a rotation or synthesising a tap.
+async function interruptWithPinch(page, button) {
+  const box = await button.boundingBox()
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2
+  const side = x < page.viewportSize().width / 2 ? 1 : -1
+  const before = await button.getAttribute('data-angle')
+  const session = await page.context().newCDPSession(page)
+  const send = (type, ...points) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map((dx, index) => ({ id: index + 1, x: x + side * dx, y })),
+    })
+  try {
+    await send('touchStart', 0)
+    await send('touchMove', 17)
+    await expect(button).toHaveAttribute('data-rotating')
+    await send('touchStart', 17, 62)
+    await expect(button).not.toHaveAttribute('data-rotating')
+    await send('touchMove', 7, 77)
+    await send('touchMove', -5, 95)
+    await send('touchEnd')
+  } finally {
+    await session.detach()
+  }
+  const view = page.locator('.view')
+  await expect(view).toHaveAttribute('data-detail')
+  await expect(view).not.toHaveAttribute('data-camera')
+  await view.press('0')
+  await expect(view).not.toHaveAttribute('data-detail')
+  await expect(page.locator('.figure-tools, .modal-figurines')).toHaveCount(0)
+  expect(await button.getAttribute('data-angle')).toBe(before)
+}
+
+async function throwAndStop(page, touch, button) {
+  const box = await button.boundingBox()
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2
+  const sign = x < page.viewportSize().width / 2 ? 1 : -1
+  const session = touch && (await page.context().newCDPSession(page))
+  const send = (type, dx) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: dx === undefined ? [] : [{ x: x + sign * dx, y, id: 1 }],
+    })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'on')
+  // Record the actual release in capture phase, separately from
+  // Playwright's round-trip time after the last pointer update.
+  await button.evaluate((el) => {
+    el.addEventListener(
+      'pointerup',
+      () => {
+        el.dataset.atRelease = el.dataset.angle
+      },
+      { once: true },
+    )
+  })
+  try {
+    if (touch) {
+      await send('touchStart', 0)
+      await send('touchMove', 10)
+      await send('touchMove', 74)
+      await send('touchEnd')
+    } else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + sign * 10, y)
+      await page.mouse.move(x + sign * 74, y)
+      await page.mouse.up()
+    }
+    await expect(button).not.toHaveAttribute('data-rotating')
+    const touched = Number(await button.getAttribute('data-at-release'))
+    const final = Number(await button.getAttribute('data-angle'))
+    const extra = ((final - touched + 540) % 360) - 180
+    expect(-sign * extra).toBeGreaterThan(1)
+    expect(-sign * extra).toBeLessThan(101)
+    await frameAt(button, final)
+  } finally {
+    if (session) await session.detach()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
+  }
+}
+
 // Drive a single real pointer all the way through capture and release.
 // Aim at the base of the model, keeping the original grab offset.
 async function moveFigure(page, touch, button, target, { editable = true, cancel = false } = {}) {
@@ -136,6 +288,9 @@ async function moveFigure(page, touch, button, target, { editable = true, cancel
       await page.waitForTimeout(500)
       await expect(tools).toHaveCount(0)
     }
+    // Indicate relocation first, then move freely in any direction.
+    if (touch) await send('touchMove', { x, y: y - 16, id: 1 })
+    else await page.mouse.move(x, y - 16)
     const endY = target.y - box.height / 2
     if (touch) await send('touchMove', { x: target.x, y: endY, id: 1 })
     else await page.mouse.move(target.x, endY, { steps: 4 })
@@ -281,17 +436,20 @@ async function personal(page, touch, press, lamb, ready) {
           .filter((entry) => new URL(entry.name).pathname.startsWith('/parade/porcelain.')).length,
     )
   expect(await meshRequests()).toBe(0)
-  // Zoom must preserve the gap between the lamb and the parcel.
-  const slider = tools.locator('input[type=range]')
-  await press(slider)
-  await expect.poll(() => pose()?.angle).toBeGreaterThan(0)
-  await expect(tools).toHaveAttribute('aria-busy', 'false')
-  const back = await frameAt(lamb, pose().angle)
-  await slider.press('Home')
+  const before = pose()
+  await spin(page, touch, lamb, { cancel: true, check: () => expect(pose()).toEqual(before) })
+  expect(pose()).toEqual(before)
+  const angle = await spin(page, touch, lamb, {
+    hold: true,
+    check: () => expect(pose()).toEqual(before),
+  })
+  await expect.poll(pose).toEqual({ ...before, angle })
+  const back = await frameAt(lamb, angle)
+  await lamb.press('Home')
   await expect.poll(() => pose()?.angle).toBe(0)
   await expect(tools).toHaveAttribute('aria-busy', 'false')
   // Verify wraparound at the front rather than clamping the model to zero.
-  await slider.press('ArrowLeft')
+  await lamb.press('End')
   await expect.poll(() => pose()?.angle).toBe(359)
   await expect(tools).toHaveAttribute('aria-busy', 'false')
   await press(tools.locator('.figure-done'))
@@ -305,11 +463,47 @@ async function personal(page, touch, press, lamb, ready) {
     expect(Math.abs(r.y + r.height - map.y - saved.y * map.height)).toBeLessThan(1.4)
   }
   await checkSaved()
+  if (touch) {
+    await interruptWithPinch(page, lamb)
+    await checkSaved()
+    expect(pose()).toEqual(saved)
+    expect(await knocks()).toEqual([])
+  }
   expect(await frameAt(lamb, 359)).not.toBe(back)
   expect(await meshRequests()).toBe(1)
   await zoomIn(page, touch, true)
   await expect(gift).toBeInViewport()
   await checkSpacing(lamb, neighbour, gift)
+  await spin(page, touch, lamb, { cancel: true })
+  await frameAt(lamb, 359)
+  expect(pose()).toEqual(saved)
+  // A fast vertical swipe on the same small target must still pan.
+  const rect = await lamb.boundingBox()
+  const x = rect.x + rect.width * 0.5
+  const y = rect.y + rect.height * 0.5
+  const pan = page.locator('.game > .village')
+  const beforePan = await pan.boundingBox()
+  if (touch) {
+    const session = await page.context().newCDPSession(page)
+    try {
+      for (const [type, dy] of [['touchStart', 0], ['touchMove', 16], ['touchMove', 40], ['touchEnd']]) {
+        await session.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: dy == null ? [] : [{ x, y: y + dy, id: 1 }],
+        })
+      }
+    } finally {
+      await session.detach()
+    }
+  } else {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + 40, { steps: 2 })
+    await page.mouse.up()
+  }
+  await expect.poll(async () => (await pan.boundingBox()).y).toBeGreaterThan(beforePan.y)
+  expect(pose()).toEqual(saved)
+  expect(await knocks()).toEqual([])
   await page.locator('.view').press('0')
   await expect.poll(() => page.locator('.game > .village').boundingBox()).toEqual(map)
   await checkSaved()
@@ -330,7 +524,7 @@ async function personal(page, touch, press, lamb, ready) {
   await expect(tools).toHaveCount(0)
   // Removing a manually positioned model must discard the pose as well.
   await lamb.press('F2')
-  await lamb.press('Shift+ArrowRight')
+  await lamb.press('Shift+ArrowLeft')
   await expect.poll(() => pose()?.angle).toBe(10)
   await expect(tools).toHaveAttribute('aria-busy', 'false')
   await page.keyboard.press('Escape')
@@ -414,7 +608,7 @@ async function company(page, touch, press, ready, me) {
   })
   const moved = await second.boundingBox()
   expect(Math.hypot(moved.x - old.x, moved.y - old.y)).toBeGreaterThan(10)
-  await second.press('Shift+ArrowRight')
+  await second.press('Shift+ArrowLeft')
   await expect.poll(() => me().figurePoses?.gnome2?.angle).toBe(10)
   await expect(page.locator('.figure-tools')).toHaveAttribute('aria-busy', 'false')
   await press(page.locator('.figure-done'))
@@ -521,12 +715,17 @@ async function company(page, touch, press, ready, me) {
   const frog = onSnow('frog')
   await frog.press('F2')
   await expect(page.locator('.figure-tools')).toHaveAttribute('data-edit-figure', 'frog')
-  const slider = page.locator('.figure-tools input[type=range]')
   for (const degrees of [25, 55, 180, 310]) {
-    await slider.fill(String(degrees))
+    // Independently verify the true angles that arrive from another session.
+    const token = (await page.context().cookies()).find((c) => c.name === 'wlgtree').value
+    const owner = app.store.session(token)
+    app.store.act(owner, { type: 'figurePose', id: 'frog', angle: degrees })
+    await page.reload()
+    await ready('my', figureIds.length)
     await frameAt(frog, degrees)
-    await expect(page.locator('.figure-tools')).toHaveAttribute('aria-busy', 'false')
+    expect(me().figurePoses.frog).toEqual({ angle: degrees })
   }
+  await frog.press('F2')
   await press(page.locator('.figure-reset'))
   await expect(frog.locator('canvas')).toHaveCount(0)
   await expect(model).toHaveAttribute('data-gnome-color', 'violet')
@@ -609,6 +808,13 @@ async function exercise(page, touch) {
           .filter((entry) => new URL(entry.name).pathname.startsWith('/parade/porcelain.')).length,
     )
   expect(await meshes()).toBe(0)
+  const localAngle = await spin(page, touch, shared, { hold: true })
+  await frameAt(shared, localAngle)
+  if (touch) await interruptWithPinch(page, shared)
+  await throwAndStop(page, touch, shared)
+  const thrown = await shared.getAttribute('data-angle')
+  expect(await knocks()).toEqual([])
+  expect(await meshes()).toBe(1)
   const modal = page.locator('.modal-figurines')
   const canvas = modal.locator('canvas[data-figure-ready=true]')
   for (const id of ids) {
@@ -619,16 +825,21 @@ async function exercise(page, touch) {
     expect(Math.min(size.width, size.height)).toBeGreaterThan(150)
     if (id === ids[0]) {
       await expect(canvas).toHaveAttribute('data-angle', '0')
-      const turns = modal.locator('.figure-angles button')
-      await press(turns.last())
-      await expect(canvas).toHaveAttribute('data-angle', '45')
-      await press(turns.first())
+      const stage = modal.locator('.figure-stage')
+      await expect(modal.locator('.figure-angles')).toHaveCount(0)
+      await spin(page, touch, stage, { stage: true, hold: true })
+      await stage.press('Home')
       await expect(canvas).toHaveAttribute('data-angle', '0')
+      await stage.press('ArrowRight')
+      await expect(canvas).toHaveAttribute('data-angle', '345')
+      await stage.press('Shift+ArrowLeft')
+      await expect(canvas).toHaveAttribute('data-angle', '346')
       await press(modal.locator('button[data-figure="' + ids[1] + '"]'))
       await expect(canvas).toHaveAttribute('data-figure-id', ids[1])
     }
     await press(modal.locator('.close'))
     await expect(modal).toBeHidden()
+    await expect(shared).toHaveAttribute('data-angle', thrown)
   }
   expect(await meshes()).toBe(1)
   await press(tabs.first())

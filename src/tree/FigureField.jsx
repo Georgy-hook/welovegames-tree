@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react'
-import { RotateCcw, X } from 'lucide-react'
+import { MapPin, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import { knockPorcelain } from '../music/porcelain.js'
 import FigureAngle from './FigureAngle'
@@ -48,6 +48,8 @@ function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale,
 
 export default function FigureField({
   ids,
+  scope,
+  visiting,
   overview,
   outerGifts,
   t,
@@ -70,6 +72,8 @@ export default function FigureField({
     open('figurines', isGnome(id) ? { id, color: gnomeColor(id, gnomeColors) } : id)
   const { editor, controls } = useFigureInput(host, tools, frameRef, {
     enabled,
+    visiting: visiting && !locked,
+    scope,
     selection,
     ids,
     scale,
@@ -91,7 +95,9 @@ export default function FigureField({
   const draft = editor?.draft
   const active = ids.includes(editor?.id) ? editor.id : undefined
   const preview = editor?.moved ? draft : null
-  const angleOf = (id) => (active === id && draft ? draft.angle : poses?.[id]?.angle)
+  const angleOf = (id) =>
+    active === id && draft ? draft.angle : (editor?.views[id]?.angle ?? poses?.[id]?.angle)
+  const toolId = enabled && !editor?.turning ? active : null
   function revealFigure(event) {
     const button = event.currentTarget
     if (!host.current.parentElement.fieldCamera?.detail || !button.matches(':focus-visible')) return
@@ -100,14 +106,14 @@ export default function FigureField({
     if (!button.contains(hit)) overview()
   }
   const tapHint = t(
-    'Нажмите, чтобы постучать. Двойное нажатие или Enter — рассмотреть.',
-    'Click or tap to knock. Double-click, double-tap or press Enter to inspect.',
+    'Тяните вбок, чтобы повернуть. Нажмите, чтобы постучать. Двойное нажатие или Enter — рассмотреть.',
+    'Drag sideways to turn. Tap to knock. Double-tap or press Enter to inspect.',
   )
   const hint = enabled
     ? tapHint +
       t(
-        ' Удерживайте, чтобы переместить. Стрелки — шаг, Shift со стрелками — поворот.',
-        ' Hold to move. Use arrows to nudge, Shift with arrows to rotate.',
+        ' Для переноса зажмите и потяните вверх или вниз. Стрелки — шаг, Shift со стрелками — поворот.',
+        ' Hold and drag up or down to move. Use arrows to nudge, Shift with arrows to rotate.',
       )
     : tapHint
   useLayoutEffect(() => {
@@ -230,12 +236,13 @@ export default function FigureField({
   useLayoutEffect(() => {
     layout.current?.({ scale, poses, draft: preview, active, outerGifts })
   }, [selection, scale, poses, preview?.x, preview?.y, active, outerGifts])
-  useToolsPosition(host, tools, frameRef, active, preview, editor?.dragging, poses, scale, outerGifts)
+  useToolsPosition(host, tools, frameRef, toolId, preview, editor?.dragging, poses, scale, outerGifts)
   return (
     <>
       <div
         className="figure-field"
         data-editable={enabled || undefined}
+        data-turnable={enabled || visiting || undefined}
         ref={host}
         inert={locked}
         hidden={!selection}
@@ -254,25 +261,31 @@ export default function FigureField({
                 title={figureName(figure, t) + ' · ' + hint}
                 data-angle={angleOf(figure.id)}
                 data-holding={(active === figure.id && editor.dragging) || undefined}
+                data-rotating={(active === figure.id && editor.turning) || undefined}
                 data-editing={active === figure.id || undefined}
                 aria-description={hint}
                 aria-keyshortcuts={
-                  enabled ? 'Enter Space F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : 'Enter Space'
+                  (enabled ? 'F2 ' : '') + 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Home End'
                 }
                 onFocus={revealFigure}
                 onPointerDown={(event) => controls.current?.start(event, figure.id)}
                 onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
-                onContextMenu={enabled ? (event) => event.preventDefault() : undefined}
+                onContextMenu={(event) => event.preventDefault()}
                 onClick={(event) => controls.current?.click(event, figure.id)}
               >
                 <span aria-hidden="true" className="snow-contact" />
                 <img alt="" draggable={false} src={figureImage(figure.id, color)} />
-                <FigureAngle id={figure.id} angle={angleOf(figure.id)} color={color} />
+                <FigureAngle
+                  id={figure.id}
+                  angle={angleOf(figure.id)}
+                  color={color}
+                  turning={active === figure.id && editor.turning}
+                />
               </button>
             )
           })}
       </div>
-      {active && enabled && (
+      {toolId && (
         <div
           className="figure-tools"
           role="group"
@@ -282,26 +295,6 @@ export default function FigureField({
           data-dragging={editor.dragging || undefined}
           aria-label={t('Положение фигурки', 'Figurine position')}
         >
-          <small>
-            {figureName(
-              figures.find((item) => item.id === active),
-              t,
-            )}{' '}
-            · {t('Поворот', 'Rotation')}
-          </small>
-          <input
-            type="range"
-            min="0"
-            max="359"
-            step="1"
-            value={angleOf(active) ?? 0}
-            aria-label={t('Угол поворота', 'Rotation angle')}
-            aria-valuetext={(angleOf(active) ?? 0) + '°'}
-            onKeyDown={(event) => controls.current?.onKey(event)}
-            onChange={(event) => controls.current?.range(event.target.valueAsNumber)}
-            aria-disabled={editor.busy}
-          />
-          <span aria-hidden="true">{angleOf(active) ?? 0}°</span>
           <button
             type="button"
             className="figure-reset"
@@ -310,7 +303,7 @@ export default function FigureField({
             title={t('Вернуть на автоматическое место', 'Restore automatic position')}
             onClick={() => controls.current?.reset()}
           >
-            <RotateCcw size={19} aria-hidden="true" />
+            <MapPin size={19} aria-hidden="true" />
           </button>
           <button
             type="button"

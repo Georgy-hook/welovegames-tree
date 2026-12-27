@@ -193,10 +193,13 @@ function checkFigureAction(a) {
   } else if (a.reset === true) {
     keys.push('reset')
   } else {
-    check(Number.isFinite(a.x) && a.x >= 0 && a.x <= 1)
-    check(Number.isFinite(a.y) && a.y >= 0 && a.y <= 1)
+    if (Object.hasOwn(a, 'x') || Object.hasOwn(a, 'y')) {
+      check(Number.isFinite(a.x) && a.x >= 0 && a.x <= 1)
+      check(Number.isFinite(a.y) && a.y >= 0 && a.y <= 1)
+      keys.push('x', 'y')
+    }
     check(Number.isFinite(a.angle) && a.angle >= 0 && a.angle < 360)
-    keys.push('x', 'y', 'angle')
+    keys.push('angle')
   }
   check(Object.keys(a).every((key) => keys.includes(key)))
 }
@@ -1143,10 +1146,13 @@ export function createStore(
         }
         case 'figurePose': {
           check(p.figurines?.includes(a.id))
-          if (a.reset) clearFigurePose(p, a.id)
+          // A turn keeps the latest position, even after a move in another tab.
+          // An automatic seat facing forward needs no override.
+          const position = Object.hasOwn(a, 'x') ? { x: a.x, y: a.y } : p.figurePoses?.[a.id]
+          if (a.reset || (position?.x === undefined && a.angle === 0)) clearFigurePose(p, a.id)
           else {
             p.figurePoses ??= {}
-            p.figurePoses[a.id] = { x: a.x, y: a.y, angle: a.angle }
+            p.figurePoses[a.id] = { ...position, angle: a.angle }
           }
           break
         }

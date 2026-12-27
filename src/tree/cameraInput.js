@@ -183,6 +183,14 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
     pair = { ...pinch(fingers.values(), box), camera: lensAt(box), width: box.width, height: box.height }
     return true
   }
+  // A small target may reserve horizontal drags and still let the
+  // player pan vertically. Decide once, even on a lone pointerup.
+  function resolvePan(e) {
+    if (!pan?.allowPan || e.pointerId !== pan.start.pointerId) return
+    const allow = pan.allowPan(e)
+    if (allow === false) pan = press = null
+    else if (allow) pan.allowPan = null
+  }
   function move(e) {
     if (!fingers.has(e.pointerId)) return
     if (blocked() || (e.pointerType === 'mouse' && !(e.buttons & 1))) return clear()
@@ -192,6 +200,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
       if (consumed) e.stopPropagation()
       return
     }
+    resolvePan(e)
     if (press?.start.pointerId === e.pointerId) press.moved ||= swiped(press.start, e)
     if (!pair && !pan && !consumed) {
       fingers.set(e.pointerId, e)
@@ -237,6 +246,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   function up(e) {
     const previous = fingers.get(e.pointerId)
     if (!fingers.delete(e.pointerId)) return
+    resolvePan(e)
     if (press?.start.pointerId === e.pointerId) {
       if (e.type === 'pointerup' && !consumed && (press.moved || swiped(press.start, e))) {
         consumed = true
@@ -293,7 +303,9 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
     window.addEventListener(
       'pointerrawupdate',
       (e) => {
-        if (e.pointerType === 'touch' && (pan || pair)) move(e)
+        // A pending axis choice must use the same coalesced samples
+        // as the target's pointermove handler.
+        if (e.pointerType === 'touch' && ((pan && !pan.allowPan) || pair)) move(e)
       },
       { ...listen, passive: true },
     )
@@ -343,7 +355,11 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
       flushSync(() => draw(next))
       return next
     },
-    claim(e) {
+    claim(e, allowPan) {
+      if (allowPan && pan?.start.pointerId === e.pointerId) {
+        pan.allowPan = allowPan
+        return
+      }
       if (press?.start.pointerId === e.pointerId) press = null
       if (pan?.start.pointerId === e.pointerId) pan = null
     },

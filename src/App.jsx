@@ -100,8 +100,8 @@ function Figurines({ ctx, initial, color, fromBag }) {
       {showHint && selected.length > 0 && (
         <small className="figure-hint" role="status">
           {t(
-            'На своей поляне зажмите фигурку, чтобы передвинуть или повернуть её.',
-            'Hold the figurine on your own clearing to move or turn it.',
+            'Тяните вбок, чтобы повернуть. Для переноса зажмите фигурку на снегу и потяните вверх или вниз.',
+            'Drag sideways to turn. To move it, hold the figurine on the snow and start dragging up or down.',
           )}
         </small>
       )}

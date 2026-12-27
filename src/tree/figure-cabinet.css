@@ -29,6 +29,20 @@
   background: #112044;
   touch-action: pan-y pinch-zoom;
   user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.figure-stage[role='slider'] {
+  cursor: grab;
+}
+
+.figure-stage[data-turning] {
+  cursor: grabbing;
+}
+
+.figure-stage:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .figure-stage::before,
@@ -73,7 +87,6 @@
   filter: drop-shadow(0 5px 5px #04112d59);
 }
 
-.figure-angles,
 .figure-shelf {
   display: flex;
   justify-content: center;
@@ -81,23 +94,14 @@
   gap: clamp(3px, 1.2vw, 8px);
 }
 
-.figure-angles {
-  min-height: 48px;
+.figure-caption {
   text-align: center;
-}
-
-.figure-angles [role='status'] {
-  width: min(65%, 220px);
   overflow-wrap: anywhere;
 }
 
-.figure-angles h3 {
+.figure-caption h3 {
   color: var(--gold);
   line-height: 1.18;
-}
-
-.figure-angles small {
-  font-variant-numeric: tabular-nums;
 }
 
 .figure-cabinet button:not(.btn) {
@@ -109,11 +113,6 @@
     0 3px 0 #07163666,
     inset 0 0 0 1px var(--line),
     inset 0 2px 3px #ffffff30;
-}
-
-.figure-angles button {
-  width: 44px;
-  height: 44px;
 }
 
 .figure-shelf button:not(.btn) {
@@ -289,10 +288,6 @@
     column-gap: 12px;
   }
 
-  .figure-angles [role='status'] {
-    flex: 1;
-  }
-
   .figure-shelf button:not(.btn) {
     height: clamp(44px, 14dvh, 72px);
   }
@@ -307,14 +302,7 @@
   .figure-choices {
     gap: 4px;
   }
-  .figure-angles {
-    min-height: 40px;
-  }
-  .figure-angles button {
-    width: 40px;
-    height: 40px;
-  }
-  .figure-angles small {
+  .figure-caption small {
     font-size: 12px;
   }
   .gnome-palette button:not(.btn),
@@ -351,11 +339,11 @@
     align-self: end;
   }
 
-  .figure-cabinet[data-color] :is(.figure-angles, .gnome-palette, .gnome-copies, .figure-actions) {
+  .figure-cabinet[data-color] :is(.figure-caption, .gnome-palette, .gnome-copies, .figure-actions) {
     grid-column: 2;
   }
 
-  .figure-cabinet[data-color] .figure-angles {
+  .figure-cabinet[data-color] .figure-caption {
     align-self: end;
   }
 
@@ -366,7 +354,7 @@
 }
 
 @media (max-width: 360px), (max-height: 540px) {
-  .game .modal-figurines .figure-angles h3 {
+  .game .modal-figurines .figure-caption h3 {
     font-size: 16px;
   }
 }
