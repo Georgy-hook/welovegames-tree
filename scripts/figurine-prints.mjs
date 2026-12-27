@@ -6,7 +6,12 @@ import { launchGraphics } from './graphics-browser.mjs'
 import { figureIds, gnomeColors, figureType } from '../shared/figurines.mjs'
 import { figureImage, petite } from '../src/tree/figureAssets.js'
 const jobs = figureIds
-  .filter((id) => id === figureType(id) && (!process.argv.includes('--petite') || petite(id)))
+  .filter(
+    (id) =>
+      id === figureType(id) &&
+      (!process.argv.includes('--petite') || petite(id)) &&
+      (!process.argv.includes('--porcelain') || !petite(id)),
+  )
   .flatMap((id) => (id === 'gnome' ? gnomeColors : [null]).map((color) => ({ id, color })))
 const server = await createServer({
   configFile: false,

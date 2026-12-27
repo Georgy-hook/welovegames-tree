@@ -1,6 +1,6 @@
 // Check each connected hand after GLB export, in the same local coordinates as Blender.
-// This tests seams, folds and grip contact. It cannot judge a silhouette or a pose.
-// Inspect the five pieces under the cabinet lights as well, especially in profile.
+// Check seams, folds, grips and fitted accessories. This cannot judge silhouettes or poses.
+// Inspect all six pieces under the cabinet lights as well, especially in profile.
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { readFileSync } from 'node:fs'
@@ -99,15 +99,15 @@ const locations = {
     [0.265, -0.652, 0.757],
   ],
   tabula: [
-    [-0.087, -0.525, 0.708],
-    [0.155, -0.506, 0.912],
+    [-0.025, -0.525, 0.739],
+    [0.193, -0.521, 0.948],
   ],
   welovegames: [
     [-0.409, -0.519, 1.103],
     [0.313, -0.26, 0.693],
   ],
   bigrussianmum: [
-    [-0.294, -0.468, 0.899],
+    [-0.317, -0.43, 0.771],
     [0.363, -0.367, 0.679],
   ],
   dmitry_bale: [
@@ -309,6 +309,255 @@ function grip(name, part, prop, fruit) {
   }
 }
 
+// Measure cross-sections of the exported pieces, independent of vertex order
+// and of the material batches used to store them in the GLB.
+function section(part, origin, direction) {
+  ray.set(origin, direction)
+  let near = Infinity,
+    far = -Infinity
+  for (const f of part.faces)
+    if (ray.intersectTriangle(f.a, f.b, f.c, false, hit)) {
+      const d = hit.distanceTo(origin)
+      near = Math.min(near, d)
+      far = Math.max(far, d)
+    }
+  return { near, far }
+}
+function check(label, pass, details) {
+  if (pass) console.log(label, details)
+  else {
+    console.error(label, 'FAILED', details)
+    process.exitCode = 1
+  }
+}
+function badge(parts) {
+  const target = new V(0.14, -0.28, 1.055)
+  const layers = ['315dad', 'f6b534', '192f62', 'fff5e3'].map((rgb) =>
+    parts.find((p) => p.rgb === rgb && p.box.distanceToPoint(target) < 0.05),
+  )
+  if (layers.includes(undefined)) return check('Bale badge', false, 'Missing layer')
+  const origin = new V(),
+    front = new V(0, 1, 0)
+  const min = [Infinity, Infinity, Infinity],
+    counts = [0, 0, 0],
+    overlaps = [0, 0, 0]
+  // From the front, each layer must stand proud of the one underneath,
+  // and the backs should be set into it rather than floating off the jersey.
+  for (let i = -16; i <= 16; i++)
+    for (let j = -22; j <= 22; j++) {
+      origin.set(0.14 + i * 0.005, -1, 1.05 + j * 0.005)
+      const samples = layers.map((layer) => section(layer, origin, front))
+      for (let k = 0; k < 3; k++) {
+        const a = samples[k],
+          b = samples[k + 1]
+        if (!Number.isFinite(b.near)) continue
+        counts[k]++
+        min[k] = Math.min(min[k], Number.isFinite(a.near) ? a.near - b.near : -Infinity)
+        if (a.near < b.far) overlaps[k]++
+      }
+    }
+  const labels = ['rim', 'shield', 'star']
+  labels.forEach((label, i) =>
+    check(
+      'Bale ' + label,
+      counts[i] >= [800, 450, 130][i] && min[i] >= 0.001 && overlaps[i] >= 0.8 * counts[i],
+      `relief ${min[i].toFixed(4)}, embedded ${overlaps[i]}/${counts[i]}`,
+    ),
+  )
+}
+
+function joined(a, b) {
+  if (!a.box.intersectsBox(b.box)) return false
+  for (const p of [a, b])
+    for (const f of p.faces) {
+      f.v ??= [f.a, f.b, f.c]
+      f.box ??= new Box3().setFromPoints(f.v)
+    }
+  return a.faces.some(
+    (f) =>
+      b.box.intersectsBox(f.box) &&
+      b.faces.some((g) => f.box.intersectsBox(g.box) && (pierces(f, g) || pierces(g, f))),
+  )
+}
+// Silhouette distances in the five resting poses. The thumb side lies
+// above the index finger in this projection, measured from the cuff.
+const resting = {
+  welovegames: [null, [0.423, 0.797, 34]],
+  bigrussianmum: [
+    [-0.433, 0.85, 41],
+    [0.481, 0.775, 48],
+  ],
+  dmitry_bale: [
+    [-0.435, 0.787, 31],
+    [0.439, 0.751, 45],
+  ],
+}
+function thumbReach(name, label, hand, side) {
+  const pose = resting[name]?.[side]
+  if (!pose || !hand) return
+  const [x, z, degrees] = pose
+  const angle = (degrees * Math.PI) / 180
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle)
+  let longest = 0,
+    thumb = 0
+  for (const f of hand.faces)
+    for (const v of f.v) {
+      const dx = (v.x - x) * (side ? -1 : 1),
+        dz = v.z - z
+      const along = dx * cos - dz * sin
+      longest = Math.max(longest, along)
+      if (dx * sin + dz * cos > 0.11) thumb = Math.max(thumb, along)
+    }
+  const ratio = thumb / longest
+  check(label + ' thumb', ratio > 0.53 && ratio < 0.75, 'projected reach ' + ratio.toFixed(3))
+}
+
+// Cuffs must capture the wrist. The rest of the garment, including
+// the pocket trim and coat buttons, must stay clear of the fingertips.
+function fit(name, label, hand, pieces, arm) {
+  if (!hand) return
+  const joint = name === 'dmitry_bale' ? 'ffdcb7' : sleeves[name]
+  const attached = arm.some((p) => p !== hand && p.rgb === joint && joined(hand, p))
+  if (!attached) return check(label, false, 'Detached wrist')
+  if (name === 'juice' || name === 'tabula') return
+  const clothing = pieces.filter((p) => {
+    if (name === 'bigrussianmum') return (p.rgb === 'da2023' && p.center.y > 0) || p.rgb === 'f6b534'
+    if (name === 'dmitry_bale') return p.rgb === '315dad' && Math.abs(p.center.x) < 0.02
+    return p.rgb === 'ebd3b7' || p.rgb === 'fff6dd'
+  })
+  const hit = clothing.find((p) => joined(hand, p))
+  check(
+    label,
+    clothing.length > 0 && !hit,
+    hit ? 'Clips ' + hit.rgb + ' at ' + fmt(hit.center) : 'clothing clearance',
+  )
+}
+function mandarin(parts, fruit) {
+  const [stem, leaf, vein] = ['77421b', '437932', 'b2cb5b'].map((rgb) =>
+    parts.find((p) => p.rgb === rgb && p.box.distanceToPoint(new V(0.04, -0.65, 1.16)) < 0.1),
+  )
+  if (!fruit || !stem || !leaf || !vein)
+    return check('Mandarin', false, 'Missing fruit, stem, leaf or vein')
+  const size = leaf.box.getSize(new V())
+  // Cut across the rolled blade at its widest point.
+  const normal = new V(0, 0.8, -0.6)
+  const start = new V(0.1065, -0.6655, 1.1825).addScaledVector(normal, -0.15)
+  const { near, far } = section(leaf, start, normal)
+  const thickness = far - near
+  check(
+    'Mandarin leaf',
+    size.x > 0.16 && size.y < 0.08 && size.z < 0.105 && thickness > 0.006 && thickness < 0.024,
+    `size ${fmt(size)}, thickness ${thickness.toFixed(4)}`,
+  )
+  const contacts = {
+    fruit: joined(stem, fruit),
+    leaf: joined(stem, leaf),
+    leafInFruit: joined(leaf, fruit),
+  }
+  const rib = { leaf: joined(vein, leaf), fruit: joined(vein, fruit), stem: joined(vein, stem) }
+  check('Mandarin stem', contacts.fruit && contacts.leaf && !contacts.leafInFruit, contacts)
+  check('Mandarin vein', rib.leaf && !rib.fruit && !rib.stem, rib)
+}
+
+function embroidery(parts) {
+  const stitches = parts.filter(
+    (p) => p.rgb === 'fff5e3' && Math.abs(p.center.x) > 0.27 && p.center.z > 1 && p.center.z < 1.13,
+  )
+  const front = new V(0, 1, 0)
+  let peak = 0
+  for (const stitch of stitches) {
+    const sleeve = parts.find(
+      (p) =>
+        p.rgb === sleeves.tabula &&
+        p.center.x * stitch.center.x > 0 &&
+        p.box.containsPoint(stitch.center),
+    )
+    if (!sleeve || !joined(stitch, sleeve))
+      return check('Tabula stitching', false, 'Detached embroidery')
+    for (const v of new Set(stitch.faces.flatMap((f) => f.v))) {
+      const { near } = section(sleeve, new V(v.x, -1, v.z), front)
+      peak = Math.max(peak, Math.abs(near - 1 - v.y))
+    }
+  }
+  check(
+    'Tabula stitching',
+    stitches.length === 4 && peak < 0.023,
+    stitches.length + ' stitches, relief ' + peak.toFixed(4),
+  )
+}
+function wand(parts, shaft) {
+  embroidery(parts)
+  const gold = parts.filter((p) => p.rgb === 'f6b534' && p.center.y < -0.4)
+  const star = gold.find((p) => p.box.min.z > 1.15 && p.box.max.z > 1.5)
+  const socket = gold.filter((p) => p.box.min.z > 1.05 && p.box.max.z < 1.3 && p.center.z > 1.14)
+  if (!shaft || !star || socket.length !== 2)
+    return check('Tabula wand', false, 'Missing shaft, star or socket')
+  check(
+    'Tabula socket',
+    joined(shaft, star) && socket.every((p) => joined(p, shaft) && joined(p, star)),
+    'shaft and star contact at both fittings',
+  )
+  // The socket narrows around the shaft, then flares to meet the lower ray.
+  // A shaft that runs straight into the star is not by itself a sound joint.
+  const tip = new V(0.33697, -0.53562, 1.372)
+  const axis = tip
+    .clone()
+    .sub(new V(-0.057, -0.542, 0.54686))
+    .normalize()
+  const side = new V(axis.z, 0, -axis.x).normalize()
+  for (const [offset, width] of [
+    [0.231, 0.061],
+    [0.2, 0.075],
+    [0.16, 0.105],
+  ]) {
+    const start = tip.clone().addScaledVector(axis, -offset).addScaledVector(side, -0.2)
+    const cuts = socket.map((p) => section(p, start, side))
+    const left = Math.min(...cuts.map((c) => c.near)),
+      right = Math.max(...cuts.map((c) => c.far))
+    const rod = section(shaft, start, side)
+    const diameter = right - left,
+      shift = (right + left - rod.near - rod.far) / 2
+    check(
+      'Tabula socket -' + offset,
+      Math.abs(diameter - width) < 0.009 && Math.abs(shift) < 0.012,
+      `width ${diameter.toFixed(4)}, shift ${shift.toFixed(4)}`,
+    )
+  }
+}
+
+function lamb(doll) {
+  if (!doll) return check('Lamb', false, 'Missing doll')
+  const parts = shells(doll)
+  const shaft = parts.find((p) => p.rgb === '7e421f' && p.center.x < -0.5 && p.center.y < -0.3)
+  const hoof = parts.find(
+    (p) =>
+      p.rgb === 'f6b534' &&
+      p.center.x < -0.52 &&
+      p.center.z > 1.12 &&
+      p.center.z < 1.22 &&
+      p.box.max.x - p.box.min.x > 0.17,
+  )
+  if (!shaft || !hoof) return check('Lamb', false, 'Missing shaft or hoof')
+  // Sample both toes and the heel, between the bevels. A little interference
+  // is intended: a single tangency can disappear after quantization.
+  let worst = 0
+  for (const z of [1.145, 1.175]) {
+    const center = shaft.center.clone().setZ(z)
+    for (const angle of [-35, 0, 45, 90, 135, 180, 215]) {
+      const a = (angle * Math.PI) / 180
+      const direction = new V(Math.cos(a), Math.sin(a), 0)
+      const gap = section(hoof, center, direction).near - section(shaft, center, direction).near
+      worst = Math.max(worst, Math.abs(gap))
+    }
+  }
+  check(
+    'Lamb grip',
+    worst < contactTolerance && shaft.box.min.z < hoof.box.min.z && shaft.box.max.z > hoof.box.max.z,
+    Number.isFinite(worst) ? 'max offset ' + worst.toFixed(5) : 'missing contact',
+  )
+}
+
 for (const [name, anchors] of Object.entries(locations)) {
   const doll = scene.getObjectByName('doll_' + name)
   if (!doll) {
@@ -340,6 +589,9 @@ for (const [name, anchors] of Object.entries(locations)) {
               p.box.min.x < 0 &&
               p.box.max.x > 0,
           )
+  if (fruit) mandarin(pieces, prop)
+  if (name === 'tabula') wand(pieces, prop)
+  if (name === 'dmitry_bale') badge(pieces)
   hands.forEach((parts, i) => {
     const label = name + (i ? ' left' : ' right')
     analyze(label, parts)
@@ -357,6 +609,9 @@ for (const [name, anchors] of Object.entries(locations)) {
         label + ' forearm',
         arm.filter((p) => p.rgb === 'ffdcb7' && p.center.x * side > 0.41),
       )
+    fit(name, label, parts[0], pieces, arm)
+    thumbReach(name, label, parts[0], i)
     if (fruit || name === 'tabula') grip(label, parts[0], prop, fruit)
   })
 }
+lamb(scene.getObjectByName('doll_lamb'))
