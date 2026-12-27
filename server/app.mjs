@@ -7,6 +7,7 @@ import { Server } from 'socket.io'
 import sharp from 'sharp'
 import { createStore, check, GameError } from './store.mjs'
 import { isPaintUrl } from '../shared/paint.mjs'
+import { AVATAR_BASE64_LENGTH, AVATAR_MAX_BYTES, AVATAR_SIDE } from '../shared/avatar.mjs'
 import { attachArcadeRanks } from './arcade-ranks.mjs'
 import { attachTurns } from './turns.mjs'
 import { guestTree } from './guest-tree.mjs'
@@ -64,11 +65,14 @@ function sameOrigin(req) {
 }
 
 async function convertAvatar(data) {
-  check(typeof data === 'string' && data.length < 176000, 'AVATAR')
+  check(
+    typeof data === 'string' && data.length <= AVATAR_BASE64_LENGTH + 'data:image/webp;base64,'.length,
+    'AVATAR',
+  )
   const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(data)
   check(match, 'AVATAR')
   const bytes = Buffer.from(match[2], 'base64')
-  check(bytes.length <= 131072, 'AVATAR')
+  check(bytes.length <= AVATAR_MAX_BYTES, 'AVATAR')
   const raster =
     (match[1] === 'jpeg' && bytes[0] === 0xff && bytes[1] === 0xd8) ||
     (match[1] === 'png' && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') ||
@@ -77,10 +81,16 @@ async function convertAvatar(data) {
       bytes.toString('latin1', 8, 12) === 'WEBP')
   check(raster, 'AVATAR')
   try {
-    const image = sharp(bytes, { limitInputPixels: 4096 * 4096 })
+    // The browser has already cropped the photo. Keep oversized rasters
+    // out of the decoder, even if they compress to a tiny WebP or PNG.
+    const maxSide = 512
+    const image = sharp(bytes, { limitInputPixels: maxSide * maxSide })
     const meta = await image.metadata()
-    check(meta.format === match[1] && !(meta.pages > 1), 'AVATAR')
-    return await image.rotate().resize(128, 128).webp().toBuffer()
+    check(
+      meta.format === match[1] && !(meta.pages > 1) && meta.width <= maxSide && meta.height <= maxSide,
+      'AVATAR',
+    )
+    return await image.rotate().resize(AVATAR_SIDE, AVATAR_SIDE).webp().toBuffer()
   } catch {
     throw new GameError('AVATAR')
   }
@@ -709,8 +719,13 @@ export function createGameServer({
         })
       } catch (e) {
         if (!(e instanceof GameError)) console.error('Action failure', e.message)
-        // A stale picker needs the winning layout before it can suggest another hook.
-        if (e.message === 'TREE_FULL' || e.message === 'BRANCH_BUSY' || e.message.startsWith('GRAFT_'))
+        // Refresh stale pickers when another tab used the last upload or changed the tree.
+        if (
+          e.message === 'AVATAR_LIMIT' ||
+          e.message === 'TREE_FULL' ||
+          e.message === 'BRANCH_BUSY' ||
+          e.message.startsWith('GRAFT_')
+        )
           sendState(s, store.me(id), {})
         if (e.message === 'WORLD_FULL' || e.message.startsWith('LAB_')) sendWorld(s, world())
         ack({ ok: false, error: e instanceof GameError ? e.message : 'SERVER' })

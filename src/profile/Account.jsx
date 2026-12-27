@@ -72,7 +72,16 @@ export function Profile({ ctx, draft }) {
           <img alt="" src={art('profile/f4')} className="ui-icon" />
           {t('Примерочная', 'Dressing room')}
         </button>
-        <PhotoUpload t={t} ref={upload} className="textbtn" disabled={busy} onSelect={crop} />
+        <PhotoUpload
+          t={t}
+          resets={me.avatarResets}
+          clockOffset={ctx.clockOffset}
+          pending={changed && !!avatar}
+          ref={upload}
+          className="textbtn"
+          disabled={busy}
+          onSelect={crop}
+        />
       </div>
       {(changed || preview.avatar) && (
         <button

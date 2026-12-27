@@ -1,25 +1,25 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Minus, Plus, RotateCcw, Upload } from 'lucide-react'
+import { useServerTime } from '../Clock'
+import {
+  AVATAR_BASE64_LENGTH,
+  AVATAR_LIMIT,
+  AVATAR_SIDE,
+  AVATAR_SOURCE_BYTES,
+  AVATAR_SOURCE_PIXELS,
+  AVATAR_WINDOW,
+} from '../../shared/avatar.mjs'
+import { HOUR } from '../../shared/draw.mjs'
+import { photoIssue } from './photoFile.js'
 import './crop.css'
 
 const MAX_ZOOM = 4
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n))
 const centered = { x: 0.5, y: 0.5, zoom: 1 }
 
-async function isPhoto(file) {
-  if (!file?.size || file.size > 10 * 1024 * 1024) return false
-  // Check the header as well as the declared MIME before creating a local URL.
-  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
-  const header = String.fromCharCode(...bytes)
-  // Some mobile pickers and WebKit return an empty type for a real WebP.
-  const formats = {
-    'image/png': header.startsWith('\x89PNG\r\n\x1a\n'),
-    'image/jpeg': bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255,
-    'image/webp': header.startsWith('RIFF') && header.slice(8) === 'WEBP',
-  }
-  if (!file.type || file.type === 'application/octet-stream') return Object.values(formats).some(Boolean)
-  return formats[file.type] === true
-}
+const megabytes = AVATAR_SOURCE_BYTES / (1024 * 1024)
+const megapixels = AVATAR_SOURCE_PIXELS / (1024 * 1024)
+const hours = AVATAR_WINDOW / HOUR
 
 // Coordinates are fractions of the original, EXIF-oriented photo. Resizing or
 // rotating the device must never change the area that will be sent to the profile.
@@ -46,11 +46,36 @@ function gesture(points) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }
 }
 
-export function PhotoUpload({ t, onSelect, ...buttonProps }) {
+export function PhotoUpload({
+  t,
+  onSelect,
+  disabled,
+  resets = [],
+  clockOffset = 0,
+  pending,
+  ...buttonProps
+}) {
   const input = useRef()
+  const hint = useId()
+  const now = useServerTime(clockOffset, resets)
+  const active = resets.filter((time) => time > now)
+  const left = Math.max(0, AVATAR_LIMIT - active.length)
+  const locked = disabled || !left
+  const next =
+    !left &&
+    new Date(Math.ceil((Math.min(...active) - clockOffset) / 1000) * 1000).toLocaleString(
+      t('ru-RU', 'en-GB'),
+      { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' },
+    )
   return (
     <>
-      <button type="button" {...buttonProps} onClick={() => input.current.click()}>
+      <button
+        type="button"
+        {...buttonProps}
+        disabled={locked}
+        aria-describedby={hint}
+        onClick={() => input.current.click()}
+      >
         <Upload size={17} />
         {t('Загрузить фото', 'Upload photo')}
       </button>
@@ -58,12 +83,45 @@ export function PhotoUpload({ t, onSelect, ...buttonProps }) {
         hidden
         ref={input}
         type="file"
+        disabled={locked}
         accept="image/jpeg,image/png,image/webp"
         onChange={(e) => {
-          onSelect(e.target.files[0] || null)
+          if (!locked && e.target.files.length === 1) onSelect(e.target.files[0])
           e.target.value = ''
         }}
       />
+      <small id={hint} role="status" className="photo-limits">
+        {left ? (
+          <>
+            <span>
+              {t(
+                `JPG, PNG, WebP · до ${megabytes} МБ и ${megapixels} Мп`,
+                `JPG, PNG, WebP · up to ${megabytes} MB and ${megapixels} MP`,
+              )}
+            </span>{' '}
+            <span>
+              {t(
+                `Осталось ${left} из ${AVATAR_LIMIT} загрузок за ${hours} ч`,
+                `${left} of ${AVATAR_LIMIT} uploads left in ${hours}h`,
+              )}
+            </span>
+          </>
+        ) : (
+          <>
+            <span>
+              {t('Следующая загрузка', 'Next upload')} · {next}
+            </span>
+            {pending && !disabled && (
+              <span>
+                {t(
+                  'Отмените смену фото, чтобы сохранить остальные изменения.',
+                  'Undo the photo change to save your other edits.',
+                )}
+              </span>
+            )}
+          </>
+        )}
+      </small>
     </>
   )
 }
@@ -94,11 +152,24 @@ export default function PhotoCrop({ file, t, onClose, onApply, notify }) {
     let closed = false,
       url
     const photo = new Image()
-    const reject = () => {
+    const reject = (reason) => {
       if (closed) return
       const { t, onClose, notify } = callbacks.current
       notify(
-        t('Выберите фото PNG, JPG или WebP до 10 МБ.', 'Choose a PNG, JPG or WebP photo up to 10 MB.'),
+        reason === 'size'
+          ? t(
+              `Фото слишком большое. Выберите файл до ${megabytes} МБ.`,
+              `Photo too large. Choose a file up to ${megabytes} MB.`,
+            )
+          : reason === 'pixels'
+            ? t(
+                `Уменьшите разрешение фото до ${megapixels} Мп.`,
+                `Reduce the photo to ${megapixels} MP or less.`,
+              )
+            : t(
+                'Не удалось открыть фото. Выберите JPG, PNG или WebP.',
+                'Could not open this photo. Choose a JPG, PNG or WebP.',
+              ),
       )
       onClose()
     }
@@ -107,14 +178,15 @@ export default function PhotoCrop({ file, t, onClose, onApply, notify }) {
     photo.onload = () => {
       if (closed) return
       if (!photo.naturalWidth || !photo.naturalHeight) return reject()
+      if (photo.naturalWidth * photo.naturalHeight > AVATAR_SOURCE_PIXELS) return reject('pixels')
       source.current = photo
       setLoaded(file)
     }
     photo.onerror = reject
-    isPhoto(file)
-      .then((valid) => {
+    photoIssue(file)
+      .then((issue) => {
         if (closed) return
-        if (!valid) return reject()
+        if (issue) return reject(issue)
         url = URL.createObjectURL(file)
         photo.src = url
       })
@@ -241,10 +313,12 @@ export default function PhotoCrop({ file, t, onClose, onApply, notify }) {
       // The server stores 128px WebP. A single lossless 128px RGBA frame
       // preserves alpha and fits its 128 KiB input budget even for noisy photos.
       const output = document.createElement('canvas')
-      output.width = output.height = 128
+      output.width = output.height = AVATAR_SIDE
       drawCrop(output, source.current, frame)
       result = output.toDataURL('image/png')
-      if (!result.startsWith('data:image/png;base64,') || result.length > 174786) throw Error()
+      const prefix = 'data:image/png;base64,'
+      if (!result.startsWith(prefix) || result.length > AVATAR_BASE64_LENGTH + prefix.length)
+        throw Error()
     } catch {
       notify(
         t(

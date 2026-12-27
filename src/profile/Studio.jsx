@@ -115,7 +115,7 @@ function Choice({ item, slot, player, me, medals, finds, t, active, choose, busy
   )
 }
 
-export default function Studio({ ctx: { me, act, notify, t, open }, initial = {} }) {
+export default function Studio({ ctx: { me, act, notify, t, open, clockOffset }, initial = {} }) {
   const [slot, tab] = useState(initial.slot || 'portrait')
   const [edits, set] = useState(initial.edits || {})
   const [avatar, photo] = useState(initial.avatar ?? initial.account?.avatar)
@@ -295,7 +295,14 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
           ? t('Готово! Списано ', 'Saved! Spent ') + receipt.spent + t(' мон.', ' coins.')
           : t('Оформление сохранено', 'Look saved'),
       )
-    } catch {
+    } catch (error) {
+      // Another tab can use the last upload while this outfit is being reviewed.
+      if (error.message === 'AVATAR_LIMIT') {
+        checkout(false)
+        tab('portrait')
+        savedScroll.current = 0
+        rack.current?.scrollTo(0, 0)
+      }
     } finally {
       lock.current = false
       wait(false)
@@ -427,6 +434,9 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
               <div className="studio-upload">
                 <PhotoUpload
                   t={t}
+                  resets={me.avatarResets}
+                  clockOffset={clockOffset}
+                  pending={changedPhoto && !!avatar}
                   ref={upload}
                   disabled={busy}
                   onSelect={(file) => {
@@ -434,18 +444,22 @@ export default function Studio({ ctx: { me, act, notify, t, open }, initial = {}
                     crop(file)
                   }}
                 />
-                {look.avatar && (
+                {(changedPhoto || look.avatar) && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      photo('')
+                      photo(changedPhoto ? undefined : '')
                       // Removing the stored photo must not remove the equipped portrait.
                       if (avatar && !style.portrait) set({ ...edits, portrait: me.style.portrait })
                     }}
                   >
-                    {style.portrait && <img className="saved-photo" src={look.avatar} alt="" />}{' '}
-                    {t('Убрать фото', 'Remove photo')}
+                    {!changedPhoto && style.portrait && (
+                      <img className="saved-photo" src={look.avatar} alt="" />
+                    )}{' '}
+                    {changedPhoto
+                      ? t('Отменить смену фото', 'Undo photo change')
+                      : t('Убрать фото', 'Remove photo')}
                   </button>
                 )}
               </div>

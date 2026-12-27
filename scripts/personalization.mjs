@@ -1,6 +1,7 @@
 // Run after a production build: node scripts/personalization.mjs
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 
 import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
@@ -8,6 +9,7 @@ import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { slots, cosmetics, byId } from '../shared/cosmetics.mjs'
 import { NICK_MAX } from '../shared/nickname.mjs'
+import { AVATAR_LIMIT, AVATAR_SOURCE_BYTES } from '../shared/avatar.mjs'
 
 const paid = slots.map((slot) => cosmetics.find((item) => item.slot === slot && item.price > 0))
 const total = paid.reduce((sum, item) => sum + item.price, 0)
@@ -103,6 +105,21 @@ async function register(mobile) {
   await nickname.focus()
   await expect(tip).toBeHidden()
   await nickname.fill(name)
+  const limits = get('.modal-profile .photo-limits')
+  const size = mobile ? '4 MB' : '4 МБ'
+  await expect(limits).toContainText(size)
+  await expect(limits).toContainText(mobile ? '16 MP' : '16 Мп')
+  await expect(limits).toContainText(mobile ? '5 of 5' : '5 из 5')
+  assert(await limits.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await get('.modal-profile input[type=file]').setInputFiles({
+    name: 'large.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.alloc(AVATAR_SOURCE_BYTES + 1),
+  })
+  await expect(get('.toast')).toContainText(size)
+  await expect(get('.account-tools button').last()).toBeFocused()
+  await expect(nickname).toHaveValue(name)
+  assert.equal(read().avatarResets, undefined)
   // Use only bundled artwork. Exercise a real upload, crop and cancellation.
   await get('.modal-profile input[type=file]').setInputFiles('dist/art/toy1.webp')
   await get('button.photo-crop-frame').waitFor()
@@ -161,6 +178,80 @@ async function register(mobile) {
   return { page, get, name, click, studio, enter, choose, saveFree, read, id: me.id }
 }
 
+async function lastPhotoSlot() {
+  const page = await browser.newPage({
+    locale: 'ru',
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 480 },
+  })
+  page.on('pageerror', (e) => issues.push(e.message))
+  page.setDefaultTimeout(5800)
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === url ? route.continue() : route.abort(),
+  )
+  await page.addInitScript(() => localStorage.setItem('lang', 'ru'))
+  const { me } = await (await page.request.post(url + '/api/session')).json()
+  const read = () => app.store.me(me.id)
+  for (const name of ['moon', 'book', 'coin', 'menu']) {
+    const webp = await readFile('dist/hud/' + name + '.webp')
+    app.store.act(me.id, { type: 'profile', avatar: 'upload' }, webp)
+  }
+  await page.goto(url)
+  const get = (s) => page.locator(s)
+  const tap = (s) => get(s).tap()
+  const hint = get('.photo-limits')
+  const upload = page.getByRole('button', { name: 'Загрузить фото', exact: true })
+  await get('.offline').waitFor({ state: 'hidden' })
+  await tap('.avatar')
+  await expect(hint).toContainText('1 из 5')
+  assert(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await get('.account-tools input[type=file]').setInputFiles('dist/art/toy2.webp')
+  await page.getByRole('button', { name: 'Применить', exact: true }).tap()
+  await expect(hint).toContainText('1 из 5')
+  await page.getByRole('button', { name: 'Сохранить фото', exact: true }).tap()
+  await expect(get('.modal-profile')).toHaveCount(0)
+  assert.equal(read().avatarResets.length, AVATAR_LIMIT)
+  await tap('.avatar')
+  const checkLimit = async () => {
+    await expect(upload).toBeDisabled()
+    await expect(get('input[type=file]')).toBeDisabled()
+    await expect(hint).toContainText(/Следующая загрузка.*\d\d:\d\d/)
+    assert(
+      await hint.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.closest('.dialog').scrollWidth <= el.closest('.dialog').clientWidth,
+      ),
+    )
+  }
+  await checkLimit()
+  await tap('.open-studio')
+  await expect(get('.studio-upload')).toBeVisible()
+  await checkLimit()
+  // The disabled upload must not block selecting a built-in portrait.
+  const free = cosmetics.find((item) => item.slot === 'portrait' && !item.price)
+  await tap('[data-style="' + free.id + '"]')
+  await tap('.studio-save')
+  await expect(get('.modal-profile')).toBeVisible()
+  assert.equal(read().style.portrait, free.id)
+  assert.equal(read().avatarResets.length, AVATAR_LIMIT)
+  await checkLimit()
+  await tap('.clear-photo')
+  await page.getByRole('button', { name: 'Сохранить фото', exact: true }).tap()
+  await expect(get('.modal-profile')).toHaveCount(0)
+  assert.equal(read().avatar, '')
+  assert.equal(read().avatarResets.length, AVATAR_LIMIT)
+  await tap('.avatar')
+  await checkLimit()
+  // Resume a sleeping tab after every deadline without reloading the profile.
+  await page.clock.setFixedTime(new Date(Math.max(...read().avatarResets) + 60000))
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+  await expect(upload).toBeEnabled()
+  await expect(hint).toContainText('5 из 5')
+  await page.context().close()
+}
+
 try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
@@ -171,6 +262,8 @@ try {
   assert.notEqual(a.id, b.id)
   const original = a.read()
   const other = b.read()
+  assert.equal(original.avatarResets.length, 1)
+  assert.equal(other.avatarResets, undefined)
   assert.match(original.avatar, /^\/api\/avatar\//)
   assert.equal(other.avatar, '')
   const photo = url + original.avatar
@@ -378,11 +471,12 @@ try {
   assert.equal(a.read().avatar, '')
   assert.deepEqual(a.read().style, equipped)
   assert.equal((await a.page.request.get(photo)).status(), 404)
+  await lastPhotoSlot()
   assert.deepEqual(issues, [])
   console.log(
     'Personalization passed: RU/EN, six slots, ' +
       total +
-      ' coins, live profile, chat, photo privacy, mobile, free changes and concurrent edits',
+      ' coins, live profile, chat, photo privacy and quota, mobile, free changes and concurrent edits',
   )
 } catch (error) {
   console.error(issues)

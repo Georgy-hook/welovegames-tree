@@ -226,6 +226,10 @@ const errors = {
   SESSION: ['Сеанс закончился. Обновите страницу.', 'Session expired. Reload the page.'],
   NAME_TAKEN: ['Ник уже занят', 'This name is taken'],
   AVATAR: ['Выберите другое фото в PNG, JPG или WebP', 'Try another PNG, JPG or WebP photo'],
+  AVATAR_LIMIT: [
+    'Лимит фото исчерпан. Изменения не сохранены.',
+    'Photo limit reached. Changes were not saved.',
+  ],
   COINS: ['Не хватает монет. Загляните в мини-игры!', 'Short on coins? Try a mini-game!'],
   FOOD: ['Подкормка закончилась', 'Out of plant food'],
   SYRINGE: ['Купите шприц в магазине', 'Buy a syringe at the shop'],
@@ -558,7 +562,7 @@ export function useSession(t, notify) {
       // Only retry a lost acknowledgement on the same connection. The server
       // recognises this exact request for at least 60 seconds, including after commit.
       const sent = performance.now()
-      const imageUpload = payload.type === 'paint'
+      const imageUpload = payload.type === 'paint' || (payload.type === 'profile' && !!payload.avatar)
       let res
       try {
         res = await connection.timeout(imageUpload ? 15000 : 5200).emitWithAck('act', message)

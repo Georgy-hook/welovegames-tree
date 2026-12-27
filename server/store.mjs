@@ -25,6 +25,7 @@ import {
   hybrid,
 } from '../shared/genes.mjs'
 import { BAG_CAPACITY } from '../shared/limits.mjs'
+import { AVATAR_LIMIT, AVATAR_WINDOW, AVATAR_MAX_BYTES } from '../shared/avatar.mjs'
 import { treeSpace } from '../shared/ornaments.mjs'
 import { DRAW, HOUR, HOURLY_COINS } from '../shared/draw.mjs'
 import { byId, slots } from '../shared/cosmetics.mjs'
@@ -640,6 +641,12 @@ export function createStore(
     }
     // The arcade sends its own compact countdown only to interested tabs.
     delete view.arcadePayments
+    // Only the owner sees when each of the five upload slots becomes free.
+    if (p.avatarResets) {
+      const active = p.avatarResets.filter((until) => until > time)
+      if (active.length) view.avatarResets = active
+      else delete view.avatarResets
+    }
     // A snapshot can fall between a deadline and the next socket flush.
     for (const o of pending) if (o.expires <= time && o.from === id) view.syringes++
     if (p.giftsReset <= time) {
@@ -1099,9 +1106,20 @@ export function createStore(
               p.avatar = ''
               sql('DELETE FROM avatars WHERE id=?').run(id)
             } else {
-              check(Buffer.isBuffer(upload), 'AVATAR')
-              sql('INSERT OR REPLACE INTO avatars VALUES(?,?)').run(id, upload)
-              p.avatar = '/api/avatar/' + id + '?v=' + uuid()
+              check(
+                Buffer.isBuffer(upload) && upload.length > 0 && upload.length <= AVATAR_MAX_BYTES,
+                'AVATAR',
+              )
+              // Compare the normalized image inside the transaction. Re-applying
+              // the same crop must neither spend a slot nor invalidate its URL.
+              const current = sql('SELECT image FROM avatars WHERE id=?').get(id)?.image
+              if (!current || !upload.equals(current)) {
+                const active = (p.avatarResets ?? []).filter((until) => until > time)
+                check(active.length < AVATAR_LIMIT, 'AVATAR_LIMIT')
+                p.avatarResets = [...active, time + AVATAR_WINDOW]
+                sql('INSERT OR REPLACE INTO avatars VALUES(?,?)').run(id, upload)
+                p.avatar = '/api/avatar/' + id + '?v=' + uuid()
+              }
             }
           }
           break
