@@ -402,7 +402,7 @@ function rebound(t) {
 
 function swat(stage) {
   const { p } = stage
-  // The detail camera takes 480 ms to return. Cast once its branches settle.
+  // Pick a branch as the kitten reaches the clearing.
   if (p < pawEntrance) return
   const hit = aim(stage)
   const mark = hit ?? stage.roll

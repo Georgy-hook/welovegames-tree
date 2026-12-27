@@ -281,7 +281,7 @@ async function personal(page, touch, press, lamb, ready) {
           .filter((entry) => new URL(entry.name).pathname.startsWith('/parade/porcelain.')).length,
     )
   expect(await meshRequests()).toBe(0)
-  // Leave the lamb next to the parcel so zoom can bring them into contact.
+  // Zoom must preserve the gap between the lamb and the parcel.
   const slider = tools.locator('input[type=range]')
   await press(slider)
   await expect.poll(() => pose()?.angle).toBeGreaterThan(0)

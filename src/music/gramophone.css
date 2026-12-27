@@ -18,12 +18,6 @@
 .gramophone-body {
   z-index: -1;
 }
-/* Transforming .gramophone-place would lift the cabinet above the tree.
-   The visual and interactive layers instead share a camera and pivot. */
-.gramophone-body,
-.game .gramophone-place .gramophone {
-  transform: var(--horn-view, none);
-}
 .gramophone-body canvas,
 .gramophone-art,
 .gramophone-sounds {

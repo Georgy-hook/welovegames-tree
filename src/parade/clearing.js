@@ -12,9 +12,7 @@ const crossings = new Set([
   'santa-bells',
   'santa-star',
 ])
-// The camera pivots the fir and the village at different depths. Walk in
-// village pixels, even when the object of a gesture is on the nearer fir.
-// Mirror only after undoing the shared transform of the snow and actors.
+// Undo the common field transform before mirroring a right-hand entrance.
 export function onPath({ x, y }, field, w, top, side) {
   if (field) {
     x = (x - field.x) / field.scale

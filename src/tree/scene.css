@@ -4,46 +4,15 @@
   syntax: '*';
   inherits: false;
 }
-@property --tree-h {
-  syntax: '*';
-  inherits: false;
-}
-@property --page {
-  syntax: '*';
-  inherits: false;
-}
-@property --raised {
-  syntax: '*';
-  inherits: false;
-}
-@property --pan {
-  syntax: '*';
-  inherits: false;
-}
-/* One projection for wood, foliage, lights, placement surface and toys. */
-.game > .view .plant,
-.game > .view:not([data-detail]) .plant {
-  /* The field has explicit dimensions. Isolate absolute lights and hooks
-     from the layout of labels and controls without clipping their glow. */
+/* Geometry comes from the same camera as the village. No independent
+   CSS easing during a resize or reset. Growth animates about the trunk. */
+.game > .view .plant {
   contain: layout size style;
-  --tree-h: calc(var(--size) * 100cqh);
-  height: var(--tree-h);
-  width: calc(var(--tree-h) * 0.8);
-  bottom: calc(var(--raised) + var(--page) * (96.5cqh - var(--tree-h)));
-  translate: calc(-50% + var(--pan)) 0;
-  transition:
-    height 0.48s ease,
-    width 0.48s ease,
-    bottom 0.44s ease,
-    translate 0.32s ease;
-}
-.game > .view:not([data-detail]) .plant[data-growing] {
-  transition: none;
+  height: calc(var(--size) * 100cqh);
+  width: calc(var(--size) * 80cqh);
+  max-width: none;
+  translate: -50% 0;
   transform-origin: 50% 96%;
-}
-.game .view[data-placing] .plant,
-.game .view[data-placing]:not([data-detail]) .plant {
-  transition: none;
 }
 .game .view[data-detail]:not([data-placing]) .plant {
   user-select: none;
@@ -58,11 +27,6 @@
   outline-offset: -3px;
   border-radius: 16px;
 }
-.game > .view[data-camera] .plant,
-.game > .view[data-camera]:not([data-detail]) .plant,
-.game .view[data-detail] .plant[data-panning] {
-  transition: none;
-}
 .game .view[data-view='world'] .winter-fir {
   contain: layout size style;
 }
@@ -72,12 +36,8 @@
 .game > .view[data-view='world'] .plant[data-field-scale] {
   width: 80cqh;
   height: 100cqh;
-  bottom: 0;
-  transition: none;
-  transform-origin: 50% 96%;
   scale: var(--size);
-  translate: calc(-50% + var(--pan) * var(--size))
-    calc(4% * (1 - var(--size)) - var(--raised) + var(--page) * max(0px, var(--tree-h) - 96.5cqh));
+  translate: -50% calc(96% * (var(--size) - 1));
 }
 /* Keep the fade on the fixed camera frame while the tree moves. The bottom
    1.7% is the clearance below the trunk, including on the way back down. */
@@ -341,8 +301,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .game > .view .plant,
-  .game > .view:not([data-detail]) .plant,
   .game .view .hanging {
     transition: none;
   }

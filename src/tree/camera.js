@@ -1,16 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { limit, viewingFrame, visibleBand } from './cameraMath.js'
+import { limit, projection, viewingFrame, visibleBand } from './cameraMath.js'
 import { projectField, watchField } from './fieldCamera.js'
 import { cameraInput } from './cameraInput.js'
 
 export { limit }
 
-function cameraStyle({ size, page, side, raised }) {
+function cameraStyle({ size, top, side }) {
   return {
     '--size': size,
-    '--page': page,
-    '--pan': -side * 100 + '%',
-    '--raised': raised * 100 + '%',
+    top: top * 100 + '%',
+    left: 'calc(50% - ' + side * size * 80 + 'cqh)',
   }
 }
 
@@ -51,7 +50,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
         ? lens
         : current
   const camera = viewingFrame(ratio, height, active, editing)
-  const { size, detail, page, side, travel, raised } = camera
+  const { size, detail, page, side, travel, half } = camera
   const [top, bottom] = visibleBand(size, page, detail)
   const input = useRef(null)
   const latest = useRef(camera)
@@ -77,13 +76,21 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   })
   useLayoutEffect(() => {
     if (latest.current === camera) projectField(view.current, camera, space.current)
-  }, [view, key, size, side, page, raised, editing, camera.fit, selected])
+  }, [view, key, size, side, page, camera.top, editing, camera.fit, selected])
   useLayoutEffect(() => {
     const el = view.current
     const stop = watchField(el, (frame) => {
       space.current = frame
       if (!frame) return
-      update(frame.viewport.width / frame.viewport.height)
+      const ratio = frame.viewport.width / frame.viewport.height
+      const camera = latest.current
+      if (ratio !== camera.ratio) {
+        const next = projection(ratio, camera.height, camera)
+        latest.current = next
+        if (moving.current) moving.current = { ...moving.current, ...next }
+        writeCamera(el, el.querySelector('.plant'), next)
+        update(ratio)
+      }
       projectField(el, latest.current, frame)
     })
     return () => {
@@ -165,7 +172,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     if (!detail) return
     if (y < top) move(1)
     else if (y > bottom) move(0)
-    if (Math.abs(x - 0.5 - side) > 0.43 - travel) panTo(x)
+    if (Math.abs(x - 0.5 - side) > half - 0.07) panTo(x)
   }
   const style = cameraStyle(camera)
   return {
@@ -175,7 +182,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
     page,
     move,
     side,
-    travel,
+    half,
     panTo,
     reveal,
     style,

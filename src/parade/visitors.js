@@ -44,8 +44,7 @@ export function garlandFocus(t, x, y, width, stage) {
   const { w, h, treeWidth = h * 0.77, plant, side, top = 0 } = stage
   const row = 0.36 - 0.2 * ease((t - 2.19) / 0.94) + 0.58 * ease((t - 5.79) / 1.53)
   const radius = 0.04 + 0.33 * row
-  // The bulbs move with the nearer tree, the visitor stays on the snow.
-  // Aim in the actor's frame so a pan changes only the head and eyes.
+  // Use the live crown for growth during the act, in snow coordinates.
   const field = stage.game?.fieldCamera
   const crown = field?.plant
   const target = crown

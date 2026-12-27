@@ -5,7 +5,7 @@ import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
 import FigureField from './tree/FigureField'
 import { growthScale } from './tree/stages.js'
-import { communityFigures } from './tree/figureSeats.js'
+import { communityFigures, outerPresents } from './tree/figureSeats.js'
 import { reach } from './tree/attachments'
 import { arrange, arrangeView, visiblePosition } from './tree/layout'
 import { distance2, MAX_OVERLAP } from './tree/perches'
@@ -113,7 +113,7 @@ function Scene({ ctx }) {
     const p = point(e)
     // A second tap confirms the offered hook even when the wire snapped to a real needle.
     if (offered && distance2(p, ghost.point) < (diameter * 0.004) ** 2) return
-    aim(p)
+    aim({ ...p, pointer: true })
   }
   const [shape, reshape] = useState('classic')
   const [busy, wait] = useState(false)
@@ -126,7 +126,7 @@ function Scene({ ctx }) {
     edge,
     reveal,
     side,
-    travel,
+    half,
     claim,
     autoPan,
     onPage,
@@ -633,8 +633,10 @@ function Scene({ ctx }) {
       highlight()
       return
     }
-    if (Math.abs(preview.x - 0.5 - side) > 0.44 - travel) panTo(preview.x)
-  }, [preview?.x, preview?.y, travel, edge, detail, page, side])
+    // Never move the branch away between a mouse hover and pointerdown.
+    // Keyboard navigation still reveals hooks beyond the current edge.
+    if (!cursor.pointer && Math.abs(preview.x - 0.5 - side) > half - 0.06) panTo(preview.x)
+  }, [preview?.x, preview?.y, cursor.pointer, half, edge, detail, page, side])
   const { index, from, next } = stageFor(height)
   const stage = stages[index][lang]
   const progress = next ? Math.round((100 * (height - from)) / (next - from)) : 100
@@ -894,8 +896,9 @@ function Scene({ ctx }) {
     if (!d) return
     e.preventDefault()
     const y = limit(cursor.y + d[1], 0.17, 0.87)
-    reveal(y)
-    aim({ x: limit(cursor.x + d[0], 0.5 - reach(y), 0.5 + reach(y)), y })
+    const x = limit(cursor.x + d[0], 0.5 - reach(y), 0.5 + reach(y))
+    reveal(y, x)
+    aim({ x, y })
   }
   return (
     <>
@@ -1017,7 +1020,7 @@ function Scene({ ctx }) {
                     (!offered || e.buttons) &&
                     (e.pointerType === 'touch' || e.buttons || e.movementX || e.movementY)
                   )
-                    aim(point(e))
+                    aim({ ...point(e), pointer: true })
                 }}
                 onClick={() => place()}
               />
@@ -1075,9 +1078,8 @@ function Scene({ ctx }) {
       </div>
       <FigureField
         ids={figures}
-        seed={community ? null : seed}
-        frameHeight={frameHeight}
-        liveHeight={sharedHeight}
+        overview={overview}
+        outerGifts={community || outerPresents(frameHeight, sharedHeight)}
         poses={community ? undefined : tree.figurePoses}
         gnomeColors={community ? undefined : tree.gnomeColors}
         editable={own && !ctx.modalOpen && !ctx.screening && ctx.status === 'online'}

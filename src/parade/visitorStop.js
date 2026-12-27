@@ -1,7 +1,4 @@
 import { ease } from './math.js'
-import { onPath } from './clearing.js'
-import { fieldProjection } from '../tree/fieldCamera.js'
-import { maxSize } from '../tree/cameraMath.js'
 
 // Left and right reach from the mark (including the keeper's keyed walk
 // during the gesture and the fox peeking either side), then standing height.
@@ -14,13 +11,11 @@ const reach = {
   'fox-star': [0.68, 0.51, 1.19],
 }
 
-// The nearer boughs move faster than the village. Choose a mark once,
-// before the entrance, leaving room for a centred zoom as well as the
-// current framing. Never chase the camera with a planted foot.
-export function standingSpace(id, side, layout, field, view, map, rail, dock) {
-  if (!Object.hasOwn(reach, id) || !field || !view.height || !rail) return
-  const { w, h, size } = layout
-  const [outside, inside] = reach[id]
+// Plan a fixed mark in the clearing. Panning may crop a bank but must
+// never change a guest's height or pull their feet along the snow.
+export function standingSpace(id, side, layout, dock) {
+  if (!Object.hasOwn(reach, id)) return
+  const { w, h, mapWidth, mapHeight, treeWidth } = layout
   const right = side === 'right'
   // The right shortcut is above the walk. On a near-square screen
   // a keeper passing under the horn is also below the bottom rail button.
@@ -30,54 +25,12 @@ export function standingSpace(id, side, layout, field, view, map, rail, dock) {
     layout.rail &&
     (right || (layout.gramophone?.bottom + 0.07 * h >= layout.buttonsBottom && w < 1.4 * h))
   const margin = Math.max(below ? 0 : layout.rail, right && dock != null ? w - dock : 0)
-  // Keep the standing feet beyond the tips of the two painted banks.
-  const bush =
-    map.width * 3 <= map.height * 2
-      ? 0
-      : w / 2 - (836 - (right ? 340 : 354)) * Math.max(map.width / 1672, map.height / 941)
-  const fit = field.treeWidth / (h * 0.8)
-  const gap = Math.min(7, size * 0.08)
-  // Keep the gesture large at the normal fit. If a tight zoom fills a
-  // bank, the near boughs can obscure a mitten without shrinking the walk.
-  const fraction = below && layout.buttonClearance ? 0.64 : keeper ? (!layout.rail ? 1 : 0.9) : 0.84
-  const room = size * (outside + inside) * fraction + 2 * gap
-  function interval(camera) {
-    const local = (x) => onPath({ x, y: 0 }, camera, w, 0, side).x
-    const { left, width } = camera.plant
-    const crown = local(left + width * (right ? 0.92 : 0.08))
-    const edge = Math.max(margin, local(right ? w - margin : margin), bush)
-    return { edge, crown }
-  }
-  // With the view filled edge to edge, reserve the widest usable snow
-  // lane. Occlusion during a deliberate pan is preferable to shrinking
-  // the guest to a few pixels or pulling the feet along behind a branch.
-  const centred = (size) =>
-    interval(
-      fieldProjection(
-        { size, fit, side: 0, page: 0, span: 0, top: 0, detail: size > fit },
-        view,
-        map,
-        rail,
-      ),
-    )
-  const current = interval(field)
-  let best = centred(fit)
-  let lo = fit,
-    hi = maxSize
-  for (let i = 0; i < 7; i++) {
-    const zoom = i ? (lo + hi) / 2 : hi
-    const next = centred(zoom)
-    if (next.crown - next.edge < room) hi = zoom
-    else {
-      best = next
-      lo = zoom
-      if (zoom === maxSize) break
-    }
-  }
-  if (!field.detail || current.crown - current.edge < room * 0.7) return best
-  const edge = Math.max(current.edge, best.edge)
-  const crown = Math.min(current.crown, best.crown)
-  return crown - edge >= room * 0.7 ? { edge, crown } : current
+  // Asymmetric safe areas can offset the fir. The bushes still follow
+  // the full panorama, mirrored about the entrance axis on the right.
+  const scale = Math.max(mapWidth / 1672, mapHeight / 941)
+  const center = right ? w - mapWidth / 2 : mapWidth / 2
+  const bush = mapWidth * 3 <= mapHeight * 2 ? 0 : center - (836 - (right ? 340 : 354)) * scale
+  return { edge: Math.max(margin, bush), crown: w / 2 - treeWidth * 0.42 }
 }
 
 // Height above the path in sprite widths. For a chase the large jump
@@ -107,6 +60,14 @@ export function hornClearance(id, side, figures) {
   // path under the cabinet, include the crest as well as the stride.
   if (figures && id === 'rabbit-leaf' && side === 'right') return 1.32
   return crossings[id]?.[side === 'left' ? 0 : 1] ?? 0
+}
+
+// The hat reaches the cabinet before the leading boot does. Complete the
+// bend before that point, even when the horn stands right beside the rail.
+function approach(w, width, gramophone) {
+  const start = Math.max(1, gramophone.left - width * 0.3)
+  const bush = Math.max(0, Math.min(w * 0.098, start - width * 0.94))
+  return { bush, start }
 }
 
 function snowLane(id, side, layout, gramophone) {
@@ -148,8 +109,7 @@ function snowLane(id, side, layout, gramophone) {
   if (!rail) return { size: width, floor: floor + shift }
   // Start the bend behind the bush when the horn is close to the rail.
   // A steep lip here would lift the hind paws midway through landing.
-  const start = Math.max(width * 0.76, gramophone.left - width * 0.25)
-  const bush = Math.max(0, Math.min(layout.w * 0.098, start - width * 0.95))
+  const { bush, start } = approach(layout.w, width, gramophone)
   const end = gramophone.right + width * 0.58
   const rolloff = Math.max(2 * width, Math.min(layout.w * 0.31, 2 * shift))
   return {
@@ -332,8 +292,8 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
   const best = options.sort((a, b) => score(b) - score(a))[0] ?? open
   // At the outer edge rejoin the original path before entering the bushes.
   if (rail && best.floor > floor) {
-    const bush = w * 0.098
-    const distance = Math.max(best.size * 0.7, gramophone.left - bush)
+    const { bush, start } = approach(w, best.size, gramophone)
+    const distance = start - bush
     const drop = best.floor - floor
     best.slope = (x) => path(x) - drop * (1 - ease((Math.min(x, w - x) - bush) / distance))
   }

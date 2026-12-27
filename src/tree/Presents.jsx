@@ -1,4 +1,3 @@
-import { plantedBounds } from './bounds.js'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
 import { playFx } from '../music/effects.js'
@@ -62,26 +61,18 @@ function Powder({ row }) {
     // Expose the same village snow under the front edge of each parcel.
     // The rear pockets stop at the silhouette of the parcel in front.
     const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
-    let placedField, placedScale
+    let last
     function place() {
       const field = game.fieldCamera
-      // ResizeObserver and field-camera can describe the very same zoom.
-      const scaled = plant.hasAttribute('data-field-scale')
-      if (field && (field.detail || scaled) && field === placedField && placedScale === scaled) return
-      placedField = field
-      placedScale = scaled
-      // Growing from a smaller size uses the final frame's geometry.
-      // fieldCamera has it already, including the origin of the map.
-      const projected = field && (field.detail || scaled || plant.hasAttribute('data-growing'))
-      const area = projected
-        ? { left: 0, top: 0, width: field.mapWidth, height: field.mapHeight }
-        : game.getBoundingClientRect()
-      const box = projected ? field.plant : plantedBounds(plant)
-      const { x: mapX = 0, y: mapY = 0, scale = 1 } = field ?? {}
-      // During a shared gesture the plant is a fixed view-height layer.
-      // Express the patch and the matching panorama sample in its local units.
-      const k = field && scaled ? Number(plant.style.getPropertyValue('--size')) || 1 : 1
-      const unit = box.height / (100 * k)
+      if (!field) return
+      // The shared renderer scales the whole plant, snow included. Its
+      // local sample stays fixed during a pinch or pan. No DOM measurements.
+      const k = plant.hasAttribute('data-field-scale') ? 1 / field.fit : field.scale
+      const { treeLeft, treeTop, treeWidth, mapWidth, mapHeight } = field
+      const sample = [k, treeLeft, treeTop, treeWidth, mapWidth, mapHeight]
+      if (last && sample.every((n, i) => n === last[i])) return
+      last = sample
+      const unit = (treeWidth * k) / 80
       row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
         const halfFace = width * packages[shape].depth * 0.5
         const reach = 0.59 * width
@@ -93,11 +84,10 @@ function Powder({ row }) {
           else max = Math.min(max, other.x - other.width * 0.47)
         }
         const cx = (min + max) / 2
-        const px = box.width / (2 * k) + unit * cx
+        const px = unit * (40 + cx)
         const slope = shape === 'Round' ? 0 : -Math.tan(yaw) * Math.sin(pitch)
         const py =
-          box.height / k -
-          unit * (bottom - halfFace * Math.sin(pitch) + width * 0.018 - slope * (cx - x))
+          100 * unit - unit * (bottom - halfFace * Math.sin(pitch) + width * 0.018 - slope * (cx - x))
         const rim = rims[i]
         rim.place(
           px,
@@ -106,35 +96,23 @@ function Powder({ row }) {
           width * unit * 0.235,
           0.94,
           0,
-          (box.left - area.left - mapX) / k + px,
-          (box.top - area.top - mapY) / k + py,
-          (area.width * scale) / k,
-          (area.height * scale) / k,
+          treeLeft * k + px,
+          treeTop * k + py,
+          mapWidth * k,
+          mapHeight * k,
         )
         // Rotate around the contact patch, not around the tree's top left.
         if (slope) rim.el.style.transform += ' rotate(' + Math.atan(slope) + 'rad)'
       })
     }
-    const observer = new ResizeObserver(place)
-    observer.observe(plant)
-    observer.observe(game)
-    // While zoomed the projection is already known. Otherwise let layout
-    // finish before sampling the actual box, including interrupted zooms.
-    // Observing a new row already schedules its first pre-paint placement.
-    function request() {
-      if (game.fieldCamera?.detail || plant.hasAttribute('data-field-scale')) return place()
-      observer.unobserve(plant)
-      observer.observe(plant)
-    }
-    const pan = (event) => {
-      if (event.target === plant) request()
-    }
-    game.addEventListener('field-camera', request)
-    plant.addEventListener('transitionend', pan)
+    place()
+    game.addEventListener('field-camera', place)
+    // Renderer fallback can switch the plant back to physical CSS units.
+    const observer = new MutationObserver(place)
+    observer.observe(plant, { attributes: true, attributeFilter: ['data-field-scale'] })
     return () => {
       observer.disconnect()
-      game.removeEventListener('field-camera', request)
-      plant.removeEventListener('transitionend', pan)
+      game.removeEventListener('field-camera', place)
       for (const rim of rims) rim.el.remove()
     }
   }, [row])

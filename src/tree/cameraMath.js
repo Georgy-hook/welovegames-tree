@@ -20,6 +20,10 @@ export function fullFit(ratio) {
 // page=0 shows the base and page=1 the tip. Intermediate values pan freely.
 export function projection(ratio, height, position, editing = position?.editing ?? false) {
   const fit = editing ? Math.min(fitHeight, ratio * 1.23) : fullFit(ratio) * growthScale(height)
+  // A phone rotation changes the fitted height. Preserve magnification,
+  // not the old number of viewport heights, until the close-up limit.
+  if (position?.fit && position.editing === editing && position.ratio !== ratio)
+    position = { ...position, size: position.detail ? fit * (position.size / position.fit) : fit }
   return { ratio, height, editing, ...frameAtFit(ratio, fit, position, editing) }
 }
 
@@ -31,18 +35,26 @@ export function viewingFrame(ratio, height, active, editing) {
   return projection(ratio, reference, active, editing)
 }
 
-// Reuse the measured fit when planning a route in the village.
-export function frameAtFit(ratio, fit, position, editing = false) {
-  const size = limit(position?.size ?? fit, fit, maxSize)
-  const detail = size > fit
-  const travel = Math.max(0, 0.5 - ratio / (1.6 * size))
+// The root stays at 96% of the layout box. A small tree in the
+// strand editor is centred instead, leaving room for the handles.
+export function baseTop(size, editing) {
+  if (editing && size <= fitHeight) return (1 - size) / 2
+  return 1 - 0.017 - Math.max(0, fitHeight - size) * 0.04 - size
+}
+
+function frameAtFit(ratio, fit, position, editing = false) {
+  // A reciprocal zoom can leave a rounding error just above the overview.
+  const detail = position?.size > fit * (1 + 1e-8)
+  const size = detail ? Math.min(position.size, maxSize) : fit
+  // Even when the whole canopy fits, zooming crops the banks. Let the
+  // player pan to them. Keep the trunk in frame and the map edges outside.
+  const half = ratio / (1.6 * size)
+  const travel = Math.max(0.5 - half, Math.min(0.8, size / fit - 1) * half)
   const side = limit(position?.side ?? 0, -travel, travel)
   const span = Math.max(0, size - fitHeight)
   const page = span ? limit(position?.page ?? 0, 0, 1) : 0
-  const raised =
-    editing && size <= fitHeight ? (1 - size) / 2 : 0.017 + Math.max(0, fitHeight - size) * 0.04
-  const top = 1 - raised - size + span * page
-  return { fit, size, detail, travel, side, span, page, raised, top }
+  const top = baseTop(size, editing) + span * page
+  return { fit, size, detail, half, travel, side, span, page, top }
 }
 
 // Keep the branch under "from" at "to" until an edge of the frame is reached.

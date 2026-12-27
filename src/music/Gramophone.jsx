@@ -56,6 +56,8 @@ function useGround(ref, ready) {
       spot.style.width = size + 'px'
       spot.style.left = left + 'px'
       spot.style.top = top + 'px'
+      spot.style.setProperty('--map-cx', x + 'px')
+      spot.style.setProperty('--map-cy', y + 'px')
       for (const support of seats) {
         const px = size * support.x
         const py = size * support.y
@@ -88,14 +90,8 @@ function useGround(ref, ready) {
         base.mapHeight !== horn.mapHeight
       )
         place(horn)
-      const dx = x + (scale - 1) * base.x
-      const dy = y + (scale - 1) * base.y
-      spot.style.setProperty(
-        '--horn-view',
-        scale === 1 && !dx && !dy ? 'none' : `translate3d(${dx}px,${dy}px,0) scale(${scale})`,
-      )
-      const cx = base.x + dx
-      const cy = base.y + dy
+      const cx = x + scale * base.x
+      const cy = y + scale * base.y
       const disabled =
         view.hasAttribute('data-placing') ||
         game.hasAttribute('data-threading') ||

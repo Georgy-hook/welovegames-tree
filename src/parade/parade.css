@@ -8,7 +8,7 @@
   visibility: hidden;
 }
 .game[data-scene-hover],
-.game > .view[data-scene-hover] {
+.game > :is(.village, .view)[data-scene-hover] {
   cursor: pointer;
 }
 .parade-reply {

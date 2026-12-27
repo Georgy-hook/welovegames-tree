@@ -176,15 +176,19 @@ export function holdDrag(
     if (frame != null) cancelAnimationFrame(frame)
     holding.delete(root)
     delete root.dataset.steering
-    delete root.dataset.holding
     if (root.hasPointerCapture?.(id)) root.releasePointerCapture(id)
     if (!replaced && (mode || !e)) swallowClick(id, !e)
-    if (!e) onCancel()
-    else if (mode === 'turn') {
-      const dx = e.clientX - down.clientX
-      if (onTurnEnd) onTurnEnd(dx, down, velocity(e, true))
-      else onTurn(dx, down)
-    } else if (mode === 'drag') onRelease(e)
+    // Keep the drop surface clear until onRelease has tested the final point.
+    try {
+      if (!e) onCancel()
+      else if (mode === 'turn') {
+        const dx = e.clientX - down.clientX
+        if (onTurnEnd) onTurnEnd(dx, down, velocity(e, true))
+        else onTurn(dx, down)
+      } else if (mode === 'drag') onRelease(e)
+    } finally {
+      delete root.dataset.holding
+    }
   }
   window.addEventListener('pointermove', move, listen)
   if (turnOnly && onTurn && down.pointerType === 'touch' && 'onpointerrawupdate' in window) {

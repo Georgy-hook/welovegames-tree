@@ -76,13 +76,6 @@
   margin: 0;
   overflow: clip;
 }
-.game .view .plant {
-  --tree-h: calc(var(--size) * 100cqh);
-  height: var(--tree-h);
-  width: min(calc(var(--size) * 80cqh), 99cqw);
-  max-width: none;
-  bottom: calc(1.7cqh + var(--page) * (96.5cqh - var(--tree-h)));
-}
 .game .view .winter-star {
   left: 50%;
   translate: -50% 0;
@@ -117,9 +110,6 @@
 .game .view[data-placing] .place {
   touch-action: none;
   transform: none;
-}
-.game .view[data-placing] .plant {
-  transition: none;
 }
 .game .place:focus-visible + .preview {
   outline: 2px solid #fff;
@@ -545,10 +535,6 @@
   }
   .game .growth i {
     margin: 0 1px;
-  }
-  .game .view:not([data-detail]) .plant {
-    --tree-h: min(calc(var(--size) * 100cqh), 163cqw);
-    bottom: calc((100cqh - var(--tree-h)) / 2);
   }
   .game .actions .gamebtn {
     font-size: clamp(13px, 3.72vw, 18px);

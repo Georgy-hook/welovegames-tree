@@ -1,12 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { resolveDrag } from './figureSeats.js'
-import { exposedFigure } from './figureHit.js'
 
 const hold = 330
 const swipe = 7
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 const unit = (value) => Math.min(1, Math.max(0, value))
 const wrap = (angle) => ((angle % 360) + 360) % 360
+
+// Keep the grab offset in saved map units even if the lens changes in flight.
+export function figurePoint(event, area, { x = 0, y = 0, scale = 1 } = {}) {
+  return {
+    x: (event.clientX - area.left - x) / (area.width * scale),
+    y: (event.clientY - area.top - y) / (area.height * scale),
+  }
+}
 
 // Touch browsers can deliver detail=1 on both taps, or a compatibility
 // click after a drag. Admit one click per short, completed pointer sequence.
@@ -56,8 +63,7 @@ export function useFigureInput(host, tools, frame, props) {
   useLayoutEffect(() => {
     if (!selection) return
     const node = host.current
-    const view = node.parentElement.querySelector(':scope > .view')
-    let indirect
+    const game = node.parentElement
     const taps = figureTaps()
     const events = new AbortController()
     const listen = { capture: true, signal: events.signal }
@@ -81,7 +87,6 @@ export function useFigureInput(host, tools, frame, props) {
       clearTimeout(wheelTimer)
       wheelTimer = null
       taps.clear()
-      indirect = undefined
       if (focus && id) button()?.focus({ preventScroll: true })
       pointer = key = id = draft = requested = null
       moved = false
@@ -108,7 +113,7 @@ export function useFigureInput(host, tools, frame, props) {
       )
     }
     function position(x, y) {
-      const { viewport, area, rail, field } = frame.current
+      const { viewport, area, rail } = frame.current
       const { ids, scale, poses } = latest.current
       const seat = resolveDrag(
         viewport,
@@ -119,7 +124,7 @@ export function useFigureInput(host, tools, frame, props) {
         poses,
         id,
         { x: unit(x), y: unit(y) },
-        { ...field, reserve: latest.current.reserve, seats: frame.current.projected },
+        { outerGifts: latest.current.outerGifts, seats: frame.current.base },
       )
       if (!seat) return
       moved = true
@@ -183,7 +188,8 @@ export function useFigureInput(host, tools, frame, props) {
       const origin = current()
       if (!origin) return close()
       target.focus({ preventScroll: true })
-      Object.assign(pointer, { origin, held: true })
+      const grab = figurePoint(down, frame.current.area, game.fieldCamera)
+      Object.assign(pointer, { offsetX: origin.x - grab.x, offsetY: origin.y - grab.y, held: true })
       paint()
     }
     function move(event, released = false) {
@@ -201,9 +207,8 @@ export function useFigureInput(host, tools, frame, props) {
       }
       if (!pointer?.held || (!draft && distance < 3)) return
       if (!frame.current) return close()
-      const { area, field } = frame.current
-      const zoom = field?.scale ?? 1
-      position(pointer.origin.x + dx / (area.width * zoom), pointer.origin.y + dy / (area.height * zoom))
+      const point = figurePoint(event, frame.current.area, game.fieldCamera)
+      position(point.x + pointer.offsetX, point.y + pointer.offsetY)
     }
     function up(event) {
       if (!pointer || event.pointerId !== pointer.down.pointerId) return
@@ -211,10 +216,7 @@ export function useFigureInput(host, tools, frame, props) {
       move(event, true)
       if (!pointer) return
       const commit = pointer.held || pointer.range
-      if (!commit) {
-        taps.release(pointer.next, pointer.down, event)
-        if (pointer.through) indirect = pointer.target
-      }
+      if (!commit) taps.release(pointer.next, pointer.down, event)
       pointer = null
       if (commit) {
         paint()
@@ -223,15 +225,7 @@ export function useFigureInput(host, tools, frame, props) {
     }
     function down(event) {
       if (pointer) return close()
-      indirect = undefined
       const primary = event.isPrimary && event.button === 0
-      if (!enabled && primary && !node.closest('[data-modal],[inert]')) {
-        const target = exposedFigure(view, event)
-        if (target) {
-          pointer = { down: event, target, next: target.dataset.figure, through: true }
-          return
-        }
-      }
       if (!node.contains(event.target) || !primary) taps.clear()
       if (wheelTimer && draft) save()
       if (tools.current?.contains(event.target)) {
@@ -304,25 +298,16 @@ export function useFigureInput(host, tools, frame, props) {
       clearTimeout(wheelTimer)
       wheelTimer = setTimeout(() => save(), 180)
     }
-    function activate(event, next, target = event.currentTarget) {
+    function activate(event, next) {
       if (busy || pointer || node.closest('[inert],[data-modal]')) return
       const action = taps.click(next, event.detail)
       if (!action) return
       if (action === 'knock') {
         if (id) return close()
-        return latest.current.knock(next, target, event.clientX)
+        return latest.current.knock(next, event.currentTarget, event.clientX)
       }
       close()
       latest.current.inspect(next)
-    }
-    function throughCamera(event) {
-      if (!indirect || !event.detail || event.defaultPrevented) return
-      const target = indirect
-      indirect = undefined
-      if (target !== exposedFigure(view, event)) return taps.clear()
-      event.preventDefault()
-      event.stopPropagation()
-      activate(event, target.dataset.figure, target)
     }
     controls.current = {
       start,
@@ -339,7 +324,6 @@ export function useFigureInput(host, tools, frame, props) {
         if (!pointer && !key) save()
       },
     }
-    if (!enabled) view.addEventListener('click', throughCamera, listen)
     window.addEventListener('pointerdown', down, listen)
     window.addEventListener('pointermove', (e) => move(e), listen)
     window.addEventListener('pointerup', up, listen)
@@ -371,7 +355,7 @@ export function useFigureInput(host, tools, frame, props) {
     window.addEventListener('blur', () => close(), { signal: events.signal })
     window.addEventListener('resize', () => close(), listen)
     document.addEventListener('visibilitychange', () => close(), listen)
-    if (enabled) node.parentElement.addEventListener('wheel', wheel, { ...listen, passive: false })
+    if (enabled) game.addEventListener('wheel', wheel, { ...listen, passive: false })
     return () => {
       events.abort()
       controls.current = null

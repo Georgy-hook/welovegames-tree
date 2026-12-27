@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react'
+import React, { useLayoutEffect, useRef } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import { knockPorcelain } from '../music/porcelain.js'
@@ -7,18 +7,11 @@ import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
 import { useFigureInput } from './useFigureInput'
 import { measureField } from './fieldCamera.js'
-import {
-  figureGiftBounds,
-  figureName,
-  figures,
-  figureSeats,
-  giftClearance,
-  projectFigures,
-} from './figureSeats.js'
+import { figureGiftBounds, figureHornBounds, figureName, figures, figureSeats } from './figureSeats.js'
 import { snowPatch } from '../snowSeat.js'
 import './figure-field.css'
 
-function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale, row) {
+function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale, outerGifts) {
   useLayoutEffect(() => {
     if (!id || dragging) return
     const box = tools.current
@@ -28,8 +21,8 @@ function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale,
     function position() {
       const seat = host.current.figureSeats?.find((seat) => seat.id === id)
       if (!frame.current || !seat) return
-      const { area, dock, field } = frame.current
-      const { x = 0, y = 0, scale = 1 } = field ?? {}
+      const { area, dock } = frame.current
+      const { x = 0, y = 0, scale = 1 } = game.fieldCamera ?? {}
       const right = dock ?? area.width
       const centre = x + seat.x * scale
       const above = y + (seat.y - seat.height) * scale - height - 12
@@ -50,14 +43,13 @@ function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale,
       observer.disconnect()
       game.removeEventListener('field-camera', position)
     }
-  }, [host, tools, frame, id, draft?.x, draft?.y, dragging, poses, scale, row])
+  }, [host, tools, frame, id, draft?.x, draft?.y, dragging, poses, scale, outerGifts])
 }
 
 export default function FigureField({
   ids,
-  seed,
-  frameHeight,
-  liveHeight,
+  overview,
+  outerGifts,
   t,
   open,
   locked,
@@ -72,10 +64,6 @@ export default function FigureField({
   const tools = useRef(null)
   const frameRef = useRef(null)
   const selection = ids.join(',')
-  const row = useMemo(() => {
-    if (seed == null || !selection) return null
-    return giftClearance(seed, frameHeight, liveHeight)
-  }, [seed, frameHeight, liveHeight, selection])
   const layout = useRef(null)
   const enabled = editable && !locked
   const inspect = (id) =>
@@ -86,7 +74,7 @@ export default function FigureField({
     ids,
     scale,
     poses,
-    reserve: row,
+    outerGifts,
     act,
     claim,
     inspect,
@@ -104,6 +92,13 @@ export default function FigureField({
   const active = ids.includes(editor?.id) ? editor.id : undefined
   const preview = editor?.moved ? draft : null
   const angleOf = (id) => (active === id && draft ? draft.angle : poses?.[id]?.angle)
+  function revealFigure(event) {
+    const button = event.currentTarget
+    if (!host.current.parentElement.fieldCamera?.detail || !button.matches(':focus-visible')) return
+    const box = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    if (!button.contains(hit)) overview()
+  }
   const tapHint = t(
     'Нажмите, чтобы постучать. Двойное нажатие или Enter — рассмотреть.',
     'Click or tap to knock. Double-click, double-tap or press Enter to inspect.',
@@ -128,10 +123,7 @@ export default function FigureField({
         { button, rim: snowPatch(node, 'snow-rim', button.dataset.figure) },
       ]),
     )
-    // Same projection as the village, including the first decoration placed
-    // mid-zoom and a guest changing the selection on another device.
-    node.style.transform = game.querySelector(':scope > .village').style.transform
-    let frame, state, lastCamera, clearance
+    let frame, state, clearance
     function fit() {
       frameRef.current = frame = measureField(view)
       if (!frame) return
@@ -147,39 +139,26 @@ export default function FigureField({
         frame.base &&
         previous.scale === state.scale &&
         previous.poses === state.poses &&
-        previous.row === state.row
+        previous.outerGifts === state.outerGifts
       ) {
         // A pointer preview already went through resolveDrag. Reuse its neighbours.
         paint()
         return
       }
       const { viewport, area, rail } = frame
-      // Keep canonical positions separate. A temporary detour around a
-      // foreground gift must never become a saved mark on a turn.
       frame.base = figureSeats(viewport, area, rail, selected, state.scale, state.poses, undefined, {
-        reserve: state.row,
+        outerGifts: state.outerGifts,
       })
-      draw()
-    }
-    function project() {
-      if (!state?.row || !frame || game.fieldCamera === lastCamera) return
-      if (game.fieldCamera?.detail || frame.field) draw()
-    }
-    function draw() {
-      const { viewport, area, rail } = frame
-      const { scale, row } = state
-      lastCamera = game.fieldCamera
-      frame.field = row && lastCamera?.detail ? { ...lastCamera, presents: row } : undefined
-      frame.projected =
-        frame.field && row.length
-          ? projectFigures(viewport, area, rail, frame.base, scale, frame.field)
-          : frame.base
+      frame.obstacles = [
+        ...figureGiftBounds(viewport, area, state.scale, state.outerGifts),
+        figureHornBounds(viewport, area, rail),
+      ]
       paint()
     }
     function paint() {
       const { draft, active } = state
       const { area } = frame
-      let seats = frame.projected
+      let seats = frame.base
       if (draft) {
         seats = seats.map((seat) =>
           seat.id === active ? { ...seat, x: draft.x * area.width, y: draft.y * area.height } : seat,
@@ -196,9 +175,7 @@ export default function FigureField({
         game.style.setProperty('--figure-clearance', next)
         clearance = next
       }
-      const obstacles = seats.concat(
-        figureGiftBounds(frame.viewport, area, state.scale, state.row, frame.field),
-      )
+      const obstacles = seats.concat(frame.obstacles)
       for (const seat of seats) {
         const { id, x, y, width, height } = seat
         const part = parts.get(id)
@@ -230,7 +207,6 @@ export default function FigureField({
       }
     }
     layout.current = place
-    game.addEventListener('field-camera', project)
     const observer = new ResizeObserver(fit)
     observer.observe(view)
     observer.observe(game)
@@ -243,7 +219,6 @@ export default function FigureField({
       stopMotion()
       layout.current = frameRef.current = null
       node.figureSeats = []
-      game.removeEventListener('field-camera', project)
       observer.disconnect()
       changes.disconnect()
       game.style.removeProperty('--figure-clearance')
@@ -253,9 +228,9 @@ export default function FigureField({
   // A feed does not resize the viewport. Reuse its last measurement and
   // snow patches, including when a whole room feeds in the same frame.
   useLayoutEffect(() => {
-    layout.current?.({ scale, poses, draft: preview, active, row })
-  }, [selection, scale, poses, preview?.x, preview?.y, active, row])
-  useToolsPosition(host, tools, frameRef, active, preview, editor?.dragging, poses, scale, row)
+    layout.current?.({ scale, poses, draft: preview, active, outerGifts })
+  }, [selection, scale, poses, preview?.x, preview?.y, active, outerGifts])
+  useToolsPosition(host, tools, frameRef, active, preview, editor?.dragging, poses, scale, outerGifts)
   return (
     <>
       <div
@@ -284,6 +259,7 @@ export default function FigureField({
                 aria-keyshortcuts={
                   enabled ? 'Enter Space F2 ArrowUp ArrowDown ArrowLeft ArrowRight' : 'Enter Space'
                 }
+                onFocus={revealFigure}
                 onPointerDown={(event) => controls.current?.start(event, figure.id)}
                 onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
                 onContextMenu={enabled ? (event) => event.preventDefault() : undefined}

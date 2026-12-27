@@ -13,12 +13,13 @@ const screens = [
   [640, 360, 56, 215, 81],
   [1024, 768, 92, 551, 106],
   [1366, 768, 93, 529, 139],
+  [1366, 768, 93, 529, 139, 336],
   [3440, 1440, 109, 1168, 154],
 ]
 
-function frame([width, height, top, h, rail]) {
+function frame([width, height, top, h, rail, dock = 0]) {
   const map = { left: 18, top: 26, width, height }
-  const view = { left: map.left + rail, top: map.top + top, width: width - 2 * rail, height: h }
+  const view = { left: map.left + rail, top: map.top + top, width: width - 2 * rail - dock, height: h }
   const controls = { width: rail || width * 0.73, right: map.left + (rail || width * 0.76) }
   return { map, view, controls }
 }
@@ -53,7 +54,7 @@ test('One lane covers an instant five-gift unlock, growth, mutation and continuo
     const { map, view, controls } = frame(screen)
     const ratio = view.width / view.height
     for (const seed of [WORLD_TREE.seed, 1, 42]) {
-      const band = growthBand(view, map, controls, seed)
+      const band = growthBand(view, map, seed)
       const rows = [0.76, 0.89, 1].map((spread) => presentLayout(seed, 5, spread).map(envelope))
       const stage = { size: 55, floor: view.height, slope: () => 0 }
       passParcels(stage, 'cat-chase', 'right', band)
@@ -90,10 +91,10 @@ test('One lane covers an instant five-gift unlock, growth, mutation and continuo
 })
 
 test('World gifts use the shared seed even before any gift is mounted', () => {
-  const { view, map, controls } = frame(screens[0])
-  const band = growthBand(view, map, controls)
+  const { view, map } = frame(screens[0])
+  const band = growthBand(view, map)
   assert.equal(band.length, 5)
-  assert.deepEqual(band, growthBand(view, map, controls, WORLD_TREE.seed))
-  assert.notDeepEqual(band, growthBand(view, map, controls, 42))
-  assert.equal(growthBand({ ...view, height: 0 }, map, controls), undefined)
+  assert.deepEqual(band, growthBand(view, map, WORLD_TREE.seed))
+  assert.notDeepEqual(band, growthBand(view, map, 42))
+  assert.equal(growthBand({ ...view, height: 0 }, map), undefined)
 })

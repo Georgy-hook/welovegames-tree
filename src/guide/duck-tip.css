@@ -16,6 +16,11 @@
   text-shadow: none;
   overflow: visible;
 }
+/* A held strand or bauble must reach the edge of the snow. The
+   guide resumes at the same step as soon as the gesture ends. */
+.game > .view:has(.plant[data-holding]) ~ .duck-tip {
+  visibility: hidden;
+}
 .duck-tip .duck-medal {
   width: 100%;
   height: auto;

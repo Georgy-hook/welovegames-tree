@@ -353,12 +353,11 @@ test('The planted paw stays put until takeoff and the raised toe follows the rim
 test('A foreground figure changes the stance, not the point of contact with the hanging glass', () => {
   const map = { left: 17, top: 18, width: 540, height: 640 }
   const view = { left: 17, top: 78, width: 540, height: 500 }
-  const rail = { width: 400, right: 417 }
   for (const side of ['left', 'right']) {
     const right = side === 'right'
     const seats = [{ x: right ? 430 : 110, y: 545, width: 32, height: 45 }]
     const layout = { w: 540, size: 94, floor: 460, slope: () => 0, figures: true }
-    passParcels(layout, 'cat-paw', side, snowBand(view, map, rail, seats, 7, false))
+    passParcels(layout, 'cat-paw', side, snowBand(view, map, seats, 7))
     const rect = { left: right ? 370 : 140, bottom: 370, width: 30, height: 30 }
     const toy = { dataset: { shape: 'round' }, getBoundingClientRect: () => rect }
     const root = {

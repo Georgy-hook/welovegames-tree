@@ -221,7 +221,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
 
 // Coordinates are measured once per layout change. All paths run from
 // near to far, so a right-hand entrance mirrors props and timing together.
-function measure(game, view, side, id, grouped, previous, pair) {
+function measure(game, view, side, id, previous, pair) {
   const box = view.getBoundingClientRect()
   const origin = game.getBoundingClientRect()
   const w = 2 * (box.left + box.width / 2 - origin.left)
@@ -233,7 +233,7 @@ function measure(game, view, side, id, grouped, previous, pair) {
   // ResizeObserver also delivers the initial sizes, sometimes after
   // another player has already fed the tree. Refit a route only if its
   // available ground changed. A flight can reduce layout.h independently.
-  const frame = [origin.width, origin.height, w, h, top, box.width, controls, origin.left, origin.top]
+  const frame = [origin.width, origin.height, w, h, top, box.width, controls]
   if (
     (previous?.gramophone || previous?.behind) &&
     frame.every((value, i) => value === previous.frame[i])
@@ -244,7 +244,7 @@ function measure(game, view, side, id, grouped, previous, pair) {
   const field = game.fieldCamera
   const plant = field
     ? new DOMRect(
-        box.left + (box.width - field.treeWidth) / 2,
+        origin.left + field.treeLeft,
         origin.top + field.treeTop,
         field.treeWidth,
         field.treeWidth / 0.8,
@@ -255,8 +255,6 @@ function measure(game, view, side, id, grouped, previous, pair) {
     frame,
     mapWidth: origin.width,
     mapHeight: origin.height,
-    originLeft: origin.left,
-    originTop: origin.top,
     w,
     h,
     top,
@@ -282,9 +280,10 @@ function measure(game, view, side, id, grouped, previous, pair) {
       portrait: matchMedia('(max-aspect-ratio: 2/3)').matches,
     }),
     local(point) {
+      const camera = game.fieldCamera
       return onPath(
-        { x: point.x - origin.left, y: point.y - origin.top },
-        game.fieldCamera,
+        { x: point.x - (camera?.left ?? origin.left), y: point.y - (camera?.top ?? origin.top) },
+        camera,
         w,
         top,
         side,
@@ -340,7 +339,7 @@ function measure(game, view, side, id, grouped, previous, pair) {
     const displayed =
       layout.figures && !world ? game.querySelector(':scope > .figure-field')?.figureSeats : null
     const seats = layout.figures ? reserveFigures(box, origin, rail, world, displayed) : []
-    const band = snowBand(box, origin, rail, seats, Number.isFinite(seed) ? seed : undefined, grouped)
+    const band = snowBand(box, origin, seats, Number.isFinite(seed) ? seed : undefined)
     if (walking) {
       const dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
       const obstacles = {
@@ -348,7 +347,7 @@ function measure(game, view, side, id, grouped, previous, pair) {
         treeWidth,
         gramophone: layout.gramophone,
         dock,
-        space: standingSpace(id, side, layout, field, box, origin, rail, dock),
+        space: standingSpace(id, side, layout, dock),
       }
       return snowRoute(layout, id, side, obstacles, band, pair)
     }
@@ -426,7 +425,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   function resize() {
     if (signal.aborted) return
     const previous = grouped || stage.figures || !aerial ? stage : null
-    const layout = initial ?? measure(game, view, side, scene.id, grouped, previous, pair)
+    const layout = initial ?? measure(game, view, side, scene.id, previous, pair)
     initial = null
     if (!layout) return
     if (!aerial && scene.actor !== 'wind') layer.toggleAttribute('data-behind', !!layout.behind)
@@ -434,8 +433,6 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     if (aerial) layout.size = layout.airSize
     if (pair && aerial) fitCorridors(layout, scene, pair)
     const changed =
-      layout.originLeft !== stage.originLeft ||
-      layout.originTop !== stage.originTop ||
       layout.mapWidth !== stage.mapWidth ||
       layout.mapHeight !== stage.mapHeight ||
       layout.w !== stage.w ||
@@ -744,6 +741,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     serial++
     order = 0
     if (stage.size > 0) {
+      // The paw and glass share the camera transform. Sample the live
+      // branch on the scene clock for growth, sway and the strike itself.
       play(stage)
       tracks.paint(stage.time, snow)
     } else if (player?.pose) canvas.style.opacity = '0'
@@ -765,13 +764,6 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   if (rail) observer.observe(rail)
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
-  // A camera input can land between two samples of the scene clock. Only
-  // the reaching paw needs to be projected again before the next paint.
-  function followGlass() {
-    if (!signal.aborted && serial && stage.hit && !stage.struck && stage.p >= 0.465 && stage.p <= 0.52)
-      paint()
-  }
-  if (scene.toy) game.addEventListener('field-camera', followGlass)
   return {
     get duration() {
       return stage.trip?.duration ?? scene.duration
@@ -790,7 +782,6 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       paint()
     },
     close() {
-      if (scene.toy) game.removeEventListener('field-camera', followGlass)
       observer.disconnect()
       cast.remove()
       foreground(false)
@@ -924,15 +915,7 @@ export async function runScene(
       for (const guest of actorsReady) {
         const { id } = guest.scene
         if (Object.hasOwn(sky, id) || id.startsWith('georgy-')) continue
-        const layout = measure(
-          layer.parentElement,
-          view,
-          guest.side,
-          id,
-          actorsReady.length > 1,
-          null,
-          pair,
-        )
+        const layout = measure(layer.parentElement, view, guest.side, id, null, pair)
         const entrance = snowEntrance(layout, id, guest.side)
         if (entrance === guest.side) guest.initial = layout
         else guest.side = entrance

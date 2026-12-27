@@ -54,6 +54,8 @@ async function exercise(url, mobile) {
   const plant = view.locator('.plant')
   const ball = plant.locator('button.hanging[data-solid=round]')
   await expect(ball).toBeVisible()
+  const horn = page.locator('.gramophone-body')
+  const base = await horn.boundingBox()
   if (mobile) await pinchTree(page)
   else for (let i = 0; i < 4; i++) await view.press('+')
   const box = await view.boundingBox()
@@ -70,12 +72,22 @@ async function exercise(url, mobile) {
       .toBeCloseTo(0.983, 2)
   }
   await bottom()
-  const horn = page.locator('.gramophone-body')
-  await expect(horn).toBeVisible()
-  const edgeOfRail = mobile
-    ? 0
-    : (await page.locator('.rail').boundingBox()).x + (await page.locator('.rail').boundingBox()).width
-  expect((await horn.boundingBox()).x).toBeGreaterThanOrEqual(edgeOfRail - 1)
+  // A full close-up can crop the cabinet. It must remain on the same
+  // patch of snow, and a player must be able to pan back to it.
+  const panorama = page.locator('.village')
+  const checkHorn = async () => {
+    const ground = await panorama.boundingBox()
+    const k = ground.width / page.viewportSize().width
+    const cabinet = await horn.boundingBox()
+    expect(cabinet.x).toBeCloseTo(ground.x + k * base.x, 0)
+    expect(cabinet.y).toBeCloseTo(ground.y + k * base.y, 0)
+    expect(cabinet.width).toBeCloseTo(k * base.width, 0)
+  }
+  await checkHorn()
+  for (let i = 0; i < 6; i++) await view.press('ArrowLeft')
+  await expect(horn).toBeInViewport({ ratio: 0.6 })
+  await checkHorn()
+  await bottom()
   const touch = mobile && (await page.context().newCDPSession(page))
   const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints })
   const move = (x, y) => (touch ? send('touchMove', { id: 1, x, y }) : page.mouse.move(x, y))

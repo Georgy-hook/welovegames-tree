@@ -6,17 +6,19 @@ import {
   communityFigures,
   figures,
   figureGiftBounds,
+  figureHornBounds,
   figureName,
   figureSeats,
-  giftClearance,
-  projectFigures,
+  outerPresents,
   reserveFigures,
   resolveDrag,
 } from '../src/tree/figureSeats.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
+import { figureRoom } from '../src/tree/figureMotion.js'
+import { figurePoint } from '../src/tree/useFigureInput.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { growthScale } from '../src/tree/stages.js'
-import { presentCount, presentLayout } from '../src/tree/presentLayout.js'
+import { packages, presentCount, presentLayout } from '../src/tree/presentLayout.js'
 
 function frame(width, height, top, h, rail) {
   const map = { left: 47, top: 13, width, height }
@@ -121,21 +123,57 @@ test('The automatic outer seat clears the gramophone even in a 480×280 window',
     separate(seat, { x: horn.x, y: horn.y + horn.size / 2, width: horn.size, height: horn.size })
 })
 
+test('Touch padding of tiny second-row gnomes leaves the gramophone and gifts clear', () => {
+  for (const [view, map, rail] of fields)
+    for (const cm of [110, 150, 440, 530, 880, 1760]) {
+      const scale = growthScale(cm)
+      const outerGifts = outerPresents(cm, cm)
+      const seats = figureSeats(view, map, rail, figureIds, scale, {}, undefined, { outerGifts })
+      const obstacles = [
+        ...figureGiftBounds(view, map, scale, outerGifts),
+        figureHornBounds(view, map, rail),
+      ]
+      for (const seat of seats) {
+        const room = figureRoom(seat, seats.concat(obstacles), map)
+        const [top, right, bottom, left] = room.inset.split(' ').map(parseFloat)
+        const hit = {
+          x: seat.x + (left - right) / 2,
+          y: seat.y - bottom,
+          width: seat.width - left - right,
+          height: seat.height - top - bottom,
+        }
+        for (const obstacle of obstacles) separate(hit, obstacle)
+      }
+    }
+})
+
 test('A young community tree has two smaller arcs tucked closer to the trunk', () => {
   const [view, map] = desktop
   const scale = growthScale(170)
   const oldSize = map.height * 0.098
   const oldInset = view.height * 0.965 * 0.227 * scale + view.width * 0.006
-  const row = figureSeats(...desktop, communityFigures, scale, {}, undefined, { reserve: null })
-  for (const sign of [-1, 1]) {
-    const bank = row.filter((item) => Math.sign(item.x - map.width / 2) === sign)
-    assert.equal(bank.length, sign === -1 ? 2 : 3)
-    for (const [i, seat] of bank.entries()) {
-      const ratio = seat.width / (oldSize * 0.73)
-      assert.ok(ratio >= 0.78 && ratio <= 0.85)
-      const oldDistance = oldInset + (i + 0.5) * oldSize * 0.765
-      assert.ok(Math.abs(seat.x - map.width / 2) < oldDistance * 0.85)
-      if (i) assert.ok(seat.y < bank[i - 1].y)
+  // The full row reserves all five presents. The same collection beside
+  // a young personal tree can close the gap until the outer boxes arrive.
+  for (const outerGifts of [true, false]) {
+    const row = figureSeats(...desktop, communityFigures, scale, {}, undefined, { outerGifts })
+    const strip = figureGiftBounds(view, map, scale, outerGifts)[0]
+    for (const sign of [-1, 1]) {
+      const bank = row.filter((item) => Math.sign(item.x - map.width / 2) === sign)
+      assert.equal(bank.length, sign === -1 ? 2 : 3)
+      for (const [i, seat] of bank.entries()) {
+        const ratio = seat.width / (oldSize * 0.73)
+        assert.ok(ratio >= 0.78 && ratio <= 0.85)
+        const oldDistance = oldInset + (i + 0.5) * oldSize * 0.765
+        const distance = Math.abs(seat.x - map.width / 2)
+        if (!outerGifts) assert.ok(distance < oldDistance * 0.85)
+        // No more than 6px of unoccupied snow at either end of the gift row.
+        const inside = i
+          ? Math.abs(bank[i - 1].x - map.width / 2) + bank[i - 1].width / 2
+          : strip.width / 2
+        const gap = distance - seat.width / 2 - inside
+        assert.ok(gap > 0 && gap < 6, 'unoccupied snow: ' + gap)
+        if (i) assert.ok(seat.y < bank[i - 1].y)
+      }
     }
   }
   // The smallest landscape frame keeps its existing footprint.
@@ -144,12 +182,23 @@ test('A young community tree has two smaller arcs tucked closer to the trunk', (
   assert.ok(gnome.height >= 135 * 0.158 * 0.75)
 })
 
+test('the communal row holds its ground even if five parcels arrive in one close-up', () => {
+  for (const [view, map, rail] of fields) {
+    for (const cm of [110, 150, 170, 350, 440]) {
+      const scale = growthScale(cm)
+      const row = figureSeats(view, map, rail, communityFigures, scale)
+      const [strip] = figureGiftBounds(view, map, scale, true)
+      for (const seat of row) separate(seat, strip)
+    }
+  }
+})
+
 test('The parade reserves the inner edge of both banks through the entire growth range', () => {
   for (const field of fields) {
     const band = reserveFigures(...field, true)
     for (const cm of [110, 150, 170, 350, 440, 530, 540, 880, 1760]) {
       const row = figureSeats(...field, communityFigures, growthScale(cm), {}, undefined, {
-        reserve: null,
+        outerGifts: false,
       })
       for (const seat of row)
         assert.ok(
@@ -169,16 +218,16 @@ test('Turning a piece in a crowded automatic row preserves all neighbours and th
     const [view, map] = field
     for (const cm of [110, 170, 440, 870, 1760]) {
       const scale = growthScale(cm)
-      const reserve = giftClearance(7, cm, cm)
+      const outerGifts = outerPresents(cm, cm)
       const args = [...field, figureIds, scale]
-      const before = figureSeats(...args, {}, undefined, { reserve })
-      const [strip] = figureGiftBounds(view, map, scale, reserve)
+      const before = figureSeats(...args, {}, undefined, { outerGifts })
+      const [strip] = figureGiftBounds(view, map, scale, outerGifts)
       for (const seat of before) {
         separate(seat, strip)
         const pose = { x: seat.x / map.width, y: seat.y / map.height, angle: 90 }
-        const drop = resolveDrag(...args, {}, seat.id, pose, { reserve, seats: before })
+        const drop = resolveDrag(...args, {}, seat.id, pose, { outerGifts, seats: before })
         assert.ok(Math.hypot(drop.x - seat.x, drop.y - seat.y) < 1e-6)
-        const after = figureSeats(...args, { [seat.id]: pose }, undefined, { reserve })
+        const after = figureSeats(...args, { [seat.id]: pose }, undefined, { outerGifts })
         for (const [i, item] of after.entries())
           assert.ok(
             Math.hypot(item.x - before[i].x, item.y - before[i].y) < 1e-6,
@@ -208,105 +257,82 @@ test('The automatic second row leaves a running lane below the gramophone on tab
   }
 })
 
-test('A full automatic collection stays on its snow marks throughout a centred zoom', () => {
-  for (const [view, map, rail] of fields) {
-    for (const cm of [140, 150, 440, 880, 1760]) {
-      const scale = growthScale(cm)
-      const reserve = giftClearance(7, cm, cm)
-      const base = figureSeats(view, map, rail, figureIds, scale, {}, undefined, { reserve })
-      for (const [i, seat] of base.entries()) {
-        for (const other of base.slice(0, i)) separate(seat, other)
-      }
-      for (const size of [0.85, 1, 1.26, 1.5, 1.68]) {
-        const camera = projection(view.width / view.height, cm, { size })
-        const field = { ...fieldProjection(camera, view, map, rail), presents: reserve }
-        assert.deepEqual(
-          projectFigures(view, map, rail, base, scale, field),
-          base,
-          [map.width, cm, size].join('/'),
-        )
-      }
-    }
-  }
-})
-
-test('A zoom avoids only visible parcels and restores the original snow seats after a pan', () => {
-  let corrected = 0
+test('Automatic and saved seats hold their ground through zoom, pan and parcel changes', () => {
   for (const [view, map, rail] of fields) {
     const ratio = view.width / view.height
-    for (const cm of [110, 150, 540, 1760]) {
-      const poses = { lamb: { x: 0.3, y: 0.79, angle: 90 } }
-      const args = [view, map, rail, figureIds, growthScale(cm), poses]
-      const base = figureSeats(...args)
+    for (const cm of [110, 140, 150, 440, 540, 880, 1760]) {
+      const options = { outerGifts: outerPresents(cm, cm) }
+      const scale = growthScale(cm)
       const presents = presentLayout(7, presentCount(cm))
-      for (const side of [-1, 0, 1])
-        for (const page of [0, 0.12, 1]) {
-          const camera = projection(ratio, cm, { size: 1.68, side, page })
-          const field = { ...fieldProjection(camera, view, map, rail), presents }
-          const { plant, scale, x, y } = field
-          const project = (seat) => ({
-            x: x + scale * seat.x,
-            y: y + scale * seat.y,
-            width: seat.width * scale,
-            height: seat.height * scale,
-          })
-          const seats = figureSeats(...args, undefined, field)
-          if (page === 1 || !presents.length) assert.deepEqual(seats, base)
-          if (seats.some((s, i) => s.x !== base[i].x || s.y !== base[i].y)) corrected++
-          // Project button dimensions independently in screen coordinates,
-          // including the clipping performed by the view in detail mode.
-          const unit = plant.height / 100
-          for (const box of presents) {
-            const cx = plant.left + plant.width / 2 + box.x * unit
-            const bottom = plant.top + plant.height - (box.bottom - 0.09 * box.width) * unit
-            const left = Math.max(cx - (box.width * unit) / 2, view.left - map.left)
-            const right = Math.min(cx + (box.width * unit) / 2, view.left - map.left + view.width)
-            const low = Math.min(bottom, view.top - map.top + view.height)
-            const high = Math.max(
-              bottom - (box.top - box.bottom + 0.07 * box.width) * unit,
-              view.top - map.top,
-            )
-            if (left >= right || high >= low) continue
-            const button = { x: (left + right) / 2, y: low, width: right - left, height: low - high }
-            for (const seat of seats) separate(project(seat), button)
-            const requested = {
-              x: (button.x - x) / scale / map.width,
-              y: (low - y) / scale / map.height,
-            }
-            const drag = resolveDrag(...args, 'lamb', requested, field)
-            separate(project(drag), button)
-            for (const neighbour of seats) if (neighbour.id !== drag.id) separate(neighbour, drag)
-          }
-          assert.deepEqual(figureSeats(...args), base)
+      const [strip] = figureGiftBounds(view, map, scale, options.outerGifts)
+      for (const poses of [{}, { lamb: { x: 0.3, y: 0.79, angle: 90 }, gnome: { x: 0.51, y: 0.9 } }]) {
+        const args = [view, map, rail, figureIds, scale, poses]
+        const base = figureSeats(...args, undefined, options)
+        for (const [i, seat] of base.entries()) {
+          separate(seat, strip)
+          for (const other of base.slice(0, i)) separate(seat, other)
         }
+        for (const size of [0.85, 1, 1.26, 1.5, 1.68])
+          for (const side of [-1, 0, 1])
+            for (const page of [0, 0.12, 1]) {
+              const camera = projection(ratio, cm, { size, side, page })
+              const field = fieldProjection(camera, view, map, rail)
+              const { plant, scale: zoom, x, y } = field
+              const project = (seat) => ({
+                x: x + zoom * seat.x,
+                y: y + zoom * seat.y,
+                width: zoom * seat.width,
+                height: zoom * seat.height,
+              })
+              // Even an older caller passing the whole lens must not re-seat a piece.
+              const seats = figureSeats(...args, undefined, { ...options, ...field, presents })
+              assert.deepEqual(seats, base)
+              const unit = plant.height / 100
+              for (const box of presents) {
+                // Check the full accessible control, even outside the camera clip.
+                const button = {
+                  x: plant.left + plant.width / 2 + box.x * unit,
+                  y: plant.top + plant.height - (box.bottom - 0.09 * box.width) * unit,
+                  width: box.width * unit,
+                  height: (box.top - box.bottom + 0.07 * box.width) * unit,
+                }
+                for (const seat of seats) separate(project(seat), button)
+                const requested = figurePoint(
+                  { clientX: map.left + button.x, clientY: map.top + button.y },
+                  map,
+                  field,
+                )
+                assert.ok(Math.abs(requested.x * map.width * zoom + x - button.x) < 1e-6)
+                assert.ok(Math.abs(requested.y * map.height * zoom + y - button.y) < 1e-6)
+                const drag = resolveDrag(...args, 'lamb', requested, { ...options, seats })
+                separate(project(drag), button)
+                for (const neighbour of seats) if (neighbour.id !== drag.id) separate(neighbour, drag)
+              }
+            }
+      }
     }
   }
-  assert.ok(corrected > 0)
 })
 
-test('A new present and a crown mutation never displace the lamb under a stationary lens', () => {
-  for (const [view, map, rail] of fields) {
-    for (const height of [140, 210, 340, 530, 870]) {
-      const current = giftClearance(72, height, height)
-      const next = giftClearance(72, height, height + 10)
-      assert.deepEqual(next, current)
-      for (const spread of [0.76, 0.9, 1]) {
-        for (const [i, gift] of presentLayout(72, presentCount(height + 10), spread).entries()) {
-          const slot = current[i]
-          assert.ok(Math.abs(gift.x - slot.x) + gift.width / 2 <= slot.width / 2 + 1e-6)
-          assert.ok(gift.top <= slot.top)
+test('One strip protects every parcel variant through a feed and crown mutations', () => {
+  const [view, map] = desktop
+  for (const height of [110, 140, 150, 210, 340, 350, 440, 530, 870, 1760]) {
+    const scale = growthScale(height)
+    const outerGifts = outerPresents(height, height)
+    assert.equal(outerPresents(height, height + 10), outerGifts)
+    const [strip] = figureGiftBounds(view, map, scale, outerGifts)
+    const unit = (projection(view.width / view.height, height).fit * view.height) / 100
+    for (let seed = 0; seed < 100; seed++)
+      for (const spread of [0.76, 0.9, 1])
+        for (const gift of presentLayout(seed, presentCount(height + 10), spread)) {
+          const { shape, yaw, width, x } = gift
+          const span =
+            shape === 'Round' ? 1 : Math.cos(yaw) + packages[shape].depth * Math.abs(Math.sin(yaw))
+          assert.ok((Math.abs(x) + (width * Math.max(1, span)) / 2) * unit <= strip.width / 2)
         }
-      }
-      const camera = projection(view.width / view.height, height, { size: 1.68, page: 0 })
-      const field = fieldProjection(camera, view, map, rail)
-      const seats = (presents) =>
-        figureSeats(view, map, rail, ['lamb'], growthScale(height), {}, undefined, {
-          ...field,
-          presents,
-        })
-      assert.deepEqual(seats(current), seats(next))
-    }
   }
+  // With the lens frozen on a small tree, late live updates can add both outer gifts.
+  assert.equal(outerPresents(110, 880), true)
 })
 
 test('Conflicting poses resolve deterministically on snow at every growth stage and after rotation', () => {

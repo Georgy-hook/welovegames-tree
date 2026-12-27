@@ -56,6 +56,8 @@ function useLanternGround(ref, pinned) {
         cy = Math.min(h - 72, h / 2 + unit * (portrait ? 60 : 135)) - size * 0.33
         game.style.removeProperty('--lamp-clearance')
       }
+      spot.style.setProperty('--map-cx', cx + 'px')
+      spot.style.setProperty('--map-cy', cy + 'px')
       Object.assign(spot.style, {
         left: cx - size + 'px',
         top: cy - size / 2 + 'px',
@@ -89,16 +91,8 @@ function useLanternGround(ref, pinned) {
       if (!camera) return
       const { x, y, scale, mapWidth: w, mapHeight: h, plant } = camera
       if (w !== width || h !== height) position(w, h)
-      const dx = x + (scale - 1) * cx,
-        dy = y + (scale - 1) * cy
-      spot.style.setProperty(
-        '--lamps-view',
-        scale === 1 && !dx && !dy
-          ? 'none'
-          : 'translate3d(' + dx + 'px,' + dy + 'px,0) scale(' + scale + ')',
-      )
-      const left = cx + dx - size * scale
-      const top = cy + dy - size * 0.5 * scale
+      const left = x + (cx - size) * scale
+      const top = y + (cy - size * 0.5) * scale
       // An invisible target must never take a pan or a drag over the tree.
       const row = (top + size * scale - plant.top) / plant.height
       const overlaps = row > 0 && top < plant.top + plant.height

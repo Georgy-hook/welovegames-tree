@@ -29,23 +29,24 @@ test('camera covers the whole panorama through pan, pinch and reset at all growt
       assert.equal(initial.scale, 1)
       assert.equal(initial.x, 0)
       assert.equal(initial.y, 0)
+      assert.ok(Math.abs(initial.treeLeft - initial.plant.left) < 1e-8)
       assert.ok(Math.abs(initial.treeTop - initial.plant.top) < 0.001)
       for (const size of [pose.fit + 0.02, 1.1, 1.68]) {
         const mid = project(projection(ratio, stage, { size }))
-        assert.ok(mid.scale > 1 && mid.scale < size / pose.fit)
-        const { horn, x, scale } = mid
-        const cx = x + horn.x * scale
-        assert.ok(
-          cx < horn.x && cx >= horn.bank + horn.size * scale * 0.3,
-          JSON.stringify({ dims, stage, size, cx, horn }),
-        )
+        assert.equal(mid.scale, size / pose.fit)
         for (const page of [0, 0.5, 1]) {
           for (const side of [-1, 0, 1]) {
             const angled = projection(ratio, stage, { size, side, page })
             const frame = project(angled)
-            assert.ok(frame.x <= 0 && frame.y <= 0)
+            assert.ok(frame.x <= 1e-8 && frame.y <= 1e-8)
             assert.ok(frame.x + width * frame.scale >= width - 1e-6)
             assert.ok(frame.y + height * frame.scale >= height - 1e-6)
+            const error = (n) =>
+              assert.ok(Math.abs(n) < 1e-8, JSON.stringify({ dims, stage, size, side, page, n }))
+            error(frame.plant.left - (frame.x + frame.scale * initial.plant.left))
+            error(frame.plant.top - (frame.y + frame.scale * initial.plant.top))
+            error(frame.plant.width - frame.scale * initial.plant.width)
+            error(frame.plant.height - frame.scale * initial.plant.height)
             assert.deepEqual(frame.horn, initial.horn)
             assert.equal(frame.treeWidth, initial.treeWidth)
             assert.deepEqual(project(reframe(angled, 0, { x: 0.43, y: 0.67 })), initial)
@@ -81,13 +82,13 @@ test('growth keeps the lens, snow and gramophone still until the player returns 
   }
 })
 
-test('in a close-up the snow and horn move with the branch, at a lesser distance', () => {
+test('a pan moves snow, horn and branch by the exact same number of pixels', () => {
   const { ratio, project } = layout(layouts[0])
   const base = project(projection(ratio, 880, { size: 1.68 }))
   const tip = project(projection(ratio, 880, { size: 1.68, page: 1 }))
   const right = project(projection(ratio, 880, { size: 1.68, side: 0.15 }))
-  assert.ok(tip.y > base.y && tip.y - base.y < tip.plant.top - base.plant.top)
-  assert.ok(right.x < base.x && base.x - right.x < base.plant.left - right.plant.left)
+  assert.ok(tip.y > base.y && Math.abs(tip.y - base.y - (tip.plant.top - base.plant.top)) < 1e-8)
+  assert.ok(right.x < base.x && Math.abs(base.x - right.x - (base.plant.left - right.plant.left)) < 1e-8)
   assert.equal(base.scale, right.scale)
   assert.equal(base.scale, tip.scale)
 })
@@ -160,32 +161,39 @@ test('the frame tracks size and position independently and stops following a ret
   assert.equal(frame.top, 50)
 })
 
-test('camera moves only direct scenery layers, including snow enabled mid-zoom', () => {
-  const game = new EventTarget()
-  const layer = (name) => ({
-    style: {},
-    matches: (selectors) => selectors.split(',').includes('.' + name),
+test('zoom survives rotation and returns to the original pose within camera limits', () => {
+  for (const height of [110, 220, 440, 1760]) {
+    const current = projection(1.7, height, { size: projection(1.7, height).fit * 1.45 })
+    const narrow = viewingFrame(0.48, height, current, false)
+    const back = viewingFrame(1.7, height, narrow, false)
+    for (const pose of [narrow, back]) assert.ok(Math.abs(pose.size / pose.fit - 1.45) < 1e-8)
+    const overview = viewingFrame(0.48, height, projection(1.7, height), false)
+    assert.equal(overview.detail, false)
+    assert.equal(overview.size, overview.fit)
+  }
+})
+
+test('camera publishes one transform, including the current position of a scrolled map', () => {
+  const values = new Map()
+  const game = Object.assign(new EventTarget(), {
+    style: { setProperty: (name, value) => values.set(name, value) },
   })
-  const view = Object.assign(layer('view'), { parentElement: game })
-  const village = layer('village')
-  const snow = layer('falling-snow')
-  const parade = layer('parade')
-  game.firstElementChild = village
-  village.nextElementSibling = view
-  view.nextElementSibling = parade
+  const view = { parentElement: game }
   const space = {
-    viewport: { left: 0, top: 219, width: 390, height: 484 },
-    area: { left: 0, top: 0, width: 390, height: 844 },
+    viewport: { left: 10, top: 210, width: 390, height: 484 },
+    area: { left: 10, top: -9, width: 390, height: 844 },
     rail: { width: 290, right: 295 },
   }
+  let published
+  game.addEventListener('field-camera', (e) => (published = e.detail))
   const ratio = 390 / 484
   projectField(view, projection(ratio, 110), space)
-  assert.equal(village.style.transform, 'none')
-  village.nextElementSibling = snow
-  snow.nextElementSibling = view
+  assert.equal(values.get('--field-view'), 'none')
   projectField(view, projection(ratio, 110, { size: 1.45 }), space)
-  assert.equal(view.style.transform, undefined)
-  assert.match(village.style.transform, /^translate3d/)
-  assert.equal(snow.style.transform, village.style.transform)
-  assert.equal(parade.style.transform, village.style.transform)
+  const { x, y, scale } = game.fieldCamera
+  assert.equal(values.size, 1)
+  assert.equal(published, game.fieldCamera)
+  assert.equal(published.left, 10)
+  assert.equal(published.top, -9)
+  assert.equal(values.get('--field-view'), `translate3d(${x}px,${y}px,0) scale(${scale})`)
 })

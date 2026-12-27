@@ -142,6 +142,7 @@ async function exercise(url, editor) {
     }
     await expect(plant).toHaveAttribute('data-holding', '')
     if (editor) await expect(anchor).toHaveAttribute('data-pulling')
+    await expect(page.locator('.duck-tip:visible')).toHaveCount(0)
     await move(box.x + box.width / 2, box.y + box.height * (editor ? 0.03 : 0.97))
   }
   async function settled() {

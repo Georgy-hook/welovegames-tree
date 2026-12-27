@@ -83,6 +83,22 @@ test('diagonal velocity is bounded and either axis continues when the other reac
   }
 })
 
+test('manual framing can reach a bank, but automatic pan stops at the last branch', () => {
+  const overview = projection(1.7, 170)
+  const centered = projection(1.7, 170, { size: 1.12 })
+  assert.ok(centered.size > overview.size && centered.half > 0.5)
+  assert.ok(centered.travel > 0)
+  assert.equal(step(1, 0.5, centered), null)
+  for (const sign of [-1, 1]) {
+    const bank = { ...centered, side: sign * centered.travel }
+    assert.equal(step(sign > 0 ? 1 : 0, 0.5, bank), null)
+    const back = step(sign > 0 ? 0 : 1, 0.5, bank)
+    assert.ok(Math.abs(back.side) < Math.abs(bank.side))
+    assert.ok(Math.abs(back.side - bank.side) < 0.02)
+    assert.equal(step(0.5, 0, bank).side, bank.side)
+  }
+})
+
 test('a custom tinsel frame keeps its own fit, span and offset', () => {
   const editor = { ...camera, size: 2, fit: 1.05, span: 0.95, top: -0.33, page: 0.5 }
   const next = step(0.5, 0, editor)

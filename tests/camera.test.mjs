@@ -56,6 +56,15 @@ test('intermediate floors constrain the preview on both sides, inside the camera
   }
 })
 
+test('a reciprocal zoom at the overview leaves no phantom close-up', () => {
+  const overview = projection(0.58, 110)
+  const reset = reframe(overview, overview.fit + Number.EPSILON, { x: 0.1, y: 0.75 })
+  assert.equal(reset.detail, false)
+  assert.equal(reset.size, overview.fit)
+  close(reset.side, 0)
+  close(reset.top, overview.top)
+})
+
 test('wheel units are normalized, with native browser shortcuts left alone', () => {
   const wheel = { deltaY: -96 }
   close(wheelScale(wheel), wheelScale({ deltaY: -3, deltaMode: 1 }))
@@ -72,13 +81,27 @@ function controls(t, selected = false, viewport, height = 1760, raw = false) {
     documentElement: { dataset: { motion: 'off' } },
   })
   globalThis.cancelAnimationFrame = clearTimeout
+  const surfaces = new Map(
+    ['.village', '.gramophone', '.clearing-open', '.figure-field'].map((selector) => [
+      selector,
+      new EventTarget(),
+    ]),
+  )
   const view = Object.assign(new EventTarget(), {
+    parentElement: { querySelector: (selector) => surfaces.get(selector) },
     dataset: raw ? { view: 'world' } : {},
     closest: () => null,
     querySelector: () => null,
     getBoundingClientRect: () => ({ top: 0, left: 0, width: 400, height: 600 }),
     setPointerCapture(id) {
       this.captured = id
+    },
+    hasPointerCapture(id) {
+      return this.captured === id
+    },
+    releasePointerCapture(id) {
+      assert.equal(this.captured, id)
+      delete this.captured
     },
   })
   let pose = projection(2 / 3, height, { size: 1.2, page: 0.5 })
@@ -110,7 +133,7 @@ function controls(t, selected = false, viewport, height = 1760, raw = false) {
     if (options.stamp != null) Object.defineProperty(e, 'timeStamp', { value: options.stamp })
     const target = ['pointerrawupdate', 'pointermove', 'pointerup', 'pointercancel'].includes(type)
       ? window
-      : view
+      : (surfaces.get(options.surface) ?? view)
     target.dispatchEvent(e)
     return e
   }
@@ -164,6 +187,124 @@ test('a second finger takes over from an ornament without a stray tap or pan', (
   fire('pointerdown')
   fire('pointerup')
   assert.equal(fire('click', { detail: 1 }).defaultPrevented, false)
+})
+
+test('A swipe delivered in the up alone pans without capture, unless claimed or cancelled', (t) => {
+  const { fire, read, view, input } = controls(t)
+  const before = read()
+  fire('pointerdown')
+  assert.ok(fire('pointerup', { clientX: 60 }).defaultPrevented)
+  assert.deepEqual(
+    read(),
+    reframe(before, before.size, { x: 0.3, y: 250 / 600 }, { x: 0.15, y: 250 / 600 }),
+  )
+  assert.equal(view.captured, undefined)
+  assert.ok(fire('click', { detail: 1 }).defaultPrevented)
+  const after = read()
+  input.claim(fire('pointerdown'))
+  assert.equal(fire('pointerup', { clientX: 180 }).defaultPrevented, false)
+  fire('pointerdown')
+  fire('pointercancel', { clientX: 190 })
+  assert.equal(read(), after)
+  fire('pointerdown')
+  fire('pointermove', { clientX: 160 })
+  assert.equal(view.captured, 7)
+  window.dispatchEvent(new Event('blur'))
+  assert.equal(view.captured, undefined)
+  fire('pointerdown')
+  fire('pointermove', { clientX: 90 })
+  assert.equal(view.captured, 7)
+  fire('pointercancel')
+  assert.equal(view.captured, undefined)
+  fire('pointerdown')
+  fire('pointermove', { clientX: 90 })
+  view.releasePointerCapture = () => {
+    throw new Error('Already released')
+  }
+  input.dispose()
+})
+
+test('an empty bank, the gramophone and a branch share one gesture', (t) => {
+  const { fire, read } = controls(t)
+  const start = read()
+  fire('pointerdown', { surface: '.village' })
+  const second = { pointerId: 9, isPrimary: false }
+  fire('pointerdown', { ...second, clientX: 220 })
+  fire('pointermove', { ...second, clientX: 240 })
+  fire('pointerup', second)
+  fire('pointerup')
+  close(read().size, start.size * 1.2)
+  const side = read().side
+  fire('pointerdown', { surface: '.gramophone' })
+  fire('pointerup', { clientX: 100 })
+  assert.ok(read().side > side)
+  assert.ok(fire('click', { surface: '.gramophone', detail: 1 }).defaultPrevented)
+  assert.ok(fire('wheel', { surface: '.village', deltaY: 100 }).defaultPrevented)
+})
+
+test('Overview swipes on gifts, music, lamps and figures cannot open a panel', (t) => {
+  const { fire, read, input } = controls(t)
+  input.overview()
+  const before = read()
+  // The present button lives inside the view and shares its capture listener.
+  for (const surface of ['.present-target', '.gramophone', '.clearing-open', '.figure-field']) {
+    fire('pointerdown', { surface })
+    fire('pointerup', { clientX: 128 })
+    assert.ok(fire('click', { surface, detail: 1 }).defaultPrevented)
+    assert.equal(fire('click', { surface, detail: 0 }).defaultPrevented, false)
+    fire('pointerdown', { surface })
+    fire('pointermove', { clientY: 210 })
+    fire('pointerup')
+    assert.ok(fire('click', { surface, detail: 1 }).defaultPrevented)
+    fire('pointerdown', { surface })
+    fire('pointerup', { clientX: 127 })
+    assert.equal(fire('click', { surface, detail: 1 }).defaultPrevented, false)
+    assert.equal(read(), before)
+  }
+})
+
+test('Pan and pinch rebase on resize even before the next React commit', (t) => {
+  const frame = { top: 0, left: 0, width: 400, height: 600 }
+  const { fire, read } = controls(t, false, () => frame)
+  fire('pointerdown')
+  fire('pointermove', { clientX: 80 })
+  frame.width = 720
+  const wide = projection(1.2, read().height, read())
+  fire('pointermove', { clientX: 50 })
+  assert.equal(read().ratio, 1.2)
+  assert.deepEqual(
+    read(),
+    reframe(wide, wide.size, { x: 80 / 720, y: 250 / 600 }, { x: 50 / 720, y: 250 / 600 }),
+  )
+  fire('pointerup')
+  const first = read()
+  fire('pointerdown')
+  frame.height = 720
+  const remeasured = projection(1, first.height, first)
+  fire('pointerup', { clientY: 268 })
+  assert.deepEqual(
+    read(),
+    reframe(remeasured, remeasured.size, { x: 120 / 720, y: 250 / 720 }, { x: 120 / 720, y: 268 / 720 }),
+  )
+  const second = { pointerId: 9, isPrimary: false, clientX: 240 }
+  fire('pointerdown')
+  fire('pointerdown', second)
+  frame.width = 360
+  frame.height = 600
+  const base = projection(0.6, read().height, read())
+  fire('pointermove', { ...second, clientX: 270 })
+  assert.deepEqual(
+    read(),
+    reframe(base, base.size * 1.25, { x: 180 / 360, y: 250 / 600 }, { x: 195 / 360, y: 250 / 600 }),
+  )
+  const third = { pointerId: 10, isPrimary: false, clientX: 310 }
+  fire('pointerdown', third)
+  fire('pointerup', second)
+  fire('pointermove', { ...third, clientX: 291 })
+  close(read().size, base.size * 1.25 * ((291 - 120) / (310 - 120)))
+  fire('pointerup', third)
+  fire('pointerup')
+  assert.ok(fire('click', { detail: 1 }).defaultPrevented)
 })
 
 test('placement keeps one finger, and normal wheel zoom resets with 0', (t) => {
@@ -299,8 +440,7 @@ test('panning against an edge consumes input without rendering the same pose aga
 test('drag auto-pan skips hit tests at rest and respects both controls and the empty margin', (t) => {
   const frame = { left: 20, top: 70, width: 400, height: 600, right: 420, bottom: 670 }
   const { view, fire, input, read } = controls(t, false, () => frame)
-  const game = {}
-  view.parentElement = game
+  const game = view.parentElement
   view.contains = (el) => el === view
   let hits = 0
   let under = view
@@ -318,7 +458,7 @@ test('drag auto-pan skips hit tests at rest and respects both controls and the e
   under = view
   const edge = drag(416)
   assert.ok(edge.side > 0)
-  under = game
+  under = game.querySelector('.village')
   assert.ok(drag(460).side > edge.side)
   assert.equal(read().page, 0.5)
   fire('pointerup')

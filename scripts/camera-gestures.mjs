@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 
 // Start both fingers on the rendered tree. Chromium dispatches real pointer
 // events, including capture, cancellation and any compatibility click.
-export async function pinchTree(page, spread = true) {
+export async function pinchTree(page, spread = true, radii = [12, 24, 44, 64, 84]) {
   const view = page.locator('.view')
   const plant = view.locator('.plant')
   await expect(plant).toBeVisible()
@@ -13,9 +13,8 @@ export async function pinchTree(page, spread = true) {
   const scale = await page.evaluate(() => visualViewport.scale)
   const session = await page.context().newCDPSession(page)
   try {
-    const radii = [12, 24, 44, 64, 84]
-    if (!spread) radii.reverse()
-    for (const [index, radius] of radii.entries()) {
+    const steps = spread ? radii : [...radii].reverse()
+    for (const [index, radius] of steps.entries()) {
       await session.send('Input.dispatchTouchEvent', {
         type: index ? 'touchMove' : 'touchStart',
         touchPoints: [

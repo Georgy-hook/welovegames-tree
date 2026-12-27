@@ -73,7 +73,7 @@ function sample(
       : []
   const seats = figures ? reserveFigures(view, area, controls, figures === 'world', displayed) : []
   if (figures) assert.ok(seats.length > 0)
-  const band = (air || figures) && snowBand(view, area, controls, seats, seed, !!air)
+  const band = (air || figures) && snowBand(view, area, seats, seed)
   // All five boxes can appear on a route chosen at sapling height.
   // Zoom can still be pinned to the original fit, or reset to the new tree.
   const projected = seats.map(({ x, y, width, height }) => ({
@@ -92,7 +92,6 @@ function sample(
       [1.68, -1],
       [1.68, 1],
     ]) {
-      if (!air && size) continue
       const cam = fieldProjection(
         projection(view.width / h, liveHeight, { size, side, page: 0 }),
         view,
@@ -112,7 +111,7 @@ function sample(
         const ceiling = (cam.plant.top + cam.plant.height - cam.y) / cam.scale - gift.top * u
         assert.ok(
           right <= envelope.right && left >= envelope.left && ceiling >= envelope.ceiling,
-          'camera sweep at ' + width + 'x' + height + ' for ' + cm,
+          'gift envelope at ' + width + 'x' + height + ' for ' + cm,
         )
         projected.push({ left, right, ceiling })
       }
@@ -142,7 +141,7 @@ function sample(
   }
   const room = { ...base, ...clearing(base) }
   const delivery = scene.id === 'airmail-letter' || scene.id === 'santa-gift'
-  const space = standingSpace(scene.id, side, room, field, view, area, controls)
+  const space = standingSpace(scene.id, side, room)
   const screen = (x) => (side === 'left' ? x : width - x)
   const label = [scene.id, side, width, height, cm, pan, air?.id ?? 'solo'].join(' ')
   let seen = false

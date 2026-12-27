@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { clearing, dockEntrance } from '../src/parade/clearing.js'
 import { visitorStop, standingSpace } from '../src/parade/visitorStop.js'
+import { growthBand, snowRoute } from '../src/parade/giftLane.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packedSnow } from '../src/parade/forestMotion.js'
@@ -114,7 +115,19 @@ test('Stationary guests fit the side openings as aspect, tree and chat width cha
   }
 })
 
-test('The keeper can wave under the rail and outside the boughs of a zoomed sapling', () => {
+test('Safe insets move the tree without displacing the painted banks', () => {
+  const view = { mapWidth: 1672, mapHeight: 941, h: 700, rail: 120, treeWidth: 480 }
+  for (const w of [1620, 1672, 1724]) {
+    const left = standingSpace('fox-hide', 'left', { ...view, w })
+    const right = standingSpace('fox-hide', 'right', { ...view, w })
+    assert.equal(left.edge, 354)
+    assert.equal(w - right.edge, 1672 - 340)
+    assert.equal(left.crown + 0.42 * view.treeWidth, w / 2)
+    assert.equal(right.crown, left.crown)
+  }
+})
+
+test('The keeper clears the controls and boughs at fit and through a gentle zoom', () => {
   const w = 734,
     h = 650,
     rail = 87.2
@@ -128,11 +141,13 @@ test('The keeper can wave under the rail and outside the boughs of a zoomed sapl
   const gramophone = {
     left: horn.x - horn.size / 2,
     right: horn.x + horn.size / 2,
+    top: horn.y - horn.size / 2,
     bottom: horn.y + horn.size / 2,
   }
   const buttonsBottom = 479
   const base = {
     ...map,
+    mapWidth: map.width,
     mapHeight: map.height,
     top: view.top,
     w,
@@ -147,24 +162,37 @@ test('The keeper can wave under the rail and outside the boughs of a zoomed sapl
   const layout = { ...base, ...clearing(base) }
   for (const side of ['left', 'right']) {
     const id = 'keeper-hello'
-    const space = standingSpace(id, side, layout, field, view, map, buttons)
-    const {
-      stop,
-      size,
-      floor,
-      slope = layout.slope,
-    } = visitorStop(id, side, layout, { ...layout, space })
+    const space = standingSpace(id, side, layout)
+    const { stop, size, floor, slope } = snowRoute(
+      layout,
+      id,
+      side,
+      { ...layout, space },
+      growthBand(view, map),
+    )
+    assert.ok(size >= 0.85 * layout.size)
     const left = side === 'left'
     const x = left ? stop : w - stop
-    for (const factor of [0.72, 0.96, 1.067]) {
-      const f = project(factor)
+    const fit = treeWidth / (h * 0.8)
+    const offset = (stop - (w / 2 - 0.42 * treeWidth)) / size
+    for (const zoom of [fit, fit * 1.1, fit * 1.2, fit * 1.25, 0.72, 0.96, 1.067, 1.68]) {
+      const f = project(zoom)
       const mark = f.x + x * f.scale
       const feet = f.y + f.scale * (view.top + floor + slope(x))
       const reach = size * f.scale
       const edge = left ? f.plant.left + 0.08 * f.plant.width : w - (f.plant.left + 0.92 * f.plant.width)
       const centre = left ? mark : w - mark
-      assert.ok(centre > 0.23 * reach && centre + 0.53 * reach < edge, side + ' mitten at ' + factor)
-      if (left) assert.ok(feet - 1.42 * reach > buttonsBottom, 'cap below the last button')
+      // Even if a close-up crops this bank, the guest and branch must
+      // keep exactly the same spacing in units of the actor's height.
+      assert.ok(Math.abs((centre - edge) / reach - offset) < 1e-8)
+      assert.ok(centre + 0.53 * reach < edge, side + ' mitten at ' + zoom)
+      if (zoom > fit * 1.25) continue
+      assert.ok(centre > 0.23 * reach, side + ' face at ' + zoom)
+      if (left)
+        assert.ok(
+          feet - 1.42 * reach > buttonsBottom || mark - 0.26 * reach > rail,
+          'cap clear of the last button',
+        )
       assert.ok(feet < base.growth.top, 'boots above the growth bar')
     }
   }

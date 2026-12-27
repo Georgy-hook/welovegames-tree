@@ -178,7 +178,7 @@ function* panoramas() {
       yield {
         ...field,
         ...clearing(field),
-        boxes: growthBand(view, area, controls),
+        boxes: growthBand(view, area),
         mapHeight: height,
         sideControls: Boolean(rail),
         gramophone,

@@ -1,7 +1,6 @@
 .game > .figure-field {
   position: absolute;
   inset: 0;
-  transform-origin: 0 0;
   isolation: isolate;
   pointer-events: none;
   touch-action: none;
@@ -22,6 +21,7 @@
   content: '';
   position: absolute;
   inset: var(--hit-inset, 0);
+  border-radius: inherit;
 }
 .figure-field > button :is(img, .figure-angle) {
   transform-origin: 50% 100%;
@@ -64,9 +64,7 @@
 .figure-field .snow-rim {
   filter: brightness(0.91);
 }
-/* The close-up moves boughs and gift boxes in front of this row.
-   Restore the entire playing surface for placements and two-finger pans. */
-.game > .view[data-detail] ~ .figure-field:not([data-editable]),
+/* Only editing the tree needs the entire foreground clear. */
 .game > .view:is([data-dragging], [data-placing]) ~ .figure-field,
 .game[data-threading] > .figure-field {
   z-index: -1;

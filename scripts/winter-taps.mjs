@@ -40,7 +40,7 @@ function spot({ actor, prop, margin = 0 }) {
   if (!parade?.dataset.scene) return
   const allowed = (x, y) => {
     const el = document.elementFromPoint(x, y)
-    return el?.matches('.game,.view')
+    return el?.matches('.game,.view,.village')
   }
   if (actor === 'wind') {
     for (const x of [0.21, 0.79, 0.14, 0.86])
@@ -112,8 +112,7 @@ async function exercise(page, touch) {
   await view.press('+')
   await expect(view).toHaveAttribute('data-detail')
   await page.waitForTimeout(480)
-  // Open snow remains clickable through the zoomed viewport. Boughs
-  // still cover any figurine behind them, so use the outermost one.
+  // The outermost figurine should still receive taps after zooming in.
   await strike(4)
   await expect.poll(pitches).toHaveLength(3)
   await strike(4)

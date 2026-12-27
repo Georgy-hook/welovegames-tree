@@ -158,14 +158,33 @@ small {
   contain: layout size style;
   background-image: none;
 }
-.game > :is(.village, .parade, .falling-snow) {
+/* Only the world layers read the camera. Do not propagate its changing
+   value through the HUD, dialogs, individual ornaments or snowflakes. */
+@property --field-view {
+  syntax: '*';
+  inherits: false;
+  initial-value: none;
+}
+.game > :is(.village, .parade, .falling-snow, .figure-field, .clearing-lamps, .gramophone-place) {
+  --field-view: inherit;
+}
+.game > :is(.village, .parade, .falling-snow, .figure-field) {
   transform-origin: 0 0;
+  transform: var(--field-view, none);
+}
+/* Their art sits behind the fir, their hit targets above it. Both pivot
+   around the map origin, even when the button is larger than the art. */
+.game
+  :is(.gramophone-body, .gramophone-place .gramophone, .clearing-art, .clearing-lamps .clearing-open) {
+  --field-view: inherit;
+  transform-origin: calc(50% - var(--map-cx)) calc(50% - var(--map-cy));
+  transform: var(--field-view, none);
 }
 .game > .village {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  pointer-events: none;
+  touch-action: none;
   z-index: -2;
   background: var(--village) center center/cover no-repeat;
 }
@@ -605,15 +624,6 @@ small {
 }
 .plant {
   position: absolute;
-  bottom: calc(-1 * var(--offset) * 100%);
-  height: calc(var(--size) * 100%);
-  width: min(calc(80cqh * var(--size)), 83vw);
-  left: 50%;
-  translate: -50% 0;
-  transition:
-    height 0.72s,
-    width 0.72s,
-    bottom 0.68s;
   isolation: isolate;
 }
 .ground {
@@ -797,9 +807,6 @@ small {
     font-size: var(--text-small);
     min-height: 32px;
     padding: 5px 13px;
-  }
-  .plant {
-    width: min(calc(80cqh * var(--size)), 95vw);
   }
   .toast,
   .offline {

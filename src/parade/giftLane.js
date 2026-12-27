@@ -1,8 +1,7 @@
 import { WORLD_TREE } from '../../shared/ornaments.mjs'
 import { maxPresents, minSpread, packages, presentLayout } from '../tree/presentLayout.js'
 import { maxRoll } from '../tree/presentMotion.js'
-import { frameAtFit, maxSize, projection } from '../tree/cameraMath.js'
-import { fieldProjection } from '../tree/fieldCamera.js'
+import { projection } from '../tree/cameraMath.js'
 import { hornClearance, visitorStop } from './visitorStop.js'
 import { fitCorridors } from './pairing.js'
 import { landing } from './sky.js'
@@ -21,44 +20,11 @@ function bounds({ shape, width, x, yaw, top }, rock, rise) {
   }
 }
 
-// Objects on the fir move faster than the village. Reserve the sweep of each
-// bow in snow coordinates once, so panning never pulls a planted foot along.
-// Page zero brings the lids highest. Side travel at each zoom is monotone.
-function sweep(projected, fit, view, map, rail, zoom) {
-  const ratio = view.width / view.height
-  // The pivot eases towards the gramophone. In a wide panorama an
-  // outside corner can be furthest right halfway through a wheel zoom.
-  // Include the changeover where horizontal panning first becomes possible.
-  const panStart = ratio / 0.8
-  const zooms = [fit]
-  if (zoom) {
-    zooms.push(maxSize)
-    if (panStart > fit && panStart < maxSize) zooms.push(panStart)
-    for (let i = 1; i < 6; i++) zooms.push(fit + ((maxSize - fit) * i) / 6)
-  }
-  for (const size of zooms) {
-    const camera = frameAtFit(ratio, fit, { size, side: 1 })
-    const left = fieldProjection(camera, view, map, rail)
-    const right = camera.side
-      ? fieldProjection({ ...camera, side: -camera.side }, view, map, rail)
-      : left
-    const unit = left.plant.height / (100 * left.scale)
-    const base = (left.plant.top + left.plant.height - left.y) / left.scale - (view.top - map.top)
-    const start = (left.plant.left + left.plant.width * 0.5 - left.x) / left.scale
-    const end = (right.plant.left + right.plant.width * 0.5 - right.x) / right.scale
-    for (const box of projected) {
-      box.left = Math.min(box.left, start + box.start * unit)
-      box.right = Math.max(box.right, end + box.end * unit)
-      box.ceiling = Math.min(box.ceiling, base - box.height * unit)
-    }
-  }
-}
-
 // A feed can unlock all five presents while the camera is still on the
 // sapling. The seed fixes their seats and wrapping. The outer two move
 // and scale linearly with spread, so only its endpoints are needed.
-export function growthBand(view, map, rail, seed = WORLD_TREE.seed, zoom = true) {
-  if (!view?.height || !view.width || !map || !rail) return
+export function growthBand(view, map, seed = WORLD_TREE.seed) {
+  if (!view?.height || !view.width || !map) return
   const narrow = presentLayout(seed, maxPresents, minSpread)
   const boxes = presentLayout(seed, maxPresents).map((gift, i) => {
     // At full roll the lid tips further than the bow's centre.
@@ -72,23 +38,26 @@ export function growthBand(view, map, rail, seed = WORLD_TREE.seed, zoom = true)
     return box
   })
   const ratio = view.width / view.height
-  // The deepest parallax is possible at the first fit. The largest fit
-  // keeps a fully zoomed bow highest. Include intermediate wheel travel
-  // for both and allow a small horizontal margin between samples.
-  for (const height of [110, Infinity])
-    sweep(boxes, projection(ratio, height).fit, view, map, rail, zoom)
+  const center = view.left - map.left + view.width / 2
+  // Gifts, visitors and the snow share a transform. In map coordinates
+  // the base and each bow corner are linear in the fitted tree height.
   const margin = 0.0025 * view.height
-  for (const box of boxes) {
-    box.left -= margin
-    box.right += margin
+  for (const height of [110, Infinity]) {
+    const { fit, top } = projection(ratio, height)
+    const unit = (view.height * fit) / 100
+    const base = view.height * (top + fit)
+    for (const box of boxes) {
+      box.left = Math.min(box.left, center + box.start * unit - margin)
+      box.right = Math.max(box.right, center + box.end * unit + margin)
+      box.ceiling = Math.min(box.ceiling, base - box.height * unit)
+    }
   }
   return boxes
 }
 
-// The figures share the village transform with the guests. Unlike the
-// boxes they have no parallax to sweep. Only the vertical origin differs.
-export function snowBand(view, map, rail, seats, seed, zoom) {
-  const band = growthBand(view, map, rail, seed, zoom) ?? []
+// Figure seats use the map origin. Routes start at the top of the view.
+export function snowBand(view, map, seats, seed) {
+  const band = growthBand(view, map, seed) ?? []
   for (const { x, y, width, height } of seats) {
     band.push({
       left: x - width / 2,
@@ -158,21 +127,18 @@ export function snowRoute(layout, id, side, obstacles, band, pair) {
 // has already picked its reachable bauble and must keep that approach.
 export function snowEntrance(layout, id, side) {
   const horn = layout.backHorn
+  // A full-size gesture on the open bank takes priority over squeezing
+  // under the horn, whether the nearer or farther route was selected.
   if (
     side === 'left' &&
-    !layout.rail &&
     id.startsWith('keeper-') &&
-    layout.size < layout.pathSize * 0.85
+    layout.size * 1.65 * 0.85 < Math.min(layout.pathSize * 1.26, 150)
   )
     return 'right'
   if (!layout.behind || id === 'cat-paw') return side
   const opposite = id === 'penguin-race' || id === 'penguin-avalanche'
   if (opposite !== (side === 'right')) return side
   const pad = layout.size * (id === 'keeper-window' ? 0.8 : id.startsWith('keeper-') ? 0.34 : 0.62)
-  // The standing silhouette fills at least 85% of the keeper canvas.
-  // Try the open bank for a 150px greeting, within the natural phone fit.
-  if (id.startsWith('keeper-') && layout.size * 1.65 * 0.85 < Math.min(layout.pathSize * 1.26, 150))
-    return 'right'
   if (layout.stop - pad > horn.right || layout.stop + pad < horn.left) return side
   return opposite ? 'left' : 'right'
 }

@@ -326,15 +326,14 @@ async function camera(page, mobile) {
   const box = await view.boundingBox()
   const x = box.x + box.width / 2,
     y = box.y + box.height / 2
+  // At maximum magnification the two guests can be on opposite sides
+  // of the viewport. Exercise a gentle zoom while both are still visible.
+  if (!mobile) await page.mouse.move(x, y)
+  if (mobile) await pinchTree(page, true, [48, 50, 53])
+  else await page.mouse.wheel(0, -45)
+  await page.waitForFunction(() => window.company.stats.zoom >= 5, null, { timeout: 3500 })
   if (mobile) await pinchTree(page)
   else {
-    await page.mouse.move(x, y)
-    if (growth) {
-      // Observe a gentle zoom first. At full magnification the walker
-      // on the right can already be outside the frame.
-      await page.mouse.wheel(0, -45)
-      await page.waitForFunction(() => window.company.stats.zoom >= 5, null, { timeout: 3500 })
-    }
     if (!rush) for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -240)
     await expect(view).toHaveAttribute('data-detail')
     await expect(view).not.toHaveAttribute('data-camera')

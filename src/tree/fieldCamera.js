@@ -1,4 +1,4 @@
-import { fullFit, limit } from './cameraMath.js'
+import { baseTop, fullFit } from './cameraMath.js'
 
 // The panorama scales with background-size: cover. Use the same lamppost
 // and snowline as the visiting actors, independently of the chat width.
@@ -41,49 +41,38 @@ function onSnow({ left, width, height }, controls, treeWidth) {
   return { x, y, size, bank, mapWidth: width, mapHeight: height }
 }
 
-// Project the ground plane without moving the HUD. The fir is nearer than
-// the village. Keep the snow line near its base and never expose a map edge.
+export function hornSeat(viewport, area, rail) {
+  // Reserve the adult canopy. Growth never moves the gramophone.
+  return onSnow(area, rail, fullFit(viewport.width / viewport.height) * viewport.height * 0.8)
+}
+
+// One map, one camera. The two fixed reference points are the centre of
+// the trunk and the top of its layout box. The canopy is drawn at the
+// projected resolution, everything else uses the same affine transform.
 export function fieldProjection(camera, viewport, area, rail) {
-  const { size, fit, side, page, span, top, detail } = camera
-  const centre = viewport.left - area.left + viewport.width * 0.5
+  const { size, fit, side, top, detail, editing } = camera
+  const centre = viewport.left - area.left + viewport.width / 2
   const origin = viewport.top - area.top
-  const height = viewport.height * size
-  const width = height * 0.8
-  const zoom = Math.max(0, size - fit)
-  const treeWidth = fit * viewport.height * 0.8
-  // The gramophone is planted in the village. Reserve the full-grown
-  // canopy so the cabinet and the camera pivot never move on a feed.
-  const roomWidth = fullFit(viewport.width / viewport.height) * viewport.height * 0.8
-  const horn = onSnow(area, rail, roomWidth)
-  // Ease the zoom pivot towards the gramophone when a centred zoom
-  // would push it under the toolbar. Explicit sideways panning stays free.
-  const clearance = Math.max(0, horn.x - horn.size * 0.5 - horn.bank - 3)
-  const depth = (0.38 * zoom) / (1 + 0.2 * zoom)
-  const room = clearance / Math.max(1, centre - horn.x)
-  const k = depth * (0.55 + (0.45 * room) / (0.08 + depth + room))
-  // Reserve space for the enlarged cabinet. A smooth saturation prevents
-  // a sudden change of direction as it approaches the rail.
-  const shift = Math.max(1, clearance * 0.35)
-  const drift = shift * -Math.expm1((-k * Math.max(0, centre - horn.x)) / shift)
-  const x = limit(-k * horn.x - drift - side * width * 0.2, -k * area.width, 0)
-  const y = limit(
-    -k * (origin + viewport.height * 0.945) + page * span * viewport.height * Math.min(0.24, k),
-    -k * area.height,
-    0,
-  )
+  const h = viewport.height
+  const scale = size / fit
+  const width = h * size * 0.8
+  const treeTop = origin + h * baseTop(fit, editing)
+  const plant = { left: centre - width * (0.5 + side), top: origin + h * top, width, height: h * size }
   return {
     detail,
-    scale: 1 + k,
-    x: x || 0,
-    y: y || 0,
+    scale,
+    x: detail ? centre * (1 - scale) - side * width : 0,
+    y: detail ? plant.top - treeTop * scale : 0,
+    left: area.left,
+    top: area.top,
     mapWidth: area.width,
     mapHeight: area.height,
-    treeWidth,
-    horn,
-    // Visitors follow routes in the unscaled clearing, including snow imprints.
-    // Zooming cannot shorten a stride or move the obstacle mid-step.
-    treeTop: origin + viewport.height * (0.9444 - fit * 0.96),
-    plant: { left: centre - width * (0.5 + side), top: origin + viewport.height * top, width, height },
+    horn: hornSeat(viewport, area, rail),
+    fit,
+    treeLeft: centre - fit * h * 0.4,
+    treeWidth: fit * h * 0.8,
+    treeTop,
+    plant,
   }
 }
 
@@ -128,11 +117,9 @@ export function projectField(view, camera, space) {
   const field = fieldProjection(camera, space.viewport, space.area, space.rail)
   const { x, y, scale } = field
   const transform = scale === 1 ? 'none' : `translate3d(${x}px,${y}px,0) scale(${scale})`
-  // Only siblings move. Snow can be toggled mid-zoom. Never walk into
-  // the hundreds of individual ornaments, UI elements and snowflakes.
-  for (let layer = game.firstElementChild; layer; layer = layer.nextElementSibling) {
-    if (layer.matches('.village,.parade,.falling-snow,.figure-field')) layer.style.transform = transform
-  }
+  // Opt in from CSS. A layer mounted mid-gesture gets the current frame
+  // immediately, without rescanning the game or copying a sibling's style.
+  game.style.setProperty('--field-view', transform)
   game.fieldCamera = field
   game.dispatchEvent(new CustomEvent('field-camera', { detail: field }))
 }

@@ -1,7 +1,7 @@
 import { figureIds, gnomeIds, figureType, isGnome } from '../../shared/figurines.mjs'
-import { frameAtFit, fullFit, limit, maxSize, projection } from './cameraMath.js'
-import { fieldProjection } from './fieldCamera.js'
-import { packages, minSpread, presentCount, presentLayout } from './presentLayout.js'
+import { fullFit, limit } from './cameraMath.js'
+import { hornSeat } from './fieldCamera.js'
+import { presentCount } from './presentLayout.js'
 import { growthScale } from './stages.js'
 
 const names = ['Juice', 'Tabula', 'WELOVEGAMES', 'BIGRUSSIANMUM', 'DMITRY_BALE', 'Барашек', 'Лягушка']
@@ -18,22 +18,21 @@ export function figureName({ id, name }, t) {
   return index < 0 ? name : t('Гномик ', 'Gnome ') + (index + 1)
 }
 
-// A sapling only needs room for the first three parcels. Ease the banks
-// apart before the outer pair can appear, including a feed in close-up.
-// Without a live roster (e.g. route planning) protect the full gift row.
-function bankInset(scale, reserve) {
-  if (reserve === undefined || reserve?.length >= 4) return 0.222
+// A personal tree opens up gradually. A crowd can add all five gifts
+// during one pinch, so the shared tree always reserves the full row.
+function bankInset(scale, outerGifts) {
+  if (outerGifts !== false) return 0.222
   const start = growthScale(350)
   const spread = limit((scale - start) / (growthScale(530) - start), 0, 1)
   return 0.165 + 0.057 * spread
 }
 
-function giftStrip(view, map, scale, reserve) {
+function giftStrip(view, map, scale, outerGifts) {
   const fir = fullFit(view.width / view.height) * view.height
   return {
     x: view.left - map.left + view.width / 2,
     y: view.top - map.top + view.height,
-    width: 2 * fir * bankInset(scale, reserve) * scale,
+    width: 2 * fir * bankInset(scale, outerGifts) * scale,
     height: view.height,
   }
 }
@@ -46,9 +45,9 @@ function figureSize(view, map, room = Infinity) {
 
 // Measured on the snow, before camera projection. Close empty slots
 // towards the trunk and leave room for all gifts at the current fit.
-function rowSeats(view, map, rail, ids, scale, reserve) {
+function rowSeats(view, map, rail, ids, scale, outerGifts) {
   if (!view?.width || !view.height || !map?.height || !map.width || !rail) return []
-  const { x: centre, y: bottom, width } = giftStrip(view, map, scale, reserve)
+  const { x: centre, y: bottom, width } = giftStrip(view, map, scale, outerGifts)
   const fir = fullFit(view.width / view.height) * view.height
   const gap = limit(view.width * 0.004, 2, 4)
   const half = Math.min(centre, map.width - centre)
@@ -116,9 +115,14 @@ function rowSeats(view, map, rail, ids, scale, reserve) {
   return seats
 }
 
+export function figureHornBounds(view, map, rail) {
+  const { x, y, size } = hornSeat(view, map, rail)
+  return { x, y: y + size / 2, width: size, height: size }
+}
+
 // Coordinates here and in the saved pose are relative to the whole map,
 // never to a panned tree. The same 1672×941 crop is used in clearing.js.
-function snow(view, map, rail, scale, reserve) {
+function snow(view, map, rail, scale, outerGifts) {
   const { width, height } = map
   const portrait = width * 3 <= height * 2
   const zoom = Math.max(width / (portrait ? 628 : 1672), height / 941)
@@ -126,19 +130,18 @@ function snow(view, map, rail, scale, reserve) {
   const toolbar = rail.width > width * 0.45 ? 0 : rail.right - map.left
   const bottom = view.top - map.top + view.height
   const centre = view.left - map.left + view.width / 2
-  const camera = projection(view.width / view.height, Infinity)
-  const { horn } = fieldProjection(camera, view, map, rail)
-  const strip = giftStrip(view, map, scale, reserve)
+  const horn = figureHornBounds(view, map, rail)
+  const strip = giftStrip(view, map, scale, outerGifts)
   // Keep the passage under the horn open wherever all three automatic
   // seats still fit between the cabinet and the presents.
   const size = figureSize(view, map)
-  const passage = limit(centre - strip.width / 2 - horn.x - horn.size / 2 - 2.35 * size - 7, 0, 54)
+  const passage = limit(centre - strip.width / 2 - horn.x - horn.width / 2 - 2.35 * size - 7, 0, 54)
   const blocked = [
     {
       x: horn.x,
-      y: horn.y + horn.size / 2 + passage,
-      width: horn.size + 2 * passage,
-      height: horn.size + passage,
+      y: horn.y + passage,
+      width: horn.width + 2 * passage,
+      height: horn.height + passage,
     },
   ]
   if (toolbar) {
@@ -148,7 +151,7 @@ function snow(view, map, rail, scale, reserve) {
     blocked.push({ x: toolbar / 2, y: buttons, width: toolbar, height: buttons })
   }
   return {
-    horn: { x: horn.x, y: horn.y + horn.size / 2, width: horn.size, height: horn.size },
+    horn,
     gifts: [strip],
     left: Math.max(4, bush),
     right: width - Math.max(4, bush),
@@ -169,57 +172,14 @@ function overlaps(a, b) {
   return Math.abs(a.x - b.x) < (a.width + b.width) / 2 && a.y > b.y - b.height && b.y > a.y - a.height
 }
 
-// Hold the projection still through a feed (+10 cm) in close-up. The
-// width of the outer pair also depends on the genotype. The swept area
-// between both extremes covers any intermediate mutation of the crown.
-export function giftClearance(seed, frameHeight, liveHeight) {
-  const count = presentCount(Math.max(liveHeight, frameHeight + 10))
-  const row = presentLayout(seed, count)
-  if (count < 4) return row
-  const narrow = presentLayout(seed, count, minSpread)
-  for (let i = 3; i < count; i++) {
-    const sign = Math.sign(row[i].x)
-    const inset = Math.abs(row[i].x - narrow[i].x)
-    row[i].x -= (sign * inset) / 2
-    row[i].width += inset
-  }
-  return row
+// All layers share a lens. The maximum width of each parcel group covers
+// both wrapping variants and every crown, including the next feed (+10 cm).
+export function outerPresents(frameHeight, liveHeight) {
+  return presentCount(Math.max(liveHeight, frameHeight + 10)) >= 4
 }
 
-// The tree is closer to the lens than the village. Clip the visible
-// parcels to the tree viewport first, then undo the village transform.
-// In particular, looking at the star must leave every snow seat alone.
-function visibleGifts(view, map, field) {
-  if (!field?.detail || !field.plant || !field.presents?.length) return []
-  const { plant, scale, x, y } = field
-  const origin = view.left - map.left
-  const top = view.top - map.top
-  const unit = plant.height / 100
-  const base = plant.top + plant.height
-  const obstacles = []
-  for (const gift of field.presents) {
-    const { shape, width, yaw } = gift
-    const centre = plant.left + plant.width / 2 + gift.x * unit
-    const span = shape === 'Round' ? 1 : Math.cos(yaw) + packages[shape].depth * Math.abs(Math.sin(yaw))
-    const half = (width * unit * Math.max(1, span)) / 2
-    const left = Math.max(origin, centre - half)
-    const right = Math.min(origin + view.width, centre + half)
-    const high = Math.max(top, base - gift.top * unit)
-    const low = Math.min(top + view.height, base - (gift.bottom - width * 0.09) * unit)
-    if (right <= left || low <= high) continue
-    obstacles.push({
-      x: ((left + right) / 2 - x) / scale,
-      y: (low - y) / scale,
-      width: (right - left) / scale,
-      height: (low - high) / scale,
-    })
-  }
-  return obstacles
-}
-
-// Use the same limits for the field's touch padding and animation envelope.
-export function figureGiftBounds(view, map, scale, reserve, field) {
-  return field?.detail ? visibleGifts(view, map, field) : [giftStrip(view, map, scale, reserve)]
+export function figureGiftBounds(view, map, scale, outerGifts) {
+  return [giftStrip(view, map, scale, outerGifts)]
 }
 
 // Expand forbidden rectangles by the complete silhouette, including the
@@ -311,85 +271,25 @@ function arrange(seats, area, map, poses, dragId) {
   return seats
 }
 
-// The fir and its presents move faster than the village. Reserve the sweep
-// of a centred zoom once for automatic seats, including the first present
-// before it appears. Keep deliberate placements free to use the whole bank.
-function automaticArea(view, map, rail, scale, area, presents) {
-  if (!presents?.length) return area
-  const ratio = view.width / view.height
-  const camera = frameAtFit(ratio, fullFit(ratio) * scale, { size: maxSize })
-  const field = fieldProjection(camera, view, map, rail)
-  const strip = area.gifts[0]
-  let left = strip.x - strip.width / 2
-  let right = strip.x + strip.width / 2
-  for (const gift of visibleGifts(view, map, { ...field, presents })) {
-    left = Math.min(left, gift.x - gift.width / 2)
-    right = Math.max(right, gift.x + gift.width / 2)
-  }
-  return {
-    ...area,
-    gifts: [{ ...strip, x: (left + right) / 2, width: right - left }],
-  }
-}
-
-export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses = {}, dragId, field) {
-  const rows = rowSeats(view, map, rail, ids, scale, field?.reserve)
+export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses = {}, dragId, options) {
+  const rows = rowSeats(view, map, rail, ids, scale, options?.outerGifts)
   if (!rows.length) return rows
-  const area = snow(view, map, rail, scale, field?.reserve)
+  const area = snow(view, map, rail, scale, options?.outerGifts)
   // Resolve the automatic layout before applying user marks. When a
   // neighbour is lifted, keep its old slot empty instead of pulling an
   // unedited piece there on narrow screens.
-  const auto = automaticArea(view, map, rail, scale, area, field?.reserve)
-  if (auto !== area) {
-    // Shift each arc as a group first. Otherwise its outermost pieces win
-    // the race for the same patch of snow and pile up above one another.
-    const strip = auto.gifts[0]
-    const centre = area.gifts[0].x
-    for (const seat of rows) {
-      const side = Math.sign(seat.x - centre)
-      seat.x += strip.x - centre + (side * (strip.width - area.gifts[0].width)) / 2
-    }
-  }
-  const crowded = auto !== area || rows.some((seat) => overlaps(seat, area.horn) || seat.id === 'frog')
-  const defaults = crowded ? arrange(rows, auto, map).filter((seat) => ids.includes(seat.id)) : rows
+  const crowded = rows.some((seat) => overlaps(seat, area.horn) || seat.id === 'frog')
+  const defaults = crowded ? arrange(rows, area, map).filter((seat) => ids.includes(seat.id)) : rows
   const custom = defaults.some((seat) => valid(poses?.[seat.id]))
-  const seats = custom ? arrange(defaults, area, map, poses, dragId) : defaults
-  return projectFigures(view, map, rail, seats, scale, field)
+  return custom ? arrange(defaults, area, map, poses, dragId) : defaults
 }
 
-// During a camera move reuse the original seats. Resolve only real contact,
-// e.g. after a sideways pan or a custom placement beside the tree.
-export function projectFigures(view, map, rail, seats, scale, field) {
-  const gifts = visibleGifts(view, map, field)
-  if (!gifts.length) return seats
-  const fixed = seats.filter((seat) => !gifts.some((gift) => overlaps(seat, gift)))
-  if (fixed.length === seats.length) return seats
-  // During a temporary correction use the actual boxes instead of the
-  // original centre strip. A sideways pan may have freed that very spot.
-  const area = snow(view, map, rail, scale)
-  area.gifts = gifts
-  // The correction is temporary. Do not feed a camera offset back
-  // into the user's saved mark, or move an unrelated neighbour.
-  const result = []
-  for (const seat of seats) {
-    if (fixed.includes(seat)) result.push(seat)
-    else {
-      const next = nearest(area, map, seat, null, fixed)
-      if (!next) return arrange(seats, area, map)
-      fixed.push(next)
-      result.push(next)
-    }
-  }
-  return result
-}
-
-export function resolveDrag(view, map, rail, ids, scale = 1, poses, id, requested, field) {
-  const seats = field?.seats ?? figureSeats(view, map, rail, ids, scale, poses, undefined, field)
+export function resolveDrag(view, map, rail, ids, scale = 1, poses, id, requested, options) {
+  const seats = options?.seats ?? figureSeats(view, map, rail, ids, scale, poses, undefined, options)
   const current = seats.find((s) => s.id === id)
   if (!current || !valid(requested)) return current
   const rest = seats.filter((s) => s !== current)
-  const area = snow(view, map, rail, scale, field?.reserve)
-  area.gifts.push(...visibleGifts(view, map, field))
+  const area = snow(view, map, rail, scale, options?.outerGifts)
   return nearest(area, map, current, requested, rest) ?? current
 }
 
@@ -400,7 +300,7 @@ export function reserveFigures(view, map, rail, world, displayed) {
   // actual second row below so a lone guest never reserves fifteen seats.
   const ids = world ? communityFigures : figureIds.slice(0, 6)
   const seats = figureSeats(view, map, rail, ids)
-  const close = figureSeats(view, map, rail, ids, growthScale(110), {}, undefined, { reserve: null })
+  const close = figureSeats(view, map, rail, ids, growthScale(110), {}, undefined, { outerGifts: false })
   for (const [i, seat] of seats.entries()) {
     seat.width += Math.abs(seat.x - close[i].x)
     seat.x = (seat.x + close[i].x) / 2

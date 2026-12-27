@@ -1,5 +1,3 @@
-import { exposedFigure } from '../tree/figureHit.js'
-
 // Inputs are shared by the entire group. The DOM rectangles around a guest
 // include transparent margins, and camera motion is applied to their common
 // parent. Work directly from the last painted pose, including fallback sheets.
@@ -95,13 +93,14 @@ export function sceneInput(layer, view, signal) {
     game.matches('[inert],[data-modal],[data-threading]') ||
     view.matches('[inert],[data-placing],[data-dragging]') ||
     plant?.matches('[data-panning],[data-holding],[data-turning],[data-threading]')
-  const surface = (target) => target === game || target === view || (plant && target === plant)
+  const snow = game.querySelector('.village')
+  const ground = (target) => target === game || target === view || target === snow
+  const surface = (target) => ground(target) || (plant && target === plant)
   function project(event) {
-    const stage = acts.keys().next().value
-    const { x = 0, y = 0, scale = 1 } = game.fieldCamera ?? {}
+    const { left = 0, top = 0, x = 0, y = 0, scale = 1 } = game.fieldCamera ?? {}
     return {
-      x: (event.clientX - (stage?.originLeft ?? 0) - x) / scale,
-      y: (event.clientY - (stage?.originTop ?? 0) - y) / scale,
+      x: (event.clientX - left - x) / scale,
+      y: (event.clientY - top - y) / scale,
       scale,
     }
   }
@@ -129,19 +128,14 @@ export function sceneInput(layer, view, signal) {
     if (!e.isPrimary || e.button !== 0 || !surface(e.target) || blocked() || e.defaultPrevented) return
     const point = project(e)
     const found = lookup(point, e.pointerType !== 'mouse', e.target !== plant)
-    if (
-      !found ||
-      (e.target === plant && plant.coversScene?.(e.clientX, e.clientY) !== false) ||
-      exposedFigure(view, e)
-    )
-      return
+    if (!found || (e.target === plant && plant.coversScene?.(e.clientX, e.clientY) !== false)) return
     press = { ...found, start: e, side: point.x < found.body.center ? -1 : 1 }
   }
   const moved = (e) => Math.hypot(e.clientX - press.start.clientX, e.clientY - press.start.clientY) >= 7
   function move(e) {
     if (press && (e.pointerId !== press.start.pointerId || moved(e))) press = undefined
     if (e.pointerType !== 'mouse' || e.buttons || !acts.size) return
-    if ((e.target === game || e.target === view) && !blocked()) {
+    if (ground(e.target) && !blocked()) {
       hover = { point: project(e), target: e.target }
       refresh(e.timeStamp)
     } else {

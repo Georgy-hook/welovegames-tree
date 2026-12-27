@@ -218,7 +218,7 @@ try {
   expect(center.width / center.height).toBeCloseTo(0.8, 2)
   const zoomed = await checkGround()
   expect(zoomed.width).toBeGreaterThan(overview.width + 1)
-  expect(zoomed.width / overview.width).toBeLessThan(center.width / initial.width)
+  expect(zoomed.width / overview.width).toBeCloseTo(center.width / initial.width, 2)
   await view.focus()
   await expect(view).toBeFocused()
   await press('ArrowRight')
@@ -309,7 +309,9 @@ try {
   // Auto-pan can move the tree underneath a stationary pointer. Releasing
   // must commit the preview, not re-project the screen point after the pan.
   const frame = await view.boundingBox()
+  const beforeHover = await plant.boundingBox()
   await page.mouse.move(frame.x + frame.width - 10, frame.y + frame.height * 0.78)
+  expect(await plant.boundingBox()).toEqual(beforeHover)
   await page.mouse.down()
   const edge = await position()
   await page.mouse.up()
