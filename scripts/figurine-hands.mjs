@@ -91,6 +91,33 @@ function shells(doll) {
   })
 }
 
+// Every seam on a closed piece has one edge in each direction. Work on
+// coincident positions so GLB vertex splits at material boundaries are harmless.
+function closedSeams(name, parts) {
+  const edges = new Set()
+  for (const { faces } of parts) {
+    edges.clear()
+    for (const { a, b, c } of faces)
+      for (const [u, v] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        const key = u.id + ':' + v.id
+        if (u === v || edges.has(key)) return check(name, false, 'Overlapping edge at ' + fmt(u))
+        edges.add(key)
+      }
+    for (const { a, b, c } of faces)
+      if (
+        !edges.has(b.id + ':' + a.id) ||
+        !edges.has(c.id + ':' + b.id) ||
+        !edges.has(a.id + ':' + c.id)
+      )
+        return check(name, false, 'Open seam at ' + fmt(a))
+  }
+  check(name, parts.length > 0, parts.length + ' closed parts')
+}
+
 // Approximate hand centres in doll-local Blender coordinates, negative X first.
 // Additional matching shells in the same region are included, even tiny pieces.
 const locations = {
@@ -418,8 +445,9 @@ function thumbReach(name, label, hand, side) {
 function fit(name, label, hand, pieces, arm) {
   if (!hand) return
   const joint = name === 'dmitry_bale' ? 'ffdcb7' : sleeves[name]
-  const attached = arm.some((p) => p !== hand && p.rgb === joint && joined(hand, p))
+  const attached = arm.find((p) => p !== hand && p.rgb === joint && joined(hand, p))
   if (!attached) return check(label, false, 'Detached wrist')
+  cuffFit(name, label + ' cuff', hand, pieces, attached)
   if (name === 'juice' || name === 'tabula') return
   const clothing = pieces.filter((p) => {
     if (name === 'bigrussianmum') return (p.rgb === 'da2023' && p.center.y > 0) || p.rgb === 'f6b534'
@@ -433,6 +461,73 @@ function fit(name, label, hand, pieces, arm) {
     hit ? 'Clips ' + hit.rgb + ' at ' + fmt(hit.center) : 'clothing clearance',
   )
 }
+
+// Skin can exit through the opening, including a recessed cap. Check the
+// side wall independently of the join with the arm and decorative piping.
+const cuffs = {
+  juice: ['698142'],
+  tabula: ['8c1123'],
+  welovegames: ['efd3b2', 'e5c6a0'],
+  bigrussianmum: ['fffaf1'],
+  dmitry_bale: ['21438c'],
+}
+function cuffFit(name, label, hand, pieces, arm) {
+  const cuff = pieces.find(
+    (p) => cuffs[name].includes(p.rgb) && arm.center.x * p.center.x > 0 && hand.box.intersectsBox(p.box),
+  )
+  if (!cuff || !joined(hand, cuff) || !joined(arm, cuff))
+    return check(label, false, 'Missing cuff or wrist contact')
+  // The broad flat cap facing the elbow gives the axis even if the opening is flared.
+  const forward = hand.center.clone().sub(cuff.center)
+  const rear = cuff.faces
+    .filter((f) => f.getNormal(new V()).dot(forward) < 0)
+    .sort((a, b) => b.getArea() - a.getArea())[0]
+  if (!rear) return check(label, false, 'Missing rear cap')
+  const axis = rear.getNormal(new V()).negate()
+  const depths = cuff.faces.flatMap((f) => f.v.map((v) => v.dot(axis)))
+  const back = Math.min(...depths) + contactTolerance
+  const front = Math.max(...depths) - contactTolerance
+  const radial = new V(),
+    cut = new V()
+  let worst = 0,
+    at,
+    probes = 0
+  function probe(v) {
+    // At every azimuth, a ray from the skin outward must hit the fabric.
+    radial.subVectors(v, cuff.center)
+    radial.addScaledVector(axis, -radial.dot(axis))
+    if (radial.lengthSq() < 1e-12) return
+    probes++
+    ray.set(v, radial.normalize())
+    if (cuff.faces.some((f) => ray.intersectTriangle(f.a, f.b, f.c, false, hit))) return
+    const depth = front + contactTolerance - v.dot(axis)
+    if (depth > worst) {
+      worst = depth
+      at = fmt(v)
+    }
+  }
+  // Also clip edges at the rim so that long triangles cannot straddle the test.
+  const vertices = new Set()
+  for (const f of hand.faces) {
+    for (let i = 0; i < 3; i++) {
+      const a = f.v[i],
+        b = f.v[(i + 1) % 3]
+      vertices.add(a)
+      if (a.id > b.id) continue
+      const start = a.dot(axis),
+        end = b.dot(axis)
+      for (const d of [back, front])
+        if ((start - d) * (end - d) < 0) probe(cut.lerpVectors(a, b, (d - start) / (end - start)))
+    }
+  }
+  for (const v of vertices) if (v.dot(axis) >= back && v.dot(axis) <= front) probe(v)
+  check(
+    label,
+    probes > 0 && !at,
+    at ? 'Skin exposed at ' + at + ', depth ' + worst.toFixed(5) : probes + ' samples',
+  )
+}
+
 function mandarin(parts, fruit) {
   const [stem, leaf, vein] = ['77421b', '437932', 'b2cb5b'].map((rgb) =>
     parts.find((p) => p.rgb === rgb && p.box.distanceToPoint(new V(0.04, -0.65, 1.16)) < 0.1),
@@ -529,6 +624,21 @@ function wand(parts, shaft) {
 function lamb(doll) {
   if (!doll) return check('Lamb', false, 'Missing doll')
   const parts = shells(doll)
+  closedSeams('Lamb', parts)
+  const chains = parts.filter(
+    (p) => p.rgb === 'f6b534' && p.box.min.x < -0.5 && p.box.max.x > 0.3 && p.center.y < -0.35,
+  )
+  const watch = new V(0.521, -0.55, 0.715)
+  const [rim, dial] = ['f6b534', 'fff5e3'].map((rgb) =>
+    parts.find(
+      (p) => p.rgb === rgb && p.center.distanceTo(watch) < 0.04 && p.box.max.x - p.box.min.x > 0.31,
+    ),
+  )
+  if (chains.length !== 2 || !rim || !dial) check('Lamb watch', false, 'Missing chain, rim or dial')
+  else {
+    const seated = chains.every((p) => joined(p, rim) && !joined(p, dial))
+    check('Lamb watch', seated, seated ? 'both chains on rim' : 'Chain misses rim or crosses dial')
+  }
   const shaft = parts.find((p) => p.rgb === '7e421f' && p.center.x < -0.5 && p.center.y < -0.3)
   const hoof = parts.find(
     (p) =>
@@ -567,6 +677,7 @@ for (const [name, anchors] of Object.entries(locations)) {
   }
   const hands = [[], []]
   const pieces = shells(doll)
+  closedSeams(name, pieces)
   for (const part of pieces) {
     if (!['ffdcb7', 'ffe2bf'].includes(part.rgb)) continue
     const d = anchors.map((a) => part.center.distanceTo(new V(...a)))

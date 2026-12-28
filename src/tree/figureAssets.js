@@ -1,8 +1,8 @@
 import { figureType, gnomeColors } from '../../shared/figurines.mjs'
 
 // The two archives (and their prints) can be replaced independently.
-export const figureRevision = 5
-export const petiteRevision = 1
+export const figureRevision = 6
+export const petiteRevision = 2
 export const gnomePaint = Object.freeze({
   red: '#d62531',
   amber: '#f37b27',
