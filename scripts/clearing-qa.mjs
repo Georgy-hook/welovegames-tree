@@ -100,6 +100,26 @@ async function exercise(browser, url, width, height) {
   async function ready() {
     await expect(fir).toHaveAttribute('data-presents', 'solid', { timeout: 12500 })
     await expect(q('.offline')).toBeHidden()
+    const lamps = q('.clearing-post')
+    await expect(lamps.locator('img[data-snow-ready]')).toHaveCount(3)
+    await expect(lamps.locator('.snow-rim:visible')).toHaveCount(3)
+    for (const lamp of await lamps.all()) {
+      // The brass plinth, not the transparent square of the artwork, must
+      // meet the ridge. Measure again when the new palette has loaded.
+      const offset = await lamp.evaluate((el) => {
+        const image = el.querySelector('img').getBoundingClientRect()
+        const bank = el.querySelector('.snow-rim').getBoundingClientRect()
+        const base = el.querySelector('.snow-contact').getBoundingClientRect()
+        const foot = (base.y + base.height / 2 - image.y) / image.height
+        const rise = (base.y + base.height / 2 - bank.y - bank.height / 2) / image.height
+        return { foot, rise }
+      })
+      // In each 224px cutout the metal ends 15px above the painted frost.
+      const bottom = { berry: 205, ice: 203, aurora: 204 }[await lamp.getAttribute('data-lantern')]
+      expect(Math.abs(bottom - offset.foot * 224 - 15)).toBeLessThan(0.25)
+      expect(offset.rise).toBeGreaterThan(0.015)
+      expect(offset.rise).toBeLessThan(0.05)
+    }
   }
   async function inspectIce() {
     await press('[data-clearing-open]')

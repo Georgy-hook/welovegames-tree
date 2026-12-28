@@ -70,13 +70,15 @@ export function garlandFocus(t, x, y, width, stage) {
 }
 
 // The rig travels relative to a fixed mark. A full walk cycle spans two
-// steps. Cut in mid-swing, with the opposite shoe planted at the same
+// steps. Cut during swing, with the opposite shoe planted at the same
 // projected position in both the GLB and the cropped fallback sheets.
 // Units: Blender frames at 24 Hz, then screen distance in actor widths.
 const forward = { start: 47 / 24, cycle: 20 / 24, stride: 0.166463 }
 const back = { start: 258 / 24, cycle: 20 / 24, stride: -0.166463 }
 const withTea = { ...back, start: back.start + 3 }
-const arrive = { start: 34 / 24, cycle: 22 / 24, stride: 0.347419 }
+// In Window the left boot and hands match just after toe-off. At the
+// highest point of the swing only the supporting boot lines up.
+const arrive = { start: 30.25 / 24, cycle: 22 / 24, stride: 0.347419 }
 const leave = { start: 228 / 24, cycle: 22 / 24, stride: 0.32652 }
 const widthFor = ({ size, stop }) => Math.min(256, size * 1.65, stop * 2.3)
 

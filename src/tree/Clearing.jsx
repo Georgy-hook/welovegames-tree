@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, Eye } from 'lucide-react'
 import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
 import { reach } from './attachments'
-import { createSnowSeat } from '../snowSeat'
+import { createSnowSeat, revealSnowArt } from '../snowSeat'
 import { playFx } from '../music/effects'
 import './clearing.css'
 
@@ -19,6 +19,16 @@ function startingLamp(levels, initial) {
         0,
         lanterns.findIndex(({ goal }, i) => levels[i] < goal),
       )
+}
+
+// Footprints of the three 224px cutouts. The wide ice pedestal and the
+// slightly off-centre berry base sit at different points in their squares.
+const plinths = {
+  // The cutouts end at 205 / 203 / 204. The 15px strip below the
+  // decorated metal is painted stone and frost, buried in the snow.
+  berry: { x: 118, y: 190, width: 124 },
+  ice: { x: 111, y: 188, width: 137 },
+  aurora: { x: 110, y: 189, width: 122 },
 }
 
 // Place the brass feet in the same panorama as the gramophone. Project only
@@ -43,7 +53,10 @@ function useLanternGround(ref, pinned) {
       // Leave room for a visitor to stop between the canopy and the lights.
       // Do not move the feet out to the fence or under an open chat.
       const centre = w < h * 1.15 ? w * 0.81 : dock ? w * 0.766 : Math.min(w * 0.837, w * 0.754 + size)
-      cx = Math.min(centre, w - size * 1.07)
+      // The last fence post on the wide map crosses the right-hand
+      // light on large displays. Keep the whole brass base in the snow.
+      const fence = w / 2 + (1418 - 836) * unit
+      cx = Math.min(centre, w - size * 1.07, portrait ? w : fence - size * 0.95)
       const edge = dock ? dock.offsetLeft - 12 : w
       const canopyEdge = w / 2 + h / 4
       const room = (edge - canopyEdge) / 2
@@ -55,7 +68,7 @@ function useLanternGround(ref, pinned) {
       } else {
         if (dock) size = Math.min(size, room)
         cx = Math.min(cx, edge - size)
-        cy = Math.min(h - 72, h / 2 + unit * (portrait ? 60 : 135)) - size * 0.33
+        cy = Math.min(h - 72, h / 2 + unit * (portrait ? 66 : 148)) - size * 0.33
         game.style.removeProperty('--lamp-clearance')
       }
       spot.style.setProperty('--map-cx', cx + 'px')
@@ -70,17 +83,19 @@ function useLanternGround(ref, pinned) {
         const side = i === 1 ? size : size * 0.81
         const base = cy + (i === 1 ? 0.26 : i === 0 ? 0.46 : 0.41) * size
         const x = cx + (i - 1) * size * 0.6
-        const sole = side * 0.905
+        const foot = plinths[el.dataset.lantern]
+        const sole = side * (foot.y / 224)
+        const axle = side * (foot.x / 224)
         Object.assign(el.style, {
-          left: x - cx + size - side / 2 + 'px',
+          left: x - cx + size - axle + 'px',
           top: base - sole - cy + size / 2 + 'px',
           width: side + 'px',
         })
         seat.update({
-          x: side / 2,
+          x: axle,
           y: sole,
-          width: side * 0.53,
-          depth: Math.max(1.7, side * 0.046),
+          width: side * (foot.width / 224),
+          depth: Math.max(2.4, side * 0.077),
           order: 2,
           mapX: x,
           mapY: base,
@@ -131,8 +146,15 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
           const lit = levels[i] === goal
           return (
             <span key={key} className="clearing-post" data-lantern={key} data-lit={lit || undefined}>
-              <span className="lamp-snow" />
-              <img alt="" src={image(key, lit)} draggable={false} width="224" height="224" />
+              <span className="lamp-snow" style={{ '--brass': 'url(' + image(key, lit) + ')' }} />
+              <img
+                alt=""
+                src={image(key, lit)}
+                onLoad={revealSnowArt}
+                draggable={false}
+                width="224"
+                height="224"
+              />
             </span>
           )
         })}

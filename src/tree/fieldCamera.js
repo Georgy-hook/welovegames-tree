@@ -17,15 +17,14 @@ function onSnow({ left, width, height }, controls, treeWidth) {
     // expose the lamppost on the wide panorama. Clear its whole base.
     x = Math.max(size * 0.68, Math.min(width * 0.141, branches - size * 0.39))
     if (!portrait) x = Math.max(x, lampEdge + size * 0.46)
-    depth = portrait ? 70 : 85
+    depth = portrait ? 70 : 100
   } else if (lamp - bank >= size + 42 * scale) {
-    x = bank + 0.58 * (lamp - bank)
-    depth = 113
-    // On ultrawide displays the bottom controls bring the snow line
-    // back to the steps. Slide into the gap between the steps and lamp.
-    const shortfall = Math.max(0, depth * scale - (height / 2 - 64))
-    const gap = lamp - 78 * scale
-    x += Math.min(1, shortfall / (30 * scale)) * Math.max(0, gap - x)
+    // The last step ends at x=295 on the 1672px panorama. Fit the
+    // cabinet between it and the lamppost even when the rail recedes.
+    x = Math.max(lamp - 92 * scale, bank + 0.48 * size)
+    // On a cinema-wide crop the lower bank is already outside the
+    // usable snow. Keep the delivery lane below the cabinet.
+    depth = Math.min(143, Math.max(113, height / (4 * scale) - 30))
   } else {
     const start = Math.max(bank + 5, lampEdge)
     size = Math.min(size, Math.max(46, branches - start))
@@ -33,7 +32,7 @@ function onSnow({ left, width, height }, controls, treeWidth) {
     // the cabinet. Keep a passage on its right, clear of the lamp.
     const inset = Math.min((branches - start) / 2, Math.max(0, height - 350) + size * 0.46)
     x = start + Math.max(size * 0.46, inset)
-    depth = 68
+    depth = portrait ? 70 : 68 + Math.min(34, Math.max(0, (height - 320) * 0.22))
   }
   size = Math.max(45, size)
   // The soles land 93.1% down the square. Use its centre as the pivot.

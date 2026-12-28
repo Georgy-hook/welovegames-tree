@@ -389,6 +389,7 @@ function dive(s, width, h, tap) {
   const watch = ease((elapsed + 1.67) / 0.63) * ease((1.12 - elapsed) / 0.82)
   const ahead = depth * hill((delta + (0.92 * width) / run) / 0.128)
   const focus = {
+    dive: 1,
     trail,
     x: mix(
       0.92,

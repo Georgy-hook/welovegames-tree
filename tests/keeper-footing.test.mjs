@@ -14,8 +14,10 @@ import contacts from '../src/parade/keeperContacts.json' with { type: 'json' }
 const bytes = await readFile(new URL('../public/parade/keeper.glb', import.meta.url))
 const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
 
-function live(clip, facing) {
+function live(clip, facing, joints) {
   const body = scene.clone()
+  // Capture the visible palms before createKeeperPose gives their names to the IK targets.
+  const targets = joints?.map((joint) => body.getObjectByName(joint))
   const root = body.getObjectByName('Miro')
   const mixer = new AnimationMixer(body)
   const take = animations.find((a) => a.name === clip)
@@ -35,9 +37,44 @@ function live(clip, facing) {
     body.position.set(-x, -0.875, -root.position.z)
     world.updateMatrixWorld(true)
     const dx = (x * Math.cos(yaw) + root.position.z * Math.sin(yaw)) / 2.07
-    return { dx, contacts: measure(clip, facing) }
+    const points = targets?.map(({ matrixWorld }) => [
+      facing * dx + matrixWorld.elements[12] / 2.07,
+      -matrixWorld.elements[13] / 2.07,
+    ])
+    return { dx, contacts: measure(clip, facing), points }
   }
 }
+
+test('Repeating the inspection approach keeps the swinging boot and hands in phase', () => {
+  const act = scenes.find((s) => s.id === 'keeper-window')
+  const trip = visitorTrip({ ...act, size: 130, stop: 410, w: 1366 })
+  assert.ok(trip.before > 0)
+  const { start, cycle, stride } = trip.first
+  const sheet = keeperSheet(act.clip)
+  const joints = ['AnkleL', 'AnkleR', 'HandL', 'HandR', 'Head']
+  for (const facing of [-1, 1]) {
+    const sample = live(act.clip, facing, joints)
+    // Measure both continuous poses and the actual instants captured for
+    // the two fallback cells. The planted boot alone cannot reveal this cut.
+    for (const mode of ['live', 'sheet']) {
+      const read = (t) => sample(mode === 'sheet' ? sheet.seconds(sheet.frame(t)) : t)
+      const before = read(start + cycle - 1e-7)
+      const after = read(start + 1e-7)
+      for (const anchor of [before, after]) {
+        assert.ok(anchor.contacts[0][3] > 0)
+        assert.equal(anchor.contacts[1][3], 0)
+      }
+      joints.forEach((name, i) => {
+        const [x, y] = before.points[i]
+        const [u, v] = after.points[i]
+        const jump = Math.hypot(x - u - facing * stride, y - v)
+        // The live rig can span 256 px. The uncropped sheet spans 192 px.
+        const pixels = jump * (mode === 'live' ? 256 : sheet.height)
+        assert.ok(pixels < 3, [mode, facing, name, pixels].join(' '))
+      })
+    }
+  }
+})
 
 for (const act of scenes.filter((s) => s.actor === 'keeper')) {
   const { clip } = act

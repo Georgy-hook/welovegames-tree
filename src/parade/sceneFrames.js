@@ -1,5 +1,13 @@
 import { catFrames, looseBallFrames } from './cat.js'
 
+// Compare elapsed time, never the timestamp of the last paint. Only
+// particle simulation and live 3D have a budget. A sprite keeps moving
+// between drawings, including on 75/90 Hz and in the WebGL fallback.
+export function stageSample(elapsed, actor, liveModel) {
+  const hz = actor === 'wind' ? 15 : liveModel ? 30 : 0
+  return hz ? Math.floor(((elapsed + 1) * hz) / 1000) : elapsed
+}
+
 // In hide-and-seek the fox occupies at most 69% of a ground sprite.
 // Across both phone orientations, the ground sprite fits 25.5% of
 // the shorter side. Keep the 320px poses for larger or denser screens.
@@ -33,6 +41,7 @@ export function framesFor(actor, id, target) {
     case 'rabbit':
       return range(4, id === 'rabbit-leaf' ? 19 : 15)
     case 'fox':
+      if (id === 'fox-star') return range(4, 17)
       return id === 'fox-hide' ? [4, 8, 9, ...range(10, 17)] : [...range(4, 7), ...range(10, 17)]
     case 'elf':
       return range(0, id === 'elf-gifts' ? 7 : 9)

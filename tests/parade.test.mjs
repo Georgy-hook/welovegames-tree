@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { scenes } from '../src/parade/catalog.js'
-import { framesFor } from '../src/parade/sceneFrames.js'
+import { framesFor, stageSample } from '../src/parade/sceneFrames.js'
 import { delay, program } from '../src/parade/program.js'
 import { forest, playForest } from '../src/parade/forest.js'
 import { sky, playSky } from '../src/parade/sky.js'
@@ -16,6 +16,17 @@ const groups = [
   [visitors, playVisitors],
 ]
 const file = (path) => new URL('../public/' + path, import.meta.url)
+
+test('sprite transforms follow every display tick while live 3D and wind keep their budgets', () => {
+  for (const hz of [60, 75, 90, 120, 144, 165]) {
+    const ticks = Array.from({ length: hz }, (_, i) => (1000 * i) / hz)
+    const samples = (actor, live = false) => new Set(ticks.map((t) => stageSample(t, actor, live))).size
+    assert.equal(samples('cat'), hz)
+    assert.equal(samples('flamingo'), hz)
+    assert.equal(samples('flamingo', true), 30)
+    assert.equal(samples('wind'), 15)
+  }
+})
 
 test('Each pass covers the whole program and alternates sides even with a biased RNG', () => {
   for (const rand of [0, 0.49, 0.5, 0.75, 0.99999]) {

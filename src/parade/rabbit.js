@@ -15,10 +15,13 @@ import {
 // Hold the forward pose through the crest (0.48). On the steeper
 // descent over a hurdle, extend the forepaws a little earlier.
 // After the forepaws take the weight, settle back on the haunches (4).
-const bound = [0.049, 0.1, 0.18, 0.28, 0.4, 0.604, 0.664, 0.719, 0.772, 0.821, 0.906, 0.94]
-const leap = [0.049, 0.1, 0.18, 0.26, 0.37, 0.552, 0.621, 0.688, 0.753, 0.821, 0.906, 0.96]
-// Register the body in flight instead of putting every toe on one parabola.
-const belly = [0, 0, -9, -18, 3, 6, 32, -4, 0, -7, -3, 0]
+const bound = [0.049, 0.146, 0.2, 0.28, 0.4, 0.604, 0.664, 0.719, 0.772, 0.821, 0.906, 0.94]
+const leap = [0.049, 0.135, 0.19, 0.26, 0.37, 0.552, 0.621, 0.688, 0.753, 0.821, 0.906, 0.96]
+// Measured centre of the painted body, relative to its pad. Delay the
+// extension until the rear feet have left the snow. The chest can then
+// stay on the same arc as the paws swing through, including at the apex.
+const chest = [0, 165, 167, 164, 165, 157, 165, 175, 173, 169, 171]
+const abovePad = [0, 98, 116, 128, 105, 102, 72, 111, 108, 115, 110]
 
 export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0, stride = 0) {
   const ends = height > 0.5 ? leap : bound
@@ -27,7 +30,10 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
   // Hold position through both planted phases. In a race x already
   // includes the lead change, so only remap this one stride's travel.
   const at = x + (air - t) * stride
-  const lift = width * Math.max(0, height * arc(air) + (belly[phase] * Math.min(1, 7 * arc(air))) / 320)
+  const flying = air > 0 && air < 1
+  const forward = flying ? mix(165, 171, air) - chest[phase] : 0
+  const raised = flying ? mix(98, 110, air) - abovePad[phase] : 0
+  const lift = width * Math.max(0, height * arc(air) + raised / 320)
   let pitch =
     lean +
     (air - 0.46) * 13 * arc(air) +
@@ -48,7 +54,21 @@ export function hop(s, x, t, height, width = s.size, ground = s.floor, lean = 0,
   const footprint = lift > 0 ? undefined : at + (pad * width) / 320
   // Pitch moves the canvas centre even when the paws are planted.
   // Sample the bank at the stride position for the whole body and print.
-  pose(s, 'bunny', 'rabbit', phase + 4, at, width, pitch, lift, ground, 1, 1, footprint, at)
+  pose(
+    s,
+    'bunny',
+    'rabbit',
+    phase + 4,
+    at + (forward * width) / 320,
+    width,
+    pitch,
+    lift,
+    ground,
+    1,
+    1,
+    footprint,
+    at,
+  )
 }
 
 function run(s, start, end, steps, p, height, target) {
@@ -128,11 +148,12 @@ const sniff = [
   [0.44, 16, 0],
   [0.46, 17, -2],
   [sneeze, 18, -9],
-  [0.518, 19, 10],
-  [0.533, 15, 10],
-  [0.546, 4, 0],
+  [0.518, 19, 0],
+  [0.533, 15, 0],
+  [0.546, 5, 0],
   [0.558, 16, 0],
-  [chase, 17, -2],
+  [0.575, 17, -2],
+  [chase, 5, 0],
 ]
 
 // The tip of the stem sits on the nose, not at the centre of the leaf.
@@ -148,7 +169,15 @@ function catchLeaf(s, mark, arrive) {
     // before shifting weight back onto the haunches.
     const nod = tap ? -4.5 * tap.pulse * (ease((sneeze - p) / 0.019) + ease((p - 0.533) / 0.019)) : 0
     const lean = 1.7 * Math.sin(turn * beat(p, arrive, 0.4)) + recoil + nod
-    const [, frame, dx] = sniff.find(([until]) => p < until)
+    // Bridge the deep crouch and the upright sniff with the chest
+    // halfway up. Keep the rear paw planted throughout the nod.
+    const [, frame, rest] = p < arrive + 0.011 ? [0, 5, 0] : sniff.find(([until]) => p < until)
+    // Let the shoulders drive the sneeze over the planted haunch. The
+    // old 19px snap at release reversed again on the next drawing.
+    const dx =
+      p >= sneeze && p < 0.533
+        ? -9 + 12 * ease(beat(p, sneeze, 0.509)) - 3 * ease(beat(p, 0.509, 0.533))
+        : rest
     // Return the weight to the same rear paw after the sneeze. Frame
     // 15 catches the body on the forepaw just as on a normal landing.
     const print = mark + ((frame === 15 ? 36.5 : -3.5) * size) / 320
@@ -168,8 +197,13 @@ function catchLeaf(s, mark, arrive) {
       mark,
     )
     if (p < sneeze) {
-      const nose = frame === 18 ? point(252, 128) : frame === 17 ? point(263, 134) : point(271, 150)
-      return [...nose, point(160, 160)[0]]
+      // Keep the leaf moving continuously as the nose rises. Follow the
+      // stem across pose cuts even if the browser skipped a drawing.
+      const dip = ease(beat(p, 0.319, 0.333)) - ease(beat(p, 0.433, 0.447))
+      const raise = ease(beat(p, 0.453, 0.467))
+      const u = 101 + 10 * dip - 18 * raise
+      const v = 166 - 16 * dip + 7 * raise
+      return [...point(160 + u - dx, 300 - v + (frame === 18 ? 1 : 0)), point(160, 160)[0]]
     }
   }
   if (p < arrive) return [mark + (101 * size) / 320, floor - (166 * size) / 320, mark]

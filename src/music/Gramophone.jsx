@@ -1,7 +1,7 @@
 import { reach } from '../tree/attachments.js'
 import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createSnowSeat, revealSnowArt } from '../snowSeat'
+import { createSnowSeat, revealSnowArt, snowPatch } from '../snowSeat'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
@@ -19,16 +19,16 @@ function behindTree(plant, x, y, side) {
 // front-facing illustration has wider feet and 3% padding on all sides.
 const supports = {
   model: [
-    ['phonograph', 0.508, 0.901, 0.717],
+    ['phonograph', 0.508, 0.901, 0.777],
     ['foot', 0.24, 0.822, 0.078, 0],
     ['foot', 0.708, 0.786, 0.078, 0],
-    ['foot', 0.303, 0.954, 0.13, 2],
-    ['foot', 0.771, 0.918, 0.13, 2],
+    ['foot', 0.303, 0.957, 0.145, 2],
+    ['foot', 0.771, 0.921, 0.145, 2],
   ],
   art: [
-    ['phonograph', 0.51, 0.957, 0.752],
-    ['foot', 0.228, 0.967, 0.113, 2],
-    ['foot', 0.792, 0.966, 0.113, 2],
+    ['phonograph', 0.51, 0.905, 0.821],
+    ['foot', 0.228, 0.967, 0.175, 2],
+    ['foot', 0.792, 0.966, 0.175, 2],
   ],
 }
 
@@ -40,6 +40,7 @@ function useGround(ref, ready) {
     const view = game.querySelector(':scope > .view')
     const button = spot.querySelector('.gramophone')
     if (!view || !button) return
+    const bank = snowPatch(ground, 'snow-print gramophone-bank', 'cabinet')
     const seats = (ready ? supports.model : supports.art).map(([key, x, y, width, order]) => ({
       seat: createSnowSeat(ground, key),
       x,
@@ -58,6 +59,22 @@ function useGround(ref, ready) {
       spot.style.top = top + 'px'
       spot.style.setProperty('--map-cx', x + 'px')
       spot.style.setProperty('--map-cy', y + 'px')
+      // The central crest runs under the full plinth. The feet displace
+      // smaller mounds either side, all sampled in unzoomed village space.
+      const bankX = size * (ready ? 0.537 : 0.51)
+      const bankY = size * (ready ? 0.923 : 0.911)
+      bank.place(
+        bankX,
+        bankY,
+        size * (ready ? 0.738 : 0.838),
+        size * 0.173,
+        1,
+        2,
+        left + bankX,
+        top + bankY,
+        mapWidth,
+        mapHeight,
+      )
       for (const support of seats) {
         const px = size * support.x
         const py = size * support.y
@@ -68,7 +85,7 @@ function useGround(ref, ready) {
           order: support.order,
           // The hollow mask has transparent margins. Keep a visible crest
           // in front of the brass even at the 45px minimum instrument size.
-          depth: support.order === 2 ? Math.max(2, size * (ready ? 0.03 : 0.04)) : undefined,
+          depth: support.order === 2 ? Math.max(1.65, size * (ready ? 0.031 : 0.05)) : undefined,
           mapX: left + px,
           mapY: top + py,
           mapWidth,
@@ -108,6 +125,7 @@ function useGround(ref, ready) {
     project(game.fieldCamera)
     return () => {
       game.removeEventListener('field-camera', move)
+      bank.el.remove()
       for (const { seat } of seats) seat.remove()
     }
   }, [ref, ready])

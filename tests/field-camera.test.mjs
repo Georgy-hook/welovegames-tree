@@ -82,6 +82,30 @@ test('growth keeps the lens, snow and gramophone still until the player returns 
   }
 })
 
+test('both gramophone feet land on snow past the steps and the back fence', () => {
+  // Reverse the village's cover projection. The two paths on either side
+  // of the painted lamppost have different snowlines.
+  const cases = [
+    [[1366, 768, 137, 93, 559, 137], 600, 296, 410],
+    [layouts[3], 600, 296, 410],
+    [layouts[4], 590, 296, 410],
+    [layouts[5], 565, 475, 694],
+    [layouts[0], 525, 80, 212],
+  ]
+  for (const [dims, snow, start, end] of cases) {
+    const [width, height] = dims
+    const { ratio, project } = layout(dims)
+    const { x, y, size } = project(projection(ratio, 110)).horn
+    const map = width * 3 <= height * 2 ? 628 : 1672
+    const unit = Math.max(width / map, height / 941)
+    const cabinet = map / 2 + (x - width / 2) / unit
+    const sole = 941 / 2 + (y + (0.921 - 0.5) * size - height / 2) / unit
+    assert.ok(sole >= snow, width + 'px, sole at ' + sole)
+    assert.ok(cabinet - (0.272 * size) / unit > start, width + 'px, left foot')
+    assert.ok(cabinet + (0.344 * size) / unit < end, width + 'px, right foot')
+  }
+})
+
 test('a pan moves snow, horn and branch by the exact same number of pixels', () => {
   const { ratio, project } = layout(layouts[0])
   const base = project(projection(ratio, 880, { size: 1.68 }))

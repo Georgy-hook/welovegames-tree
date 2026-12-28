@@ -16,6 +16,7 @@
   height: 100%;
 }
 .gramophone-body {
+  --horn-light: 1;
   z-index: -1;
 }
 .gramophone-body canvas,
@@ -26,6 +27,10 @@
 .gramophone-art {
   object-fit: contain;
   padding: 3%;
+  filter: brightness(var(--horn-light)) saturate(0.94) contrast(0.94);
+}
+.night .gramophone-art {
+  filter: brightness(calc(var(--horn-light) * 0.91)) saturate(0.84) contrast(0.87);
 }
 .gramophone-body[data-render='3d'] .gramophone-art,
 .gramophone-body[data-render='art'] canvas {
@@ -60,12 +65,18 @@
   visibility: hidden;
   pointer-events: none;
 }
-.gramophone-place:has(:focus-visible) :is(.gramophone-art, canvas) {
-  filter: brightness(1.13);
+.gramophone-place:has(:focus-visible) .gramophone-body {
+  --horn-light: 1.14;
+}
+.gramophone-place:has(:focus-visible) canvas {
+  filter: brightness(var(--horn-light));
 }
 @media (hover: hover) {
-  .gramophone-place:has(.gramophone:hover) :is(.gramophone-art, canvas) {
-    filter: brightness(1.12) drop-shadow(0 0 5px #ffda7cbd);
+  .gramophone-place:has(.gramophone:hover) .gramophone-body {
+    --horn-light: 1.1;
+  }
+  .gramophone-place:has(.gramophone:hover) canvas {
+    filter: brightness(var(--horn-light));
   }
 }
 .gramophone-sounds {
@@ -162,6 +173,36 @@
 .gramophone-snow .snow-contact {
   will-change: auto;
 }
+/* The already loaded paper fallback gives the same hollow horn silhouette
+   for both renderers. Project it away from the warm window on the left. */
+.gramophone-snow::before {
+  content: '';
+  position: absolute;
+  inset: 3%;
+  background: url('/music/art/gramophone.webp') center / contain no-repeat;
+  transform-origin: 50% 95%;
+  transform: skewX(-72deg) scaleY(0.29);
+  filter: brightness(0.26) saturate(0.1) blur(8px);
+  opacity: 0.32;
+}
+.day .gramophone-snow::before {
+  transform: skewX(64deg) scaleY(0.253);
+  opacity: 0.25;
+}
+.gramophone-snow .snow-contact[data-support='phonograph']::before {
+  inset: 5% -5%;
+  transform: translateY(-11%) scale(1.03, 1.2);
+  opacity: 0.72;
+  filter: brightness(0.23) saturate(1.7) blur(4px);
+}
+.gramophone-snow .snow-contact[data-support='phonograph']::after {
+  transform: translate(11%, -8%) scale(1.68, 1.38);
+  filter: brightness(0.37) saturate(1.8) blur(7px);
+  opacity: 0.26;
+}
+.day .gramophone-snow .snow-contact[data-support='phonograph']::after {
+  transform: translate(-15%, -11%) scale(1.74, 1.38);
+}
 .gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::before,
 .gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::after {
   rotate: -4.4deg;
@@ -169,15 +210,28 @@
 .gramophone-snow .snow-contact[data-support='foot']::before {
   opacity: 0.6;
 }
-.gramophone-snow .snow-rim[data-support='foot'] {
-  /* Let the raised snow carry the local light. The darker contact is
-     already underneath, and should not cover the front of the ridge. */
-  filter: brightness(0.96);
+.gramophone-snow .gramophone-bank {
+  filter: brightness(0.915);
 }
-@media (max-aspect-ratio: 3/2) {
-  /* On the open bank the 3D silhouette sits against the soft middle
-     distance. Keep the notes, ground and illustrated fallback untouched. */
-  .gramophone-body[data-render='3d'] canvas {
-    filter: blur(0.45px);
+.gramophone-snow .gramophone-bank::after {
+  transform: translateY(-17%) scale(0.98);
+  filter: brightness(0.24) saturate(1.48) blur(0.7px);
+  opacity: 0.41;
+  mix-blend-mode: normal;
+}
+.gramophone-snow .snow-rim[data-support='foot'] {
+  filter: brightness(0.94);
+}
+.gramophone-snow .snow-rim[data-support='foot']::after {
+  opacity: 0.47;
+}
+@supports (mask-composite: intersect) {
+  .gramophone-snow .gramophone-bank {
+    mask-image: var(--relief), linear-gradient(#000 46%, transparent 71%);
+    mask-composite: intersect;
+  }
+  .gramophone-snow .snow-rim[data-support='foot'] {
+    mask-image: var(--relief), linear-gradient(#000 39%, transparent 71%);
+    mask-composite: intersect;
   }
 }

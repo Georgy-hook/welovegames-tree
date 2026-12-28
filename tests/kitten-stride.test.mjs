@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
+import { fileURLToPath } from 'node:url'
 import { onPath } from '../src/parade/clearing.js'
 import { playCat } from '../src/parade/cat.js'
 import { passParcels, snowBand } from '../src/parade/giftLane.js'
@@ -73,12 +75,13 @@ test('A planted paw stays in one footprint through compression, even on a bend',
     for (let i = 0; i <= 1600; i++) {
       const { cat, paw } = run(i / 1600)
       const frame = gait(cat.pose)
-      const toe = { 15: 212, 16: 178, 17: 158, 18: 119, 12: 80 }[frame]
+      const toe = { 15: 206, 16: 182, 17: 160, 18: 118 }[frame]
       if (!toe) {
         previous = null
         assert.ok(paw.lift > 0)
         continue
       }
+      near(paw.lift, 0)
       const [x, y] = cat.point(toe, 299)
       near(x, paw.x)
       near(y, paw.y)
@@ -87,11 +90,19 @@ test('A planted paw stays in one footprint through compression, even on a bend',
       if (previous?.fore === fore) {
         near(x, previous.paw.x)
         near(cat.lane, previous.paw.lane)
-        if (previous.frame !== frame) supports.add(frame)
       }
-      previous = { fore, paw, frame }
+      if (previous && previous.frame !== frame) {
+        supports.add(frame)
+        // The rear leg takes weight on the same spot where the back
+        // toes have just gathered, before they leave the ground.
+        if (frame === 18) {
+          const [heelX, heelY] = previous.cat.point(125, 297)
+          assert.ok(Math.hypot(heelX - x, heelY - y) < 0.019 * cat.width)
+        }
+      }
+      previous = { fore, paw, frame, cat }
     }
-    assert.deepEqual([...supports].sort(), [12, 16, 17])
+    assert.deepEqual([...supports].sort(), [16, 17, 18])
   }
 })
 
@@ -167,7 +178,7 @@ test('Look down over the snowball, land clear of the tree and turn on the plante
     const pivot = [0.69, 0.7, 0.72, 0.73, 0.74].map(play)
     assert.deepEqual(
       pivot.map(({ cat }) => cat.pose),
-      [36, 37, 38, 37, 54],
+      [36, 37, 38, 37, 49],
     )
     for (const { cat, paw } of pivot) {
       near(paw.x, pivot[0].paw.x)
@@ -187,7 +198,7 @@ test('The pivot and first push share the snow height and the supporting paw on e
         const play = scene(id, { ...layout, side })
         const pivot = play(push - 0.001)
         const launch = play(push + 0.001)
-        assert.equal(pivot.cat.pose, 54)
+        assert.equal(pivot.cat.pose, 49)
         assert.equal(launch.cat.pose, 45)
         near(launch.paw.x, pivot.paw.x)
         near(launch.paw.lane, pivot.paw.lane)
@@ -598,6 +609,8 @@ test('A fast snowball still allows two stages of crouch and a planted recovery a
       for (const offset of [0, 0.5]) {
         const counts = new Map()
         let takeoff, landing
+        let lifted = false,
+          landed = false
         const preparation = []
         for (let i = 100; i < 178; i++) {
           const { cat, paw } = play((i + offset) / 240)
@@ -605,17 +618,28 @@ test('A fast snowball still allows two stages of crouch and a planted recovery a
           counts.set(cat.pose, (counts.get(cat.pose) ?? 0) + 1)
           if ([55, 60, 52].includes(cat.pose) && preparation.at(-1) !== cat.pose)
             preparation.push(cat.pose)
+          // The push and recovery drawings start travelling vertically
+          // while the toes are aligned with the same mark. Test placement
+          // and the unbroken interval in flight independently.
           if (cat.pose === 55 || cat.pose === 60) {
             takeoff ??= x
             near(x, takeoff)
-            near(paw.lift, 0)
+            if (cat.pose === 60) near(paw.lift, 0)
           }
           if (cat.pose === 27 || landing != null) {
             landing ??= x
             near(x, landing)
-            near(paw.lift, 0)
           }
+          if (paw.lift > 0) {
+            assert.ok(!landed)
+            lifted = true
+          } else if (lifted) {
+            assert.ok(landing != null)
+            landed = true
+          }
+          if (cat.pose === 53) near(paw.lift, 0)
         }
+        assert.ok(landed)
         assert.deepEqual(preparation, [55, 60, 55, 52])
         assert.ok(counts.get(55) >= 5 && counts.get(60) >= 5)
         for (const pose of [52, 47, 24, 25, 26, 27, 53]) assert.ok(counts.get(pose) >= 1)
@@ -644,6 +668,66 @@ test('The closest sample to both taps touches the glass, even half a frame out a
           assert.ok(Math.hypot(noseX - ball.x, noseY - ball.y) > ball.radius)
         }
       }
+    }
+  }
+})
+
+test('The visible kitten travels through the stride without a freeze or jump between drawings', async () => {
+  // The paint is not centred on the square WebP. Focusing on the square
+  // would report a 31 px jump when 47 gives way to 41, and miss a jerk
+  // caused by pinning an already airborne leg to its old footprint.
+  const centres = new Map()
+  async function measure(pose) {
+    const file = new URL('../public/parade/cat/' + pose + '.webp', import.meta.url)
+    const alpha = await sharp(fileURLToPath(file)).extractChannel('alpha').raw().toBuffer()
+    let x = 0,
+      y = 0,
+      mass = 0
+    for (let i = 0; i < alpha.length; i++) {
+      x += (i % 320) * alpha[i]
+      y += Math.floor(i / 320) * alpha[i]
+      mass += alpha[i]
+    }
+    return [x / mass, y / mass]
+  }
+
+  for (const layout of [phone, wide, { w: 844, size: 45, stop: 158, treeWidth: 345 }]) {
+    const { size, stop } = layout
+    for (const [id, rise] of [
+      ['cat-chase'],
+      ['cat-ambush'],
+      ['cat-paw'],
+      ['cat-paw', 0],
+      ['cat-paw', size * 0.55],
+    ]) {
+      const hit = rise == null ? undefined : { x: stop, size, floor: 420, rise }
+      const run = scene(id, { ...layout, hit, struck: !!hit })
+      let previous
+      let longestHold = 0,
+        hold = 0
+      const poses = new Set()
+      for (let i = 0; i <= 3200; i++) {
+        const p = i / 3200
+        const { cat } = run(p)
+        if (!cat) continue
+        poses.add(cat.pose)
+        if (!centres.has(cat.pose)) centres.set(cat.pose, await measure(cat.pose))
+        const [u, v] = centres.get(cat.pose)
+        const [x, y] = cat.point(u, v)
+        if (previous) {
+          const step = Math.hypot(x - previous.x, y - previous.y) / cat.width
+          const limit = id === 'cat-chase' ? 0.05 : hit ? 0.085 : 0.065
+          assert.ok(step < limit, [id, previous.pose, cat.pose, p, step].join(' '))
+          if (id === 'cat-chase') {
+            const nearGlass = Math.min(Math.abs(p - 0.24), Math.abs(p - 0.76)) < 0.01
+            hold = !nearGlass && step < 1e-6 ? hold + 1 : 0
+            longestHold = Math.max(longestHold, hold)
+          }
+        }
+        previous = { x, y, pose: cat.pose }
+      }
+      assert.ok(longestHold < 3, 'stalled for ' + longestHold + ' samples')
+      assert.ok(poses.size >= 8)
     }
   }
 })

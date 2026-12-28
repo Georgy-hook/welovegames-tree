@@ -76,7 +76,8 @@ export function star(s) {
   const mark = stop - 0.19 * size
   const start = -0.54 * size
   const arrive = 0.255,
-    depart = 0.735
+    farewell = 0.735,
+    depart = 0.77
   if (p < arrive) {
     const x = mix(start, mark, travel(p / arrive, false, true))
     walk(s, x, mark, {
@@ -93,12 +94,35 @@ export function star(s) {
       face: -1,
       lean: -3 * arc(exit / 0.19),
     })
+  } else if (p >= farewell) {
+    // Look out at the player before turning back. Mirror during the
+    // closed-eye drawing, rocking over the same pair of planted boots.
+    const t = beat(p, farewell, depart)
+    const face = t < 0.5 ? 1 : -1
+    const blink = t >= 0.34 && t < 0.66
+    const frame = t < 0.84 ? (blink ? 9 : 8) : 4
+    const tilt = flinch(s) - 1.4 * Math.sin(turn * t)
+    pose(
+      s,
+      'hero',
+      'fox',
+      frame,
+      mark,
+      size,
+      tilt,
+      0,
+      s.floor,
+      face,
+      1,
+      mark + (face * size) / 320,
+      mark,
+    )
   } else {
     const drop = beat(p, 0.255, 0.452)
     const fall = 1 - ease(drop)
     const rise = beat(p, 0.535, 0.717)
     const fly = ease(rise)
-    const attention = ease(beat(p, arrive, 0.28)) * (1 - ease(beat(p, 0.717, depart)))
+    const attention = ease(beat(p, arrive, 0.28)) * (1 - ease(beat(p, 0.717, farewell)))
     // Approach from outside the muzzle. Land in the centre of the lantern
     // and stay attached as its owner absorbs the catch, then tip it up.
     const right = (0.16 + 0.1 * drop) * ease(fall * 5) + 0.28 * arc(fly) + 0.4 * fly

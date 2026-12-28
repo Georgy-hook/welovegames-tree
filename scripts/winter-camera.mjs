@@ -16,6 +16,10 @@ function watch({ id, actor, kind, full }) {
   const sky = document.querySelector('.game > .village')
   const view = document.querySelector('.view')
   const horn = document.querySelector('.gramophone-body')
+  const lanterns = document.querySelectorAll('.clearing-post')
+  const fixed = document.querySelectorAll(
+    '.clearing-post .snow-rim,.gramophone-bank,.gramophone-snow .snow-rim',
+  )
   const wind = actor === 'wind'
   const side = stage.dataset.side
   const figurines = Array.from(document.querySelectorAll('.figure-field [data-figure]'))
@@ -93,7 +97,8 @@ function watch({ id, actor, kind, full }) {
       }
       previous = { ...p, time, el: actorEl }
     } else if (previous) problems.add('lost actor')
-    for (const patch of cast.querySelectorAll('.snow-rim:not([hidden]),.snow-print:not([hidden])')) {
+    const tracks = cast.querySelectorAll('.snow-rim:not([hidden]),.snow-print:not([hidden])')
+    for (const patch of [...tracks, ...fixed]) {
       const p = center(patch)
       const css = getComputedStyle(patch)
       if (css.backgroundImage !== village.backgroundImage || css.maskImage === 'none')
@@ -109,6 +114,7 @@ function watch({ id, actor, kind, full }) {
       )
       result.drift = Math.max(result.drift, error)
       if (error > 1) problems.add('misregistered snow')
+      if (patch.classList.contains('gramophone-bank')) continue
       if (patch.classList.contains('snow-print')) {
         // A pool slot can be reused for a fresh print. Only follow a
         // fading mark while it belongs to the same landing.
@@ -121,9 +127,13 @@ function watch({ id, actor, kind, full }) {
         }
         marks.set(patch, { ...p, alpha, frame: result.frames })
       } else {
-        const support = cast.querySelector(
+        // All four feet use the same material. Match the contact emitted
+        // with this rim, not the first foot in the cabinet.
+        const support = patch.previousElementSibling?.matches(
           '.snow-contact[data-support="' + patch.dataset.support + '"]:not([hidden])',
         )
+          ? patch.previousElementSibling
+          : null
         if (!support) problems.add('missing contact')
         else {
           const at = center(support)
@@ -133,9 +143,16 @@ function watch({ id, actor, kind, full }) {
           )
             problems.add('detached contact')
           if (at.y < innerHeight * 0.49 || at.y > innerHeight * 1.03) problems.add('outside snow band')
-          if (view.hasAttribute('data-detail')) result.contacts++
+          if (patch.parentElement === cast && view.hasAttribute('data-detail')) result.contacts++
         }
       }
+    }
+    for (const lamp of lanterns) {
+      const pin = center(lamp)
+      if (!placed.has(lamp)) placed.set(lamp, pin)
+      const first = placed.get(lamp)
+      if (!lamp.isConnected || Math.hypot(pin.x - first.x, pin.y - first.y, pin.w - first.w) > 1)
+        problems.add('lantern moved on the snow')
     }
     raf = requestAnimationFrame(frame)
   }

@@ -12,7 +12,7 @@ import { webglOptions } from '../webglOptions.js'
 import { playForest, forest } from './forest.js'
 import { loadFrames } from './frameLoader.js'
 import { loadAct } from './loading.js'
-import { framesFor, peekPose, smallPeek } from './sceneFrames.js'
+import { framesFor, peekPose, smallPeek, stageSample } from './sceneFrames.js'
 import { scenes, snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { playSky, sky } from './sky.js'
@@ -524,7 +524,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       ',' +
       k +
       ')'
-    el.style.opacity = clamp(opacity)
+    if (body.opacity !== opacity) el.style.opacity = clamp(opacity)
     order += 2
     body.serial = serial
     body.center = center
@@ -535,8 +535,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     if (body.actor === 'flamingo') body.wingTime = stage.time
     body.spin = sign * rotate
     body.opacity = opacity
+    if (body.order !== order) el.style.zIndex = order
     body.order = order
-    el.style.zIndex = order
   }
   // Both layers come from one Aseprite document. A single pivot keeps
   // the gaze registered to the face when the snowman tips or mirrors.
@@ -696,7 +696,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         x + (frame.dx ?? 0) * width,
         y + settleKeeper(frame, width, x),
         width,
-        scene.actor === 'georgy' ? fallbackBank(stage.tap('model')) : (-roll * 180) / Math.PI,
+        scene.actor === 'georgy'
+          ? fallbackBank(stage.tap('model'))
+          : (-(frame.roll ?? roll) * 180) / Math.PI,
         opacity,
         1,
       )
@@ -776,7 +778,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       // branch on the scene clock for growth, sway and the strike itself.
       play(stage)
       tracks.paint(stage.time, snow)
-    } else if (player?.pose) canvas.style.opacity = '0'
+    } else if (player?.pose) {
+      canvas.style.opacity = '0'
+      liveModel.opacity = 0
+    }
     settle()
     for (const piece of pieces.values()) {
       if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
@@ -798,6 +803,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   return {
     get duration() {
       return stage.trip?.duration ?? scene.duration
+    },
+    sample(elapsed) {
+      return stageSample(elapsed, scene.actor, !!player?.pose)
     },
     get interrupted() {
       return player?.interrupted?.aborted
@@ -1010,9 +1018,6 @@ async function playAct(
   )
   try {
     await new Promise((resolve, reject) => {
-      // Sample by elapsed time, not the last painted timestamp. A 75 Hz
-      // display should not turn a 30 Hz walk into 25 uneven steps.
-      const rate = scene.actor === 'wind' ? 15 : scene.kind === '2d' ? 60 : 30
       let start,
         previous = -1,
         raf
@@ -1043,7 +1048,7 @@ async function playAct(
           }, reject)
           return
         }
-        const frame = Math.floor(((elapsed + 1) * rate) / 1000)
+        const frame = projectionFrame.sample(elapsed)
         if (frame !== previous) {
           previous = frame
           try {

@@ -38,9 +38,13 @@ function timedPose(clock, keys, rest) {
   return rest
 }
 const juggling = [
-  [0.2, down],
-  [0.22, bend],
-  [0.245, push],
+  // The first ball leaves the ribbon at .2255. Unbend through the
+  // neutral drawings, then hold the push through the start of flight.
+  [0.194, down],
+  [0.205, bend],
+  [0.215, down],
+  [0.225, high],
+  [0.244, push],
   [0.624, null],
   [0.645, ahead],
   [0.656, down],
@@ -52,9 +56,11 @@ const delivery = [
   [0.205, high],
   [0.268, skyward],
   [0.311, high],
-  [0.34, ahead],
+  [0.326, ahead],
+  [0.34, down],
   [0.369, bend],
-  [0.437, down],
+  [0.432, down],
+  [0.444, ahead],
   [0.473, push],
   [0.492, high],
   [0.529, null],
@@ -141,7 +147,8 @@ export function juggle(s, toys) {
   // Its higher arc warrants lifting the chin earlier and holding it longer.
   const finalThrow = toss >= 1.82
   const focus = finalThrow ? toss - 5 / 3 : cycle(toss)
-  const look = Math.abs(focus - 0.49) < (finalThrow ? 0.29 : 0.24) ? skyward : high
+  const lookingUp = finalThrow ? focus > 0.2 : Math.abs(focus - 0.49) < 0.24
+  const look = lookingUp ? skyward : high
   const face = timedPose(p, juggling, look)
   const lean = 4 * arc(beat(catchBeat, 0, 0.52)) - 2.8 * arc(beat(catchBeat, 0.52, 1))
   const [bx, by, origin] = perform(s, mark, 0.185, 0.71, face, lean, ribbon(p, juggling, look))
@@ -306,21 +313,26 @@ const jump = [
   [-0.74, null],
   [-0.225, behind],
   [-0.094, crouch],
-  [0, 2],
+  [0.038, 2],
   [0.235, spring],
   [0.625, tuck],
-  [1, extend],
+  [0.976, extend],
   [1.095, crouch],
   [1.19, watchIce],
   [1.32, 2],
 ]
+// The chest shifts by up to 21 source pixels between strokes. Keep
+// it over the blade track. In flight, register the chest vertically
+// as well, relative to the lowest blade in each drawing.
+const skatingX = [14, 13, 0, 7, -3, -5, -6, -4, 7, -12]
+const aboveBlade = { 2: 130, [crouch]: 125, [spring]: 164, [tuck]: 126, [extend]: 147 }
 function skate(
   s,
   x,
   phase,
   { ground = s.floor, width = s.size, lean = 0, lift = 0, strokeWeight = 1, frame } = {},
 ) {
-  const stroke = phase < 0.21 ? 2 : phase < 0.46 ? 0 : phase < 0.76 ? 1 : 3
+  const stroke = phase < 0.25 ? 2 : phase < 0.5 ? 0 : phase < 0.75 ? 1 : 3
   // Press into the push and open the chest on the long glide. Fade the
   // stroke out while the skater tracks a target or prepares to jump.
   const drive = 2.6 * Math.sin(turn * (phase - 0.05))
@@ -336,7 +348,7 @@ function skate(
     'skater',
     'penguin',
     drawing,
-    x,
+    x + (width * skatingX[drawing]) / 320,
     width,
     drawing === 0 ? Math.max(-4, pitch) : pitch,
     lift,
@@ -360,7 +372,10 @@ export function bells(s) {
       ? [stop - spacing, stop + spacing, w - stop - spacing, w - stop + spacing]
       : [stop, w - stop]
   let weave = 0,
-    watch = 0
+    watch = 0,
+    from = -Infinity,
+    to = Infinity,
+    looking = false
   function bellsOnLane(front) {
     for (const [i, at] of markers.entries()) {
       const ahead = i % 2 === 0
@@ -394,17 +409,36 @@ export function bells(s) {
     // Read the bell in front of the beak, then look through the turn.
     // The rear lane is higher, so it needs less downward pitch.
     const distance = (at - x) / size
+    // Keep an entire stroke on each side of a glance. Without these
+    // limits the last drawing could appear for less than a single frame.
+    if (distance > 0.77) to = Math.min(to, at - 0.77 * size)
+    else if (distance < 0.17) from = Math.max(from, at - 0.17 * size)
+    else looking = true
     const glance = ease(beat(distance, 0.11, 0.36)) * ease(beat(distance, 0.86, 0.61))
     watch = Math.max(watch, glance * (i % 2 === 0 ? 1 : 0.72))
     weave += (i % 2 === 0 ? 1 : -1) * ease(1 - Math.abs(x - at) / (0.96 * size))
   }
   bellsOnLane(false)
-  skate(s, x, cycle((x - stop) / (1.46 * size)), {
+  const stride = 1.46 * size
+  const gap = to - from
+  const reading = looking || gap < 0.07 * size
+  let phase = 0
+  if (!reading) {
+    // One bank may be the first or the last mark. Anchor those two
+    // runs directly to the nearest glance instead of the screen edge.
+    if (!Number.isFinite(from)) phase = (x - to) / stride
+    else if (!Number.isFinite(to)) phase = (x - from) / stride
+    else {
+      const poses = Math.max(1, Math.round((4 * gap) / stride))
+      phase = ((x - from) * poses) / (4 * gap)
+    }
+  }
+  skate(s, x, cycle(phase), {
     width: size * (0.92 - 0.075 * weave),
     ground: floor - 0.176 * size * (1 + weave),
     lean: weave * (7 - 5 * watch) + 4 * watch,
-    strokeWeight: 1 - ease(watch / 0.6),
-    frame: watch > 0.18 ? watchIce : undefined,
+    strokeWeight: reading ? 0 : ease(Math.min(x - from, to - x) / (size * 0.16)),
+    frame: reading ? watchIce : undefined,
   })
   bellsOnLane(true)
   if (x >= markers[0]) s.cue('bells', 0)
@@ -465,13 +499,17 @@ export function race(s) {
   // for it to clear the shoulder before turning, even on a short leap.
   const spot = ease(beat(pass, 0.08, 0.37)) * ease(beat(pass, 0.603, 0.538))
   const distance = (x - (w - stop)) / size
-  const lookBack =
-    ease(beat(-lead / size, 0.16, 0.45)) * ease(beat(distance, Math.min(0.96, stop / size - 0.97), 0.39))
-  skate(s, x - lead, cycle((x - lead) / size / 1.48), {
+  const lookEnd = Math.min(0.96, stop / size - 0.97)
+  const lookBack = ease(beat(-lead / size, 0.16, 0.45)) * ease(beat(distance, lookEnd, 0.39))
+  // Finish the last full stroke as the rabbit lifts and start the next
+  // one only when the skater has finished looking over its shoulder.
+  const approach = ((p - before - 0.08 * 2 * half) * path) / size
+  const stroke = pass < 0.5 ? approach : distance - lookEnd
+  skate(s, x - lead, cycle(stroke / 1.48), {
     width: size,
     lean: -12 * spot + 4 * lookBack,
     strokeWeight: (1 - spot) * (1 - lookBack),
-    frame: lookBack > 0 ? behind : pass > 0.08 && pass < 0.6 ? 1 : undefined,
+    frame: lookBack > 0 ? behind : pass >= 0.08 && pass < 0.6 ? 1 : undefined,
   })
   if (p >= at) s.cue('frost', 0, 'whoosh', runner)
 }
@@ -495,16 +533,17 @@ export function avalanche(s) {
   const frame = timedPose(t, jump)
   // Stretch into takeoff without pinning a blade below the ice for the
   // first part of the jump. Offset the tucked blades to keep the body on its arc.
-  const feet = frame === tuck ? 0.067 : frame === spring ? -0.055 * ease(over / 0.13) : 0
-  // The tucked drawing carries its mass 11px behind the spring and
-  // 19px behind the extension. Align the torso as the blades swing out.
-  const shift = frame === tuck ? 11 : frame === extend ? -8 * ease((1 - over) / 0.23) : 0
-  const bank = over > 0 && over < 1 ? bankRise(s, s.w - stop, size) : 0
-  const lift = size * Math.max(0, (0.99 + 0.32 * bank) * arc(over) + feet)
+  const airborne = over > 0 && over < 1
+  const bank = airborne ? bankRise(s, s.w - stop, size) : 0
+  const rise = (1.04 + 0.32 * bank) * arc(over)
+  const lift = airborne
+    ? size * Math.max(0, rise + (mix(aboveBlade[2], aboveBlade[crouch], over) - aboveBlade[frame]) / 320)
+    : 0
   const lean =
     5 * arc(beat(t, -0.225, -0.055)) + arc(over) * (-14 + 31 * over) + 6 * arc(beat(t, 0.95, 1.095))
   const strokeWeight = 1 - ease(beat(t, -0.91, -0.74)) + ease(beat(t, 1.24, 1.42))
-  skate(s, x + (size * shift) / 320, cycle(x / (1.44 * size)), {
+  const stroke = (t - (t < 0 ? jump[0][0] : jump.at(-1)[0])) * 2 * half * path
+  skate(s, x, cycle(stroke / (1.44 * size)), {
     width: size,
     frame,
     lift,

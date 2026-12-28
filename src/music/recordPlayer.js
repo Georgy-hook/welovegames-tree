@@ -35,6 +35,9 @@ function stage(model) {
   if (!(Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1)) throw new Error('Invalid horn position')
   const horn = { x: 50 + 50 * point.x, y: 50 - 50 * point.y }
   const scene = new THREE.Scene()
+  // The cabinet is in the middle distance. Use a little of the same
+  // coloured air as the village, leaving the foreground brass bright.
+  scene.fog = new THREE.Fog(0xadc4ff, 0, camera.right * 16)
   const sky = new THREE.HemisphereLight(0xe4f6ff, 0x9e99c9)
   const key = new THREE.DirectionalLight()
   key.position.set(-4, 8, 5)
@@ -47,6 +50,7 @@ function stage(model) {
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 16 })
   key.shadow.camera.updateProjectionMatrix()
   // Keep the GLB's fixed local transforms from frame().
+  let snow
   model.traverse((node) => {
     if (node !== record && node !== arm && node !== crank) node.matrixAutoUpdate = false
     if (!node.isMesh) return
@@ -61,7 +65,10 @@ function stage(model) {
         material.roughness = 0.3
         break
       case 'Carmine lacquer':
-        material.roughness = 0.32
+        material.roughness = 0.39
+        break
+      case 'Fresh snowfall':
+        snow = material
         break
       case 'Sapphire flash':
       case 'Silver glint':
@@ -75,13 +82,16 @@ function stage(model) {
   lantern.position.set(5, 1, 3)
   scene.add(view, sky, key, key.target, edge, lantern)
   function light(day) {
-    sky.color.setHex(day ? 0xe4f6ff : 0x9ac4ff)
+    if (snow) snow.color.setHex(day ? 0xe1ecfc : 0xd4e1ff)
+    scene.fog.color.setHex(day ? 0xc9dfff : 0x849de8)
+    sky.color.setHex(day ? 0xe4f6ff : 0x9dbfff)
+    sky.groundColor.setHex(day ? 0xacbdde : 0x8097eb)
     edge.color.setHex(day ? 0xbde4ff : 0x85baff)
-    key.color.setHex(day ? 0xfff0d7 : 0xffd294)
-    key.intensity = day ? 3.25 : 2.3
-    sky.intensity = day ? 1.22 : 0.99
-    edge.intensity = day ? 1.78 : 2.55
-    lantern.intensity = day ? 0.59 : 1.02
+    key.color.setHex(day ? 0xfff0d7 : 0xffddaa)
+    key.intensity = day ? 3.08 : 2.16
+    sky.intensity = day ? 1.34 : 1.24
+    edge.intensity = day ? 1.78 : 2.23
+    lantern.intensity = day ? 0.53 : 0.8
   }
   return { scene, camera, record, horn, light, arm, crank }
 }
@@ -108,6 +118,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   const controller = new AbortController()
   const { signal } = controller
   let renderer, player, raf, nextFrame, timer, observer
+  let pixels = 0
   let loading = false
   let ready = false
   let lost = false
@@ -170,6 +181,10 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       if (pose.shadow) renderer.shadowMap.needsUpdate = true
     }
     try {
+      // Changing the backing store clears it. Resize and paint together,
+      // including when the platter is idle or a context has just returned.
+      if (pixels && (pixels !== canvas.width || pixels !== canvas.height))
+        renderer.setSize(pixels, pixels, false)
       renderer.render(player.scene, player.camera)
       if (!ready && !renderer.getContext().isContextLost()) {
         ready = true
@@ -206,19 +221,25 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       const context = canvas.getContext('webgl2', webglOptions)
       if (!context || context.isContextLost()) throw new Error('WebGL2 unavailable')
       renderer = new THREE.WebGLRenderer({ canvas, context, ...webglOptions })
-      // Avoid drawing a full-size frame for a small touch target. Redraw
-      // once after a layout change, even when the platter is at rest.
+      // A CSS camera transform never triggers ResizeObserver. Cross only
+      // two resolution thresholds, with hysteresis to avoid reallocating
+      // on every pinch or wheel event. Panning reuses the rendered image.
+      const field = canvas.closest('.game')
+      let level = 1
       function fit() {
-        const pixels = Math.min(
-          384,
-          Math.round(canvas.clientWidth * Math.max(2, window.devicePixelRatio)),
-        )
-        if (pixels > 0 && (pixels !== canvas.width || pixels !== canvas.height)) {
-          renderer.setSize(pixels, pixels, false)
-          schedule()
-        }
+        const camera = field?.fieldCamera
+        const scale = camera?.scale ?? 1
+        if (scale > 2.25) level = 4
+        else if (scale < 1.08) level = 1
+        else if ((level === 1 && scale > 1.2) || (level === 4 && scale < 2)) level = 2
+        const width = camera?.horn?.size ?? canvas.clientWidth
+        const target = Math.min(384, Math.round(width * Math.max(2, window.devicePixelRatio) * level))
+        if (target <= 0 || target === pixels) return
+        pixels = target
+        schedule()
       }
       fit()
+      field?.addEventListener('field-camera', fit, { signal })
       observer = new ResizeObserver(fit)
       observer.observe(canvas)
       // The round platter can reuse its shadow between movements of the pickup.

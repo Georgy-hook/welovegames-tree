@@ -80,23 +80,32 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   )
 })
 
-const Garland = React.memo(function Garland({ bulbs, threaded }) {
-  return bulbs.map(({ x, y, size, branch }, i) => (
-    <i
-      className="winter-bulb"
-      data-tint={i % 3}
-      key={branch ?? i}
-      data-x={x}
-      data-y={y}
-      style={{
-        left: x + '%',
-        top: y + '%',
-        width: size + '%',
-        '--lamp-x': threaded ? x + 'cqw' : undefined,
-        '--lamp-y': threaded ? y * 1.25 + 'cqw' : undefined,
-      }}
-    />
-  ))
+const Garland = React.memo(function Garland({ bulbs, branches, threaded }) {
+  return bulbs.map(({ x, y, size, branch, fraction }, i) => {
+    // At the outer contour we see the light through the ends of the boughs.
+    // Use the same branch as the hook, including in the canvas fallback.
+    const { yaw, pitch } = branches[branch]
+    const facing = Math.cos(yaw) * fraction
+    const tilt = Math.atan2(Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch))
+    return (
+      <i
+        className="winter-bulb"
+        data-tint={i % 3}
+        key={branch ?? i}
+        data-x={x}
+        data-y={y}
+        style={{
+          left: x + '%',
+          top: y + '%',
+          width: size * (0.82 + 0.18 * facing) + '%',
+          '--exposure': 0.63 + 0.37 * facing,
+          '--socket': -tilt + 'rad',
+          '--lamp-x': threaded ? x + 'cqw' : undefined,
+          '--lamp-y': threaded ? y * 1.25 + 'cqw' : undefined,
+        }}
+      />
+    )
+  })
 })
 
 function Tree(props) {
@@ -339,7 +348,7 @@ function TreeView({
         />
       )}
       {(ready || delayed || view === null) && (
-        <Garland key={model.treeKey} bulbs={model.bulbs} threaded={threaded} />
+        <Garland key={model.treeKey} bulbs={model.bulbs} branches={model.branches} threaded={threaded} />
       )}
     </div>
   )

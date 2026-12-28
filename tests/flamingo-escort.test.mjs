@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { sceneCover, scenes } from '../src/parade/catalog.js'
 import { createFlamingoGaze } from '../src/parade/gaze.js'
 import { escortSheet, flamingoFrames } from '../src/parade/flamingoFrames.js'
+import tips from '../src/parade/flamingoTips.json' with { type: 'json' }
 import { framesFor } from '../src/parade/sceneFrames.js'
 import { playSky } from '../src/parade/sky.js'
 
@@ -81,6 +82,55 @@ test('Both feet trail the dive about the hips without drifting on repeated or sk
   sample(3.2)
   assert.deepEqual(sample(1.7), trailing)
   assert.deepEqual(sample(1.7), trailing)
+})
+
+test('The fallback dive keeps the heart on the visible bill without snapping the bird between poses', async () => {
+  const player = await flamingoFrames(load)
+  const dive = scenes.find((scene) => scene.id === 'flamingo-dive')
+  for (const layout of [
+    { w: 390, h: 484, size: 78, stop: 51 },
+    { w: 844, h: 192, size: 60, stop: 200 },
+    { w: 1920, h: 821, size: 142, stop: 586 },
+  ]) {
+    let bill, last, eye, caughtAt
+    const stage = {
+      ...dive,
+      ...layout,
+      cue(kind, p) {
+        if (kind === 'warm') caughtAt = p
+      },
+      prop(key, asset, x, y, d, degrees) {
+        const swing = (degrees * Math.PI) / 180
+        eye = { x: x + 0.41 * d * Math.sin(swing), y: y - 0.41 * d * Math.cos(swing) }
+      },
+      model(x, y, d, t, yaw, pitch, roll, alpha, bank, target) {
+        const f = player.frame(t, roll, target)
+        // Reconstruct the on-screen point from the actual sheet cell and
+        // sprite transform, independently of the coordinates returned to playSky.
+        const wing = (f.src.includes('/1.webp') ? 4 : 0) + Math.floor(f.cell / 4)
+        const [u, v] = tips[wing][f.cell % 4]
+        const angle = f.roll ?? roll
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        bill = { x: x + d * (f.dx + u * cos + v * sin), y: y + d * (v * cos - u * sin), d, angle }
+        assert.ok(Math.abs(f.dx) < 0.003)
+        return f
+      },
+    }
+    // Sample both sides of each 9.5 Hz frame change, even during the grab.
+    for (let ms = 0; ms <= dive.duration; ms++) {
+      stage.time = ms / 1000
+      stage.p = ms / dive.duration
+      playSky(stage)
+      assert.ok(Number.isFinite(caughtAt))
+      if (stage.p >= caughtAt) assert.ok(Math.hypot(bill.x - eye.x, bill.y - eye.y) < 1e-6)
+      if (last) {
+        assert.ok(Math.hypot(bill.x - last.x, bill.y - last.y) < 0.003 * bill.d)
+        assert.ok(Math.abs(bill.angle - last.angle) < 0.03)
+      }
+      last = bill
+    }
+  }
 })
 
 test('The two glances back at Santa preserve the wing cycle and reverse without skipping a pose', async () => {

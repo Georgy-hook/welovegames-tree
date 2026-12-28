@@ -7,7 +7,7 @@ export const cat = { 'cat-paw': ['toy1'], 'cat-chase': ['toy1'], 'cat-ambush': [
 const low = [12, 13, 14, 15, 16, 17, 18, 19]
 const high = [28, 29, 30, 31, 32, 33, 34, 35]
 const forward = [40, 41, 42, 43, 44, 45, 46, 47]
-const turn = [36, 37, 38, 54]
+const turn = [36, 37, 38]
 export const looseBallFrames = [...forward, ...turn, 20, 22, 23, 48, 49, 50, 51]
 export const catFrames = {
   'cat-paw': [...looseBallFrames, ...high, 4, 6, 7, 8, 9, 10, 27, 53, 56, 57, 58, 59],
@@ -79,37 +79,36 @@ const running = [
   [80, 52],
   [48, 37],
   [242, 40],
-  [212, 48],
-  [178, 42],
-  [158, 42, 121, 37],
-  [119, 46],
+  [206, 48],
+  [182, 42],
+  [160, 42, 125, 37],
+  [118, 46],
   [68, 34],
 ]
 const paws = {
-  4: [186, 36, 118, 42, 1],
-  6: [178, 52, 110, 30, 1],
-  7: [179, 44, 83, 36, 1],
-  8: [170, 47],
-  9: [160, 45],
+  4: [180, 36, 118, 42, 1],
+  6: [186, 52, 110, 30, 1],
+  7: [166, 44, 83, 36, 1],
+  8: [169, 47],
+  9: [156, 45],
   10: [160, 32, 190, 24, 2],
-  20: [173, 47, 86, 41],
-  22: [185, 60, 92, 41, 2],
+  20: [176, 47, 86, 41],
+  22: [180, 60, 92, 41, 2],
   23: [169, 34, 273, 39, 0],
   24: [79, 45],
   25: [143, 42],
   26: [183, 37],
-  27: [195, 53, 246, 33, 3],
-  36: [185, 44, 93, 42],
-  37: [178, 38, 94, 38],
-  38: [176, 32, 211, 27, 1],
-  48: [189, 51, 114, 43, 0],
-  49: [172, 44, 86, 43, 0],
-  50: [185, 60, 92, 41, 2],
+  27: [187, 53, 246, 33, 3],
+  36: [181, 44, 93, 42],
+  37: [169, 38, 94, 38],
+  38: [169, 32, 211, 27, 1],
+  48: [186, 51, 114, 43, 0],
+  49: [168, 44, 86, 43, 0],
+  50: [180, 60, 92, 41, 2],
   51: [169, 34, 273, 42, 0],
   52: [76, 46],
-  53: [192, 52, 246, 24, 3],
-  54: [167, 41],
-  55: [187, 61, 93, 45],
+  53: [186, 52, 246, 24, 3],
+  55: [180, 61, 93, 45],
   56: [151, 34],
   57: [156, 33],
   58: [141, 35],
@@ -173,15 +172,29 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
   s.sprite('kitten', 'cat', pose, cx, floor - footY - lift, size, angle, 1, facing, lane)
 }
 
-// Distances in sprite pixels since front paw touchdown. The forepaw stays
-// at +52 through impact, compression and gathering. The hind paw then
-// takes over at +36. Only the flight stretches as the stride gets longer.
+// Distances and angles of the planted pads, in the 320px artwork. Each
+// roll is timed to the entire exposure of one cel, with no clipped hold.
+// The last rear-leg stretch (40) is already airborne. Pinning it to the
+// heel of 46 advances the chest 55px in a single frame.
+const front = 52
+const hind = 17
+const takeoff = 65
 const beats = [
-  [21, 3, 52],
-  [47, 4, 52],
-  [69, 5, 52],
-  [98, 6, 36],
-  [128, 0, 36],
+  // distance, pose, footprint, roll at entry and release (degrees)
+  [16, 3, front, -3.2, 3.2],
+  [32, 4, front, -3.2, 3.2],
+  [51, 5, front, -2.2, 3.2],
+  [takeoff, 6, hind, 1.4, 4.1],
+]
+// Registration of the airborne drawings in source pixels. The folded
+// legs in 41 put the belly 31 px lower on the canvas than in 47.
+// Match the same arc under the rib cage across all three gaze tracks.
+const airborne = [
+  // end of exposure, pose, chest centre relative to the frame centre
+  [0.21, 0, 8, 25],
+  [0.44, 7, 0, 32],
+  [0.73, 1, 10, 63],
+  [1, 2, 11, 42],
 ]
 // Work in the same near-to-far coordinates as the paws and the prop.
 // A short running stride is not a jump over an obstacle. Keep looking
@@ -201,34 +214,62 @@ function runningGaze(s, x, lift, lane, goal) {
   return { frames, pitch }
 }
 
-function gallop(s, x, mark, goal, facing = 1, stride = 268) {
+// A narrow bank can fit only one long leap. Shorten the stride there
+// so the kitten can still push off twice, without speeding up the act.
+function strideFor(distance, size, duration) {
+  return Math.max(158, Math.min(268, (320 * distance) / (size * duration * 1.9)))
+}
+
+function gallop(s, x, mark, goal, facing, stride) {
   const scale = s.size / 320
   const distance = ((x - mark) * facing) / scale
   const d = distance - stride * Math.floor(distance / stride + 1e-8)
   const origin = x - d * scale * facing
-  const flight = clamp((d - 128) / (stride - 128))
-  const lift = s.size * 0.19 * arc(flight)
-  // Sample the trail under the supporting paw, including the transfer
-  // from the front pad at +52 to the hind pad at +36 on a steep bank.
-  const support = d < 69 ? 52 : 36
-  const lane = origin + mix(support, stride + 52, flight) * scale * facing
-  const { frames, pitch } = runningGaze(s, x, lift, lane, goal)
-  for (const [until, frame, contact] of beats) {
-    if (d >= until) continue
-    const pose = frames[frame]
-    const roll = d - contact + paws[pose][0] - 160
-    const lean = Math.max(-4, Math.min(4, roll * 0.36 + pitch))
-    return kitten(s, x, pose, 0, facing, lean * facing, origin + contact * scale * facing, lane)
+  if (d <= takeoff) {
+    let start = 0
+    for (const [end, frame, contact, from, to] of beats) {
+      if (d <= end) {
+        const foot = origin + contact * scale * facing
+        const { frames, pitch } = runningGaze(s, x, 0, foot, goal)
+        const roll = mix(from, to, (d - start) / (end - start))
+        return kitten(s, x, frames[frame], 0, facing, (roll + pitch * 0.2) * facing, foot)
+      }
+      start = end
+    }
   }
-  const frame = flight < 0.28 ? 7 : flight < 0.65 ? 1 : 2
-  kitten(s, x, frames[frame], lift, facing, (pitch + 7 * (flight - 0.5)) * facing, undefined, lane)
+  const flight = clamp((d - takeoff) / (stride - takeoff))
+  const lane = origin + mix(hind, stride + front, flight) * scale * facing
+  const jump = 25 * arc(flight)
+  const { frames, pitch } = runningGaze(s, x, jump * scale, lane, goal)
+  for (const [until, frame, chestX, chestY] of airborne) {
+    if (flight > until) continue
+    const pose = frames[frame]
+    const angle = mix(4.1, pitch + 7 * (flight - 0.5), ease(flight / 0.45))
+    const r = (angle * Math.PI) / 180
+    const c = Math.cos(r),
+      t = Math.sin(r)
+    const advance = mix(-4.5, 6.5, ease(flight / 0.93)) - chestX * c + chestY * t
+    // Predict the paw below the travelling chest. Keep the shadow at
+    // the paw while it reaches for the snow, even as the legs fold.
+    const lift = jump + 110 + (chestY - 139) * c + (chestX - paws[pose][0] + 160) * t
+    return kitten(
+      s,
+      x + advance * scale * facing,
+      pose,
+      lift * scale,
+      facing,
+      angle * facing,
+      undefined,
+      lane,
+    )
+  }
 }
 
 // Turn through the viewer with one paw on the snow. The tail sits well to
 // the left of the front-facing drawing, so centre its feet, not the canvas.
 function pivot(s, x, progress) {
   const i = Math.min(4, Math.floor(clamp(progress) * 5))
-  const pose = [36, 37, 38, 37, 54][i]
+  const pose = [36, 37, 38, 37, 49][i]
   if (pose === 38) s.sound?.('meow', x, 0.85, s.id === 'cat-ambush' ? 1.05 : 1)
   kitten(s, x, pose, 0, i < 3 ? 1 : -1, 0, x)
 }
@@ -238,17 +279,22 @@ function enter(s, x, t, goal) {
   // same paw as in the crouch. No motion is carried into the hold.
   const brake = 0.22
   const pace = t < 1 - brake ? t : 1 - brake / 2 - (1 - t) ** 2 / (2 * brake)
-  const travel = mix(-s.size * 0.65, x, pace / (1 - brake / 2))
-  gallop(s, travel, x - (32 / 320) * s.size, goal)
+  const from = -s.size * 0.8
+  const travel = mix(from, x, pace / (1 - brake / 2))
+  const stride = strideFor(x - from, s.size, s.id === 'cat-ambush' ? 8 * 0.29 : 8.1 * 0.228)
+  gallop(s, travel, x - (32 / 320) * s.size, goal, 1, stride)
 }
 
 function leave(s, x, t) {
   const launch = 0.17
   const pace = t < launch ? (t * t) / (2 * launch) : t - launch / 2
-  const travel = mix(x, -s.size * 0.65, pace / (1 - launch / 2))
+  const from = x + (14 / 320) * s.size
+  const to = -s.size * 0.8
+  const travel = mix(from, to, pace / (1 - launch / 2))
+  const stride = strideFor(from - to, s.size, s.id === 'cat-ambush' ? 8 * 0.255 : 8.1 * 0.28)
   // Load the forepaw under the shoulder (45) before folding it up (46).
   // The stride's +52 contact now shares the pivot's footprint and slope.
-  gallop(s, travel, x + (52 / 320) * s.size, null, -1)
+  gallop(s, travel, x + (front / 320) * s.size, null, -1, stride)
 }
 
 // The glass is centred 25 px below the centre of the 314px artwork.
@@ -392,9 +438,22 @@ function aim(s) {
 // Even at 12 Hz the closest sample should catch the instant of contact.
 // Ease both bodies back onto the real clock, without replaying a skipped hit.
 function impactTime(p, tap, duration) {
-  const delta = p - tap
+  const d = Math.abs(p - tap)
   const exposure = 0.5 / (12 * duration)
-  return tap + delta * ease((Math.abs(delta) - exposure) / 0.025)
+  const ramp = 0.011
+  const recovery = 0.122
+  if (d >= recovery) return p
+  // Slow into a short contact, then recover the elapsed time over a much
+  // longer run. Multiplying time by a smoothstep here doubled the speed
+  // just before the strike, often skipping two entire running poses.
+  const elapsed = Math.max(0, d - exposure)
+  const distance =
+    elapsed < ramp
+      ? (elapsed * elapsed) / (2 * ramp)
+      : elapsed -
+        ramp / 2 +
+        (exposure + ramp / 2) * ease((elapsed - ramp) / (recovery - exposure - ramp))
+  return tap + Math.sign(p - tap) * distance
 }
 
 const firstBounce = 0.45
@@ -405,6 +464,14 @@ function rebound(t) {
     0.24 * arc(t / firstBounce) + 0.095 * arc((t - firstBounce) / 0.29) + 0.035 * arc((t - 0.74) / 0.18)
   )
 }
+
+// Torso centres from the four stretched and tucked landing drawings.
+const descent = [
+  [-4, 7],
+  [8, 11],
+  [4, 42],
+  [-3, 24],
+]
 
 function swat(stage) {
   const { p } = stage
@@ -491,7 +558,8 @@ function swat(stage) {
   if (p >= 0.51 && p < 0.53) pose = 10
   else if (p >= 0.617) pose = 4
   else if (p >= 0.598 && leap) pose = 53
-  else if (p >= 0.575) pose = leap ? 27 : 7
+  else if (p >= 0.575) pose = leap ? 27 : p >= 0.599 ? 6 : 7
+  else if (p >= 0.563 && !leap) pose = 8
   // The head leads the landing. The body is still upright as the raised
   // paw retracts, then the hind legs tuck and the forepaws reach down.
   else if (p >= 0.563 && leap) pose = 59
@@ -502,11 +570,20 @@ function swat(stage) {
   else if (p >= 0.44) pose = 8
   else if (p >= 0.4) pose = 7
   else if (p >= 0.342) pose = 6
-  // On a very short jump the tucked paws must stay below the apex.
-  const tuck = pose === 58 ? Math.min(0.075 * size, hit.rise * 0.28) : 0
-  // Share the last footprint of the approach and the first one of the
-  // turn. The airborne tuck has no planted foot to pivot about.
-  kitten(s, x, pose, hit.rise * jump + tuck + hop, 1, 0, pose >= 56 ? undefined : x)
+  // The last flight poses already tuck the legs inside the artwork.
+  // Align the torso as the forepaws reach for the landing mark, then
+  // compress into 27. The contact exposure itself stays unmodified.
+  if (pose >= 56) {
+    const flight = clamp((p - 0.53) / 0.045)
+    const body = mix(5, 37, ease(flight))
+    const [dx, dy] = descent[pose - 56]
+    const advance = mix(5, -31, ease(flight)) - dx
+    const lift = hit.rise * jump
+    const correction = ((dy - body) / 320) * size
+    const tuck = Math.max(-lift * 0.55, Math.min(correction, (hit.rise - lift) * 0.72))
+    return kitten(s, x + (advance / 320) * size, pose, lift + tuck + hop, 1, 0, undefined, x)
+  }
+  kitten(s, x, pose, hit.rise * jump + hop, 1, 0, x)
 }
 
 function chase(s) {
@@ -531,12 +608,18 @@ function chase(s) {
   const after = (p - (leg ? 0.76 : 0.24)) / 0.22
   const hop = leg < 0 ? 0 : rebound(after)
   const distance = (320 * (end - start)) / size
-  const stride = distance / Math.max(1, Math.min(10, Math.round(distance / 268)))
+  const stride = leg
+    ? strideFor(to - from, size, 6.4 * 0.24)
+    : distance / Math.max(1, Math.min(10, Math.round(distance / strideFor(to - from, size, 6.4 * 0.52))))
   const toLand = 0.07
-  const mark = start + (size * (stride - 128) * toLand) / 320
+  const mark = (leg > 0 ? end : start) + (size * (stride - takeoff) * toLand) / 320
   // At contact both objects occupy one ground plane. Otherwise a ball on
   // a bend can climb the bank before the kitten has even touched it.
-  const lane = mix(x + size * ((52 - (128 + 52 - 36) * toLand) / 320), ball, ease(gap / 0.42))
+  const lane = mix(
+    x + size * ((front - (takeoff + front - hind) * toLand) / 320),
+    ball,
+    ease(gap / 0.42),
+  )
   // Roll without slip on the snow. During the first airborne bounce the
   // glass can spin freely, landing with its loop clear of the second tap.
   const cycle = 2 * Math.PI * size * 0.31 * (117 / 314)
@@ -597,21 +680,35 @@ function ambush(stage) {
   } else if (p < touchdown) {
     const t = clamp((p - launch) / (2 * half))
     const leap = arc(t)
-    // Follow the ball under the nose, then reach for the landing.
-    // Register the torso 117px above the animated paws: without the
-    // offset, tucking the hind legs into 25 drops the body by 34px.
-    const pose = t < 0.18 ? 52 : t < 0.39 ? 47 : t < 0.48 ? 24 : t < 0.595 ? 25 : 26
-    const tuck = pose === 52 ? -16 : pose === 47 ? 9 : pose === 24 ? -9 : pose === 25 ? 25 : 0
     const height = 0.71 + 0.15 * bankRise(s, crossing, size)
-    const lift = size * (height * leap + (tuck / 320) * ease(t / 0.18))
-    // The extended forepaw on 26 is 23 pixels ahead of centre. Aim
-    // that paw at the mark and keep it there through the turn.
-    const x = mix(rest, land - (23 / 320) * size, t)
-    kitten(s, x, pose, lift, 1, leap * (t - 0.38) * 21, undefined, mix(launchPaw, land, t))
+    const flight = size * height * leap
+    const tilt = leap * (t - 0.38) * 21
+    // Keep the gathered pose as the toes push off. The fully extended
+    // drawing gains 41 px in height, so it only fits once clear of the snow.
+    if (t < 0.064) kitten(s, rest, 55, flight, 1, 0, launchPaw)
+    else if (t >= 0.91) kitten(s, land, 27, flight, 1, tilt, land)
+    else {
+      const pose = t < 0.18 ? 52 : t < 0.39 ? 47 : t < 0.48 ? 24 : t < 0.595 ? 25 : 26
+      const push = 1 - ease((t - 0.064) / 0.116)
+      const reach = ease((t - 0.72) / 0.19)
+      const tuck =
+        pose === 52
+          ? -16 - 26 * push
+          : pose === 47
+            ? 9
+            : pose === 24
+              ? -9
+              : pose === 25
+                ? 25
+                : -22 * reach
+      // Extend the front foot towards the mark before compressing into 27.
+      const x = mix(rest - (13 / 320) * size, land - (30 / 320) * size, (t - 0.064) / 0.846)
+      kitten(s, x, pose, flight + (tuck / 320) * size, 1, tilt, undefined, mix(launchPaw, land, t))
+    }
   } else if (p < 0.685) {
     const age = p - touchdown
     const settle = 3.5 * arc(age / 0.022) - 1.8 * arc((age - 0.022) / 0.025)
-    kitten(s, land, age < 0.022 ? 27 : 53, 0, 1, settle, land)
+    kitten(s, land, age < 0.022 ? 27 : p >= 0.66 ? 48 : 53, 0, 1, settle, land)
   } else if (p < 0.745) {
     pivot(s, land, (p - 0.685) / 0.06)
   } else {

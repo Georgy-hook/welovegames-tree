@@ -358,10 +358,10 @@
 @keyframes evergreen-light {
   0%,
   100% {
-    opacity: 1;
+    opacity: var(--exposure);
   }
   50% {
-    opacity: 0.58;
+    opacity: calc(var(--exposure) * 0.64);
   }
 }
 @keyframes credit-rise {
