@@ -1,6 +1,7 @@
 import { arc, ease, mix } from './math.js'
 import {
   beat,
+  bankInset,
   bankRise,
   cycle,
   driftPastHorn,
@@ -103,17 +104,20 @@ export function hurdles(s) {
   // whole stride to fit a phone put the muzzle and then the hind feet
   // inside the snow. Move the take-off and obstacle together instead.
   const room = Math.min(0.85 * size, Math.max(0.39 * size, stop - size / 2), (w - 2 * stop) / 4)
-  const firstLand = stop + room
-  const end = w - stop + room
   // Leave room for the muzzle and trailing toes to swing on a tap,
   // even when a row of presents pushes the ball up a steep bank.
   const firstHalf = Math.max(0.615 * size, room)
   const lastHalf = Math.max(0.68 * size, room)
+  // The hero can enter from offscreen. The first snowball and the
+  // rabbit's ears above it must already be in the clearing at the crest.
+  const edgeMark = bankInset(s) + 0.35 * size
+  const firstLand = Math.max(stop + room, edgeMark + firstHalf)
+  const end = Math.min(w - stop + room, w - edgeMark + lastHalf)
   const rise = (at, half) => {
     // Keep headroom beneath the gramophone when passing in front.
     const x = s.side === 'right' ? w - at : at
-    if (!s.behind && s.gramophone && x < s.gramophone.right + 0.5 * size) return 0
-    return 0.22 * bankRise(s, at, half)
+    const gap = !s.behind && s.gramophone ? beat((x - s.gramophone.right) / size, -0.07, 0.21) : 1
+    return 0.65 * gap * bankRise(s, at, half)
   }
   const start = firstLand - 2 * firstHalf
   const lastStart = end - 2 * lastHalf
@@ -213,7 +217,7 @@ function catchLeaf(s, mark, arrive) {
 
 export function leaf(s) {
   const { p, stop, size, floor } = s
-  const mark = stop - 0.12 * size
+  const mark = Math.max(stop - 0.12 * size, bankInset(s) + 0.39 * size)
   const from = -0.65 * size
   const to = s.w + 0.65 * size
   const hops = Math.max(2, Math.round((mark - from) / size / 1.25))
@@ -224,7 +228,11 @@ export function leaf(s) {
   const gust = beat(p, sneeze, chase)
   const wind = beat(p, chase, 1)
   const flutter = Math.sin(turn * fall * 1.8) * arc(fall)
-  const angle = 42 * flutter + 360 * ease(gust) + 32 * Math.sin(turn * wind * 2)
+  // Hold the leaf upright by its stem when the lower branches leave
+  // little room past the nose. Release the tilt with the first gust.
+  const narrow = bankInset(s) ? beat((s.treeWidth ?? 0) / s.w, 0.73, 0.95) : 0
+  const held = ease(fall) * (1 - ease(gust))
+  const angle = 42 * flutter - 32 * narrow * held + 360 * ease(gust) + 32 * Math.sin(turn * wind * 2)
   // Pivot around the stem at (22,230) in the 225 × 248 source.
   const rad = (angle * turn) / 360
   const tipX = nx + (d * (90.5 * Math.cos(rad) + 106 * Math.sin(rad))) / 248
@@ -236,7 +244,6 @@ export function leaf(s) {
   const y =
     mix(floor - 2.1 * size, tipY, ease(fall)) -
     size * (0.09 * flutter + 0.73 * ease(gust) + 0.26 * arc(gust) + 0.14 * Math.sin(turn * wind * 2))
-  const held = ease(fall) * (1 - ease(gust))
   const lane = mix(x, origin, held)
   const leafX = fall < 1 ? driftPastHorn(s, x, y, d, mark + 0.38 * size, tipY, lane) : x
   const leafY = gust ? windRoute(s, x, y, d, lane) : y

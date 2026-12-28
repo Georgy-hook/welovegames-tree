@@ -6,6 +6,10 @@ import { wingPhase } from './wingPhase.js'
 // Local ellipses [centre x, centre y, radius x, radius y] in fractions of
 // the track. Fit broad and narrow parts separately so a magnified cloud
 // is clickable at its tips without taking taps beside the rider's head.
+const bauble = [
+  [0, 0.094, 0.36, 0.38],
+  [0, -0.24, 0.19, 0.228],
+]
 const shape = {
   keeper: [[0, 0, 0.225, 0.465]],
   georgy: [
@@ -23,16 +27,92 @@ const shape = {
     [0.18, 0.135, 0.31, 0.24],
     [0.29, -0.19, 0.168, 0.29],
   ],
-  cat: [[0, 0, 0.41, 0.39]],
-  rabbit: [[0, 0, 0.34, 0.46]],
-  elf: [[0, 0, 0.34, 0.46]],
-  fox: [[0, 0, 0.38, 0.43]],
-  penguin: [[0, 0, 0.36, 0.43]],
-  'snow-friend': [[0, 0, 0.34, 0.48]],
+  // The bounding box is centred on a shared animation pivot. Running
+  // paws reach low and wide, while hats and ears are offset above it.
+  cat: [
+    [0, 0.012, 0.43, 0.365],
+    [0, 0.32, 0.458, 0.17],
+    [-0.3, -0.15, 0.12, 0.15],
+    [0.16, -0.16, 0.244, 0.24],
+  ],
+  rabbit: [
+    [0, 0.06, 0.41, 0.32],
+    [0, 0.32, 0.45, 0.17],
+    [0, -0.16, 0.31, 0.2],
+  ],
+  elf: [
+    [0.06, -0.01, 0.325, 0.46],
+    [-0.1, -0.2, 0.29, 0.26],
+    [0, 0.3, 0.38, 0.16],
+  ],
+  fox: [
+    [0, 0.08, 0.374, 0.35],
+    [-0.08, -0.25, 0.22, 0.22],
+    [0.115, -0.26, 0.16, 0.17],
+    [0.24, 0.23, 0.16, 0.13],
+    [0.15, 0.34, 0.16, 0.11],
+  ],
+  penguin: [
+    [0, 0.01, 0.38, 0.465],
+    [0.14, -0.16, 0.28, 0.29],
+    [-0.27, 0.22, 0.18, 0.2],
+  ],
+  'snow-friend': [
+    [0, 0.2, 0.323, 0.29],
+    [0, 0.34, 0.3, 0.17],
+    [-0.02, -0.09, 0.25, 0.29],
+    [-0.135, -0.315, 0.215, 0.165],
+    [0, 0.07, 0.36, 0.08],
+  ],
+  // A tiny prop can fill much of the screen when the camera zooms in.
+  // Separate the ribbon, rim, or corners from the main body.
+  gift: [
+    [0, 0, 0.43, 0.475],
+    [0, 0.257, 0.41, 0.178],
+  ],
+  mail: [
+    [0, 0, 0.49, 0.39],
+    [-0.3, 0, 0.22, 0.418],
+    [0.3, 0, 0.22, 0.412],
+  ],
+  'heart-toy': [[0, 0.01, 0.46, 0.49]],
+  bell: [
+    [0, 0, 0.49, 0.49],
+    [0, -0.328, 0.425, 0.181],
+    [0, 0.316, 0.421, 0.18],
+  ],
+  leaf: [
+    [0, 0, 0.438, 0.444],
+    [0.259, -0.309, 0.212, 0.192],
+    [-0.298, 0.287, 0.167, 0.216],
+  ],
+  'top-gold': [
+    [0, 0.084, 0.359, 0.412],
+    [0, -0.112, 0.483, 0.141],
+    [0.21, 0.34, 0.134, 0.138],
+    [-0.21, 0.34, 0.134, 0.138],
+    [0, -0.357, 0.101, 0.136],
+  ],
+  snowball: [[0, 0.012, 0.494, 0.491]],
+  box: [
+    [0, 0.012, 0.431, 0.466],
+    [0, -0.32, 0.361, 0.153],
+    [0, 0.25, 0.375, 0.145],
+  ],
+  toy1: bauble,
+  toy2: bauble,
+  toy3: [[0, 0, 0.438, 0.488]],
 }
 const round = [[0, 0, 0.46, 0.46]]
 // The live plane rolls in depth as well as turning in the picture plane.
-const bankedPlane = [...shape.airmail, [-0.135, -0.1, 0.19, 0.18], [0.12, 0.1, 0.18, 0.18]]
+const bankedPlane = [
+  ...shape.airmail,
+  [-0.14, -0.12, 0.19, 0.18],
+  [0.12, 0.12, 0.18, 0.18],
+  // The navigation lights travel out to opposite tips at full bank.
+  [-0.195, -0.28, 0.103, 0.11],
+  [0.145, 0.282, 0.106, 0.11],
+]
 // Share the eight wing poses with the fallback sheets. The head and
 // trailing feet keep the same envelope throughout each stroke.
 const bird = [
@@ -45,18 +125,82 @@ const bird = [
   [-0.13, 0.12, 0.16, 0.255],
   [-0.11, 0.12, 0.16, 0.255],
 ].map((wing) => [[0, 0, 0.48, 0.12], [0.36, -0.02, 0.14, 0.15], [-0.36, 0.017, 0.09, 0.09], wing])
+// During a live dive the toes trail the bill, and the feather tips can
+// remain raised during a glide. The baked sheets omit this secondary motion.
+const divingBird = bird.map((zones, phase) => {
+  const live = [...zones, [-0.365, 0.136, 0.085, 0.115]]
+  if (phase >= 1 && phase <= 4) live.push([0.048, -0.216, 0.099, 0.133])
+  return live
+})
+
+// Only pointer-down checks the alpha of a decoded still. Clip to the
+// fingertip in CSS pixels on a tiny CPU canvas. Never read a live WebGL
+// canvas, a fallback sheet, or a full image. If a browser blocks reads,
+// retain the same measured envelopes as hover and keyboard navigation.
+const fingerRadius = 22
+const probeSize = 2 * fingerRadius + 1
+let probe
+function spriteGap(body, u, v, scale, padding, contact) {
+  if (body.key === 'model' || probe === null) return
+  const snowman = body.art === 'snow-friend'
+  const image = snowman ? body.el?.firstElementChild : body.el
+  if (!image?.complete || !image.naturalWidth || !image.naturalHeight) return
+  const w = body.width * scale * (snowman ? 209 / 210 : 1)
+  const h = body.height * scale * (snowman ? 209 / 210 : 1)
+  const fit = Math.min(w / image.naturalWidth, h / image.naturalHeight)
+  const width = image.naturalWidth * fit
+  const height = image.naturalHeight * fit
+  const x = u * scale
+  const y = v * scale
+  const margin = padding * scale
+  if (Math.abs(x) > width / 2 + margin || Math.abs(y) > height / 2 + margin) return Infinity
+  try {
+    if (!probe) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = probeSize
+      probe = canvas.getContext('2d', { willReadFrequently: true })
+      if (!probe) return
+    }
+    const r = Math.min(fingerRadius, Math.ceil(margin))
+    const size = r * 2 + 1
+    probe.clearRect(0, 0, size, size)
+    probe.drawImage(image, r + 0.5 - x - width / 2, r + 0.5 - y - height / 2, width, height)
+    const { data } = probe.getImageData(0, 0, size, size)
+    let nearest = Infinity
+    for (let j = -r, i = 3; j <= r; j++) {
+      for (let k = -r; k <= r; k++, i += 4) {
+        if (data[i] < 96) continue
+        const distance = k * k + j * j
+        if (distance > margin * margin || distance >= nearest) continue
+        nearest = distance
+        contact.x = k / scale
+        contact.y = j / scale
+        if (!distance) return 0
+      }
+    }
+    return Math.sqrt(nearest) / scale
+  } catch {
+    probe = null
+  }
+}
 
 // A small mobile target can grow into empty air, never over a different
 // actor. Prefer the actual silhouette before comparing draw order.
-export function proximity(body, point, padding, contact) {
-  if (!(body.opacity > 0.2 && body.width >= 4)) return
+export function proximity(body, point, padding, contact, minRadius = 0) {
+  if (!(body.opacity > 0.2 && body.width * (point.scale ?? 1) >= 4)) return
   const dx = point.x - body.center
   const dy = point.y - body.middle
-  const extent = Math.max(body.width, body.height) * 0.71 + padding
+  const extent = Math.max(body.width, body.height) * 0.71 + Math.max(padding, minRadius)
   if (Math.abs(dx) > extent || Math.abs(dy) > extent) return
   let zones = shape[body.art ?? body.actor] ?? round
-  if (body.actor === 'flamingo') zones = bird[wingPhase(body.wingTime ?? 0)]
+  if (body.actor === 'flamingo') zones = (body.track ? bird : divingBird)[wingPhase(body.wingTime ?? 0)]
   if (body.actor === 'airmail' && !body.track) zones = bankedPlane
+  // Give the main lobe of a tiny prop a finger-sized target. Do not
+  // independently inflate every ear or wingtip of a large character.
+  if (minRadius > 0) {
+    const core = Math.min(body.width * zones[0][2], body.height * zones[0][3])
+    padding = Math.max(padding, minRadius - core)
+  }
   let cos = 1,
     sin = 0
   if (body.spin) {
@@ -67,6 +211,25 @@ export function proximity(body, point, padding, contact) {
   const sign = body.facing < 0 ? -1 : 1
   const u = (dx * cos + dy * sin) * sign
   const v = dy * cos - dx * sin
+  if (contact) {
+    // At very small scales the whole silhouette can fit under a thumb.
+    // Keep a full 44px disc at the pivot even if the core is asymmetric.
+    const reach =
+      minRadius > 0 &&
+      Math.max(body.width, body.height) < 2 * minRadius &&
+      u * u + v * v <= minRadius * minRadius
+        ? minRadius
+        : padding
+    const gap = spriteGap(body, u, v, point.scale ?? 1, reach, contact)
+    if (gap === Infinity) return
+    if (gap != null) {
+      const x = contact.x * sign
+      const y = contact.y
+      contact.x = point.x + x * cos - y * sin
+      contact.y = point.y + x * sin + y * cos
+      return gap
+    }
+  }
   let nearest = Infinity
   for (const [cx, cy, a, b] of zones) {
     const x = u - body.width * cx
@@ -97,13 +260,26 @@ export function proximity(body, point, padding, contact) {
   if (nearest < Infinity) return nearest
 }
 
-export function targetAt(acts, point, padding, background) {
+// The field and cast have independent resize observers. During a rotation
+// never project the new viewport onto a pose measured in the old one.
+function currentPlane(stage) {
+  const field = stage.game?.fieldCamera
+  return (
+    field?.mapWidth == null ||
+    field.mapHeight == null ||
+    (Math.abs(stage.mapWidth - field.mapWidth) <= 0.5 &&
+      Math.abs(stage.mapHeight - field.mapHeight) <= 0.5)
+  )
+}
+
+export function targetAt(acts, point, padding, background, minRadius = 0, precise = false) {
   let best, spare
   for (const [stage, act] of acts) {
     if (
       !stage.size ||
       !act.visible() ||
       stage.signal.aborted ||
+      !currentPlane(stage) ||
       point.x < 0 ||
       point.y < 0 ||
       point.x > stage.w ||
@@ -117,13 +293,14 @@ export function targetAt(acts, point, padding, background) {
     }
     const consider = (body) => {
       if (!body.key || body.serial !== act.frame()) return
-      const gap = proximity(body, point, padding)
+      const contact = precise ? {} : null
+      const gap = proximity(body, point, padding, contact, minRadius)
       if (
         gap == null ||
         (best && (gap > best.gap || (gap === best.gap && body.order < best.body.order)))
       )
         return
-      best = { stage, act, body, point, gap }
+      best = { stage, act, body, point, gap, contact }
     }
     consider(act.model)
     for (const piece of act.pieces.values()) consider(piece)
@@ -229,14 +406,13 @@ export function sceneInput(layer, view, signal) {
   }
   function lookup(point, touch, background, checkMargin = false) {
     const padding = (touch ? 10 : 3) / point.scale
-    const found = targetAt(acts, point, padding, background)
+    const minRadius = touch ? fingerRadius / point.scale : 0
+    const found = targetAt(acts, point, padding, background, minRadius, checkMargin)
     if (!found || !clearOfBushes(point, found.stage)) return
     // A touch margin just outside the toolbar or screen edge must not
     // activate a guest hidden behind it. Check the nearest painted point.
     if (checkMargin && found.gap > 0) {
-      const contact = {}
-      proximity(found.body, point, padding, contact)
-      const { stage } = found
+      const { stage, contact } = found
       if (
         contact.x < 0 ||
         contact.x > stage.w ||
@@ -246,6 +422,8 @@ export function sceneInput(layer, view, signal) {
         !visiblePoint(contact)
       )
         return
+      // Start the sound and local impact at the prop, not in empty snow.
+      found.point = { ...contact, scale: point.scale }
     }
     return found
   }
@@ -295,7 +473,15 @@ export function sceneInput(layer, view, signal) {
     const { stage, act, body, point, start, side } = press
     const ok = e.pointerId === start.pointerId && !moved(e) && e.timeStamp - start.timeStamp < 430
     press = undefined
-    if (!ok || e.defaultPrevented || blocked() || stage.signal.aborted || !act.visible()) return
+    if (
+      !ok ||
+      e.defaultPrevented ||
+      blocked() ||
+      stage.signal.aborted ||
+      !act.visible() ||
+      !currentPlane(stage)
+    )
+      return
     const target = document.elementFromPoint(e.clientX, e.clientY)
     if ((target === plant && start.target !== plant) || !exposed(target, e.clientX, e.clientY)) return
     // Keep the original target when the actor runs out from under a finger.

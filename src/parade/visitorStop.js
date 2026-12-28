@@ -126,14 +126,58 @@ function snowLane(id, side, layout, gramophone) {
   }
 }
 
+// In both races the pass takes place across the fir from the entrance.
+function rightBank(id, side) {
+  const race = id === 'penguin-race' || id === 'penguin-avalanche'
+  return race ? side === 'left' : side === 'right'
+}
+
+// Feet, shadows and moving props must sample one continuous surface.
+// In landscape the lane runs down beside the fixed controls. In portrait
+// the whole gesture fits below the lights, above the bottom toolbar.
+function pastLamps(id, side, layout, place) {
+  const { lamps, w, h, top, rail, mapHeight, growth, bankLimit } = layout
+  if (!lamps || !crossings[id] || id === 'cat-paw' || lamps.left >= w) return
+  const portrait = !rail && w * 1.5 <= mapHeight
+  const main = rightBank(id, side)
+  const { size, floor, stop } = place
+  const clearance = main ? (reach[id]?.[2] ?? Math.min(1.48, crossings[id][0])) : 1
+  const under = lamps.bottom - top + 4 + clearance * size
+  const limit = rail
+    ? Math.min(mapHeight - 16 - top, bankLimit ?? Infinity)
+    : Math.min(h, (growth?.top ?? Infinity) - top) - 7
+  const drop = Math.min(limit, under) - floor
+  if (!(drop > 0)) return
+  const path = place.slope ?? layout.slope
+  const end = portrait ? w - Math.max(w - lamps.left, stop) - size * 0.25 : lamps.left + size * 0.38
+  const start = portrait ? w / 2 : Math.max(w / 2, end - Math.max(2.2 * size, 1.9 * drop))
+  place.slope = (x) => {
+    const base = path(x)
+    return base + Math.max(0, drop - base) * ease((x - start) / Math.max(1, end - start))
+  }
+}
+
 export function visitorStop(id, side, layout, obstacles) {
   const spot = stoppingPoint(id, side, layout, obstacles)
-  if (!layout.rail && obstacles.space && id.startsWith('keeper-') && layout.w < layout.h)
-    spot.floor = Math.max(spot.floor, layout.h * 0.77)
+  if (!layout.rail && obstacles.space && id.startsWith('keeper-') && layout.w < layout.h) {
+    // When the fir fills the phone, keep the greeting above the widest
+    // boughs. The two bank paths still make room below the scenery.
+    const filled = ease((layout.treeWidth / layout.w - 0.7) / 0.26)
+    spot.floor = Math.max(spot.floor, layout.h * (0.77 - 0.12 * filled))
+  }
+  // The keeper's visible coat spans about half the transparent rig.
+  // Leave room for his shoulders and the slight shuffle at the window
+  // when the first zoom clips the edges of a tall phone.
+  if (!layout.rail && layout.w * 1.5 <= layout.mapHeight && id.startsWith('keeper-')) {
+    const outside = id === 'keeper-window' ? 0.54 : 0.42
+    spot.size = Math.min(layout.size, Math.max(40, spot.size))
+    spot.stop = Math.max(spot.stop, layout.w * 0.078 + spot.size * outside)
+  }
   // Reset the prop boundary too when the dock is gone after a resize.
   if (id === 'penguin-bells' || id === 'fox-lantern') spot.dock = obstacles.dock ?? layout.w
   const lane = snowLane(id, side, { ...layout, ...spot }, obstacles.gramophone)
   const place = lane ? { ...spot, ...lane } : spot
+  pastLamps(id, side, layout, place)
   const badge = layout.growth
   if (!badge || !crossings[id] || !layout.rail) return place
   // The left bank can continue below the centre controls. Bring the path
@@ -188,13 +232,18 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
     w * 1.5 <= layout.mapHeight &&
     (id === 'elf-gifts' || id === 'fox-star' || id === 'fox-hide')
   ) {
-    const [outer, inner] = id === 'elf-gifts' ? [0.71, 0.54] : reach[id]
-    const edge = w * 0.08
-    const bank = w / 2 - treeWidth * (id === 'elf-gifts' ? 0.31 : 0.29)
+    const tower = id === 'elf-gifts'
+    const [outer, inner] = tower ? [0.8, 0.54] : id === 'fox-hide' ? [0.63, 0.77] : reach[id]
+    const edge = w * 0.077
+    // A broad adult fir can hide the entire stack or the inner peek.
+    // Aim outside its lower tiers. On tall screens the action is higher
+    // against the crown and can keep a readable minimum size.
+    const inset = tower || id === 'fox-hide' ? 0.412 : 0.32
+    const bank = Math.max(edge + (outer + inner) * 34, w / 2 - treeWidth * inset)
     // The snowman's hat is taller than the fox. Reserve both the crown
     // and the little mound of snow below it in front of the cabinet.
-    const base =
-      id === 'fox-hide' && side === 'left' && gramophone ? gramophone.bottom - top + 4 : -Infinity
+    const prop = side === 'left' ? gramophone : layout.lamps
+    const base = (id === 'fox-hide' || side === 'right') && prop ? prop.bottom - top + 4 : -Infinity
     const span = Math.min(size, (bank - edge) / (outer + inner), (h - base - 8) / 1.24)
     if (span > 0)
       return {
@@ -202,6 +251,27 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
         size: span,
         floor: Math.max(floor, base + 1.24 * span),
       }
+  }
+  // On a short landscape phone there isn't a second row of snow below
+  // the lamps. Stage the main gesture in the opening beside the fir.
+  // Leave the full stride on approach and keep the bank fixed on zoom.
+  if (rail && layout.lamps && size && id !== 'cat-paw' && crossings[id]) {
+    const right = rightBank(id, side)
+    const prop = right ? layout.lamps : layout.gramophone
+    if (prop && top + floor - 1.45 * size < prop.bottom + 3 && top + floor > prop.top) {
+      const bound = right ? w - prop.left : prop.right
+      const [outer, inner] = reach[id] ?? [0.72, 0.54]
+      const bank = w / 2 - treeWidth * 0.39
+      const edge = bound + 3
+      const width = Math.min(size, (bank - edge) / (outer + inner))
+      if (
+        width > size * 0.81 &&
+        stop - outer * size < edge &&
+        stop + inner * size > (right ? w - prop.right : prop.left)
+      ) {
+        return { stop: edge + outer * width, size: width, floor }
+      }
+    }
   }
   // Two-sided acts cannot switch entrances to escape pinned chat. Fit the
   // two marks together so the runner keeps one stride across the clearing.
@@ -253,7 +323,8 @@ function stoppingPoint(id, side, layout, { rail, treeWidth, gramophone, dock, sp
   // before reserving headroom under the horn. Keep the faces readable.
   if (!rail && (id === 'rabbit-hurdles' || id === 'penguin-race' || id === 'penguin-avalanche')) {
     const bank = Math.max(1.34 * stop, w / 2 - (treeWidth ?? 0) * 0.41)
-    const scale = Math.min(size, Math.max(0.78 * size, bank / 1.74))
+    const racing = id !== 'rabbit-hurdles' && w * 1.5 <= layout.mapHeight
+    const scale = Math.min(size, racing ? Math.max(28, bank / 2.24) : Math.max(0.78 * size, bank / 1.74))
     return {
       stop: Math.min(stop, Math.max(bank * 0.52, id === 'rabbit-hurdles' ? 0.75 * scale : 0)),
       size: scale,

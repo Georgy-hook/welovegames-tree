@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import { sceneInput } from '../src/parade/sceneInput.js'
 
 function setup(t, actor = 'fox') {
@@ -38,7 +40,13 @@ function setup(t, actor = 'fox') {
   const point = screen(120, 180)
   globalThis.window = new EventTarget()
   globalThis.document = Object.assign(element(), {
-    elementFromPoint: (x, y) => (x >= 20 && x < 380 && y >= 15 && y < 615 ? view : null),
+    elementFromPoint: (x, y) =>
+      x >= camera.left &&
+      x < camera.left + camera.mapWidth &&
+      y >= camera.top &&
+      y < camera.top + camera.mapHeight
+        ? view
+        : null,
   })
   t.after(() => {
     controller.abort()
@@ -60,6 +68,7 @@ function setup(t, actor = 'fox') {
   }
   const stage = {
     actor,
+    game,
     size: 48,
     w: 360,
     h: 400,
@@ -69,10 +78,11 @@ function setup(t, actor = 'fox') {
     signal: controller.signal,
   }
   const answers = []
+  const pieces = new Map()
   input.add(stage, {
     visible: () => frame > 0,
     model: actor === 'wind' ? {} : body,
-    pieces: new Map(),
+    pieces,
     frame: () => frame,
     answer: (body, point) => answers.push({ body, point }),
   })
@@ -102,6 +112,8 @@ function setup(t, actor = 'fox') {
     tap,
     point,
     screen,
+    stage,
+    pieces,
     body,
     game,
     view,
@@ -263,4 +275,121 @@ test('Mouse hover uses the same camera as taps without DOM measurements in the p
   fire('pointerdown', { ...mouse, buttons: 1 })
   fire('pointerup', mouse)
   assert.equal(answers[0].body, body)
+})
+
+test('A tiny bouncing snowball keeps a finger-sized hit zone through phone rotation and zoom', (t) => {
+  const { tap, fire, answers, screen, stage, pieces, game, body } = setup(t)
+  const ball = { ...body, actor: null, art: 'snowball', key: 'drift', order: 4 }
+  pieces.set(ball.key, ball)
+  const camera = game.fieldCamera
+  body.center = 0
+  for (const [w, h, scale] of [
+    [320, 568, 1],
+    [568, 320, 1],
+    [568, 320, 3],
+    [320, 568, 4],
+  ]) {
+    fire('pointerdown', screen(ball.center, ball.middle))
+    Object.assign(camera, {
+      mapWidth: w,
+      mapHeight: h,
+      scale,
+      x: ((1 - scale) * w) / 2,
+      y: ((1 - scale) * h) / 2,
+    })
+    if (w === stage.w) game.dispatchEvent(new Event('field-camera'))
+    const before = answers.length
+    fire('pointerup', screen(ball.center, ball.middle))
+    if (w !== stage.w) tap(screen(ball.center, ball.middle))
+    assert.equal(answers.length, before)
+    fire('resize')
+    Object.assign(stage, { w, mapWidth: w, mapHeight: h })
+    Object.assign(ball, { center: w / 2, middle: h / 2, width: 10 / scale, height: 10 / scale })
+    const edge = screen(ball.center + 21 / scale, ball.middle)
+    tap({ ...edge, pointerType: 'mouse' })
+    tap({ ...edge, target: { dataset: { clearingOpen: '' } } })
+    tap(screen(ball.center + 23 / scale, ball.middle))
+    assert.equal(answers.length, before)
+    tap(edge)
+    assert.equal(answers.length, before + 1)
+    const last = answers.at(-1)
+    assert.equal(last.body, ball)
+    assert.ok(Math.abs(last.point.x - ball.center) * scale < 5)
+    tap({ ...screen(ball.center, ball.middle), pointerType: 'mouse' })
+    assert.equal(answers.length, before + 2)
+    const width = ball.width
+    ball.width = 3 / scale
+    tap(screen(ball.center, ball.middle))
+    assert.equal(answers.length, before + 2)
+    ball.width = width
+  }
+})
+
+test('A mirrored running cat takes its paw tap but leaves the lamp clickable through empty pixels', async (t) => {
+  const { fire, tap, screen, answers, body, input } = setup(t, 'cat')
+  const source = fileURLToPath(new URL('../public/parade/cat/41.webp', import.meta.url))
+  const image = { complete: true, naturalWidth: 320, naturalHeight: 320 }
+  Object.assign(body, { width: 320 / 3, height: 320 / 3, facing: -1, spin: 90, el: image })
+  const target = { dataset: { clearingOpen: '' } }
+  document.elementFromPoint = () => target
+  let data, projection
+  let reads = 0
+  const ctx = {
+    clearRect() {},
+    drawImage(...args) {
+      projection = args
+    },
+    getImageData() {
+      reads++
+      if (!data) throw new Error('Privacy setting blocked canvas read')
+      return { data }
+    },
+  }
+  document.createElement = () => ({ getContext: () => ctx })
+  fire('pointermove', { pointerType: 'mouse', buttons: 0 })
+  input.refresh(50)
+  assert.equal(reads, 0)
+  for (const [x, y, hit] of [
+    [60, 275, true],
+    [73, 86, false],
+  ]) {
+    data = await sharp(source)
+      .extract({ left: x - 3, top: y - 3, width: 7, height: 7 })
+      .raw()
+      .toBuffer()
+    // At -1 facing and a 90 degree turn, (u,v) projects to (-v,-u).
+    const point = screen(body.center - (y + 0.5 - 160) / 3, body.middle - (x + 0.5 - 160) / 3)
+    const count = answers.length
+    tap({ ...point, target, pointerType: 'mouse' })
+    assert.equal(answers.length, count + Number(hit))
+    assert.equal(projection[0], image)
+    assert.ok(Math.abs(projection[1] - (3 - x)) < 1e-8)
+    assert.ok(Math.abs(projection[2] - (3 - y)) < 1e-8)
+  }
+  assert.equal(reads, 2)
+  data = null
+  tap({ target })
+  tap({ target })
+  assert.equal(reads, 3)
+  assert.equal(answers.length, 3)
+})
+
+test('A direct hit beats a prop touch margin, even when the prop has the higher draw order', (t) => {
+  const { tap, answers, screen, pieces, body } = setup(t)
+  Object.assign(body, { width: 14, height: 14 })
+  const ball = {
+    ...body,
+    key: 'drift',
+    actor: null,
+    art: 'snowball',
+    width: 4,
+    height: 4,
+    center: body.center + 6,
+    order: 6,
+  }
+  pieces.set(ball.key, ball)
+  tap(screen(body.center, body.middle))
+  assert.equal(answers.at(-1).body, body)
+  tap(screen(ball.center, ball.middle))
+  assert.equal(answers.at(-1).body, ball)
 })

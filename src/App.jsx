@@ -157,6 +157,7 @@ export default function App() {
   const [motion, setMotion] = usePreference('motion', ['on', 'off'])
   const [paradeMode, setParadeMode] = usePreference('paradeMode', ['normal', 'often', 'rare', 'off'])
   const [screening, requestScene] = useState(null)
+  const [scenePreview, setScenePreview] = useState(false)
   const reduced = systemReduced || motion === 'off'
   useLayoutEffect(() => applyMotion(reduced), [reduced])
   // A ticket pays on the first stroke. Keep the two visible balances and
@@ -848,6 +849,7 @@ export default function App() {
         mode={paradeMode}
         blocked={Boolean(kind || threading || valid || topperChoice || visiting || reduced || reconnect)}
         request={screening}
+        setScenePreview={setScenePreview}
         notify={notify}
         t={t}
       />
@@ -1056,6 +1058,7 @@ export default function App() {
         )}
       </PausedIcons>
       {duck.step &&
+        !scenePreview &&
         status === 'online' &&
         !modal.kind &&
         !valid &&

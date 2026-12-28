@@ -40,7 +40,10 @@ function spot({ actor, prop, margin = 0 }) {
   if (!parade?.dataset.scene) return
   const allowed = (x, y) => {
     const el = document.elementFromPoint(x, y)
-    return el?.matches('.game,.view,.village')
+    return (
+      el?.matches('.game,.view,.village') ||
+      (actor !== 'wind' && el?.matches('.plant') && el.coversScene?.(x, y) === false)
+    )
   }
   if (actor === 'wind') {
     for (const x of [0.21, 0.79, 0.14, 0.86])
@@ -53,8 +56,51 @@ function spot({ actor, prop, margin = 0 }) {
     const body = node.closest('.sprite-track') ?? node
     if (node.hidden || +getComputedStyle(body).opacity < 0.65) continue
     const box = body.getBoundingClientRect()
-    const x = box.x + box.width / 2
-    const y = box.y + box.height / 2
+    let x = box.x + box.width / 2
+    let y = box.y + box.height / 2
+    // The pivot can be empty air between the sleigh and deer, or under
+    // a leaping kitten. Aim inside a solid patch in the displayed frame.
+    if (
+      node instanceof HTMLImageElement &&
+      !['keeper', 'georgy', 'flamingo', 'airmail'].includes(actor)
+    ) {
+      if (!node.complete || !node.naturalWidth) continue
+      const surface = document.createElement('canvas')
+      const w = (surface.width = 32),
+        h = (surface.height = Math.round((32 * body.offsetHeight) / body.offsetWidth))
+      const context = surface.getContext('2d', { willReadFrequently: true })
+      const fit = Math.min(w / node.naturalWidth, h / node.naturalHeight)
+      const a = fit * node.naturalWidth,
+        b = fit * node.naturalHeight
+      context.drawImage(node, (w - a) / 2, (h - b) / 2, a, b)
+      const alpha = context.getImageData(0, 0, w, h).data
+      let best = Infinity,
+        at
+      for (let j = 2; j < h - 2; j++)
+        for (let i = 2; i < w - 2; i++) {
+          const dx = i + 0.5 - w / 2,
+            dy = j + 0.5 - h / 2
+          const u = (j * w + i) * 4 + 3
+          if (alpha[u] < 222) continue
+          let r = 1
+          while (r <= 6 && i >= r && i < w - r && j >= r && j < h - r) {
+            if (
+              [-1, 1, -w, w, -w - 1, w - 1, -w + 1, w + 1].some((step) => alpha[u + 4 * step * r] < 222)
+            )
+              break
+            r++
+          }
+          if (r < 3) continue
+          const score = dx * dx + dy * dy - 18 * r
+          if (score >= best) continue
+          best = score
+          at = { x: (dx * body.offsetWidth) / w, y: (dy * body.offsetHeight) / h }
+        }
+      if (!at) continue
+      const t = new DOMMatrix(getComputedStyle(body).transform)
+      x += t.a * at.x + t.c * at.y
+      y += t.b * at.x + t.d * at.y
+    }
     if (x < 22 || x > innerWidth - 22 || y < 12 || y > innerHeight - 12 || !allowed(x, y)) continue
     if (!allowed(x + 9, y) || !allowed(x - 9, y)) continue
     if (x < margin * innerWidth || x > (1 - margin) * innerWidth) continue
@@ -185,8 +231,8 @@ async function exercise(page, touch) {
         }
       }
       if (id === 'penguin-race') {
-        const guest = await find({ actor: 'rabbit' })
         const before = await count()
+        const guest = await find({ actor: 'rabbit' })
         await tap(guest.x, guest.y)
         expect((await waitReply(before)).actor).toBe('rabbit')
       }

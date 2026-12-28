@@ -2,6 +2,7 @@ import { arc, clamp, ease, mix } from './math.js'
 import { parcel } from './sky.js'
 import {
   bankRise,
+  bankInset,
   beat,
   cycle,
   driftPastHorn,
@@ -138,7 +139,7 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
 
 export function juggle(s, toys) {
   const { p, size, stop } = s
-  const mark = stop - 0.16 * size
+  const mark = Math.max(stop - 0.16 * size, bankInset(s) + 0.325 * size)
   // Follow one high throw at a time instead of snapping the head to
   // every incoming toy. The body still cushions all eight beats.
   const toss = beat(p, 0.218, 0.66) * (8 / 3)
@@ -152,6 +153,10 @@ export function juggle(s, toys) {
   const face = timedPose(p, juggling, look)
   const lean = 4 * arc(beat(catchBeat, 0, 0.52)) - 2.8 * arc(beat(catchBeat, 0.52, 1))
   const [bx, by, origin] = perform(s, mark, 0.185, 0.71, face, lean, ribbon(p, juggling, look))
+  // On the narrow bank, throw upward instead of into the lower boughs.
+  // Move both sides of the arc together to preserve the catch and pass.
+  const room = (s.w / 2 - (s.treeWidth ?? 0) * 0.33 - mark) / size
+  const arcX = Math.max(0.27, Math.min(0.49, room - 0.25))
   // Stagger the throws by a third of a flight. A rising toy passes
   // outside a falling one. Each catches on the bow before its next throw.
   toys.forEach((art, i) => {
@@ -170,7 +175,7 @@ export function juggle(s, toys) {
     s.prop(
       'toss' + i,
       art,
-      mix(handX, mark + 0.49 * size, up) + size * 0.194 * Math.sin(turn * air),
+      mix(handX, mark + arcX * size, up) + size * 0.194 * Math.sin(turn * air),
       mix(handY, s.floor - size * (1.45 + i * 0.145), up) - 0.079 * size,
       size * 0.207,
       360 * air,
@@ -184,7 +189,7 @@ export function juggle(s, toys) {
 
 export function mail(s) {
   const { p, size, stop, w, floor } = s
-  const mark = stop - 0.19 * size
+  const mark = Math.max(stop - 0.19 * size, bankInset(s) + 0.23 * size)
   const reach = 0.34
   const release = 0.46
   const catchLean = 5 * arc(beat(p, reach, 0.394)) - 3 * arc(beat(p, 0.406, release))
@@ -361,12 +366,17 @@ function skate(
 }
 
 export function bells(s) {
-  const { stop, floor, size, w } = s
+  const { floor, size, w } = s
+  const stop = Math.max(s.stop, bankInset(s) + 0.34 * size)
   const p = track(s)
   const x = mix(-size * 0.63, w + size * 0.63, p)
   // Keep the outside bell clear of pinned chat. The four markers still
   // alternate on the near and far lanes at the new spacing.
-  const spacing = Math.max(size * 0.32, Math.min(size * 0.63, (s.dock ?? w) - w + stop - size * 0.24))
+  const inside = w / 2 - (s.treeWidth ?? 0) * 0.39 - stop - 0.165 * size
+  const spacing = Math.max(
+    size * 0.32,
+    Math.min(size * 0.63, inside, (s.dock ?? w) - w + stop - size * 0.24),
+  )
   const markers =
     stop > size * 1.64
       ? [stop - spacing, stop + spacing, w - stop - spacing, w - stop + spacing]
@@ -448,8 +458,12 @@ export function bells(s) {
 // airborne. Stretching a normal jump across the whole clearing would
 // leave both animals floating for three seconds in portrait.
 function finish(s, entry, span) {
-  const runout = 0.76
   const size = Math.min(s.size, s.stop * 1.065)
+  // Hold a little snow for the glance after the pass as well as for the
+  // landing itself. Leave room on the other side for the low branches.
+  const inner = s.w / 2 - (s.treeWidth ?? 0) * (bankInset(s) ? 0.41 : 0.35) - 0.24 * size
+  const extra = Math.min(bankInset(s) * 0.8, Math.max(0, inner - 1.485 * size))
+  const runout = 0.76 + extra / size
   // Give the landing its own stretch of level snow before the path
   // curves up behind the gramophone. Otherwise the ball climbs into
   // the descending skate on a right-hand entrance.
@@ -457,12 +471,19 @@ function finish(s, entry, span) {
     s.side === 'right' && s.rail && s.gramophone && s.stop > s.gramophone.left
       ? Math.min(s.stop + 0.42 * size, s.gramophone.left + 0.87 * size)
       : 0
-  const stop = Math.max(s.stop, size * (0.725 + runout), bank)
+  const stop = Math.max(s.stop, size * (0.725 + runout), bank, bankInset(s) + 1.16 * size)
   const path = s.w + 2 * entry * size
   const at = (s.w - stop + entry * size) / path
-  const half = (Math.min(span, stop / size - runout) * size) / path
-  const t = track(s)
-  const air = Math.min(half, 0.069 * trackPace(s))
+  // The snowball rolls independently of the skater. If the edge is
+  // close, jump higher than far so the landing remains in frame.
+  const stride =
+    s.id === 'penguin-avalanche' ? Math.max(0.44, ((stop - bankInset(s)) / size - 0.33) / 1.38) : span
+  const half = (Math.min(span, stop / size - runout, stride) * size) / path
+  // The quick stretch through the fir must finish before the pass.
+  // Otherwise the rabbit can land before the skater is out of cover.
+  const pace = Math.max(trackPace(s), Math.min(1, (1 - at + half) / 0.36))
+  const t = track(s, pace)
+  const air = Math.min(half, 0.069 * pace)
   const p =
     t < at - air
       ? ((at - half) * t) / (at - air)
@@ -492,15 +513,16 @@ export function race(s) {
   const stride = jumping ? 2 * (half * path - margin) : ((to - from) * path) / count
   const phase = jumping ? pass : cycle(beat(p, from, to) * count)
   const runner = jumping ? w - stop + (pass - 0.5) * stride : x + lead
-  const height = jumping ? 1.275 + 0.52 * bankRise(s, w - stop, size) : 0.44
+  const height = jumping ? 1.275 + 0.75 * bankRise(s, w - stop, size) : 0.44
   hop(s, runner, phase, height, size * 0.8, floor - 0.085 * size, 0, stride)
   // Hold the upward stroke while the rabbit clears the headphones.
   // Its lead changes faster than its distance along the track, so wait
   // for it to clear the shoulder before turning, even on a short leap.
   const spot = ease(beat(pass, 0.08, 0.37)) * ease(beat(pass, 0.603, 0.538))
   const distance = (x - (w - stop)) / size
-  const lookEnd = Math.min(0.96, stop / size - 0.97)
-  const lookBack = ease(beat(-lead / size, 0.16, 0.45)) * ease(beat(distance, lookEnd, 0.39))
+  const lookEnd = Math.min(0.96, Math.max(0.31, (stop - bankInset(s)) / size - 0.97))
+  const lookBack =
+    ease(beat(-lead / size, 0.16, 0.45)) * ease(beat(distance, lookEnd, Math.min(lookEnd - 0.125, 0.39)))
   // Finish the last full stroke as the rabbit lifts and start the next
   // one only when the skater has finished looking over its shoulder.
   const approach = ((p - before - 0.08 * 2 * half) * path) / size

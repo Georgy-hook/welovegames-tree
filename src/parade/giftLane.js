@@ -141,7 +141,10 @@ export function snowEntrance(layout, id, side) {
   if (!layout.behind || id === 'cat-paw') return side
   const opposite = id === 'penguin-race' || id === 'penguin-avalanche'
   if (opposite !== (side === 'right')) return side
-  const pad = layout.size * (id === 'keeper-window' ? 0.8 : id.startsWith('keeper-') ? 0.34 : 0.62)
+  // The penguin glances back after the pass, well past its take-off mark.
+  const pad =
+    layout.size *
+    (opposite ? 1.4 : id === 'keeper-window' ? 0.8 : id.startsWith('keeper-') ? 0.34 : 0.62)
   if (layout.stop - pad > horn.right || layout.stop + pad < horn.left) return side
   return opposite ? 'left' : 'right'
 }

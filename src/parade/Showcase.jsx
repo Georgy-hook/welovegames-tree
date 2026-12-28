@@ -98,14 +98,6 @@ export default function Showcase({ ctx }) {
           </button>
         </div>
 
-        {actor === 'georgy' && !reduced && (
-          <small className="scene-group-note">
-            {t(
-              'Георгий летит на облаке. В дуэте ему помогает ветер.',
-              'Georgy rides a cloud. The wind joins him for a duet.',
-            )}
-          </small>
-        )}
         {reduced && (
           <p className="scene-paused" role="status">
             {ctx.systemReduced
@@ -146,34 +138,37 @@ export default function Showcase({ ctx }) {
                   'Нажмите на пустое место на поляне, чтобы поднять снежный вихрь.',
                   'Tap a clear spot to stir up a swirl of snow.',
                 )
-              : t(
-                  'Нажимайте на героев и предметы во время сценки. У каждого своя реакция.',
-                  'Tap the characters and props during a scene. Each responds in its own way.',
-                )}
+              : actor === 'georgy'
+                ? t(
+                    'Георгий летит на облаке. В дуэте ему помогает ветер.',
+                    'Georgy rides a cloud. The wind joins him for a duet.',
+                  )
+                : t('Нажимайте на героев и предметы.', 'Tap the characters and props.')}
           </small>
         )}
-        <div className="scene-heading">
-          <h3 aria-live="polite">
-            {t('Сценки', 'Scenes')} <span>{visible.length}</span>
-          </h3>
-          <select
-            value={actor}
-            onChange={(e) => {
-              setActor(e.target.value)
-              // A landscape filter can stay in view when the list is scrolled to its last row.
-              const dialog = e.currentTarget.closest('.dialog')
-              if (dialog) dialog.scrollTop = 0
-            }}
-            aria-label={t('Персонаж', 'Character')}
-          >
-            <option value="">{t('Все персонажи', 'All characters')}</option>
-            {actors.map((key) => (
-              <option key={key} value={key}>
-                {names[key] ?? key}
-              </option>
-            ))}
-          </select>
-        </div>
+      </div>
+      <div className="scene-heading scene-filter">
+        <h3 aria-live="polite">
+          {t('Сценки', 'Scenes')} <span>{visible.length}</span>
+        </h3>
+        <select
+          value={actor}
+          onChange={(e) => {
+            setActor(e.target.value)
+            // Return to the first match when changing a pinned filter.
+            const dialog = e.currentTarget.closest('.dialog')
+            if (dialog && getComputedStyle(e.currentTarget.parentElement).position === 'sticky')
+              dialog.scrollTop = 0
+          }}
+          aria-label={t('Персонаж', 'Character')}
+        >
+          <option value="">{t('Все персонажи', 'All characters')}</option>
+          {actors.map((key) => (
+            <option key={key} value={key}>
+              {names[key] ?? key}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="scene-catalog" role="group" aria-label={t('Выбрать сценку', 'Choose a scene')}>
         {visible.map((scene) => (
@@ -215,7 +210,7 @@ export default function Showcase({ ctx }) {
               {scene.toy && (
                 <small>
                   {t(
-                    'Повесьте шарик с краю на нижней ветке. Если котёнок не дотянется, он поиграет со своим.',
+                    'Повесьте шарик на край нижней ветки. Если котёнок не дотянется, он поиграет со своим.',
                     'Hang a bauble at the tip of a low branch. If it’s out of reach, the kitten will play with its own.',
                   )}
                 </small>

@@ -52,42 +52,60 @@ function sleigh(s, x, y, width, tilt, gaze) {
 // Scale the entire flight, including banks, to the usable sky. The
 // parcel still falls all the way to the snow at its original elevation.
 function skyHeight(s, reach = 1) {
-  if (!s.gramophone) return s.h
-  const room = Math.max(1, s.gramophone.top - s.top - 4)
+  const top = Math.min(s.gramophone?.top ?? Infinity, s.lamps?.top ?? Infinity)
+  if (!Number.isFinite(top)) return s.h
+  const room = Math.max(1, top - s.top - 4)
   return Math.min(s.h, room / reach)
 }
 
+// Decide before the entrance, never halfway down a drop. On portrait
+// phones the lamps can fill the entire strip between the fir and the edge.
+export function deliveryEntrance(id, side, layout) {
+  if (side !== 'right' || !layout.lamps || (id !== 'santa-gift' && id !== 'airmail-letter')) return side
+  const paper = id === 'airmail-letter'
+  const limit = 0.5 * layout.w - 0.32 * layout.treeWidth
+  const right = landing({ ...layout, side }, paper)
+  if (right.stop + right.width * 0.5 <= limit) return side
+  const left = landing({ ...layout, side: 'left' }, paper)
+  return left.stop + left.width * 0.5 < right.stop + right.width * 0.5 ? 'left' : side
+}
+
 export function landing(s, paper) {
-  const { w, h, sideControls, gramophone } = s
+  const { w, h, sideControls, gramophone, lamps } = s
   const stop = sideControls ? s.stop : Math.min(s.stop, Math.max(0.073 * w, 0.5 * w - 0.43 * h))
   const width = Math.min((s.groundSize ?? s.size) * (paper ? 0.4 : 0.46), stop * 1.04)
-  if (!gramophone) return { stop, width, travel: Infinity }
+  const right = s.side === 'right'
+  const nearBank = right ? lamps : gramophone
+  const farBank = right ? gramophone : lamps
+  const limit = farBank ? (right ? w - farBank.right : farBank.left) : Infinity
 
   // Reserve the entire fall, not just the landing. The box leaves the
   // sleigh to the left of the mark; the letter rocks to both sides.
   const pad = 3
   const radius = 0.71 * width
-  if (s.side === 'right') {
-    // Pinned chat can put the far side of the horn near mid-stage.
-    const edge = w - gramophone.right - radius - pad
+  if (!nearBank) {
+    const edge = limit - radius - pad
     const mark = Math.min(stop, edge)
     return { stop: mark, width, travel: edge - mark }
   }
+  const start = right ? w - nearBank.right : (nearBank.left ?? 0)
+  const end = right ? w - nearBank.left : nearBank.right
   const rail = s.rail || 0
-  const outside = (gramophone.left ?? 0) - rail
-  const inside = 0.5 * w - 0.32 * s.treeWidth - gramophone.right
-  const near = stop < gramophone.right + radius + pad
-  if (near && outside > width + 2 * pad && (outside > inside || stop < gramophone.left)) {
+  const outside = start - rail
+  const inside = 0.5 * w - 0.32 * s.treeWidth - end
+  const near = stop < end + radius + pad
+  if (near && outside > width + 2 * pad && (outside > inside || stop < start)) {
     const d = Math.min(width, (outside - 2 * pad) * 0.6)
     return { stop: rail + outside / 2, width: d, travel: outside / 2 - 0.71 * d - pad }
   }
   // Prefer a slightly smaller parcel over moving it behind the tree
   // when the crown reaches the bell on a portrait screen.
   const d = Math.min(width, Math.max(0.7 * width, (inside - pad) * 0.6))
-  const edge = gramophone.right + 0.71 * d + pad
+  const edge = end + 0.71 * d + pad
   const drift = Math.min(d * 0.18, Math.max(0, inside - 1.42 * d - pad) / 2)
-  const mark = Math.max(stop, edge + drift)
-  return { stop: mark, width: d, travel: mark - edge }
+  const far = limit - 0.71 * d - pad
+  const mark = Math.max(edge, Math.min(far, Math.max(stop, edge + drift)))
+  return { stop: mark, width: d, travel: Math.max(0, Math.min(mark - edge, far - mark)) }
 }
 
 // Support points measured at the visible corners, lid and bow. The
@@ -229,6 +247,20 @@ function delivery(s, release, x, y, paper, zone) {
     if (after >= first) s.sound?.('bounce', center, 0.46, 0.93)
     lift = (floor - y - 0.47 * width) * (1 - t * t + bounce)
     angle = -360 * (1 - t) + bounce * 170
+  }
+  // A portrait canopy can close the vertical chute at snow level. Once
+  // below the cabinet (including the first rebound), skid out from the
+  // branches into the open foreground. Stay within the reserved snow lane.
+  const bank = s.side === 'right' ? s.lamps : s.gramophone
+  if (bank && after > 0) {
+    const gap = s.top + floor - bank.bottom
+    const rebound = paper ? 0 : (floor - y) * (0.0445 / drop) ** 2
+    const hidden = stop + 0.5 * width - (0.5 * s.w - 0.32 * s.treeWidth)
+    if (gap > 3 + 1.24 * width + rebound && hidden > 0) {
+      const lane = 0.66 * (s.groundSize ?? size) - 0.71 * width
+      const drift = Math.min(hidden, width * 1.2, lane, stop - (s.rail || 0) - width * 0.71 - 3)
+      center -= Math.max(0, drift) * ease(after / (paper ? 0.076 : 0.126))
+    }
   }
   parcel(
     s,
@@ -408,6 +440,7 @@ function dive(s, width, h, tap) {
     // eyelet stays on its original path in both the rig and the sheet.
     focus.trail += 0.32 * tap.swing
     focus.y += 0.35 * tap.swing * ease((-elapsed - 0.14) / 0.28)
+    if (tap.swing) focus.lift = 0.075 * tap.swing * lock
   }
   const bill = s.model(x, y, width, time, 0.12 * Math.sin(p * 9), 0, roll, 1, 0, focus)
   // The live rig and the fallback sheet each measure their own bill tip.
@@ -552,26 +585,36 @@ function plane(s) {
     )
     return
   }
-  // Inscribe the entire loop beside the crown, including the propeller.
-  const radius = Math.min(0.115 * w, 0.19 * h)
-  // When a jump or the horn shortens the sky, use the spare headroom
-  // inside the loop before shrinking the fuselage. Raise its centre by
-  // half the extra span so the lowest point of the flight stays fixed.
-  const normal = 1.56 * radius
-  const lost = Math.max(0, (s.airSize ?? size) - 0.255 * h)
-  const span = Math.min(width, normal + lost, 1.8 * radius)
+  // On low landscape phones a shared sky used to shrink the fuselage
+  // twice. Spend a little of the loop diameter on keeping it readable.
+  const tight = ease((105 - h) / 48)
+  const span = Math.min(
+    Math.max(width, (s.airSize ?? size) * 1.54),
+    0.207 * w,
+    h * mix(0.37, 0.44, tight),
+  )
+  const radius = Math.min(0.115 * w, 0.19 * h, (0.73 * h - span) / 2)
   const cx = Math.max(0.206 * w, s.stop, radius + 0.51 * span)
-  const length = w + 1.2 * span + tau * radius
+  // Reserve at least two seconds for the turn on a widescreen phone.
+  // Match the straight legs to the speed at each end of the arc.
+  const straight = w + 1.2 * span
+  const turn = Math.max(tau * radius, 0.245 * straight)
+  const length = straight + turn
   const dist = p * length - 0.6 * span - cx
-  const phase = clamp(dist / (radius * tau)) * tau
+  const phase = clamp(dist / turn) * tau
   const theta = phase + 0.145 * Math.sin(phase) * (1 - Math.cos(phase))
-  const exit = clamp((dist - radius * tau) / (0.5 * w - cx))
-  const base = h * 0.205 + radius * 2 - Math.max(0, span - normal) / 2
-  const climb = base - h * 0.211
-  const x = cx + Math.min(dist, 0) + Math.max(dist - radius * tau, 0) + radius * Math.sin(theta)
+  const line = Math.min(dist, 0) + Math.max(dist - turn, 0)
+  const leg = (line < 0 ? cx : w - cx) + 0.6 * span
+  const pace = 1 - (1 - (tau * radius) / turn) * (1 - Math.abs(line) / leg) ** 2
+  const runway = 0.5 * w - cx
+  const exit = clamp((line * pace) / runway)
+  const base = Math.min(0.73 * h - span / 2, Math.max(h * 0.205, span / 2) + radius * 2)
+  const climb = base - Math.max(h * 0.211, span / 2)
+  const x = cx + line * pace + radius * Math.sin(theta)
   flyBy(s, x)
-  const y = base + radius * (Math.cos(theta) - 1) - climb * ease(exit)
-  const pitch = Math.atan2(6 * climb * exit * (1 - exit), 0.5 * w - cx)
+  const climbAt = exit ** 3 * (10 + exit * (6 * exit - 15))
+  const y = base + radius * (Math.cos(theta) - 1) - climb * climbAt
+  const pitch = Math.atan2(30 * climb * (exit * (1 - exit)) ** 2, runway)
   model(
     x,
     y,
@@ -581,7 +624,7 @@ function plane(s) {
     0.15 * Math.sin(theta) + 0.29 * rock,
     theta + pitch + 0.13 * rock,
   )
-  s.cue('frost', (cx + 0.6 * span + Math.PI * radius) / length, 'whoosh', x)
+  s.cue('frost', (cx + 0.6 * span + turn / 2) / length, 'whoosh', x)
 }
 
 export function playSky(s) {

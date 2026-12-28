@@ -203,9 +203,11 @@
 }
 @media (max-height: 455px) {
   .game > .parade-remote {
-    /* Keep a stretch of snow between the playlist and the gramophone
-       where guests can make their entrance on short landscape screens. */
-    width: clamp(188px, calc(60vw - 150px), 340px);
+    /* Leave the sides of the snow lane clear. Borrow 2px for the touch
+       targets from the gap below, keeping the top edge of the player fixed. */
+    width: clamp(188px, calc(49vw - 90px), 264px);
+    bottom: calc(var(--bottom) + var(--action-h) + 2px);
+    height: min(44px, calc(var(--floor) - var(--bottom) - var(--action-h) - 5px));
     gap: 0;
     font-size: 11px;
   }

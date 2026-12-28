@@ -56,6 +56,7 @@ export function cloudFlight(
     side,
     mapHeight,
     gramophone,
+    lamps,
   },
   seconds = time,
 ) {
@@ -64,7 +65,7 @@ export function cloudFlight(
   const exit = ease((p - 0.753) / 0.247)
   const distance = entry + exit
   // Fit the full comet arc and the lowest point of the cloud between the
-  // toolbar and the gramophone. Only the left bank has an instrument.
+  // toolbar and the object under each flight path.
   // On a portrait tablet the side controls occupy part of the sky.
   // Leave one half-cloud plus its drift on each side of the mark.
   const edge = w / 2 - 0.237 * treeWidth
@@ -72,7 +73,7 @@ export function cloudFlight(
   // Leave headroom for the first zoom step with the phone's fixed toolbar.
   // The right-hand cloud stays on its own bank throughout the greeting.
   const portrait = !rail && w * 1.5 <= mapHeight
-  const open = portrait && side === 'right' && gramophone?.right < w * 0.35
+  const open = portrait && side === 'right' && !lamps && gramophone?.right < w * 0.35
   const span = Math.min(
     290,
     size * 1.94,

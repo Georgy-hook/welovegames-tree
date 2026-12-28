@@ -49,6 +49,27 @@ test('A wing only accepts a tap on the active side of the stroke', () => {
   assert.equal(proximity(body, low, 1), 0)
 })
 
+test('Live navigation lights at full bank and trailing feet on a dive stay interactive', () => {
+  for (const facing of [-1, 1]) {
+    for (const spin of [-137, 16, 73]) {
+      const plane = actorBody('airmail', facing, spin)
+      const bird = actorBody('flamingo', facing, spin)
+      for (const [u, v] of [
+        [-0.2, -0.33],
+        [0.14, 0.34],
+      ]) {
+        assert.equal(proximity(plane, local(plane, u, v), 0), 0)
+        assert.equal(proximity({ ...plane, track: {} }, local(plane, u, v), 0), undefined)
+      }
+      assert.equal(proximity(plane, local(plane, -0.13, 0.27), 5), undefined)
+      assert.equal(proximity(bird, local(bird, -0.39, 0.21), 0), 0)
+      assert.equal(proximity(bird, local(bird, 0.06, -0.29), 0), 0)
+      bird.wingTime = 6 / 9.5
+      assert.equal(proximity(bird, local(bird, 0.06, -0.29), 0), undefined)
+    }
+  }
+})
+
 test('Touch padding projects back onto the correct cloud edge, even after rotation and zoom', () => {
   for (const facing of [-1, 1]) {
     const body = actorBody('georgy', facing, -33)

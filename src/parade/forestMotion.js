@@ -8,6 +8,10 @@ export const cycle = (n) => n - Math.floor(n)
 export const beat = (p, start, end) => clamp((p - start) / (end - start))
 export const fade = (p) => ease(p / 0.075) * ease((1 - p) / 0.075)
 
+// A centred 1.18× zoom crops 7.63% of each bank. Frame the important
+// beats inside it once, in map space. Never move a planted guest on zoom.
+export const bankInset = (s) => (!s.rail && s.w * 1.5 <= s.mapHeight ? 0.078 * s.w : 0)
+
 // Visible sole spans in the bottom six pixels of each 320px pose.
 // Keep a gap between widely separated boots; the trailing boot may lift
 // clear of the snow while the leading one still carries the weight.
@@ -87,8 +91,8 @@ export function trackPace(s) {
   return 1 - 0.36 * clamp((0.235 - s.stop / s.w) / 0.145)
 }
 
-export function track(s) {
-  return mix(s.p, ease(beat(s.p, 0.36, 0.64)), 1 - trackPace(s))
+export function track(s, pace = trackPace(s)) {
+  return mix(s.p, ease(beat(s.p, 0.36, 0.64)), 1 - pace)
 }
 
 // Two runners a body length apart can be on different elevations of the

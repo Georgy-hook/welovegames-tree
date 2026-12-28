@@ -15,7 +15,7 @@ import { loadAct } from './loading.js'
 import { framesFor, peekPose, smallPeek, stageSample } from './sceneFrames.js'
 import { scenes, snowFriend, snowEyes } from './catalog.js'
 import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
-import { playSky, sky } from './sky.js'
+import { deliveryEntrance, playSky, sky } from './sky.js'
 import { playVisitors, visitors, visitorTrip, keeperFooting } from './visitors.js'
 import { cloudSheet } from './cloudFlight.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
@@ -233,7 +233,27 @@ function measure(game, view, side, id, previous, pair) {
   // ResizeObserver also delivers the initial sizes, sometimes after
   // another player has already fed the tree. Refit a route only if its
   // available ground changed. A flight can reduce layout.h independently.
-  const frame = [origin.width, origin.height, w, h, top, box.width, controls]
+  // Use the fixed snow anchors. Their children move with the camera, so
+  // measuring the artwork itself would apply the zoom twice.
+  const horn = game.querySelector('.gramophone-place')?.getBoundingClientRect()
+  const lights = game.querySelector(':scope > .clearing-lamps')?.getBoundingClientRect()
+  const frame = [
+    origin.width,
+    origin.height,
+    w,
+    h,
+    top,
+    box.width,
+    controls,
+    horn?.left,
+    horn?.top,
+    horn?.width,
+    horn?.height,
+    lights?.left,
+    lights?.top,
+    lights?.width,
+    lights?.height,
+  ]
   if (
     (previous?.gramophone || previous?.behind) &&
     frame.every((value, i) => value === previous.frame[i])
@@ -305,16 +325,20 @@ function measure(game, view, side, id, previous, pair) {
       right: bounds.right - origin.left,
       bottom: bounds.bottom - origin.top,
     }
-  const horn = game.querySelector('.gramophone-place')?.getBoundingClientRect()
-  if (horn?.width) {
-    layout.gramophone = {
-      left: horn.left - origin.left,
-      right: horn.right - origin.left,
-      top: horn.top - origin.top,
-      bottom: horn.bottom - origin.top,
-    }
-    if (id.startsWith('georgy-') || id === 'flamingo-santa')
-      layout.skyRoom = Math.max(1, horn.top - box.top - Math.min(14, h * 0.028))
+  const obstacle = (rect) =>
+    rect?.width && rect.height
+      ? {
+          left: rect.left - origin.left,
+          right: rect.right - origin.left,
+          top: rect.top - origin.top,
+          bottom: rect.bottom - origin.top,
+        }
+      : undefined
+  layout.gramophone = obstacle(horn)
+  layout.lamps = obstacle(lights)
+  if (id.startsWith('georgy-') || id === 'flamingo-santa') {
+    const bank = side === 'right' ? (layout.lamps ?? layout.gramophone) : layout.gramophone
+    if (bank) layout.skyRoom = Math.max(1, bank.top - top - Math.min(14, h * 0.028))
   }
   if (sideControls && id.startsWith('keeper-') && side === 'left') {
     const button = game.querySelector(':scope > .rail > :last-child')
@@ -444,6 +468,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       layout.skyRoom !== stage.skyRoom ||
       layout.gramophone?.left !== stage.gramophone?.left ||
       layout.gramophone?.bottom !== stage.gramophone?.bottom ||
+      layout.lamps?.left !== stage.lamps?.left ||
+      layout.lamps?.bottom !== stage.lamps?.bottom ||
       layout.growth?.left !== stage.growth?.left ||
       layout.growth?.top !== stage.growth?.top ||
       layout.growth?.right !== stage.growth?.right ||
@@ -694,7 +720,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         frame.src,
         scene.actor,
         x + (frame.dx ?? 0) * width,
-        y + settleKeeper(frame, width, x),
+        y + settleKeeper(frame, width, x) + (frame.dy ?? 0) * width,
         width,
         scene.actor === 'georgy'
           ? fallbackBank(stage.tap('model'))
@@ -800,6 +826,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   if (rail) observer.observe(rail)
   const instrument = game.querySelector('.gramophone-place')
   if (instrument) observer.observe(instrument)
+  const lights = game.querySelector(':scope > .clearing-lamps')
+  if (lights) observer.observe(lights)
   return {
     get duration() {
       return stage.trip?.duration ?? scene.duration
@@ -953,9 +981,12 @@ export async function runScene(
     } else {
       for (const guest of actorsReady) {
         const { id } = guest.scene
-        if (Object.hasOwn(sky, id) || id.startsWith('georgy-')) continue
+        const delivery = id === 'santa-gift' || id === 'airmail-letter'
+        if (!delivery && (Object.hasOwn(sky, id) || id.startsWith('georgy-'))) continue
         const layout = measure(layer.parentElement, view, guest.side, id, null, pair)
-        const entrance = snowEntrance(layout, id, guest.side)
+        const entrance = delivery
+          ? deliveryEntrance(id, guest.side, layout)
+          : snowEntrance(layout, id, guest.side)
         if (entrance === guest.side) guest.initial = layout
         else guest.side = entrance
       }

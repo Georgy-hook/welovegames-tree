@@ -1,5 +1,5 @@
 import { arc, clamp, ease, mix } from './math.js'
-import { beat, cycle, fade, pose, turn } from './forestMotion.js'
+import { bankInset, beat, cycle, fade, pose, turn } from './forestMotion.js'
 
 // Launch/brake during just the first/last part of a crossing. A full
 // ease-in-out here would almost double the speed halfway across the snow.
@@ -152,6 +152,9 @@ export function hide(s) {
   const fox = width * 0.69
   const ground = floor - width * 0.042
   const alpha = fade(p)
+  // When the outer bank is narrow, step less far and have the snowman
+  // lean away. Neither the lamp nor the eye beside the scarf is cropped.
+  const step = Math.max(0.36, Math.min(0.424, (stop - bankInset(s) - fox * 0.39) / width))
   const peek = (t) => ease(beat(t, 0.26, 0.34)) * (1 - ease(beat(t, 0.412, 0.477)))
   const reveal = Math.max(-1, Math.min(1, (peek(p) - peek(p - 0.248)) / 0.963))
   const arrive = 0.232,
@@ -181,8 +184,7 @@ export function hide(s) {
     })
   } else {
     const face = p < 0.5 ? 1 : -1
-    const step = Math.min(stop - fox * 0.46, width * 0.424)
-    const x = stop + step * reveal
+    const x = stop + width * step * reveal
     // Mirror the same shift of weight on both sides. Let the boots
     // settle before looking at the player, then face forward again.
     const local = face === 1 ? p : p - 0.248
@@ -196,7 +198,7 @@ export function hide(s) {
       if (frame === 8) s.sound?.('pop', x, 0.5, 1 + face * 0.05, face)
       const pitch = tap ? face * Math.min(5.2, face * (lean - 4.4 * tap.side * tap.swing)) : lean
       pose(s, 'hero', 'fox', frame, x, fox, pitch, 0, ground, face, 1, x + (face * fox) / 320, x)
-    } else walk(s, x, stop, { face, ground, width: fox, lean, stride: step })
+    } else walk(s, x, stop, { face, ground, width: fox, lean, stride: width * step })
   }
 
   // Tilt the snowman a little after the peek, around its contact patch.
@@ -204,7 +206,9 @@ export function hide(s) {
   const laugh = beat(p, 0.654, 0.719)
   const tap = s.tap?.('snowman')
   const sway =
-    3.35 * (peek(p - 0.017) - peek(p - 0.265)) + 1.55 * arc(laugh) * Math.sin(turn * 2 * laugh)
+    3.35 * (peek(p - 0.017) - peek(p - 0.265)) -
+    72 * (0.424 - step) * reveal +
+    1.55 * arc(laugh) * Math.sin(turn * 2 * laugh)
   const angle = sway - (tap ? 4.8 * tap.side * tap.swing : 0)
   const rad = (angle * turn) / 360
   const centre = (r) => stop + (d * (3 * Math.cos(r) + 154 * Math.sin(r))) / 320
@@ -228,8 +232,9 @@ export function lantern(s) {
   const { p, size, stop, w, floor } = s
   const start = -0.54 * size,
     end = w + 0.54 * size
-  const first = stop - 0.19 * size,
-    last = w - stop - 0.19 * size
+  const inset = bankInset(s)
+  const first = Math.max(stop - 0.19 * size, inset + 0.37 * size),
+    last = w - Math.max(stop + 0.19 * size, inset + 0.67 * size)
   // Give each clearing its own moment. Scale the three walks by distance,
   // so pausing to light the lantern costs no dash on the way out.
   const hold = 0.096
@@ -244,7 +249,10 @@ export function lantern(s) {
     const t = (p - at) / hold
     if (t < 0 || t >= 1.7) continue
     const height = Math.min(1.11, headroom(s, mark))
-    const edge = s.side === 'left' ? (s.dock ?? w) : w
+    const edge =
+      inset && !i
+        ? w / 2 - (s.treeWidth ?? 0) * 0.285
+        : Math.min(w - inset, s.side === 'left' ? (s.dock ?? w) : w)
     const spread = clamp(((edge - mark) / size - 0.45) / 0.57)
     const scale = mix(0.75, 1, clamp((height - 0.46) * 2))
     // Follow the leading light. Keep its climb steady even when the

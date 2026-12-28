@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import { clips } from '../src/music/fxClips.js'
 import { scenes } from '../src/parade/catalog.js'
 import { proximity, targetAt } from '../src/parade/sceneInput.js'
@@ -99,6 +101,47 @@ test('the hit area follows the bank of an aeroplane', () => {
   const point = { x: 50, y: 91 }
   assert.equal(proximity(body, point, 0), undefined)
   assert.equal(proximity({ ...body, spin: -90 }, point, 0), 0)
+})
+
+test('Fallback zones include outstretched paws, hats and moving props on the zoomed field', async () => {
+  for (const [actor, path] of [
+    ['cat', 'parade/cat/41'],
+    ['cat', 'parade/cat/10'],
+    ['rabbit', 'parade/rabbit/10'],
+    ['penguin', 'parade/penguin/7'],
+    ['elf', 'parade/elf/0'],
+    ['fox', 'parade/fox/6'],
+    ['snow-friend', 'parade/snowman'],
+    ['bell', 'art/bell'],
+    ['mail', 'art/mail'],
+    ['leaf', 'art/leaf'],
+    ['top-gold', 'art/top-gold'],
+    ['toy1', 'art/toy1'],
+    ['snowball', 'art/snowball'],
+  ]) {
+    const body = { actor, center: 0, middle: 0, width: 175, height: 175, opacity: 1 }
+    const url = new URL('../public/' + path + '.webp', import.meta.url)
+    const { data, info } = await sharp(fileURLToPath(url))
+      .extractChannel('alpha')
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const fit = body.width / Math.max(info.width, info.height)
+    let visible = 0,
+      hits = 0
+    for (let j = 1; j < info.height; j += 3)
+      for (let i = 1; i < info.width; i += 3) {
+        if (data[j * info.width + i] < 160) continue
+        const point = {
+          x: (i + 0.5 - info.width / 2) * fit,
+          y: (j + 0.5 - info.height / 2) * fit,
+          scale: 2,
+        }
+        visible++
+        if (proximity(body, point, 3 / point.scale) != null) hits++
+      }
+    assert.ok(hits / visible > 0.985, path + ' ' + hits / visible)
+    assert.equal(proximity(body, { x: -85, y: 85 }, 1.5), undefined, path)
+  }
 })
 
 test('tap returns to rest after one smaller counter-swing', () => {

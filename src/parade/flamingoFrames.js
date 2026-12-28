@@ -5,7 +5,7 @@ import tips from './flamingoTips.json' with { type: 'json' }
 export const cruiseSheet = { width: 210, height: 184, cells: 16, pages: 2 }
 export const escortSheet = { ...cruiseSheet, cells: 32, pages: 1 }
 
-function diveFrame(src, wing, seconds, roll, down) {
+function diveFrame(src, wing, seconds, roll, down, lift) {
   // Switching gaze columns pulls the eyelet several pixels between poses.
   // Keep the forward silhouette and ease the nod into the existing bank.
   const bank = roll - 0.11 * Math.tanh(2 * down)
@@ -22,6 +22,14 @@ function diveFrame(src, wing, seconds, roll, down) {
   // the measured tip height, then a horizontal offset closes the gap.
   const [bx, by] = tips[wing][1]
   const angle = Math.atan2(by, bx) - Math.asin(y / Math.hypot(bx, by))
+  // The sheet has no separate leg joints. When tapped after the catch,
+  // lift the tail around the bill without moving the attached ornament.
+  if (lift) {
+    const turn = angle - lift
+    const dx = x - (bx * Math.cos(turn) + by * Math.sin(turn))
+    const dy = y - (by * Math.cos(turn) - bx * Math.sin(turn))
+    return { src, cell: (wing % 4) * 4 + 1, dx, dy, roll: turn, x, y }
+  }
   const dx = x - (bx * Math.cos(angle) + by * Math.sin(angle))
   return { src, cell: (wing % 4) * 4 + 1, dx, roll: angle, x, y }
 }
@@ -62,7 +70,8 @@ export async function flamingoFrames(loadFrames, signal, escort = false) {
         const dx = Math.hypot(0.52, Math.max(0, focus.x - 0.34 * cos))
         const dy = focus.y + 0.34 * sin
         const down = (Math.atan2(dy, dx) + roll) * focus.weight
-        if (focus.dive) return diveFrame(sheets[Math.floor(wing / 4)].src, wing, seconds, roll, down)
+        if (focus.dive)
+          return diveFrame(sheets[Math.floor(wing / 4)].src, wing, seconds, roll, down, focus.lift)
         cell = down < -0.29 ? 0 : down < 0.14 ? 1 : down < 0.44 ? 2 : 3
       }
       const [x, y] = tips[wing][step > 0 ? 3 + step : cell]

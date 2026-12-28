@@ -14,7 +14,7 @@ function markRemote(remote) {
   return () => game.removeAttribute('data-parade-remote')
 }
 
-export default function Parade({ mode, blocked, request, notify, t }) {
+export default function Parade({ mode, blocked, request, setScenePreview, notify, t }) {
   const host = useRef(null)
   const commands = useRef(null)
   const consumed = useRef(null)
@@ -48,12 +48,19 @@ export default function Parade({ mode, blocked, request, notify, t }) {
       notify?.(
         t('Не удалось показать сценку. Попробуйте ещё раз.', 'Couldn’t play the scene. Try again.'),
       )
+    let previewing = false
     const player = screening({
       onTimeout: failed,
       picker: (deck.current ??= program()),
       mode,
       ready: () => !document.hidden && !view.matches('[data-placing],[inert]') && motionAllowed(),
-      showIndex: setIndex,
+      showIndex(value) {
+        setIndex(value)
+        if (value < 0 && previewing) {
+          previewing = false
+          setScenePreview(false)
+        }
+      },
       prepare: (scene, signal, interval) =>
         stage.current?.prepareScene(scene, signal, layer, view, interval),
       async render(
@@ -136,7 +143,10 @@ export default function Parade({ mode, blocked, request, notify, t }) {
         e.target.closest?.('input,textarea,select,[contenteditable],[role="slider"]')
       )
         return
-      if (e.key === 'Escape' && player.active) player.stop()
+      if (e.key === 'Escape' && player.active) {
+        if (previewing) e.preventDefault()
+        player.stop()
+      }
       if (e.key === 'ArrowRight') player.next()
     }
     function restore(event) {
@@ -154,8 +164,15 @@ export default function Parade({ mode, blocked, request, notify, t }) {
     window.addEventListener('pageshow', restore)
     window.addEventListener('keydown', key)
     player.start(manual, request?.actor)
+    // Keep the guide off the clearing through playback and playlist gaps.
+    // Ambient arrivals never interrupt a lesson.
+    if (manual && player.active) {
+      previewing = true
+      setScenePreview(true)
+    }
     return () => {
       player.cancel()
+      if (previewing) setScenePreview(false)
       commands.current = null
       camera.disconnect()
       document.removeEventListener('visibilitychange', player.stop)
@@ -163,7 +180,7 @@ export default function Parade({ mode, blocked, request, notify, t }) {
       window.removeEventListener('pageshow', restore)
       window.removeEventListener('keydown', key)
     }
-  }, [blocked, mode, request])
+  }, [blocked, mode, request, setScenePreview])
 
   const preparing = loading !== null
   const transfer = preparing && loading >= 0 && loading < 100

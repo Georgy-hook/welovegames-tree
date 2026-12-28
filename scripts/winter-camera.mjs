@@ -1,5 +1,6 @@
 // Run against dist with node scripts/winter-camera.mjs. Add --full to
 // follow both playlists to the end and move the camera again mid-act.
+// --compact alternates a small phone between orientations during each act.
 import { once } from 'node:events'
 import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
@@ -213,6 +214,41 @@ async function exercise(page, touch, session) {
     .toEqual({ x: 0, y: 0, ...page.viewportSize() })
 }
 
+async function rotate(page, stage) {
+  const { width, height } = page.viewportSize()
+  const actor = await stage.locator('[data-act]').first().elementHandle()
+  await page.setViewportSize({ width: height, height: width })
+  await expect
+    .poll(() => page.locator('.village').boundingBox())
+    .toEqual({ x: 0, y: 0, width: height, height: width })
+  // A remount would restart the clip. Wait for ResizeObserver, then
+  // check the cast, camera and the actual hit targets after relayout.
+  const result = await actor.evaluate(async (el) => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const box = document.querySelector('.parade').getBoundingClientRect()
+    const buttons = [...document.querySelectorAll('.parade-remote button')]
+    return {
+      same: el.isConnected,
+      aligned: Math.abs(box.width - innerWidth) < 1 && Math.abs(box.height - innerHeight) < 1,
+      controls:
+        buttons.length >= 2 &&
+        buttons.every((button) => {
+          const r = button.getBoundingClientRect()
+          return (
+            r.left >= 0 &&
+            r.top >= 0 &&
+            r.right <= innerWidth &&
+            r.bottom <= innerHeight &&
+            button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+          )
+        }),
+    }
+  })
+  await actor.dispose()
+  expect(result).toEqual({ same: true, aligned: true, controls: true })
+}
+
+const compact = process.argv.includes('--compact')
 const full = process.argv.includes('--full')
 const figurines = process.argv.includes('--figurines')
 const collection = process.argv.includes('--collection')
@@ -229,8 +265,12 @@ try {
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port
-  for (const touch of [false, true]) {
-    const viewport = touch ? { width: 390, height: 844 } : { width: 1366, height: 768 }
+  for (const touch of compact ? [true] : [false, true]) {
+    const viewport = compact
+      ? { width: 320, height: 568 }
+      : touch
+        ? { width: 390, height: 844 }
+        : { width: 1366, height: 768 }
     const page = await browser.newPage({
       viewport,
       isMobile: touch,
@@ -294,6 +334,18 @@ try {
         if (result.moving < 2) result.problems.push('insufficient camera frames')
         if (result.problems.length) errors.push([viewport.width, scene.id, result.problems])
         if (full) console.log(viewport.width, scene.id, result.side, result.frames, result.problems)
+        if (compact && !full) {
+          await rotate(page, stage)
+          await expect(stage).toHaveAttribute('data-scene', scene.id)
+          await page.evaluate(watch, { ...scene, full })
+          await exercise(page, touch, session)
+          const rotated = await page.evaluate(() => window.winterProbe.finish())
+          expect(rotated.side).toEqual(result.side)
+          expect(rotated.moving).toBeGreaterThan(1)
+          if (rotated.problems.length)
+            errors.push([page.viewportSize().width, scene.id, rotated.problems])
+          results.push(rotated)
+        }
       } catch (error) {
         throw new Error(viewport.width + ' ' + scene.id + ' ' + error.message, { cause: error })
       }
@@ -306,7 +358,7 @@ try {
     console.log(
       viewport.width,
       results.length,
-      'acts,',
+      compact && !full ? 'act/orientation checks,' : 'acts,',
       sum('frames'),
       'frames,',
       sum('moving'),
