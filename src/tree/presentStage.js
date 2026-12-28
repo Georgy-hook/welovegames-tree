@@ -226,6 +226,9 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
   }
   return {
     group,
+    prepare(model) {
+      if (!row.length && !failed && presentCount(model.height)) report(undefined)
+    },
     update,
     reset,
     tap,

@@ -908,6 +908,7 @@ export function createView(
     },
     render(seed, model, day, amount) {
       if (disposed) return
+      presents.prepare(model)
       pending = [seed, model, day, amount]
       // Input can arrive inside a frame. Waiting for the next RAF would
       // composite the previous player's glass over the new tree's buttons.

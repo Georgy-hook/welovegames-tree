@@ -91,6 +91,7 @@ async function register(mobile) {
   const tip = stats.getByRole('tooltip')
   await expect(stats).toContainText(mobile ? 'Shared tree help' : 'Помощь общей ёлке')
   await expect(tip).toBeHidden()
+  await expect(get('.modal-profile .dialog')).toHaveCSS('transform', 'none')
   if (mobile) await help.tap()
   else await help.hover()
   await expect(tip).toBeVisible()
