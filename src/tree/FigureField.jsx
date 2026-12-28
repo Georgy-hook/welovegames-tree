@@ -66,6 +66,7 @@ export default function FigureField({
   const tools = useRef(null)
   const frameRef = useRef(null)
   const selection = ids.join(',')
+  const world = scope === 'world'
   const layout = useRef(null)
   const enabled = editable && !locked
   const inspect = (id) =>
@@ -154,6 +155,7 @@ export default function FigureField({
       const { viewport, area, rail } = frame
       frame.base = figureSeats(viewport, area, rail, selected, state.scale, state.poses, undefined, {
         outerGifts: state.outerGifts,
+        world,
       })
       frame.obstacles = [
         ...figureGiftBounds(viewport, area, state.scale, state.outerGifts),
@@ -230,12 +232,12 @@ export default function FigureField({
       game.style.removeProperty('--figure-clearance')
       for (const { rim } of parts.values()) rim.el.remove()
     }
-  }, [selection])
+  }, [selection, world])
   // A feed does not resize the viewport. Reuse its last measurement and
   // snow patches, including when a whole room feeds in the same frame.
   useLayoutEffect(() => {
     layout.current?.({ scale, poses, draft: preview, active, outerGifts })
-  }, [selection, scale, poses, preview?.x, preview?.y, active, outerGifts])
+  }, [selection, world, scale, poses, preview?.x, preview?.y, active, outerGifts])
   useToolsPosition(host, tools, frameRef, toolId, preview, editor?.dragging, poses, scale, outerGifts)
   return (
     <>

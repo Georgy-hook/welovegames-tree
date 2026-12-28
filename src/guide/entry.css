@@ -102,10 +102,10 @@
   transition: transform 0.19s ease-out;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion='off'])
-    .game
-    :is(.duck-album-link, .duck-replay):is(:hover, :focus-visible)
-    img {
+  html:not([data-motion='off']) .game .duck-album-link:is(:hover, :focus-visible) img {
+    transform: translateY(-1px) rotate(-7deg) scale(1.04);
+  }
+  html:not([data-motion='off']) .game .duck-replay:is(:hover, :focus-visible) img {
     transform: translateY(-2px) rotate(-7deg) scale(1.13);
   }
 }
@@ -130,12 +130,14 @@
 @media (max-width: 480px), (max-height: 430px) {
   .game .duck-album-link {
     padding: 4px 9px 0 0;
-    gap: 1px;
+    border-radius: 12px;
+    gap: 3px;
     font-size: var(--text-label);
   }
   .game .duck-album-link img {
     width: 40px;
     height: 42px;
+    margin-left: 0;
   }
   .game .duck-album-link span {
     display: none;

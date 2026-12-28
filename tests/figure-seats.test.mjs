@@ -155,7 +155,10 @@ test('A young community tree has two smaller arcs tucked closer to the trunk', (
   // The full row reserves all five presents. The same collection beside
   // a young personal tree can close the gap until the outer boxes arrive.
   for (const outerGifts of [true, false]) {
-    const row = figureSeats(...desktop, communityFigures, scale, {}, undefined, { outerGifts })
+    const row = figureSeats(...desktop, communityFigures, scale, {}, undefined, {
+      outerGifts,
+      world: outerGifts,
+    })
     const strip = figureGiftBounds(view, map, scale, outerGifts)[0]
     for (const sign of [-1, 1]) {
       const bank = row.filter((item) => Math.sign(item.x - map.width / 2) === sign)
@@ -186,7 +189,7 @@ test('the communal row holds its ground even if five parcels arrive in one close
   for (const [view, map, rail] of fields) {
     for (const cm of [110, 150, 170, 350, 440]) {
       const scale = growthScale(cm)
-      const row = figureSeats(view, map, rail, communityFigures, scale)
+      const row = figureSeats(view, map, rail, communityFigures, scale, {}, undefined, { world: true })
       const [strip] = figureGiftBounds(view, map, scale, true)
       for (const seat of row) separate(seat, strip)
     }
@@ -199,6 +202,7 @@ test('The parade reserves the inner edge of both banks through the entire growth
     for (const cm of [110, 150, 170, 350, 440, 530, 540, 880, 1760]) {
       const row = figureSeats(...field, communityFigures, growthScale(cm), {}, undefined, {
         outerGifts: false,
+        world: true,
       })
       for (const seat of row)
         assert.ok(

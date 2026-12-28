@@ -45,16 +45,24 @@ function figureSize(view, map, room = Infinity) {
 
 // Measured on the snow, before camera projection. Close empty slots
 // towards the trunk and leave room for all gifts at the current fit.
-function rowSeats(view, map, rail, ids, scale, outerGifts) {
+function rowSeats(view, map, rail, ids, scale, { outerGifts, world } = {}) {
   if (!view?.width || !view.height || !map?.height || !map.width || !rail) return []
   const { x: centre, y: bottom, width } = giftStrip(view, map, scale, outerGifts)
   const fir = fullFit(view.width / view.height) * view.height
   const gap = limit(view.width * 0.004, 2, 4)
   const half = Math.min(centre, map.width - centre)
   const inner = width / 2 + gap
-  const size = figureSize(view, map, half - fir * 0.227 - gap - 4)
+  const room = half - fir * 0.227 - gap - 4
+  const mobile = world && (map.width <= 540 || (map.width <= 1040 && map.height <= 455))
+  const pitch = 0.765
+  const toolbar = rail.width > map.width * 0.45 ? 0 : rail.right - map.left
+  const slot = toolbar ? Math.min(room / 3, room - toolbar) : room / 2
+  const size = mobile
+    ? Math.min(64, Math.min(map.width, map.height) * 0.14, view.height / 4, slot / pitch)
+    : figureSize(view, map, room)
   if (size <= 0) return []
-  const step = size * 0.765
+  const step = size * pitch
+  const back = mobile && (toolbar ? step * 2 > room - toolbar : step * 3 > room)
   const arc = [0.095, 0.185, 0.34]
   const places = [
     ['tabula', -1, 0.99],
@@ -70,10 +78,11 @@ function rowSeats(view, map, rail, ids, scale, outerGifts) {
   for (const [id, side, factor] of places) {
     if (!ids.includes(id)) continue
     const row = side < 0 ? left++ : right++
+    const behind = back && id === (toolbar ? 'juice' : 'dmitry_bale')
     seats.push({
       id,
-      x: centre + side * (inner + step * (row + 0.5)),
-      y: bottom - size * arc[row],
+      x: centre + (behind ? inner + step : side * (inner + step * (row + 0.5))),
+      y: bottom - size * (behind ? 1.24 : arc[row]),
       width: size * 0.73,
       height: size * factor,
     })
@@ -272,7 +281,7 @@ function arrange(seats, area, map, poses, dragId) {
 }
 
 export function figureSeats(view, map, rail, ids = figureIds, scale = 1, poses = {}, dragId, options) {
-  const rows = rowSeats(view, map, rail, ids, scale, options?.outerGifts)
+  const rows = rowSeats(view, map, rail, ids, scale, options)
   if (!rows.length) return rows
   const area = snow(view, map, rail, scale, options?.outerGifts)
   // Resolve the automatic layout before applying user marks. When a
@@ -299,8 +308,11 @@ export function reserveFigures(view, map, rail, world, displayed) {
   // Only the original six have fixed single-row positions. Use the
   // actual second row below so a lone guest never reserves fifteen seats.
   const ids = world ? communityFigures : figureIds.slice(0, 6)
-  const seats = figureSeats(view, map, rail, ids)
-  const close = figureSeats(view, map, rail, ids, growthScale(110), {}, undefined, { outerGifts: false })
+  const seats = figureSeats(view, map, rail, ids, 1, {}, undefined, { world })
+  const close = figureSeats(view, map, rail, ids, growthScale(110), {}, undefined, {
+    outerGifts: false,
+    world,
+  })
   for (const [i, seat] of seats.entries()) {
     seat.width += Math.abs(seat.x - close[i].x)
     seat.x = (seat.x + close[i].x) / 2
