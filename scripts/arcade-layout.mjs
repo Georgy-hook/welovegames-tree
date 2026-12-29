@@ -11,6 +11,7 @@ import { detours, toggle } from './arcade-strategy.mjs'
 // Exercise both combinations without doubling the default local smoke run.
 const alternate = process.argv.includes('--alternate')
 const edges = process.argv.includes('--edges')
+const longRival = 'W'.repeat(25) // Existing Twitch names may exceed the current local limit.
 const sizes = edges
   ? [
       [280, 653],
@@ -173,9 +174,9 @@ try {
           if (fixture && typeof msg === 'string' && msg.startsWith('42["game:start",')) {
             if (fixture === 'waiting') return
             const [, kind, request] = JSON.parse(msg.slice(2))
-            // Keep the sign visible for every resize, including the fractional
-            // width between a hidden caption and a labelled target.
-            if (fixture === 'sign') {
+            // Hold the longest prompt across the whole sweep. The alternate
+            // pass checks the shorter captions without adding another fixture.
+            if (fixture === 'target') {
               client.send(
                 '42' +
                   JSON.stringify([
@@ -185,7 +186,8 @@ try {
                       request,
                       id: 'mock' + request,
                       medal,
-                      turn: pad === 'on' ? 1 : 2,
+                      turn: alternate ? (pad === 'on' ? 1 : 2) : 4,
+                      rival: longRival,
                       target: 4,
                       mine: 0,
                       theirs: 0,
@@ -241,7 +243,7 @@ try {
               })
             if (fixture === 'duel')
               Object.assign(body, {
-                rival: 'WWWWWWWWWWWWWWWWWWWWWWWWW',
+                rival: longRival,
                 badge: false,
                 mine: 7,
                 theirs: 5,
@@ -387,14 +389,36 @@ try {
             }
             cross('.wg-bar button,.wg-bar strong,.wg-bar .wg-clock, .close, .wg-bar .wg-tally')
             cross(
-              '.wg-stage .wg-grid,.wg-stage .wg-snake,.wg-stage .wg-catch,.wg-stage .wg-pad,.wg-stage .wg-feedback,.wg-stage .wg-stats,.wg-stage .wg-track,.wg-stage .lights-actions,.wg-stage .catch-stats,.wg-stage .catch-notice,.wg-stage .match-stats,.wg-stage .memory-note',
+              '.wg-stage .wg-grid,.wg-stage .wg-snake,.wg-stage .wg-catch,.wg-stage .wg-pad,.wg-stage .wg-feedback,.wg-stage .wg-score,.wg-stage .wg-stats,.wg-stage .wg-track,.wg-stage .lights-actions,.wg-stage .catch-stats,.wg-stage .catch-notice,.wg-stage .match-stats,.wg-stage .memory-note',
             )
             cross('.wg-menu button,.close')
             cross('header #modalHeading,.wg-menu .wg-options,.wg-menu > .wg-music,.wg-menu > .wg-sound')
-            for (const sign of arr('.wg-target .duel-topic, .wg-target .duel-poster')) {
-              const tile = sign.parentElement
+            cross('.wg-score > span,.wg-score > b')
+            for (const name of arr('.wg-score > span:last-child')) {
+              const style = getComputedStyle(name)
+              const box = r(name)
+              const ribbon = r(name.parentElement)
+              if (box.left < ribbon.left - 1 || box.right > ribbon.right + 1)
+                issues.push('rival outside score')
+              if (
+                name.scrollWidth > name.clientWidth + 1 &&
+                (style.overflowX === 'visible' || style.textOverflow !== 'ellipsis' || !name.title)
+              )
+                issues.push('unreadable clipped rival')
+            }
+            for (const tile of arr('.wg-snow .wg-target')) {
+              const poster = tile.querySelector('.duel-poster')
+              const label = tile.querySelector('.duel-topic')
+              if (!poster) {
+                issues.push('missing target art')
+                continue
+              }
+              const prompt = d.querySelector('.wg-feedback')
+              if (prompt) checkInk(prompt, r(prompt), 0)
               const number = getComputedStyle(tile, '::after')
               const cell = r(tile)
+              if (tile.dataset.topic !== 'gust' && cell.width >= 110 && !label?.offsetWidth)
+                issues.push('missing caption on large target')
               const keySize = parseFloat(number.width)
               const left =
                 cell.right -
@@ -406,20 +430,30 @@ try {
                 parseFloat(getComputedStyle(tile).borderBottomWidth) -
                 parseFloat(number.bottom) -
                 parseFloat(number.height)
-              const box = r(sign)
-              if (sign.classList.contains('duel-topic')) {
+              const box = r(poster)
+              if (label?.offsetWidth) {
+                const caption = r(label)
                 if (
-                  box.top < r(tile.querySelector('.duel-poster')).bottom - 0.5 ||
-                  box.right > left + 0.5
+                  caption.top < box.bottom - 0.5 ||
+                  caption.right > left + 0.5 ||
+                  caption.left < cell.left - 0.5 ||
+                  caption.bottom > cell.bottom + 0.5
                 )
-                  issues.push('caption covers sign or key')
-              } else if (tile.dataset.topic !== 'gust') {
-                // Both circular WebPs include a small transparent edge.
+                  issues.push('caption covers artwork, key or tile edge')
+                if (
+                  label.scrollWidth > label.clientWidth + 1 ||
+                  label.scrollHeight > label.clientHeight + 1
+                )
+                  issues.push('clipped target caption')
+                checkInk(label, caption, 0)
+              }
+              if (tile.dataset.topic !== 'gust') {
+                // Allow the transparent corners of the image and key to meet.
                 const gap = Math.hypot(
                   left + keySize / 2 - box.x - box.width / 2,
                   top + keySize / 2 - box.y - box.height / 2,
                 )
-                if (gap < box.width * 0.48 + keySize * 0.46 - 0.5) issues.push('key covers sign')
+                if (gap < box.width * 0.48 + keySize * 0.46 - 0.5) issues.push('key covers target')
               }
             }
             for (const poster of arr('.wg-poster')) {
@@ -523,10 +557,19 @@ try {
       await check('practice')
       await click('.wg-back-button')
       await q('.wg-choice:enabled').first().waitFor()
-      fixture = 'sign'
+      fixture = 'target'
       await click('.wg-choice[data-kind=snow]')
-      await q('.wg-target .duel-poster').waitFor()
-      await check('sign')
+      const topic = alternate ? (pad === 'on' ? 'bets' : 'casino') : 'syberia'
+      const tile = q('.wg-target[data-topic=' + topic + ']')
+      await tile.locator('.duel-poster').waitFor()
+      assert.equal(await q('.wg-score > span:last-child').getAttribute('title'), longRival)
+      if (topic === 'syberia') {
+        const prompt = lang === 'ru' ? /Прохождение Syberia 3/ : /Syberia 3/
+        assert.match(await tile.getAttribute('aria-label'), prompt)
+        assert.match(await q('.wg-feedback').innerText(), prompt)
+        assert.equal(await tile.locator('.duel-topic').textContent(), 'Syberia 3')
+      }
+      await check(topic)
       await q('.wg-target').waitFor()
       await click('.wg-back-button')
       await q('.wg-choice:enabled').first().waitFor()

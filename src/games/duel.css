@@ -68,7 +68,7 @@
     0 0 9px #ffbd52a8;
   cursor: crosshair;
 }
-.wg-games .duel-drill [data-target] img {
+.wg-games .duel-drill img.duel-poster {
   width: 74%;
   height: 74%;
   top: 4%;
@@ -123,6 +123,10 @@
     0 1px 3px #072f68,
     0 0 5px #072f68;
 }
+/* The shared button press transform would move the entire tile on touch. */
+.wg-games :is(.wg-snow, .duel-drill) button:active {
+  transform: none;
+}
 .wg-games .wg-snow [aria-disabled='true'] {
   cursor: default;
 }
@@ -141,11 +145,7 @@
   background-color: #285d97;
   border-color: #c4eeff;
 }
-.wg-games .wg-snow [data-pending] img {
-  width: 76%;
-  height: 76%;
-}
-.wg-games .wg-snow [data-spent] img {
+.wg-games .wg-snow [data-spent] .duel-poster {
   opacity: 0.4;
 }
 
@@ -155,8 +155,7 @@
   background-color: #ffedac;
   border-color: #ffd357;
 }
-.wg-games .wg-snow button.wg-target img.duel-poster,
-.wg-games .wg-snow button[data-spent] img.duel-poster {
+.wg-games .wg-snow button[data-topic] img.duel-poster {
   position: absolute;
   top: 8%;
   left: var(--poster-left, 8%);
@@ -176,9 +175,14 @@
   border-radius: 0.44em;
   background: #092c53;
   font-size: min(3.48cqmin, 20px);
+  white-space: nowrap;
   font-weight: var(--weight-title);
   text-shadow: none;
   pointer-events: none;
+}
+.wg-games .wg-snow button[data-topic='syberia'] .duel-topic {
+  font-size: min(3.15cqmin, 18px);
+  padding-inline: 0.26em;
 }
 .wg-games .wg-snow button[data-topic] {
   --dial-inset: 2% 12% 12% 2%;
@@ -189,7 +193,7 @@
   .wg-games .wg-snow .duel-topic {
     display: block;
   }
-  .wg-games .wg-snow button:is([data-topic='bets'], [data-topic='casino']) {
+  .wg-games .wg-snow button[data-topic]:not([data-topic='gust']) {
     --dial-inset: 2% 12% 22%;
     --poster-left: 18%;
     --poster-size: 64%;
@@ -244,6 +248,32 @@
   background-color: #163658;
   text-shadow: none;
   pointer-events: none;
+}
+/* The poster stays in its original spot from aim through impact. Keep the
+   snow separate from both the number key and the score. */
+.wg-games :is(.wg-snow, .duel-drill) .duel-throw {
+  position: absolute;
+  width: 64%;
+  height: 64%;
+  opacity: 0;
+  transform: translate(var(--aim-x, -40%), var(--aim-y, 40%)) scale(0.57);
+}
+.wg-games .wg-snow [data-hit='rival'] .duel-throw {
+  --aim-x: 40%;
+  --aim-y: -40%;
+}
+.wg-games .wg-snow [data-pending] .duel-throw {
+  opacity: 1;
+}
+.wg-games :is([data-result='hit'], [data-hit]) .duel-poster {
+  opacity: 0;
+}
+.wg-games :is(.wg-snow, .duel-drill) .duel-splat {
+  position: absolute;
+  inset: 2%;
+  width: 96%;
+  height: 96%;
+  filter: drop-shadow(0 3px 3px #15467366);
 }
 .wg-games .wg-snow [data-hit='self'] {
   background-color: #028978b8;
@@ -337,6 +367,14 @@
   font-size: clamp(11px, 8cqw, 1em);
   text-wrap: balance;
 }
+/* Reserve the wrap on narrow rails so the controls stay under the finger
+   as the round number and the playthrough prompt replace one another. */
+@container (max-width: 275px) {
+  .wg-games[data-game='snow'] .wg-feedback > span {
+    align-content: center;
+    min-height: 2lh;
+  }
+}
 .wg-games .wg-feedback .duel-next {
   display: inline-block;
   white-space: nowrap;
@@ -352,8 +390,17 @@
   :root:not([data-motion='off']) .duel-drill [data-target] {
     animation: wg-drill-glow 320ms ease-out;
   }
-  :root:not([data-motion='off']) .duel-drill [data-result='hit'] img {
-    animation: wg-launch 110ms ease-out;
+  :root:not([data-motion='off']) .wg-snow [data-pending] .duel-throw {
+    animation: wg-windup 78ms ease-out;
+  }
+  :root:not([data-motion='off']) :is([data-result='hit'], [data-hit]) .duel-throw {
+    animation: wg-impact 135ms ease-in both;
+  }
+  :root:not([data-motion='off']) :is([data-result='hit'], [data-hit]) .duel-poster {
+    transition: opacity 48ms 104ms linear;
+  }
+  :root:not([data-motion='off']) .wg-games .duel-splat {
+    animation: wg-splat 220ms 85ms ease-out backwards;
   }
   :root:not([data-motion='off']) .wg-games .wg-snow .duel-deadline {
     animation: wg-duel-deadline linear forwards;
@@ -377,6 +424,37 @@
   :root:not([data-motion='off']) .wg-games[data-game='snow'] .wg-feedback i[data-prepare] {
     opacity: 0.65;
     animation-direction: reverse;
+  }
+}
+@keyframes wg-windup {
+  from {
+    transform: translate(-56%, 56%) scale(0.28);
+  }
+}
+@keyframes wg-impact {
+  from {
+    opacity: 1;
+  }
+  70% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.13, 0.85);
+    opacity: 0;
+  }
+}
+@keyframes wg-splat {
+  from {
+    opacity: 0;
+    transform: scale(0.36);
+  }
+  32% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  64% {
+    transform: scale(0.95);
   }
 }
 @keyframes wg-duel-row {

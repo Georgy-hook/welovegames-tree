@@ -622,6 +622,12 @@ async function snow() {
   let received, fired, duration
   rival.on('game:echo', (reply) => reply())
   rival.on('game', (g) => {
+    // Let the opponent hit Casino after our intentional gutter miss.
+    // This covers their splash without another round or a synthetic result.
+    if (g.turn === 5 && g.rivalMissed && g.target >= 0) {
+      rival.emit('game:move', g.id, g.target, g.turn)
+      return
+    }
     if (g.turn !== 3) return
     if (g.target >= 0 && !received) {
       received = performance.now()
@@ -635,48 +641,112 @@ async function snow() {
   rival.emit('game:start', 'snow')
   await play('snow')
   const cells = await points('.wg-snow button')
-  // The label must sit below the entire crossed-out ticket, including its rim.
-  const checkSign = async (theme) => {
-    await get('.wg-target[data-topic=' + theme + ']').waitFor()
-    const { clear, fixed, warning } = await get('.wg-target').evaluate((el) => {
-      const poster = el.querySelector('.duel-poster')
+  async function checkTarget(topic, caption, fullName = caption) {
+    const tile = get('.wg-target[data-topic=' + topic + ']')
+    await tile.waitFor()
+    const target = await tile.evaluate((el) => {
+      const art = el.querySelector('img.duel-poster')
       const label = el.querySelector('.duel-topic')
+      const poster = art.getBoundingClientRect()
+      const cell = el.getBoundingClientRect()
       return {
-        clear:
-          label.offsetWidth > 0 &&
-          poster.getBoundingClientRect().bottom <= label.getBoundingClientRect().top,
-        fixed: getComputedStyle(poster).animationName === 'none',
+        src: art.src,
+        bounds: [poster.left - cell.left, poster.top - cell.top, poster.width, poster.height],
+        label: label.textContent.trim(),
+        name: el.getAttribute('aria-label'),
+        visible: !!label.offsetWidth,
+        clear: poster.bottom <= label.getBoundingClientRect().top + 0.5,
+        fixed: getComputedStyle(art).animationName === 'none',
         warning: !!el.querySelector('.duel-deadline'),
+        clean: !el.querySelector('.duel-splat'),
       }
     })
-    assert.deepEqual({ clear, fixed, warning }, { clear: true, fixed: true, warning: true })
+    assert.equal(target.label, caption)
+    assert(target.name.includes(fullName), target.name)
+    assert(target.fixed && target.warning && target.clean, 'Only the deadline moves while aiming')
+    if (topic !== 'syberia') assert(target.visible)
+    if (target.visible) assert(target.clear, 'Caption overlapped the artwork')
+    return target
   }
-  await checkSign('bets')
+
+  async function checkHit(topic, target, seat = 'self') {
+    const selector = '.wg-snow [data-topic=' + topic + '][data-hit=' + seat + ']'
+    // This state lasts only until the next target. Sample both layers on
+    // the same frame and wait for actual decoded images, not just IMG tags.
+    const snapshot = await page.waitForFunction(
+      (selector) => {
+        const tile = document.querySelector(selector)
+        const art = tile?.querySelector('img.duel-poster')
+        const splash = tile?.querySelector('img.duel-splat')
+        if (!art?.naturalWidth || !splash?.naturalWidth) return false
+        const cell = tile.getBoundingClientRect()
+        const poster = art.getBoundingClientRect()
+        const snow = splash.getBoundingClientRect()
+        const x = poster.left + poster.width / 2
+        const y = poster.top + poster.height / 2
+        return {
+          src: art.src,
+          bounds: [poster.left - cell.left, poster.top - cell.top, poster.width, poster.height],
+          fixed: getComputedStyle(art).animationName === 'none',
+          covered: x > snow.left && x < snow.right && y > snow.top && y < snow.bottom,
+          visible:
+            getComputedStyle(splash).visibility === 'visible' && +getComputedStyle(splash).opacity > 0,
+        }
+      },
+      selector,
+      { timeout: 1600 },
+    )
+    const hit = await snapshot.jsonValue()
+    await snapshot.dispose()
+    assert.equal(hit.src, target.src, topic + ' changed art after hit')
+    assert(
+      hit.bounds.every((px, i) => Math.abs(px - target.bounds[i]) < 1),
+      topic + ' jumped on hit',
+    )
+    assert(hit.fixed && hit.covered && hit.visible, topic + ' missing snow over the target')
+  }
+  const bets = await checkTarget('bets', 'Ставки')
   const target = game.target
   await touch('touchStart', cells[target])
   await until(() => game.mine === 1)
   await release()
+  await checkHit('bets', bets)
   await expect(get('.wg-feedback')).toContainText('Ставки в бан!')
-  await checkSign('casino')
+  const casino = await checkTarget('casino', 'Казино')
+  assert.notEqual(casino.src, bets.src)
   assert.deepEqual(sent, [[target, 1]])
   // No second shot if a finger stays down until after the visible timer.
   const end = game.remaining
   await get('.wg-target').waitFor({ state: 'hidden', timeout: end + 300 })
   await hit(cells[target])
   assert.equal(sent.length, 1)
+  assert.equal(await get('.wg-snow .duel-splat').count(), 0)
   // The actual browser's echo takes 200 ms. The local rival gets no credit.
   // Its first correct throw must leave the measured window for our response.
   await get('.wg-target[data-topic=gust]').waitFor()
   await until(() => game.turn === 3 && game.theirs === 1)
   assert.ok(duration >= 135 && duration < 600, 'Close race settled after ' + duration + ' ms')
+  // Gust's portrait is replaced by the snow itself. It must not be animated
+  // or kept underneath the splash like the three inanimate targets.
+  const gust = get('.wg-snow [data-hit=rival]')
+  await gust.locator('img.duel-splat').waitFor()
+  assert.equal(await gust.locator('.duel-poster').count(), 0, 'Gust portrait remained on hit')
   assert.equal(sent.length, 1)
   // Aim one quarter and three quarters of the way through the gap.
   // The target has no larger hit box than any competing cell.
   for (const fraction of [0.23, 0.77]) {
     const turn = fraction < 0.5 ? 4 : 5
     await until(() => game.turn === turn && game.target >= 0)
-    await get('.wg-target').waitFor()
     const cell = game.target
+    const art =
+      turn === 4
+        ? await checkTarget('syberia', 'Syberia 3', 'Прохождение Syberia 3')
+        : await checkTarget('casino', 'Казино')
+    if (turn === 4) {
+      assert.notEqual(art.src, bets.src)
+      assert.notEqual(art.src, casino.src)
+      await expect(get('.wg-feedback')).toContainText('Прохождение Syberia 3')
+    }
     const direction = cell % 3 === 2 ? -1 : 1
     const side = cell + direction
     const dx = Math.abs(cells[side].x - cells[cell].x)
@@ -686,7 +756,14 @@ async function snow() {
     await hit({ ...cells[cell], x: cells[cell].x + direction * (width / 2 + fraction * gap) })
     await until(() => sent.length === turn - 2)
     assert.deepEqual(sent.at(-1), [fraction < 0.5 ? cell : side, turn])
-    if (turn === 4) await until(() => game.mine === 2)
+    if (turn === 4) {
+      await until(() => game.mine === 2)
+      await checkHit('syberia', art)
+      await expect(get('.wg-feedback')).toContainText('Завтра, чат!')
+    } else {
+      await until(() => game.theirs === 2)
+      await checkHit('casino', art, 'rival')
+    }
   }
   await leave()
 }
@@ -706,7 +783,7 @@ try {
   await snow()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, snow press, deadline and compensated duel',
+    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, all four snow targets, player and rival splashes, deadline and compensated duel',
   )
 } catch (error) {
   console.error('Browser errors:', errors)

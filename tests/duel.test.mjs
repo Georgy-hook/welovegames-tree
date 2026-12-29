@@ -12,14 +12,19 @@ import {
   warningTime,
 } from '../shared/duel.mjs'
 
-test('A duel rotates all three targets fairly without relying on player or cell IDs', () => {
-  const trio = ['bets', 'casino', 'gust']
+test('A duel rotates all four targets fairly without relying on player or cell IDs', () => {
+  const quartet = ['bets', 'casino', 'gust', 'syberia']
   const list = Array.from({ length: 12 }, (_, i) => targetTheme(i + 1))
+  const transitions = new Set()
+  assert.deepEqual(list.slice(0, 4), quartet)
   for (let i = 0; i < list.length; i++) {
-    if (i % 3 === 0) assert.deepEqual(list.slice(i, i + 3).sort(), trio)
-    assert.notEqual(list[i], list[(i + 1) % list.length])
-    assert.equal(targetTheme(i + 1), list[i])
+    if (i % 4 === 0) assert.deepEqual(list.slice(i, i + 4).sort(), quartet)
+    const next = targetTheme(i + 2)
+    assert.notEqual(list[i], next)
+    transitions.add(list[i] + '→' + next)
+    assert.equal(targetTheme(i + 13), list[i])
   }
+  assert.equal(transitions.size, 12)
   for (const turn of [undefined, null, 0, -1, 1.5, '2']) assert.equal(targetTheme(turn), null)
 })
 
@@ -38,19 +43,41 @@ test('The warning follows the last playable quarter, including a late first fram
 test('Warm-up ignores reading time, held inputs, old targets and the end of matchmaking', () => {
   const first = { target: 1, start: 0 }
   const hit = practiceThrow(first, 1, 2000, 2040, 8000, 0)
-  assert.deepEqual(hit, { target: -1, next: 2, cell: 1, hit: true, reaction: null })
+  assert.deepEqual(hit, { target: -1, next: 2, throws: 1, cell: 1, hit: true, reaction: null })
   assert.equal(practiceThrow(hit, 2, 2200, 2200, 8000, 1), hit)
-  const next = { target: hit.next, start: 2590 }
+  const next = { ...hit, target: hit.next, start: 2590 }
   assert.equal(practiceThrow(next, 2, 2589, 2600, 8000, 1), next)
   assert.equal(practiceThrow(next, 2, 7999, 8000, 8000, 0), next)
+  for (const cell of [-1, 3, 0.5, undefined, '1'])
+    assert.equal(practiceThrow(next, cell, 2911, 2960, 8000, 0), next)
   const valid = practiceThrow(next, 2, 2911.2, 2960, 8000, 1)
   assert.equal(valid.reaction, 321)
   assert.equal(valid.next, 1)
+  assert.equal(valid.throws, 2)
   const miss = practiceThrow(next, 0, 2911, 2960, 8000, 0)
   assert.equal(miss.hit, false)
   assert.equal(miss.reaction, null)
   assert.equal(miss.cell, 0)
+  assert.equal(miss.throws, 2)
   assert.equal(practiceThrow(next, 2, 1700000000000, 2960, 8000, 0).reaction, 370)
+})
+
+test('Warm-up covers four themes even when two of the three positions keep alternating', () => {
+  for (const target of [0, 1, 2]) {
+    let drill = { target, start: 0 }
+    for (let turn = 1; turn <= 13; turn++) {
+      const current = targetTheme((drill.throws ?? 0) + 1)
+      assert.equal(current, targetTheme(turn))
+      const now = turn * 500
+      const cell = turn % 2 ? drill.target : (drill.target + 1) % 3
+      const result = practiceThrow(drill, cell, now, now, 8000, (turn + 1) % 2)
+      assert.equal(result.hit, turn % 2 === 1)
+      assert.equal(result.throws, turn)
+      assert.equal(targetTheme(result.throws), current)
+      assert.equal(practiceThrow(result, cell, now, now, 8000, 1), result)
+      drill = { ...result, target: result.next, start: now + 350 }
+    }
+  }
 })
 
 test('Warm-up always switches to one of the two other targets without repeating', () => {

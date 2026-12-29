@@ -158,10 +158,6 @@
   background: #fff0acdd;
   border-color: #ffbe38;
 }
-.wg-snow .wg-hit,
-.wg-snow .wg-rival {
-  filter: drop-shadow(0 3px 4px #15467366);
-}
 .wg-track {
   display: flex;
   align-items: center;

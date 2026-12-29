@@ -2,21 +2,22 @@
 // and one frame for the player's last visible opportunity to press.
 const frame = 16
 
-// Each block of three rounds has all three targets. Only the server turn
-// is shared across both seats, including when a bot takes someone's place.
+// Each block of four shows all four themes. Across the loop, each theme
+// leads into every other theme exactly once. Both seats use the server turn,
+// including when a bot takes someone's place.
 const themes = [
   'bets',
   'casino',
   'gust',
-  'casino',
-  'gust',
-  'bets',
-  'gust',
-  'bets',
+  'syberia',
   'casino',
   'bets',
+  'syberia',
   'gust',
   'casino',
+  'syberia',
+  'bets',
+  'gust',
 ]
 
 export function targetTheme(turn) {
@@ -39,10 +40,12 @@ function pressTime(stamp, now) {
 export function practiceThrow(drill, cell, stamp, now, end, choice) {
   const pressed = pressTime(stamp, now)
   if (drill.target < 0 || pressed < drill.start || now >= end) return drill
+  if (!Number.isInteger(cell) || cell < 0 || cell > 2) return drill
   const hit = cell === drill.target
   return {
     target: -1,
     next: (drill.target + 1 + choice) % 3,
+    throws: (drill.throws ?? 0) + 1,
     cell,
     hit,
     reaction: hit && drill.start > 0 ? Math.round(pressed - drill.start) : null,

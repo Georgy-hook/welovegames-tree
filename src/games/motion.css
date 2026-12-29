@@ -102,25 +102,8 @@
   .wg-search > img {
     animation: wg-scan 1.65s ease-in-out infinite;
   }
-  :root:not([data-motion='off']) .wg-snow [data-pending] img {
-    animation: wg-launch 110ms ease-out;
-  }
-  @keyframes wg-launch {
-    from {
-      transform: translateY(18%) scale(0.7);
-    }
-  }
   .wg-feedback[data-miss] {
     animation: wg-miss 190ms;
-  }
-  .wg-hit,
-  .wg-rival {
-    animation: wg-throw 325ms ease-out;
-  }
-  .wg-rival {
-    --aim-x: 36%;
-    --aim-y: -39%;
-    --spin: 95deg;
   }
   .wg-score b[data-scored] {
     animation: wg-gain 300ms 145ms ease-out;
@@ -131,20 +114,6 @@
     }
     70% {
       transform: translate(18%, -6%) rotate(9deg);
-    }
-  }
-  @keyframes wg-throw {
-    from {
-      transform: translate(var(--aim-x, -36%), var(--aim-y, 39%)) scale(0.28) rotate(var(--spin, -95deg));
-    }
-    48% {
-      transform: scale(1.1, 0.84);
-    }
-    67% {
-      transform: translateY(-7%) scale(0.94, 1.06);
-    }
-    87% {
-      transform: scale(1.03, 0.96);
     }
   }
 

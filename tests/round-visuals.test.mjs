@@ -332,18 +332,30 @@ test('replays reuse decoded local files but keep fresh, disposable image URLs', 
   assert.equal(revoke.mock.callCount(), 6)
 })
 
-test('both ban signs keep an opaque red diagonal all the way across the objects at phone and desktop sizes', async () => {
-  for (const name of ['bets', 'casino']) {
+test('snow targets have no red strike-through and the separate impact covers their centre', async () => {
+  for (const name of ['bet-slip', 'slots', 'syberia', 'splat']) {
     const file = 'public/arcade/party/' + name + '.webp'
-    for (const size of [40, 64, 96, 212]) {
+    assert((await stat(file)).size <= 32 * 1024, name)
+    const { width, height, hasAlpha } = await sharp(file).metadata()
+    assert(width === height && width >= 200 && hasAlpha, name)
+    for (const size of [40, 64, 96, width]) {
       const rgba = await sharp(file).resize(size).ensureAlpha().raw().toBuffer()
-      // Cross the centre of the slash from the upper-right rim through the
-      // ball/ticket or slot machine to the lower-left rim. Allow specular highlights.
-      for (let y = Math.round(size * 0.2); y < Math.round(size * 0.8); y++) {
+      assert.equal(rgba[3], 0)
+      const center = 4 * (size + 1) * (size / 2)
+      assert(rgba[center + 3] > 235, name + ' has a gap')
+      if (name === 'splat') {
+        assert(Math.min(...rgba.subarray(center, center + 3)) > 185, 'Snow centre at ' + size)
+        continue
+      }
+      // The reels can be red, but there must be no continuous bar across them.
+      const trim = Math.round(size * 0.2)
+      let red = 0
+      for (let y = trim; y < size - trim; y++) {
         const pos = (y * size + size - 1 - y) * 4
         const [r, g, b, alpha] = rgba.subarray(pos, pos + 4)
-        assert(alpha > 235 && r > 145 && r > Math.max(g, b) + 52, name + ' at ' + size + 'px, row ' + y)
+        if (alpha > 235 && r > 145 && r > Math.max(g, b) + 52) red++
       }
+      assert(red < (size - 2 * trim) * 0.6, name + ' has a diagonal at ' + size + 'px')
     }
   }
 })
@@ -357,7 +369,7 @@ test('target and gift icons decode once per round and reuse their bytes without 
   })
   sprites(t)
   const badge = '/arcade/party/gg.webp'
-  const target = '/arcade/party/bets.webp'
+  const target = '/arcade/party/bet-slip.webp'
   const urls = new Set()
   for (let replay = 0; replay < 2; replay++) {
     const images = roundImages('snow', 780, local)
@@ -366,7 +378,7 @@ test('target and gift icons decode once per round and reuse their bytes without 
       images.ready([target], images.signal),
     ])
     urls.add(images.url(target))
-    await images.emote('https://example.com/arcade/party/bets.webp', images.signal)
+    await images.emote('https://example.com/arcade/party/bet-slip.webp', images.signal)
     assert.equal(images.signal.aborted, false)
     images.release()
     assert.equal(images.signal.aborted, true)
@@ -380,7 +392,7 @@ test('target and gift icons decode once per round and reuse their bytes without 
   assert.deepEqual(calls, [
     target,
     badge,
-    ...Array(2).fill('https://example.com/arcade/party/bets.webp'),
+    ...Array(2).fill('https://example.com/arcade/party/bet-slip.webp'),
   ])
 })
 

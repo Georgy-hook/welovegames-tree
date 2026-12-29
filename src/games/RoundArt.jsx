@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
 
 const extras = {
-  snow: ['bets', 'casino', 'gust'],
-  lights: ['aqua', 'ruby'],
+  snow: { bets: 'bet-slip', casino: 'slots', gust: 'gust', syberia: 'syberia', splat: 'splat' },
+  lights: { aqua: 'aqua', ruby: 'ruby' },
 }
 
 // Warm-up and match share one image cache. Extras never block the timer
@@ -12,8 +12,8 @@ export function useRoundArt({ kind, decals }) {
   useEffect(() => {
     if (!decals || !extras[kind]) return
     let active = true
-    for (const name of extras[kind]) {
-      const path = '/arcade/party/' + name + '.webp'
+    for (const [name, file] of Object.entries(extras[kind])) {
+      const path = '/arcade/party/' + file + '.webp'
       decals.ready([path], decals.signal).then(
         () => {
           if (!active || decals.signal.aborted) return
