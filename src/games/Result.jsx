@@ -19,7 +19,8 @@ function summary(g, t) {
     case 'snow':
       return [
         <>
-          {t('Вы', 'You')} {g.mine}&nbsp;∶&nbsp;{g.theirs} <bdi>{g.rival || t('Бот', 'Bot')}</bdi>
+          {t('Вы', 'You')} {g.mine}&nbsp;∶&nbsp;{g.theirs}{' '}
+          <bdi title={g.rival}>{g.rival || t('Бот', 'Bot')}</bdi>
         </>,
         t('Серия', 'Streak') + ' ' + g.bestStreak,
         g.fastest && t('Лучший бросок ', 'Fastest hit ') + g.fastest + t(' мс', ' ms'),

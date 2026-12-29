@@ -370,7 +370,7 @@
     text-wrap: balance;
   }
 }
-@container session (width < 415px) {
+@container session (width < 424px) {
   .game .modal-games .wg-games .wg-bar:has(.wg-clock) > strong::before {
     inset-block: -0.34em;
   }
@@ -538,31 +538,43 @@
     height: 40px;
   }
 }
-@media (min-width: 478px) and (max-width: 640px) {
+@container session (width < 530px) {
+  .game .modal-games .wg-bar:has(.wg-music) .wg-back-button.btn:has(span) {
+    padding: 0;
+    border-radius: 50%;
+    --plate: var(--fair-orb-blue);
+    --fast-plate: var(--fair-small-orb);
+  }
+  .wg-games .wg-bar:has(.wg-music) .wg-back-button span {
+    display: none;
+  }
   .wg-games .wg-bar:has(.wg-music) {
-    gap: 4px;
+    gap: var(--gap-xs);
+    padding-right: calc(var(--hit) + var(--gap-xs));
+  }
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
+    margin-inline: 0;
+    padding-inline: 0.85em;
+    text-wrap: balance;
   }
   .game .modal-games .wg-games .wg-bar:has(.wg-clock) strong {
     font-size: 15px;
   }
 }
-@container session (width < 415px) {
+@container session (width < 424px) {
   .wg-games .wg-bar:has(.wg-music) {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) repeat(3, 44px);
+    grid-template-columns: var(--hit) minmax(0, 1fr) repeat(3, var(--hit));
     grid-template-rows: auto;
-    padding-right: 45px;
-    gap: 2px;
     align-items: center;
   }
   .wg-games .wg-bar:has(.wg-clock) {
     grid-template-rows: auto auto;
-    gap: 7px 2px;
+    row-gap: 7px;
   }
-  .wg-games .wg-bar:has(.wg-music) strong {
-    margin: 0;
-    font-size: clamp(11.5px, (100cqw - 184px) / 9.16, 15px);
-    text-align: center;
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
+    padding-inline: 0.65em;
+    font-size: clamp(13px, (100cqw - 192px) / 7.5, 15px);
   }
   .wg-games .wg-bar:has(.wg-clock) .wg-clock,
   .wg-games .wg-bar:has(.wg-clock) strong {
@@ -588,66 +600,32 @@
     margin: 0;
   }
 }
-@container session (width < 331px) {
+@container session (width < 340px) {
   .wg-games .wg-bar:has(.wg-music) {
-    grid-template-columns: 39px minmax(0, 1fr) repeat(3, 39px);
-    padding-right: 44px;
-    column-gap: 1px;
-  }
-  .wg-games
-    .wg-bar:has(.wg-music)
-    :is(.wg-music, .wg-sound, .wg-pad-switch.compact, .wg-back-button.btn) {
-    width: 39px;
-    min-width: 39px;
-    height: 40px;
-    min-height: 40px;
-  }
-  .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
-    padding-inline: 0.72em;
-    font-size: clamp(11.5px, 5cqw, 13px);
-    letter-spacing: -0.02em;
-  }
-}
-@container session (width < 294px) {
-  .wg-games .wg-bar:has(.wg-music) {
-    grid-template-columns: 36px minmax(0, 1fr) repeat(3, 36px);
-    padding-right: 44px;
-    column-gap: 1px;
-  }
-  .wg-games
-    .wg-bar:has(.wg-music)
-    :is(.wg-music, .wg-sound, .wg-pad-switch.compact, .wg-back-button.btn) {
-    width: 36px;
-    min-width: 36px;
-    height: 40px;
-    min-height: 40px;
-  }
-}
-/* A timer, four switches and the close button leave no title space on
-   the narrowest screens. Give the name its own row for all round states. */
-@container session (width < 274px) {
-  .wg-games .wg-bar:has(.wg-music) {
-    grid-template-rows: 40px 24px;
+    grid-template-columns: repeat(5, var(--hit));
+    justify-content: space-between;
+    grid-template-rows: var(--hit) auto;
+    padding-right: 0;
     row-gap: 2px;
   }
-  .wg-games .wg-bar:has(.wg-music) button,
-  .wg-games .wg-bar:has(.wg-music) .wg-clock {
+  .wg-games .wg-bar:has(.wg-music) button {
     grid-row: 1;
-    align-self: center;
-  }
-  .wg-games .wg-bar:has(.wg-music) .wg-music {
-    grid-column: 3;
   }
   .game .modal-games .wg-games .wg-bar:has(.wg-music) .wg-clock {
-    min-width: 50px;
-    padding-inline: 5px;
+    grid-area: 2 / 4 / 3 / -1;
+    min-height: 22px;
+    padding-block: 2px;
   }
   .game .modal-games .wg-games .wg-bar:has(.wg-music) strong {
     grid-area: 2 / 1 / 3 / -1;
     place-self: center;
-    font-size: 13px;
-    margin-right: -44px;
-    padding-inline: 1.15em;
+    font-size: 14px;
+  }
+  .game .modal-games .wg-games .wg-bar:has(.wg-clock) strong {
+    grid-column-end: 4;
+  }
+  .game .modal-games .wg-games .wg-bar:has(.wg-music) > strong::before {
+    inset-block: -0.18em;
   }
 }
 /* A short header has less room than a portrait layout of the same width.
@@ -743,7 +721,7 @@
     0 0 4px var(--panel),
     0 0 6px var(--panel);
 }
-@media (max-width: 731px) and (min-height: 591px), (max-width: 399px) {
+@media (max-width: 731px) and (min-height: 591px), (max-width: 399px) and (height > 400px) {
   .game .modal-games .wg-round .wg-stage > small,
   .game .modal-games .wg-round .wg-stage .match-note {
     background:
@@ -792,7 +770,7 @@
     background-size: 100% 100%;
   }
 }
-@media (max-width: 731px) and (min-height: 591px), (max-width: 399px) {
+@media (max-width: 731px) and (min-height: 591px), (max-width: 399px) and (height > 400px) {
   .game.day .modal-games .wg-round .wg-stage > small .wg-spark-value,
   .game.day .modal-games .wg-round .wg-stage .match-note .wg-hint {
     color: #853d00;

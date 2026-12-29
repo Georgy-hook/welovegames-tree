@@ -14,6 +14,18 @@
   flex: none;
   object-fit: contain;
 }
+.wg-games .wg-search small {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  text-wrap: balance;
+  text-shadow:
+    0 1px 2px var(--panel),
+    0 0 4px var(--panel);
+}
+.wg-games .wg-search small span:last-child {
+  max-width: 74%;
+}
 .wg-games .duel-drill {
   display: grid;
   grid-template-columns: repeat(3, clamp(46px, 9dvh, 64px));
@@ -100,11 +112,22 @@
   background: #163658;
   border-radius: 50%;
 }
-@media (max-height: 420px) and (min-width: 400px) {
+@media (max-height: 420px) {
   .wg-games .wg-search {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
+    gap: 4px 8px;
+    line-height: 1.2;
+    text-wrap: balance;
     align-items: center;
+  }
+  .wg-games .wg-search:has(.duel-drill) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wg-games .wg-search strong {
+    display: block;
+  }
+  .wg-games .wg-search strong img {
+    margin-right: 7px;
+    vertical-align: middle;
   }
   .wg-games .duel-drill {
     grid-area: 1 / 2 / 3;
@@ -112,6 +135,14 @@
   .wg-games .wg-search small {
     grid-column: 1 / -1;
     font-size: 12px;
+  }
+  @container session (width < 300px) {
+    .wg-games .wg-search strong {
+      grid-column: 1 / -1;
+    }
+    .wg-games .duel-drill {
+      grid-area: 2 / 2;
+    }
   }
 }
 

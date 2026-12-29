@@ -191,7 +191,11 @@
   .wg-final[data-result='win'] > strong::after {
     left: 78%;
   }
+  .wg-games .wg-final:has(.wg-prize) .wg-result-buttons .btn {
+    padding-inline: 0.75em;
+  }
   .wg-games .wg-final:has(.wg-prize) .wg-prize {
+    flex-basis: clamp(116px, 100% - 214px, 300px);
     padding: 11px clamp(19px, 5vw, 39px);
     text-align: center;
     font-size: 12px;
@@ -205,6 +209,128 @@
   }
   .wg-games .wg-final .wg-result-buttons {
     gap: 5px;
+  }
+}
+@media (max-height: 600px) {
+  .wg-final .wg-summary bdi {
+    word-break: break-all;
+  }
+  .wg-final .wg-summary span:has(bdi) {
+    text-wrap: balance;
+  }
+}
+@media (399px < height <= 450px) {
+  .wg-games .wg-final:has(.wg-prize) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 8px;
+  }
+  .wg-games .wg-final:has(.wg-prize) > img {
+    width: 24px;
+    height: 24px;
+  }
+  .wg-games .wg-final:has(.wg-prize) > strong {
+    width: min(100% - 34px, 16em);
+  }
+  .wg-final:has(.wg-prize) > strong::before,
+  .wg-final:has(.wg-prize) > strong::after {
+    display: none;
+  }
+  .wg-final:has(.wg-prize) > :is(.wg-summary, .wg-best, .wg-payout, .wg-wallet) {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+@media (318px <= height <= 350px) and (min-width: 450px) {
+  .wg-final .wg-summary:has(bdi) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto;
+  }
+  .wg-final .wg-summary span:has(bdi) {
+    grid-row: span 2;
+  }
+}
+@media (height < 318px),
+  (max-height: 350px) and (width < 450px),
+  (max-height: 399px) and (width < 390px) {
+  .wg-games .wg-final .wg-summary span:has(bdi) {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .wg-final .wg-summary bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (height < 318px) and (min-width: 390px) {
+  .wg-final .wg-summary:has(bdi) {
+    flex-wrap: nowrap;
+  }
+  .wg-final .wg-summary:has(bdi) span:not(:first-child) {
+    flex: none;
+  }
+}
+@media (max-height: 350px) {
+  .game .modal-games:has(.wg-final) {
+    --above: 4px;
+    --below: 4px;
+  }
+  .wg-games .wg-final:has(.wg-summary) {
+    row-gap: 3px;
+  }
+  .wg-session:not(.wg-round):has(.wg-final) .wg-stage {
+    padding-block: 0;
+  }
+}
+@media (max-height: 399px) {
+  @container session (width < 340px) {
+    .wg-games .wg-final:has(.wg-summary) {
+      gap: 2px 4px;
+    }
+    .wg-games .wg-final .wg-wallet {
+      min-height: 0;
+    }
+    .wg-games .wg-final .wg-wallet img {
+      display: none;
+    }
+    .wg-games .wg-final .wg-payout {
+      gap: 4px;
+    }
+    .wg-games .wg-final .wg-summary {
+      line-height: 1.1;
+      gap: 0 4px;
+    }
+    .wg-games .wg-final:has(.wg-prize) .wg-summary {
+      flex: 1 1 50%;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .wg-games .wg-final:has(.wg-prize) .wg-prize {
+      flex: 0 0 40%;
+      padding: 5px 12px;
+      justify-content: center;
+    }
+    .wg-final:has(.wg-prize) > :is(.wg-best, .wg-payout, .wg-wallet, .wg-result-buttons) {
+      order: 1;
+    }
+    .wg-games .wg-final:has(.wg-summary) > strong {
+      line-height: 1.05;
+    }
+    .wg-games .wg-final:has(.wg-summary) .wg-retry-tip {
+      line-height: 1.1;
+    }
+  }
+}
+@media (max-height: 317px) and (width < 400px) {
+  .game .modal-games .dialog:has(.wg-final) {
+    --y: 4px;
+  }
+  .wg-games:has(.wg-final) {
+    gap: 4px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

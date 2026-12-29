@@ -274,23 +274,30 @@ export function Search({ g, t, left: limit }) {
       </span>
       {left > 0 && <Warmup key={g.id} g={g} t={t} />}
       <small>
-        {t('Один бросок на мишень. Попадите первым!', 'One throw per target. Hit it first!')}
-        <br />
-        {limit === 0
-          ? t('Лимит монет исчерпан. Играем на рекорд.', 'Coin limit reached. Play for a record.')
-          : limit < max
+        <span>
+          {t('Один бросок на мишень. Попадите первым!', 'One throw per target. Hit it first!')}
+        </span>
+        <span>
+          {limit === 0
+            ? t('Лимит монет исчерпан. Играем на рекорд.', 'Coin limit reached. Play for a record.')
+            : limit < max
+              ? t(
+                  `Сейчас можно выиграть до ${limit} из ${max} монет.`,
+                  `Earn up to ${limit} of ${max} coins right now.`,
+                )
+              : t(
+                  'За попадание 2 монеты, за победу ещё 8.',
+                  'Get 2 coins per hit and 8 more for a win.',
+                )}
+        </span>
+        <span>
+          {g.medal
             ? t(
-                `Сейчас можно выиграть до ${limit} из ${max} монет.`,
-                `Earn up to ${limit} of ${max} coins right now.`,
+                `Медаль за победу и минимум ${goal} попаданий из ${rounds}.`,
+                `Win with at least ${goal} hits in ${rounds} rounds for a medal.`,
               )
-            : t('За попадание 2 монеты, за победу ещё 8.', 'Get 2 coins per hit and 8 more for a win.')}
-        <br />
-        {g.medal
-          ? t(
-              `Медаль за победу и минимум ${goal} попаданий из ${rounds}.`,
-              `Win with at least ${goal} hits in ${rounds} rounds for a medal.`,
-            )
-          : t('Мишень не бывает дважды подряд в одной клетке.', 'Targets never repeat back to back.')}
+            : t('Мишень не бывает дважды подряд в одной клетке.', 'Targets never repeat back to back.')}
+        </span>
       </small>
     </div>
   )
