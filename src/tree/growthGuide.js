@@ -70,7 +70,7 @@ export function guidePosition(frame, tree, reading, labels, keepClear) {
   const y = tree.top + tip * tree.height
   const edge = tree.detail ? 22 : 6
   const sky = top + (tree.top < top ? Math.max(12, height * 0.06) : 7)
-  const prior = projection(width / height, reading.last)
+  const prior = projection(width / height, reading.last, { landscape: tree.landscape })
   const delta = top + (prior.top + prior.size * tip) * height - y
   const shift = tree.detail || delta < 1 || delta > 54 ? 0 : delta
   const fits = (l, t, r, b) =>

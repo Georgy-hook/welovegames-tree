@@ -70,6 +70,7 @@ function watchSpace(node, reading) {
       width: box.width,
       height: box.height,
       detail: view.hasAttribute('data-detail'),
+      landscape: host.fieldCamera?.landscape,
       topper: plant.querySelector('.winter-star')?.dataset.top,
     }
     const w = label.offsetWidth,

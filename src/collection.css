@@ -286,11 +286,16 @@
   }
 }
 /* Keep the first row visible even with a full-tree notice in landscape. */
-@media (min-width: 561px) and (max-height: 400px) {
-  .game .modal-bag .dialog .collection:has(.bag-hint) {
+@media (min-width: 420px) and (max-height: 400px) {
+  .game .modal-bag .dialog .stack.collection:has(.bag-hint) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) max-content;
     column-gap: 12px;
+    row-gap: 2px;
+  }
+  .game .modal-bag .dialog .bag-inventory .switch.shelves button[data-shelf] {
+    min-height: 52px;
+    padding-block: 6px 5px;
   }
   .modal-bag .collection:has(.bag-hint) > :not(:first-child, .bag-hint) {
     grid-column: 1 / -1;
@@ -302,7 +307,7 @@
     gap: 0;
   }
 }
-@media (max-width: 450px) and (max-height: 600px), (min-width: 561px) and (max-height: 400px) {
+@media (max-width: 450px) and (max-height: 600px), (max-height: 400px) {
   .game .modal-bag .dialog .stack.collection {
     row-gap: 4px;
   }
@@ -315,8 +320,8 @@
     height: 23px;
   }
   .game .modal-bag .collection .products:has([data-item]) {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 202px), 1fr));
+    gap: 3px;
   }
   .game .modal-bag .collection .product-card[data-item] {
     display: grid;
@@ -355,5 +360,52 @@
   }
   .game .modal-bag .filters {
     gap: 5px;
+  }
+}
+@media (420px <= width <= 560px) and (max-height: 400px) {
+  .game .modal-bag .dialog .bag-inventory:has(.bag-hint) {
+    & .switch.shelves {
+      grid-template-columns: 1.1fr 1fr 0.9fr 1fr 1fr;
+    }
+    & .switch.shelves button[data-shelf] {
+      grid-column: auto;
+      flex-direction: column;
+    }
+    & .bag-gene-count {
+      position: absolute;
+    }
+    & .filters {
+      grid-template-columns: minmax(0, 1fr) repeat(2, auto);
+      gap: var(--gap-xs);
+    }
+    & .filters select {
+      padding-inline: 2px;
+    }
+    & .search-toys {
+      grid-column: auto;
+      padding-inline: var(--gap-sm);
+      gap: var(--gap-xs);
+    }
+    @container inventory (width < 420px) {
+      & .search-toys > :not(input),
+      & > .spread:first-child .textbtn img {
+        display: none;
+      }
+    }
+  }
+}
+@media (min-width: 500px) and (max-height: 350px) {
+  .game .modal-bag .dialog .item-detail:has(.shape-hint) {
+    row-gap: var(--gap-xs);
+  }
+  .game .modal-bag .item-detail .reward:has(.shape-hint) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--gap-sm);
+    align-items: center;
+  }
+  .modal-bag .item-detail .shape-hint {
+    font-size: var(--text-caption);
   }
 }

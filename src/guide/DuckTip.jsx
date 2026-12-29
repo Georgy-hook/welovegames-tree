@@ -94,6 +94,11 @@ function position(tip, button) {
   const view = host.querySelector(':scope > .view').getBoundingClientRect()
   const { width, height } = tip.getBoundingClientRect()
   const branch = tip.hasAttribute('data-duck-branch')
+  if (branch && getComputedStyle(tip).position !== 'absolute') {
+    tip.style.removeProperty('left')
+    tip.style.removeProperty('top')
+    return
+  }
   const anchor = button.getBoundingClientRect()
   const left = view.left + 4
   const right = (header?.right ?? screen.right) - width - 4
@@ -113,6 +118,7 @@ function position(tip, button) {
     ['.gramophone', 12],
     ['.clearing-open', 12],
     ['.plant', 6],
+    ['.winter-star', 500],
   ]
   if (branch) {
     avoid.push(
@@ -135,7 +141,7 @@ function position(tip, button) {
   let arrow
   if (!branch) {
     const controls = host.querySelectorAll(
-      '.top .identity, .top .userbar, .tree-tabs button, .actions button, .date, .chat-button',
+      '.top button, .top .brand, .actions button, .date, .chat-button',
     )
     const guards = [...obstacles]
     for (const el of controls) {
@@ -144,9 +150,9 @@ function position(tip, button) {
     }
     // On a very short screen leave room for both the bubble and the meter.
     // Prefer an exposed end of the tab when the middle would cover the text.
-    if (view.height < height + 48) {
+    if (view.height < height + 48 || (anchor.bottom <= view.top && view.height < height * 4)) {
       guards.push({
-        r: { left: left + 10, right: left + width - 10, top: top + 9, bottom: top + height - 4 },
+        r: { left: left + 10, right: right + width - 10, top, bottom: top + height },
         weight: 67,
       })
     }

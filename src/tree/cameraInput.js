@@ -100,7 +100,7 @@ export function cameraInput(view, selected, read, commit, readViewport, finish) 
   function overview() {
     stop()
     const camera = read()
-    draw(projection(camera.ratio, camera.height, null, camera.editing))
+    draw(projection(camera.ratio, camera.height, null, camera.editing, camera.landscape))
   }
   function keys(e) {
     if (

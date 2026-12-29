@@ -164,6 +164,7 @@
   border-radius: 20px;
   gap: 4px;
   background: var(--tile);
+  color: var(--ink);
   padding: 0 10px 0 4px;
 }
 .game .shape-toggle[aria-expanded='true'] svg {
@@ -267,7 +268,9 @@
     right: 0;
   }
 }
-@media (max-width: 540px), (max-height: 455px) {
+@media (max-width: 540px),
+  (max-height: 455px),
+  (orientation: landscape) and (max-height: 500px) and (max-width: 1040px) {
   .game .place-help[data-expanded] {
     padding: 4px;
   }
@@ -298,6 +301,84 @@
   .game .shape-picker img {
     max-width: 100%;
     object-fit: contain;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1040px) {
+  .game:has(> .view[data-placing]) {
+    --tools: clamp(210px, 31vw, 260px);
+    display: grid;
+    grid-template-columns: 1fr var(--tools);
+    align-content: center;
+    justify-items: center;
+    gap: var(--gap-md);
+    padding: var(--head) var(--right-edge) var(--bottom) var(--left-edge);
+  }
+  .game > .view[data-placing] {
+    inset: var(--head) calc(var(--right-edge) + var(--tools) + 6px) var(--bottom)
+      clamp(
+        var(--left-edge),
+        100% - var(--right-edge) - var(--tools) - 90dvh,
+        var(--left-edge) + 0.7 * var(--tools)
+      );
+  }
+  .game
+    > .view[data-placing]
+    ~ :is(.top, .rail, .hourly, .chat-button, .date, .clearing-lamps, .gramophone-place, .figure-field) {
+    visibility: hidden;
+  }
+  .game > .place-help,
+  .game > .duck-tip[data-duck-branch] {
+    position: relative;
+    inset: auto;
+    grid-column: 2;
+    translate: none;
+  }
+  .game > .duck-tip[data-duck-branch] {
+    grid-row: 1;
+    width: 100%;
+    grid-template-columns: 90px 1fr;
+  }
+  .game > .duck-tip[data-duck-branch] p {
+    font-size: var(--text-label);
+    padding-block: 15px 10px;
+  }
+  .game > .place-help {
+    display: grid;
+    grid-template-columns: auto auto;
+    padding: 6px;
+    gap: 6px;
+    border-radius: 26px;
+    justify-items: center;
+  }
+  .game .place-help .shape-toggle,
+  .game .place-help .branch-hint,
+  .game .place-help .hang-instruction {
+    grid-column: 1 / -1;
+    justify-content: center;
+    width: 100%;
+  }
+  .game .place-help .branch-hint {
+    position: static;
+    translate: none;
+    max-width: calc(var(--tools) - 16px);
+    white-space: normal;
+  }
+  .game .place-help .hang-instruction {
+    display: block;
+    padding: 4px 8px;
+    text-align: center;
+  }
+  .game .place-help[data-expanded] > span {
+    display: none;
+  }
+  .game .place-help[data-expanded] .shape-picker {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1/-1;
+    width: 182px;
+  }
+  .game .shape-picker button {
+    width: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

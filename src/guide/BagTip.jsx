@@ -28,12 +28,16 @@ export default function BagTip(props) {
     // On a very short screen (or with extra rows for a full tree) open
     // the list just far enough to reveal the tip and first playable card.
     // Do not chase search results, changes of focus or manual scrolling.
-    if (item || props.otherTab || props.loading) return
+    if (props.otherTab || props.loading) return
     const node = tip.current
     const dialog = node.closest('.dialog')
     const reveal = () => {
       if (dialog.scrollTop || dialog.querySelector('input:focus,select:focus')) return
-      const first = dialog.querySelector('.products [data-item], .textbtn[data-duck-suggest]')
+      const first = dialog.querySelector(
+        item
+          ? '.tree-action > [data-duck-suggest]'
+          : '.products [data-item], .textbtn[data-duck-suggest]',
+      )
       const top =
         node.getBoundingClientRect().top - dialog.querySelector('header').getBoundingClientRect().bottom
       const overflow =

@@ -18,21 +18,33 @@ export function fullFit(ratio) {
 
 // The camera frame uses view heights, the orthographic tree is 80 by 100.
 // page=0 shows the base and page=1 the tip. Intermediate values pan freely.
-export function projection(ratio, height, position, editing = position?.editing ?? false) {
-  const fit = editing ? Math.min(fitHeight, ratio * 1.23) : fullFit(ratio) * growthScale(height)
+export function projection(
+  ratio,
+  height,
+  position,
+  editing = position?.editing ?? false,
+  landscape = position?.landscape ?? false,
+) {
+  const growth = growthScale(height)
+  const scale = landscape ? 0.4 + 0.6 * growth : growth
+  const fit = editing ? Math.min(fitHeight, ratio * 1.23) : fullFit(ratio) * scale
   // A phone rotation changes the fitted height. Preserve magnification,
   // not the old number of viewport heights, until the close-up limit.
-  if (position?.fit && position.editing === editing && position.ratio !== ratio)
+  if (
+    position?.fit &&
+    position.editing === editing &&
+    (position.ratio !== ratio || position.landscape !== landscape)
+  )
     position = { ...position, size: position.detail ? fit * (position.size / position.fit) : fit }
-  return { ratio, height, editing, ...frameAtFit(ratio, fit, position, editing) }
+  return { ratio, height, editing, landscape, scale, ...frameAtFit(ratio, fit, position, editing) }
 }
 
 // In a close-up the player controls the lens. A feed may change which
 // branches and gifts are visible, but must not zoom or drag the village.
 // Resetting the view discards the old pose and fits the live tree again.
-export function viewingFrame(ratio, height, active, editing) {
+export function viewingFrame(ratio, height, active, editing, landscape) {
   const reference = !editing && active?.detail ? (active.height ?? height) : height
-  return projection(ratio, reference, active, editing)
+  return projection(ratio, reference, active, editing, landscape)
 }
 
 // The root stays at 96% of the layout box. A small tree in the
@@ -61,7 +73,7 @@ function frameAtFit(ratio, fit, position, editing = false) {
 // Both coordinates are fractions of the view, measured from its top left.
 export function reframe(camera, size, from, to = from) {
   const { ratio, height } = camera
-  const next = projection(ratio, height, { size }, camera.editing)
+  const next = projection(ratio, height, { size }, camera.editing, camera.landscape)
   const x = camera.side + ((from.x - 0.5) * ratio) / (camera.size * 0.8)
   const y = (from.y - camera.top) / camera.size
   next.side = limit(x - ((to.x - 0.5) * ratio) / (next.size * 0.8), -next.travel, next.travel)

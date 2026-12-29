@@ -28,9 +28,9 @@ function writeCamera(view, plant, camera) {
 
 // A pinned chat or keyboard can change the playing area without a window resize.
 export function useCamera(view, height, key, screening, { selected, disabled } = {}) {
-  const [ratio, update] = useState(1)
+  const [{ ratio, landscape }, update] = useState({ ratio: 1, landscape: false })
   const [position, set] = useState(null)
-  const editing = screening === 'tinsel'
+  const editing = screening === 'tinsel' || (landscape && !!selected)
   const [editor, setEditor] = useState(null)
   const current =
     position?.key === key && (editing || position.screening === screening) ? position : null
@@ -49,7 +49,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
       : lens?.key === key && lens.screening === screening
         ? lens
         : current
-  const camera = viewingFrame(ratio, height, active, editing)
+  const camera = viewingFrame(ratio, height, active, editing, landscape)
   const { size, detail, page, side, travel, half } = camera
   const [top, bottom] = visibleBand(size, page, detail)
   const input = useRef(null)
@@ -83,13 +83,15 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
       space.current = frame
       if (!frame) return
       const ratio = frame.viewport.width / frame.viewport.height
+      const { width, height } = frame.area
+      const landscape = width > height && height <= 500 && width <= 1040
       const camera = latest.current
-      if (ratio !== camera.ratio) {
-        const next = projection(ratio, camera.height, camera)
+      if (ratio !== camera.ratio || landscape !== camera.landscape) {
+        const next = projection(ratio, camera.height, camera, camera.editing, landscape)
         latest.current = next
         if (moving.current) moving.current = { ...moving.current, ...next }
         writeCamera(el, el.querySelector('.plant'), next)
-        update(ratio)
+        update({ ratio, landscape })
       }
       projectField(el, latest.current, frame)
     })
@@ -104,7 +106,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
       setEditor(null)
       set((old) => (old && old.key === key && old.screening === screening ? old : null))
     }
-  }, [key, screening])
+  }, [key, screening, editing])
   useLayoutEffect(() => {
     if (disabled) return
     const el = view.current
@@ -159,7 +161,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
       controls.dispose()
       input.current = null
     }
-  }, [view, key, screening, selected, disabled])
+  }, [view, key, screening, selected, disabled, editing])
   function adjust(changes) {
     if (!detail) return
     input.current?.finish()
@@ -178,6 +180,7 @@ export function useCamera(view, height, key, screening, { selected, disabled } =
   return {
     detail,
     frameHeight: camera.height,
+    frameScale: camera.scale,
     size,
     page,
     move,

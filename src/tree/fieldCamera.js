@@ -59,6 +59,7 @@ export function fieldProjection(camera, viewport, area, rail) {
   const plant = { left: centre - width * (0.5 + side), top: origin + h * top, width, height: h * size }
   return {
     detail,
+    landscape: camera.landscape,
     scale,
     x: detail ? centre * (1 - scale) - side * width : 0,
     y: detail ? plant.top - treeTop * scale : 0,

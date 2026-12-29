@@ -94,7 +94,7 @@
     font-size: 12px;
   }
 }
-@media (max-width: 450px) and (max-height: 600px), (min-width: 561px) and (max-height: 400px) {
+@media (max-width: 450px) and (max-height: 600px), (max-height: 400px) {
   .game .modal-bag .dialog .collection .product-card[data-duck-suggest] {
     padding-left: 27px;
   }
@@ -112,6 +112,11 @@
   .game .modal-bag [data-duck-bag] p {
     min-height: 44px;
     padding-block: 9px 5px;
+  }
+}
+@media (max-height: 360px) and (max-width: 499px) {
+  .game .modal-bag .item-detail:has([data-duck-bag]) .reward .paint-room {
+    height: clamp(76px, 100dvh - 226px, 128px);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

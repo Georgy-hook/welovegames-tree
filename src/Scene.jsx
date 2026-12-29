@@ -5,7 +5,6 @@ import { GeneticsButton, hasGenealogy } from './tree/Genealogy'
 import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
 import FigureField from './tree/FigureField'
-import { growthScale } from './tree/stages.js'
 import { communityFigures, outerPresents } from './tree/figureSeats.js'
 import { reach } from './tree/attachments'
 import { arrange, arrangeView, visiblePosition } from './tree/layout'
@@ -121,6 +120,7 @@ function Scene({ ctx }) {
   const {
     detail,
     frameHeight,
+    frameScale,
     page,
     move,
     size,
@@ -593,7 +593,7 @@ function Scene({ ctx }) {
       return () => clearTimeout(timer)
     }
     previous.current = me
-  }, [me.id, me.color, me.species, me.secondary, me.height, me.mutagen])
+  }, [me.id, me.color, me.species, me.secondary, me.height, me.mutagen, ctx.modalOpen])
   const returning = useRef(null)
   // A second tab may take the last place while this picker is open.
   // Reopen the same item with its updated capacity and no competing hint.
@@ -1089,7 +1089,7 @@ function Scene({ ctx }) {
         editable={own && !ctx.modalOpen && !ctx.screening && ctx.status === 'online'}
         act={act}
         claim={claim}
-        scale={figures.length ? growthScale(frameHeight) : 1}
+        scale={figures.length ? frameScale : 1}
         t={t}
         open={open}
         locked={!!(threading || selected || choosing || drag || ctx.visiting || ctx.previewChoice)}
