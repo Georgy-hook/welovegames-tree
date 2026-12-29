@@ -1,11 +1,18 @@
 import { arcade, coinLimit, rulesFor } from '../../shared/arcade.mjs'
+import { motionAllowed } from '../motion.js'
+
+// The closest possible next meal is three steps away. A longer snake
+// needs more time to carry the face, up to that next bite.
+export function swallowTime({ body, interval }) {
+  return Math.min(450 + 24 * body.length, interval * 3 - 15)
+}
 
 // All times are visual holds after settlement, never part of a timed record.
 // Gift catch already leaves 400 ms after its last scheduled landing.
 export function finishTime(g, contactDelay = 0) {
   switch (g.kind) {
     case 'snake':
-      return contactDelay + 110
+      return contactDelay + (motionAllowed() && g.grew ? swallowTime(g) + 60 : 110)
     case 'memory':
       return 410
     case 'lights':

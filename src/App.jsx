@@ -22,7 +22,7 @@ import './social/social.css'
 import './games/controls.css'
 import './games/match.css'
 import './games/games.css'
-import Scene from './Scene'
+import Scene, { meterActionFor } from './Scene'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
 import FigureCabinet from './tree/FigureCabinet'
@@ -794,6 +794,23 @@ export default function App() {
     ],
   }
   const valid = !!activeItem
+  // Keep the compact HUD independent of changes inside the modal. Matching
+  // :has() on the entire game can restyle the forest on every snake step.
+  const showActions = !valid && !threading && !previewChoice
+  const meterAction = meterActionFor(ctx, visits.active)
+  const showGuide =
+    !!duck.step &&
+    !scenePreview &&
+    status === 'online' &&
+    !modal.kind &&
+    !valid &&
+    !guest &&
+    !visiting &&
+    !shared &&
+    !previewChoice &&
+    !topperChoice &&
+    !mutation.active &&
+    !(milestone && milestone.screen === generation.current)
   const reconnect = {
     loading: t('Подключение…', 'Connecting…'),
     expired: t('Сеанс завершён. Обновить страницу', 'Session ended. Reload'),
@@ -805,6 +822,9 @@ export default function App() {
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       data-modal={!!kind || undefined}
+      data-actions={showActions ? (meterAction ? 'split' : 'single') : undefined}
+      data-first-steps={showGuide || undefined}
+      data-decorating={valid || undefined}
       data-threading={threading || undefined}
       data-signin={!me.registered || undefined}
       onClickCapture={(e) => {
@@ -821,6 +841,7 @@ export default function App() {
         ctx={{
           ...ctx,
           modalOpen: !!kind,
+          meterAction,
           visitChanges: visits.active,
           screening,
           previewChoice,
@@ -1021,7 +1042,7 @@ export default function App() {
             onClose={closePreview}
           />
         )}
-        {!valid && !threading && !previewChoice && (
+        {showActions && (
           <div className="actions">
             {guest ? (
               <>
@@ -1057,20 +1078,7 @@ export default function App() {
           </div>
         )}
       </PausedIcons>
-      {duck.step &&
-        !scenePreview &&
-        status === 'online' &&
-        !modal.kind &&
-        !valid &&
-        !guest &&
-        !visiting &&
-        !shared &&
-        !previewChoice &&
-        !topperChoice &&
-        !mutation.active &&
-        !(milestone && milestone.screen === generation.current) && (
-          <FirstSteps guide={duck} {...{ t, me, world, reduced, freeFood }} />
-        )}
+      {showGuide && <FirstSteps guide={duck} {...{ t, me, world, reduced, freeFood }} />}
       {alerts.active &&
         !modal.kind &&
         !stream &&

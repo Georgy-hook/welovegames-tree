@@ -147,12 +147,24 @@ async function run({ mobile, delay, reduce }) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } else await page.keyboard.press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][dir])
     await expect.poll(() => sent.length, { timeout: 1000, intervals: [8, 16] }).toBe(j + 1)
-    const target = sent.at(-1)[1].tick
+    const { tick: target, seq } = sent.at(-1)[1]
+    const latest = packets.at(-1).tick
     await until(target + 2)
+    const arrival = packets.find((p) => p.ack >= seq)
+    const arrived = packets.find((p) => p.tick === target)
     assert.equal(
-      packets.find((p) => p.tick === target)?.dir,
+      arrived?.dir,
       dir,
-      'accepted turn reaches the marked cell',
+      'accepted turn reaches the marked cell ' +
+        JSON.stringify({
+          latest,
+          seq,
+          target,
+          ack: arrived?.ack,
+          receivedAt: arrival?.tick,
+          actual: arrival?.dir,
+          rtt: delay * 2,
+        }),
     )
   }
   const { keys, trace, frames, body } = await page.evaluate(() => window.stopSample())

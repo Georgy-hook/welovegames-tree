@@ -1,4 +1,7 @@
-import { rewardChange } from './arcadeProgress'
+import { rewardChange, swallowTime } from './arcadeProgress'
+import { motionAllowed } from '../motion.js'
+import SnakePower from './SnakePower'
+import { approachSnack, carryFace, swallowPose, swell } from './snakeBite'
 import coin from './previews/rule-coin.webp?inline'
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { ChevronsRight, Sparkles } from 'lucide-react'
@@ -69,7 +72,7 @@ const TrailSprites = React.memo(function TrailSprites({ layout, head, segment, t
       <span
         key={j}
         className={'wg-piece ' + (i % steps ? 'wg-link' : 'wg-joint') + (j ? ' wg-exit' : '')}
-        style={{ zIndex: 64 - i, '--bite-delay': i * 5 + 'ms' }}
+        style={{ zIndex: 64 - i }}
       >
         <img
           className={'wg-part-' + (i === 0 ? 'head' : i === layout.length - 1 ? 'tail' : 'segment')}
@@ -84,8 +87,10 @@ const TrailSprites = React.memo(function TrailSprites({ layout, head, segment, t
 
 // The corner prediction and the server's acknowledgement usually describe
 // the same path. Do not restart a glide just because an input was echoed.
-function Body({ frame, start, look }) {
+function Body({ frame, start, look, current, face, food }) {
   const root = useRef(null)
+  const layer = useRef(null)
+  const [bite, setBite] = useState(null)
   const motion = useRef({ angles: 0, samples: [] })
   const { tick, dir, grew, body, previousTail, interval, pictures } = frame
   const turning = body.length > 2 && ahead(body[2], dir) !== body[1]
@@ -93,6 +98,28 @@ function Body({ frame, start, look }) {
   const path = useMemo(() => makeTrail(frame), [tick, dir, grew, cells, previousTail])
   const layout = useMemo(() => path.pieces.map((piece) => piece.copies.length).join(''), [path])
   const aim = dir * 90 + (look == null ? 0 : (((look - dir + 6) % 4) - 2) * 35)
+  const approaching = grew && current.food === body[0] && current.tick < tick
+  // frame may predict the next two moves. Only a confirmed meal at the
+  // visible centre can start a swallow, once per face even on a late ack.
+  useLayoutEffect(() => {
+    const state = motion.current
+    const { count, tick, grew, silent, body, dir } = current
+    if (silent) setBite(null)
+    if (!grew || !count || count <= (state.eaten ?? 0)) return
+    state.eaten = count
+    if (silent || !motionAllowed()) return
+    setBite({
+      count,
+      tick,
+      face,
+      gold: count % 3 === 0,
+      dx: [0, 1, 0, -1][dir],
+      dy: [-1, 0, 1, 0][dir],
+      last: (body.length - 1) * steps,
+      at: performance.now(),
+      duration: swallowTime(current),
+    })
+  }, [current, face])
   useLayoutEffect(() => {
     const state = motion.current
     state.angles = unwrap(state.angles, aim)
@@ -117,20 +144,52 @@ function Body({ frame, start, look }) {
     state.path = path
     state.samples = parts.map((part) => part.sample)
     const { stride } = path
+    const snack = approaching && motionAllowed() && food.current
+    if (snack) snack.classList.add('wg-approach')
     let rideFrom = null,
       distance = 0,
       first = changed,
+      settled = false,
+      wave,
       raf
+    function advance(now, moving) {
+      if (bite) {
+        const pose =
+          !document.hidden &&
+          document.documentElement.dataset.motion !== 'off' &&
+          swallowPose(
+            bite,
+            now - bite.at,
+            state.samples,
+            distance * (stride?.dx ?? 0),
+            distance * (stride?.dy ?? 0),
+          )
+        if (!pose) {
+          // A slow frame can finish the previous wave in the same commit
+          // that accepts the next one. Only retire our own face.
+          setBite((active) => (active === bite ? null : active))
+          return
+        }
+        carryFace(layer.current, pose)
+        if (!pose.intake) {
+          swell(parts, pose.index, wave ?? pose.index)
+          wave = pose.index
+        }
+      }
+      if (moving || bite) raf = requestAnimationFrame(paint)
+    }
     function paint() {
       const now = performance.now()
+      if (settled) return advance(now, false)
       const phase = followPhase(state, path, start, interval, now)
+      if (snack) approachSnack(snack, phase, path.trail)
       let moving = phase < 1
       if (rideFrom != null) {
         distance = phase - rideFrom
         const shift = (distance * 100) / size
         carriage.style.transform = 'translate(' + shift * stride.dx + '%, ' + shift * stride.dy + '%)'
-        if (moving) raf = requestAnimationFrame(paint)
-        return
+        settled = !moving
+        return advance(now, moving)
       }
       let correcting = false
       for (const { part, i, nodes, sample } of parts) {
@@ -173,11 +232,17 @@ function Body({ frame, start, look }) {
       }
       if (stride && !state.hold && !correcting) rideFrom = phase
       first = false
-      if (moving) raf = requestAnimationFrame(paint)
+      settled = !moving
+      advance(now, moving)
     }
     paint()
     return () => {
       cancelAnimationFrame(raf)
+      if (wave != null) swell(parts, null, wave)
+      if (snack) {
+        snack.classList.remove('wg-approach')
+        snack.style.transform = ''
+      }
       if (rideFrom == null) return
       // Rebase samples at the last displayed position, not at an estimated
       // time. A late turn can then use exactly the same corner interpolation.
@@ -187,9 +252,9 @@ function Body({ frame, start, look }) {
       }
       carriage.style.transform = ''
     }
-  }, [path, start, interval])
+  }, [path, start, interval, bite, approaching, food])
   return (
-    <div className={'wg-trail' + (grew ? ' wg-chomp' : '')} data-turn={turning || undefined}>
+    <div className={'wg-trail' + (bite ? ' wg-chomp' : '')} data-turn={turning || undefined}>
       <div className="wg-carriage" ref={root}>
         <TrailSprites
           layout={layout}
@@ -197,6 +262,23 @@ function Body({ frame, start, look }) {
           segment={pictures['snake-segment']}
           tail={pictures['snake-tail']}
         />
+        {bite && (
+          <span
+            key={bite.tick}
+            ref={layer}
+            className="wg-swallow"
+            aria-hidden
+            data-meal={bite.count}
+            data-tick={bite.tick}
+            data-gold={bite.gold || undefined}
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <span className="wg-morsel" key={i}>
+                <img alt="" draggable={false} src={bite.face} />
+              </span>
+            ))}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -223,10 +305,10 @@ function useSteering(g, move) {
     return () => clearTimeout(timer)
   }, [wake])
 
-  function steer(dir) {
+  function steer(dir, stamp) {
     const now = performance.now()
     const active = pending.current.filter((item) => item.seq > g.ack)
-    const tick = steerAt(g, active, now, dir)
+    const tick = steerAt(g, active, now, dir, stamp)
     if (tick == null || g.finishing) return
     const seq = Math.max(sequence.current, g.ack) + 1
     sequence.current = seq
@@ -270,13 +352,13 @@ function StreakMeter({ streak, fuse, t }) {
   )
 }
 
-function PowerStatus({ g, center, t, labels, hazard, streak, fuse }) {
+function PowerStatus({ g, current, center, t, labels, hazard, streak, fuse }) {
   const [notice, setNotice] = useState(null)
-  const arrived = center.tick >= g.tick
   useEffect(() => {
-    if (!arrived || (!g.saved && !g.picked)) return
-    setNotice({ saved: g.saved, picked: g.picked, trimmed: g.trimmed, until: g.tick + 5 })
-  }, [g, arrived])
+    const { saved, picked, trimmed, silent, tick } = current
+    if (silent) setNotice(null)
+    else if (saved || picked) setNotice({ saved, picked, trimmed, until: tick + 5 })
+  }, [current])
   // Shield and ice already have counters. Leave room for the chain when
   // both are active. A warning must never hide the remaining fuse.
   const message = notice && center.tick < notice.until && (!fuse || notice.saved || notice.trimmed)
@@ -331,6 +413,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const hazard = danger(frame, turns)
   const crossing = edgeCrossing(frame, turns, center, hazard)
   const swipe = useRef(null)
+  const food = useRef(null)
   // Do not display two snacks while a packet is ahead of the visible head.
   // Never predict a coin amount if the network is behind the animation.
   const current = center.tick < g.tick ? center : g
@@ -339,6 +422,9 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   if (streak !== lastMeal) setLastMeal(streak)
   const fuse = streakFuse(streak, current, center, frame, start, performance.now())
   const snack = faces[current.count]
+  const failed = useRef(new Set())
+  const eaten = faces[current.count - 1]
+  const face = failed.current.has(current.count - 1) ? eaten.fallback : eaten?.image
   const { goal } = rulesFor('snake', g.medal)
   const bonus = current.value === 5
   const room = Math.max(0, left - current.earned)
@@ -352,7 +438,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
     const dir = directionOf(e)
     if (dir < 0) return
     e.preventDefault()
-    if (!e.repeat) steer(dir)
+    if (!e.repeat) steer(dir, e.timeStamp)
   })
   useEffect(() => {
     const cancel = () => {
@@ -382,7 +468,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
     // Keep tracking an L-shaped swipe without submitting the straight portions twice.
     const dir = swipeDirection(dx, dy)
     if (dir == null) return
-    if (dir !== start.last) steer(dir)
+    if (dir !== start.last) steer(dir, e.timeStamp)
     swipe.current = { id: start.id, x: e.clientX, y: e.clientY, last: dir }
   }
   function release(e) {
@@ -436,12 +522,18 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           <EdgeGuides crossing={crossing} hazard={hazard} />
           <div
             className="wg-rink"
-            style={{ '--tick': frame.interval + 'ms' }}
             data-shield={shield > 0 || undefined}
             data-slow={slow > 0 || undefined}
-            data-streak={(streak?.chain > 1 && fuse?.remaining > streakSteps - 2) || undefined}
           >
-            <Body frame={frame} start={start} look={turns[0]} />
+            <Body
+              frame={frame}
+              start={start}
+              look={turns[0]}
+              current={current}
+              face={face}
+              food={food}
+            />
+            <SnakePower current={current} pictures={g.pictures} />
             {hazard !== undefined && (
               <span className="wg-turn wg-danger" style={position(hazard)} aria-hidden>
                 !
@@ -481,6 +573,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             {center.food !== -1 && (
               <span
                 key={'food' + current.count}
+                ref={food}
                 className={'wg-food' + (bonus ? ' bonus' : '')}
                 style={position(current.food)}
               >
@@ -489,8 +582,10 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
                   src={snack.image}
                   draggable="false"
                   onError={(e) => {
-                    if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback)
+                    if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback) {
+                      failed.current.add(current.count)
                       e.currentTarget.src = snack.fallback
+                    }
                   }}
                 />
                 {bonus && <Sparkles size={16} aria-hidden />}
@@ -514,7 +609,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           )}
         </div>
       </div>
-      <PowerStatus {...{ g, center, t, labels, hazard, streak, fuse }} />
+      <PowerStatus {...{ g, current, center, t, labels, hazard, streak, fuse }} />
       {pad && <VirtualPad t={t} onDirection={steer} />}
       <small>
         <span className="wg-bonus-key">

@@ -121,8 +121,8 @@
   .wg-countdown {
     animation: wg-gain 310ms ease-out;
   }
-  .wg-chomp .wg-part-head {
-    animation: wg-chomp var(--tick) ease-out;
+  :root:not([data-motion='off']) .wg-chomp .wg-part-head {
+    animation: wg-chomp 185ms ease-out;
   }
   :root:not([data-motion='off']) .wg-trail[data-turn]:not(.wg-chomp) .wg-part-head {
     animation: wg-bank 150ms ease-out;

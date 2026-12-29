@@ -1,5 +1,6 @@
 // Play every game to a real server result. No time travel, seeded decks, or
 // fabricated incoming packets. Optional --capture writes only to work/arcade.
+// Use --snake for the short, isolated contact and swallow regression.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -18,6 +19,7 @@ import { launchGraphics } from './graphics-browser.mjs'
 const capture = process.argv.includes('--capture')
 const desktop = process.argv.includes('--desktop')
 const slow = process.argv.includes('--slow')
+const snakeOnly = process.argv.includes('--snake')
 const viewport = desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 }
 const timeout = setTimeout(
   () => {
@@ -35,6 +37,7 @@ const emote = {
   price: 36,
 }
 const flavors = ['pizza', 'dodo', 'gg', 'twitch']
+const snakeClips = ['eat', 'gold', 'shield', 'save', 'snow', 'leaf'].map((name) => 'snake-' + name)
 const app = createGameServer({ dbPath: ':memory:', extras: [emote], twitch: () => false })
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
@@ -64,10 +67,19 @@ const take = async (name, delay = 0) => {
 }
 
 let snakeReceived
+const snakeContacts = new Map()
 function inspect(payload) {
   if (typeof payload === 'string' && payload.startsWith('42["game",')) {
     g = JSON.parse(payload.slice(2))[1]
-    if (g.kind === 'snake') snakeReceived = performance.now()
+    if (g.kind === 'snake') {
+      snakeReceived = performance.now()
+      // Capture contacts here, even if a steering command is still in flight
+      // when the next packet arrives. An acknowledgement can repeat a tick.
+      if (g.grew || g.saved || g.picked) {
+        const name = g.grew ? (g.count % 3 ? 'eat' : 'gold') : g.saved ? 'save' : g.picked
+        snakeContacts.set(g.tick, { name, meal: g.grew ? g.count : 0, cell: g.body[0] })
+      }
+    }
   }
 }
 async function until(test, ms = 6500) {
@@ -114,9 +126,9 @@ async function setup() {
       )
     })
   } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
-  const samples = flavors.map((flavor) => {
-    const bytes = readFileSync('dist/sounds/catch-' + flavor + '.mp3')
-    return ['catch-' + flavor, bytes.length, bytes.toString('base64')]
+  const samples = [...flavors.map((f) => 'catch-' + f), ...snakeClips].map((name) => {
+    const bytes = readFileSync('dist/sounds/' + name + '.mp3')
+    return [name, bytes.length, bytes.toString('base64')]
   })
   await page.addInitScript(
     ({ id, desktop, clips, samples }) => {
@@ -130,6 +142,7 @@ async function setup() {
       // Local one-shots all start at offset zero. Identify the actual bytes
       // before decode detaches them and only count starts on non-silent audio.
       const byBuffer = new WeakMap()
+      window.decodedSamples = []
       const decode = BaseAudioContext.prototype.decodeAudioData
       BaseAudioContext.prototype.decodeAudioData = function (bytes, ...args) {
         const sample = samples.find(
@@ -139,8 +152,10 @@ async function setup() {
         if (sample)
           ready.then(
             (buffer) => {
-              if (buffer.getChannelData(0).some((n) => Math.abs(n) > 0.01))
+              if (buffer.getChannelData(0).some((n) => Math.abs(n) > 0.01)) {
                 byBuffer.set(buffer, sample[0])
+                window.decodedSamples.push(sample[0])
+              }
             },
             () => {},
           )
@@ -184,6 +199,7 @@ async function setup() {
   }
   await openArcade()
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
+  if (snakeOnly) return tap('.wg-medal')
   await press('m')
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
   assert.equal(await page.evaluate(() => localStorage.getItem('arcade-sounds')), 'off')
@@ -259,8 +275,14 @@ async function rapidLights() {
   g = undefined
 }
 
-function turn({ body, food, power, powers, dir }) {
-  const goal = power && powers < 3 ? power.cell : food
+function turn({ body, food, power, shield, dir }) {
+  const seen = new Set([...snakeContacts.values()].map(({ name }) => name))
+  // With five or more cells, three right turns bite a non-departing link.
+  // Only do this on loopback, and only while a confirmed shield is live.
+  if (!slow && seen.has('shield') && !seen.has('save') && shield >= 4 && body.length >= 5)
+    return (dir + 1) % 4
+  // After a rescue the leaf may skip a rotation until the tail grows back.
+  const goal = power && !seen.has(power.kind) ? power.cell : food
   const queue = [{ head: body[0], dir }]
   const occupied = new Set(body.slice(0, -1))
   for (const step of queue) {
@@ -274,6 +296,127 @@ function turn({ body, food, power, powers, dir }) {
     }
   }
   return queue[1]?.first ?? dir
+}
+
+// Keep observing through the winning glide. The socket receives the outcome
+// before the player sees the last face travel down the snake.
+function watchSnake(board) {
+  const rink = board.querySelector('.wg-rink')
+  const meals = new WeakMap()
+  const effects = (window.snakeEffects = [])
+  const food = []
+  board.addEventListener('animationstart', ({ target, animationName, pseudoElement }) => {
+    if (pseudoElement || !target.matches('.wg-power-token')) return
+    const layer = target.closest('.wg-power-burst')
+    if (!layer?.checkVisibility({ visibilityProperty: true })) return
+    const moving = target
+      .getAnimations()
+      .some((a) => a.animationName === animationName && a.effect.getTiming().duration > 40)
+    if (moving) effects.push({ ...layer.dataset, animationName })
+  })
+  let next = 0
+  function sample(now) {
+    if (!board.isConnected) return
+    requestAnimationFrame(sample)
+    if (now < next) return
+    next = now + 40
+    const snack = rink.querySelector('.wg-food img')
+    if (snack && food.at(-1) !== snack) food.push(snack)
+    for (const layer of rink.querySelectorAll('.wg-swallow')) {
+      if (!meals.has(layer)) {
+        const event = { ...layer.dataset, travel: 0 }
+        meals.set(layer, event)
+        effects.push(event)
+      }
+      const event = meals.get(layer)
+      const field = rink.getBoundingClientRect()
+      const joints = rink.querySelectorAll('.wg-joint:not(.wg-exit)')
+      // Check the visible copy against the actual links on a wrapping
+      // board. A floating sprite or a face stuck to the head must fail.
+      for (const image of layer.querySelectorAll('img')) {
+        if (
+          !image.naturalWidth ||
+          !image.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        )
+          continue
+        const box = image.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        if (box.width < 2 || x < field.left || x > field.right || y < field.top || y > field.bottom)
+          continue
+        event.same = image.src === food[event.meal - 1]?.src
+        const wrap = (d) => d - Math.round(d / field.width) * field.width
+        for (const [index, joint] of joints.entries()) {
+          const part = joint.getBoundingClientRect()
+          const dx = wrap(part.left + part.width / 2 - x)
+          const dy = wrap(part.top + part.height / 2 - y)
+          if (Math.hypot(dx, dy) >= part.width * 0.7) continue
+          if (index <= Math.max(1, (joints.length - 1) * 0.22)) event.head ??= now
+          if (now > event.head) event.travel = Math.max(event.travel, index / (joints.length - 1))
+        }
+      }
+    }
+  }
+  requestAnimationFrame(sample)
+}
+
+async function checkSnake(heard) {
+  const { decoded, effects } = await page.evaluate(() => ({
+    decoded: window.decodedSamples.filter((name) => name.startsWith('snake-')),
+    effects: window.snakeEffects,
+  }))
+  // Some rounds never consume the shield. Verify the whole bank decoded,
+  // but only expect playback and animations for real server contacts.
+  assert.deepEqual(decoded.toSorted(), snakeClips.toSorted())
+  const expected = [...snakeContacts.values()].map(({ name }) => 'snake-' + name)
+  const actual = heard.filter((c) => c.startsWith('snake-') || c === 'eat' || c === 'bonus')
+  const ticks = effects.map((event) => Number(event.tick))
+  assert.equal(new Set(ticks).size, ticks.length, 'duplicate snake effect')
+  assert.deepEqual(
+    ticks,
+    ticks.toSorted((a, b) => a - b),
+  )
+  if (!slow) {
+    assert.deepEqual(ticks, [...snakeContacts.keys()])
+    assert.deepEqual(actual, expected)
+    if (expected.includes('snake-shield') && g.result === 'win') assert(actual.includes('snake-save'))
+  } else {
+    // Late audio can be dropped, but never replayed or reordered.
+    let index = 0
+    for (const name of actual) {
+      const match = expected.indexOf(name, index)
+      assert(match >= 0, 'unexpected snake cue ' + name)
+      index = match + 1
+    }
+    if (g.count > 1) {
+      assert(actual.some((cue) => cue === 'snake-eat' || cue === 'snake-gold'))
+      assert(
+        effects.some((event) => event.travel >= 0.45),
+        'no visible swallow on slow device',
+      )
+    }
+  }
+  for (const event of effects) {
+    const { name, meal, cell } = snakeContacts.get(Number(event.tick))
+    if (meal) {
+      assert.equal(Number(event.meal), meal)
+      assert.equal(event.gold === 'true', name === 'gold')
+      if (!slow) assert(event.same, 'missing or wrong swallowed face ' + meal)
+      // Crashing on the next step can legitimately truncate the wave.
+      if (!slow && (g.result === 'win' || g.tick - event.tick >= 3))
+        assert(event.travel >= 0.45, 'incomplete swallow ' + JSON.stringify(event))
+    } else {
+      assert.equal(event.power, name === 'save' ? 'saved' : name)
+      assert.equal(Number(event.cell), cell)
+      assert.equal(event.animationName, 'wg-take-' + event.power)
+    }
+  }
+  if (g.result === 'win') {
+    assert.equal(Number(effects.at(-1)?.meal), g.count)
+    assert.equal(actual.at(-1), expected.at(-1))
+    assert(heard.lastIndexOf(actual.at(-1)) < heard.indexOf('win'))
+  }
+  console.info('Snake contacts', [...new Set(actual)], effects.length, 'effects')
 }
 
 async function play(kind) {
@@ -293,6 +436,7 @@ async function play(kind) {
   const cueStart = await page.evaluate(() => window.cues.length)
   console.log(kind, 'ready in', Math.round(performance.now() - loading), 'ms')
   const hits = []
+  if (kind === 'snake') await get('.wg-snake').evaluate(watchSnake)
   if (kind === 'catch') {
     // A receipt can disappear before a locator polls it. Observe the actual
     // primary sprite, ignoring the echo and the second layer of the box.
@@ -492,10 +636,16 @@ async function play(kind) {
   rival = undefined
   const outcome = g
   const frames = await page.evaluate(() => window.finishFrames())
+  if (capture && kind === 'snake' && outcome.result === 'win') {
+    // Steer without screenshot stalls and capture the face during the
+    // last glide, before the result overlay replaces the rink.
+    await take('snake-swallow', 300)
+  }
   await expect(get('.wg-final')).toHaveAttribute('data-result', g.result)
   const roundCues = () => page.evaluate((from) => window.cues.slice(from), cueStart)
   await expect.poll(roundCues).toContain(g.result === 'win' ? 'win' : 'lose')
   const heard = await roundCues()
+  if (kind === 'snake') await checkSnake(heard)
   if (kind === 'catch') {
     const pickups = await page.evaluate(() => window.pickups)
     const rewards = heard.filter((c) => c === 'catch' || c === 'bonus' || c.startsWith('catch-'))
@@ -547,7 +697,7 @@ async function play(kind) {
   const required = {
     memory: ['card', 'pair'],
     catch: ['land', 'catch'],
-    snake: g.count > 1 ? ['turn', 'eat'] : ['turn'],
+    snake: ['turn'],
     snow: ['snowball', 'hit'],
     lights: ['light', 'combo'],
     match: [heard.includes('combo') ? 'combo' : 'pop'],
@@ -632,8 +782,14 @@ async function play(kind) {
   return outcome
 }
 
-try {
+async function run() {
   await setup()
+  if (snakeOnly) {
+    const outcome = await play('snake')
+    assert.deepEqual(errors, [])
+    if (!outcome.badge) console.warn('Final swallow not exercised:', outcome.result)
+    return
+  }
   const outcomes = []
   for (const kind of ['lights', 'memory', 'catch', 'snow', 'snake', 'match']) {
     const result = await play(kind)
@@ -715,6 +871,10 @@ try {
     cues,
     'audio cues',
   )
+}
+
+try {
+  await run()
 } finally {
   clearTimeout(timeout)
   rival?.disconnect()

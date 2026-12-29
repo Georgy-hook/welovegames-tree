@@ -304,7 +304,7 @@
   }
 }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 1040px) {
-  .game:has(> .view[data-placing]) {
+  .game[data-decorating]:not([data-actions]) {
     --tools: clamp(210px, 31vw, 260px);
     display: grid;
     grid-template-columns: 1fr var(--tools);

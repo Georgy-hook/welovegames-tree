@@ -240,15 +240,15 @@
   }
 }
 @container compact-hud (350px <= width < 410px) and (max-height: 400px) {
-  .game:has(> .duck-tip[data-duck-tip]) > .view {
+  .game[data-first-steps][data-actions] > .view {
     right: calc(var(--right-zone) + 184px);
   }
-  .game:has(> .duck-tip[data-duck-tip]) .shortcut.hourly {
+  .game[data-first-steps][data-actions] .shortcut.hourly {
     width: 48px;
     top: calc(var(--head) + 44px);
     right: calc(var(--right-edge) + 74px);
   }
-  .game:has(> .duck-tip[data-duck-tip]) .top .tree-tabs {
+  .game[data-first-steps][data-actions] .top .tree-tabs {
     width: calc(100% - 138px);
   }
 }

@@ -96,7 +96,7 @@ export function VirtualPad({ kind, t, onDirection, onAction }) {
   const repeat = !!onAction
   function press(slot, stamp, held) {
     if (document.hidden || !pad.current || pad.current.closest('[inert]')) return false
-    const result = slot === 'action' ? onAction(stamp) : onDirection(slot)
+    const result = slot === 'action' ? onAction(stamp) : onDirection(slot, stamp)
     if (!held) feedback('pad', { volume: 0.55, rate: slot === 'action' ? 1.1 : 1 })
     return result
   }

@@ -1,0 +1,152 @@
+.wg-power-burst {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.wg-power-lift {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  transform: translate(var(--rise-x), var(--rise-y));
+}
+.wg-power-lift img {
+  position: absolute;
+  inset: 0;
+  display: none;
+  filter: drop-shadow(0 1px 1px #123c67a8);
+}
+.wg-power-lift .wg-power-token {
+  display: block;
+  transform: scale(0.7);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-power-lift {
+    animation: wg-power-lift var(--power-life) ease-out both;
+  }
+  :root:not([data-motion='off']) .wg-power-lift img {
+    display: block;
+    animation-duration: var(--power-life);
+    animation-fill-mode: both;
+  }
+  :root:not([data-motion='off']) [data-power='shield'] .wg-power-token {
+    animation-name: wg-take-shield;
+  }
+  :root:not([data-motion='off']) [data-power='snow'] .wg-power-token {
+    animation-name: wg-take-snow;
+  }
+  :root:not([data-motion='off']) .wg-ice-chip {
+    --side: -1;
+    animation-name: wg-ice-chip;
+  }
+  :root:not([data-motion='off']) .wg-ice-chip:last-child {
+    --side: 1;
+  }
+  :root:not([data-motion='off']) [data-power='leaf'] .wg-power-token {
+    animation-name: wg-take-leaf;
+  }
+  :root:not([data-motion='off']) .wg-leaf-trim img {
+    animation-name: wg-leaf-fan;
+  }
+  :root:not([data-motion='off']) [data-power='saved'] .wg-power-token {
+    --side: -1;
+    clip-path: inset(0 50% 0 0);
+    animation-name: wg-take-saved;
+  }
+  :root:not([data-motion='off']) .wg-shield-half {
+    --side: 1;
+    clip-path: inset(0 0 0 50%);
+    animation-name: wg-take-saved;
+  }
+}
+@keyframes wg-power-lift {
+  from {
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(calc(var(--rise-x) * 0.77), calc(var(--rise-y) * 0.77));
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--rise-x), var(--rise-y));
+  }
+}
+@keyframes wg-take-shield {
+  from {
+    transform: scale(0.68) rotateY(-70deg);
+  }
+  35% {
+    transform: scale(1.19) rotateY(18deg);
+  }
+  62% {
+    transform: scale(1) rotateY(0);
+  }
+  to {
+    transform: scale(0.54) rotateY(90deg);
+  }
+}
+@keyframes wg-take-snow {
+  from {
+    transform: scale(0.45) rotate(-35deg);
+  }
+  40% {
+    transform: scale(1.1) rotate(25deg);
+  }
+  to {
+    transform: scale(0.64) rotate(115deg);
+  }
+}
+@keyframes wg-ice-chip {
+  0%,
+  27% {
+    transform: scale(0);
+  }
+  62% {
+    transform: translate(calc(var(--side) * 52%), -22%) scale(0.45) rotate(-40deg);
+  }
+  to {
+    transform: translate(calc(var(--side) * 68%), 20%) scale(0.24) rotate(50deg);
+  }
+}
+@keyframes wg-take-leaf {
+  from {
+    transform: rotate(40deg) scale(0.4);
+  }
+  36% {
+    transform: rotate(-24deg) scale(1.1);
+  }
+  67% {
+    transform: rotate(20deg) scale(0.84);
+  }
+  to {
+    transform: rotate(-50deg) scale(0.35);
+  }
+}
+@keyframes wg-leaf-fan {
+  from {
+    transform: scale(0.2);
+  }
+  50% {
+    transform: translateX(calc(var(--fan) * 40%)) rotate(calc(var(--fan) * 45deg)) scale(0.54);
+  }
+  to {
+    transform: translateX(calc(var(--fan) * 61%)) rotate(calc(var(--fan) * 90deg + 30deg)) scale(0.32);
+  }
+}
+@keyframes wg-take-saved {
+  from {
+    transform: scale(0.6);
+  }
+  26% {
+    transform: scale(1.05);
+  }
+  55% {
+    transform: translate(calc(var(--side) * 28%), -12%) rotate(calc(var(--side) * 26deg)) scale(0.94);
+  }
+  to {
+    transform: translate(calc(var(--side) * 46%), 31%) rotate(calc(var(--side) * 68deg)) scale(0.46);
+  }
+}

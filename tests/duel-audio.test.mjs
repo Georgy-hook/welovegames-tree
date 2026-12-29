@@ -38,7 +38,13 @@ function player(t) {
       return { path: new TextDecoder().decode(bytes), duration: 0.45 }
     }
     createGain() {
-      return { ...ports, gain: { setTargetAtTime() {}, cancelScheduledValues() {} } }
+      const gain = {
+        setTargetAtTime(target, at, timeConstant) {
+          this.ramp = { target, at, timeConstant }
+        },
+        cancelScheduledValues() {},
+      }
+      return { ...ports, gain }
     }
     createStereoPanner() {
       return { ...ports, pan: {} }
@@ -56,8 +62,9 @@ function player(t) {
           this.bus = this.pan ? this.to.to.to : this.to.to
           voices.push(this)
         },
-        stop() {
+        stop(at) {
           this.stopped = true
+          this.stoppedAt = at
           this.onended()
         },
       }
@@ -282,4 +289,226 @@ test('switching from snow to the sled uses the shown gift, one voice per catch a
   assert.equal(voices.at(-1).buffer.path, '/sounds/catch-pizza.mp3')
   sound.stop()
   assert.ok(voices.every((voice) => voice.stopped))
+})
+
+test('snake plays each confirmed pickup once and fades the previous tail at medal speed', async (t) => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path !== '/sounds/winter.mp3') paths.push(path)
+    return new Response(path)
+  })
+  const { sound, voices, step, mute, unlock } = player(t)
+  unlock()
+  mute('arcade-sounds', true)
+  sound.prepare('snake')
+  assert.deepEqual(paths, [])
+  mute('arcade-sounds', false)
+  sound.prepare('snake')
+  await setImmediate()
+  // value describes the next food. The eighth meal is ordinary, the ninth gold.
+  const pickups = [
+    ['eat', { grew: true, count: 8, value: 5 }],
+    ['gold', { grew: true, count: 9, value: 3 }],
+    ['shield', { picked: 'shield' }],
+    ['save', { saved: true }],
+    ['snow', { picked: 'snow' }],
+    ['leaf', { picked: 'leaf' }],
+  ]
+  let board = { kind: 'snake', id: 'a', tick: 40, count: 7, value: 3, dir: 1, medal: true }
+  const frame = (change) => ({
+    ...board,
+    tick: board.tick + 1,
+    received: performance.now(),
+    grew: false,
+    saved: false,
+    picked: null,
+    ...change,
+  })
+  for (const [name, event] of pickups) {
+    const next = frame(event)
+    const previous = voices.at(-1)
+    sound.update(board, next, 0)
+    await setImmediate()
+    const current = voices.at(-1)
+    assert.ok(current, name)
+    assert.equal(current.buffer.path, '/sounds/snake-' + name + '.mp3')
+    assert.equal(current.bus, effectsBus(current.context, 'arcade'))
+    assert.equal(voices.filter((v) => !v.stopped).length, 1)
+    if (previous) {
+      const ramp = previous.to.gain.ramp
+      assert.equal(ramp.target, 0)
+      assert.equal(ramp.at, previous.context.currentTime)
+      assert.ok(ramp.timeConstant > 0 && previous.stoppedAt > ramp.at)
+    }
+    // Arrive outside the mixer's short same-sample debounce.
+    step(100)
+    sound.update(next, { ...next, ack: 42, received: performance.now() }, 0)
+    await setImmediate()
+    assert.equal(voices.at(-1), current)
+    assert.ok(!current.stopped)
+    step(90)
+    board = next
+  }
+  // Neither half of a meal confirmation alone should trigger a pickup.
+  for (const change of [{ count: 10 }, { grew: true }, { picked: 'shield', dir: 2, silent: true }]) {
+    const next = frame(change)
+    sound.update(board, next, 0)
+    await setImmediate()
+    assert.equal(voices.length, pickups.length)
+    step(190)
+    board = next
+  }
+  assert.deepEqual(paths.sort(), pickups.map(([name]) => '/sounds/snake-' + name + '.mp3').sort())
+  mute('arcade-sounds', true)
+  assert.ok(voices.every((v) => v.stopped))
+  mute('arcade-sounds', false)
+})
+
+async function timedSnake(t, load = async (path) => new Response(path)) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(globalThis, 'fetch', load)
+  const { sound, voices, step: advanceClock, unlock } = player(t)
+  // Let the device's idle timer retire after player cleanup, before the
+  // next mock clock can reuse the same timer ID.
+  t.after(() => t.mock.timers.runAll())
+  unlock()
+  sound.prepare('snake')
+  await setImmediate()
+  return {
+    sound,
+    voices,
+    step(ms) {
+      advanceClock(ms)
+      t.mock.timers.tick(ms)
+    },
+  }
+}
+
+test('only an active audible rink keeps the device awake between separated contacts', async (t) => {
+  const { sound, voices, step } = await timedSnake(t)
+  const board = { kind: 'snake', dir: 0, count: 0, tick: 0, id: 'rink' }
+  sound.update(null, board, 0)
+  step(600)
+  const next = { ...board, tick: 1, count: 1, grew: true, received: performance.now() }
+  sound.update(board, next, 0)
+  await setImmediate()
+  const [voice] = voices
+  assert(voice)
+  voice.onended()
+  step(1500)
+  assert.equal(voice.context.state, 'running')
+  sound.stop()
+  step(100)
+  assert.equal(voice.context.state, 'suspended')
+})
+
+test('missing snake clips use winter at contact and a replay retires pending pickups', async (t) => {
+  let failed = true
+  const missing = ['/sounds/snake-gold.mp3', '/sounds/snake-leaf.mp3']
+  const requests = []
+  const { sound, voices, step } = await timedSnake(t, async (path) => {
+    requests.push(path)
+    if (failed && missing.includes(path)) return new Response('', { status: 503 })
+    return new Response(path)
+  })
+  const start = { id: 'a', kind: 'snake', tick: 9, dir: 1, count: 2, value: 5 }
+  const meal = { ...start, tick: 10, grew: true, count: 3, value: 3, received: performance.now() }
+  sound.update(start, meal, 120)
+  await setImmediate()
+  step(120)
+  await setImmediate()
+  assert.equal(voices.length, 1)
+  const [bite] = voices
+  assert.deepEqual(bite.clip, clips.eat)
+  const contact = meal.received + 120
+  assert.ok(bite.at >= contact - bite.context.outputLatency * 1000 && bite.at <= contact)
+  step(190)
+  const leaf = { ...meal, tick: 11, grew: false, picked: 'leaf', received: performance.now() }
+  sound.update(meal, leaf, 0)
+  await setImmediate()
+  assert.deepEqual(voices.at(-1).clip, clips.bonus)
+  assert.ok(bite.stopped)
+  step(190)
+  sound.update(leaf, { ...leaf, tick: 12, picked: 'shield', received: performance.now() }, 120)
+  failed = false
+  requests.length = 0
+  sound.prepare('snake')
+  step(120)
+  await setImmediate()
+  assert.ok(voices.every((v) => v.stopped))
+  assert.deepEqual(requests.sort(), missing)
+  sound.update(start, { ...meal, received: performance.now() }, 0)
+  await setImmediate()
+  assert.equal(voices.at(-1).buffer.path, '/sounds/snake-gold.mp3')
+})
+
+test('late snake pickups leave the live voice alone and a newer tick retires pending contact', async (t) => {
+  const { sound, voices, step } = await timedSnake(t)
+  const base = { id: 'a', kind: 'snake', tick: 40, count: 7, dir: 1 }
+  let board = base
+  function update(event, delay = 0) {
+    const next = { ...base, tick: board.tick + 1, received: performance.now(), ...event }
+    sound.update(board, next, delay)
+    board = next
+  }
+  update({ picked: 'shield' })
+  await setImmediate()
+  step(150)
+  update({ picked: 'leaf', received: performance.now() - 150 })
+  update({ picked: 'snow', end: performance.now() - 1 })
+  await setImmediate()
+  assert.equal(voices.length, 1)
+  assert.ok(!voices[0].stopped)
+
+  update({ picked: 'snow' }, 120)
+  step(20)
+  update({ tick: board.tick, picked: 'snow', silent: true })
+  step(100)
+  await setImmediate()
+  assert.equal(voices.length, 1)
+  update({ picked: 'leaf' }, 120)
+  step(20)
+  update({ saved: true })
+  await setImmediate()
+  step(100)
+  await setImmediate()
+  assert.equal(voices.length, 2)
+  assert.equal(voices[1].buffer.path, '/sounds/snake-save.mp3')
+  assert.ok(!voices[1].stopped)
+})
+
+test('the last snake bite follows the turn into the cell and hands off to a single win', async (t) => {
+  const { sound, voices, step } = await timedSnake(t)
+  const before = { id: 'a', kind: 'snake', tick: 91, count: 9, dir: 1, body: [23, 22] }
+  const received = performance.now()
+  const goal = {
+    ...before,
+    tick: 92,
+    count: 10,
+    grew: true,
+    dir: 0,
+    body: [11, ...before.body],
+    received,
+    end: received + 30,
+  }
+  // The win is settled, but the last glide may finish after the round clock.
+  sound.update(before, { ...goal, finishing: true }, 120)
+  await setImmediate()
+  const [turn] = voices
+  assert.deepEqual(turn.clip, clips.turn)
+  assert.equal(turn.at, received)
+  step(120)
+  await setImmediate()
+  assert.equal(voices.length, 2)
+  const bite = voices[1]
+  assert.equal(bite.buffer.path, '/sounds/snake-eat.mp3')
+  assert.ok(bite.pan > 0 && bite.at > turn.at)
+  assert.ok(!turn.stopped && !bite.stopped)
+  const final = { ...goal, result: 'win' }
+  sound.update(before, final)
+  sound.update(before, final)
+  await setImmediate()
+  assert.ok(bite.stopped)
+  assert.equal(voices.length, 3)
+  assert.deepEqual(voices.at(-1).clip, clips.win)
 })

@@ -554,6 +554,24 @@ test('a spent shield vanishes at the last safe centre before a bite without wait
   assert.equal(steerAt(board, [], at + 40, 2), 2)
 })
 
+test('a queued touch budgets dispatch jitter without delaying a fresh turn', (t) => {
+  const { g, s } = round(t, true)
+  const board = { ...snapshot(g), latency: 100 }
+  const start = Date.now() + 2000
+  const now = start + 35
+  assert.equal(steerAt(board, [], now, 0, now - 5), 1)
+  const tick = steerAt(board, [], now, 0, now - 45)
+  assert.equal(tick, 2)
+  const request = { seq: 1, tick, dir: 0 }
+  assert.equal(project(board, [request], now).frame.dir, 1)
+  t.mock.timers.tick(2000 + commitDelay)
+  t.mock.timers.tick(15)
+  g.move(0, request)
+  t.mock.timers.tick(s.interval - 15)
+  assert.equal(s.tick, tick)
+  assert.equal(s.dir, 0)
+})
+
 test('a fading power expires during a pair of glides without a packet', (t) => {
   const { g, s } = round(t, true)
   s.power = { kind: 'snow', steps: 2, cell: 80 }

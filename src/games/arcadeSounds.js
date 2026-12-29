@@ -7,6 +7,7 @@ export const ArcadeFeedback = createContext(null)
 const samples = {
   snow: ['duel-bets', 'duel-casino', 'duel-gust', 'duel-syberia'],
   catch: ['catch-twitch', 'catch-pizza', 'catch-gg', 'catch-dodo'],
+  snake: ['snake-eat', 'snake-gold', 'snake-shield', 'snake-snow', 'snake-leaf', 'snake-save'],
 }
 
 // Give the rim and the confirmed outcome one shared voice. Aborting it
@@ -41,19 +42,27 @@ function sledMix(emit) {
 // and the short gap between a move and its animation's point of contact.
 export function createArcadeSounds(output = playFx, silence = stopFx) {
   let active = false
-  let loading, warm, sled
+  let loading, warm, sled, bite, rink
   const pending = new Set()
   // Keep successful decodes across replays while the arcade is open.
   // Retry a failed effect on a new round or unmute, never per pickup.
   const decoded = new Map()
 
+  function cancelPending() {
+    for (const timer of pending) clearTimeout(timer)
+    pending.clear()
+  }
+
   function clear() {
+    rink?.release()
+    rink = null
     loading?.abort()
     loading = null
     warm = null
     sled = null
-    for (const timer of pending) clearTimeout(timer)
-    pending.clear()
+    bite?.abort()
+    bite = null
+    cancelPending()
     silence('arcade')
   }
 
@@ -105,7 +114,18 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
       pending.add(timer)
       return
     }
-    if (!sled) return emit(name, options)
+    if (!sled) {
+      if (!options?.flavor) return emit(name, options)
+      // A shield can break on the very next cell. Crossfade the pickup
+      // voice only, leaving pad taps, turns and the soundtrack independent.
+      const { at, deadline } = options.cue
+      const now = performance.now()
+      if (now > at + 100 || now > deadline) return
+      const sample = 'snake-' + options.flavor
+      bite?.abort()
+      bite = new AbortController()
+      return emit(decoded.has(sample) ? sample : name, { ...options, signal: bite.signal })
+    }
     // Decide before playing. A muted or rate-limited sound must never be
     // retried as an ordinary catch. Only a missing decode needs a fallback.
     const sample = options?.flavor && 'catch-' + options.flavor
@@ -115,6 +135,13 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
   function update(prev, g, delay) {
     if (!active) return
     if (g.result) clear()
+    else if (g.kind === 'snake') {
+      if (g.silent || g.tick > prev?.tick) cancelPending()
+      // On phones, waking Web Audio can take longer than a whole contact.
+      // Retain a decoded session only while the live rink is on screen.
+      // This starts no sound, fetch or extra context.
+      if (!rink && !g.silent) rink = decoded.get('snake-eat')?.()
+    }
     arcadeCues(prev, g, play, delay)
     if (g.result) active = false
   }

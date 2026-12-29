@@ -44,6 +44,14 @@ function styleFor(p, diameter) {
   }
 }
 
+// A secondary action makes the growth meter a group of two buttons.
+// Both the scene and the compact HUD use the same choice.
+export function meterActionFor({ guest, shared, me }, visit) {
+  if (guest) return visit?.id === guest.id ? 'visit' : null
+  if (shared) return 'lab'
+  return hasGenealogy(me) ? 'genetics' : null
+}
+
 function Scene({ ctx }) {
   const {
     me,
@@ -186,12 +194,11 @@ function Scene({ ctx }) {
   const preview = selected && !full ? nearest(requested, onPage) : null
   const community = !guest && shared
   const figures = community ? communityFigures : (tree.figurines ?? [])
-  const visit = guest && ctx.visitChanges?.id === key ? ctx.visitChanges : null
+  const visit = ctx.meterAction === 'visit' ? ctx.visitChanges : null
   const newIds = visit?.newIds
   const [replay, repeat] = useState(0)
   const [visitPulse, pulse] = useState(false)
-  const genetics = own && hasGenealogy(me)
-  const splitMeter = community || !!visit || genetics
+  const splitMeter = !!ctx.meterAction
   const MeterContainer = splitMeter ? 'div' : 'button'
   const Readout = splitMeter ? 'button' : React.Fragment
   const [lastCopy, rememberCopy] = useState(null)
@@ -1128,15 +1135,7 @@ function Scene({ ctx }) {
       {threading || ctx.previewChoice ? null : !selected ? (
         <MeterContainer
           {...(splitMeter ? { role: 'group' } : { type: 'button', onClick: () => open('tree') })}
-          className={
-            community
-              ? 'growth glass has-lab'
-              : visit
-                ? 'growth glass has-visit'
-                : genetics
-                  ? 'growth glass has-genetics'
-                  : 'growth glass'
-          }
+          className={'growth glass' + (splitMeter ? ' has-' + ctx.meterAction : '')}
           title={t('Стадии роста и снег', 'Growth stages and snow')}
           aria-label={
             (guest?.name || (shared ? t('Общая ёлка', 'Shared tree') : t('Моя ёлка', 'My tree'))) +
@@ -1217,7 +1216,7 @@ function Scene({ ctx }) {
               />
             )}
           </Readout>
-          {genetics && <GeneticsButton ctx={ctx} />}
+          {ctx.meterAction === 'genetics' && <GeneticsButton ctx={ctx} />}
           {community && <LabShortcut ctx={ctx} />}
           {visit && (
             <VisitReplay
@@ -1293,6 +1292,7 @@ export default React.memo(
   Scene,
   ({ ctx: a }, { ctx: b }) =>
     a.modalOpen === b.modalOpen &&
+    a.meterAction === b.meterAction &&
     a.visitChanges === b.visitChanges &&
     a.visiting === b.visiting &&
     a.status === b.status &&

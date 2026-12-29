@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { kinds } from '../../shared/arcade.mjs'
-import { contactDelay } from '../../shared/snake.mjs'
+import { commitDelay, contactDelay } from '../../shared/snake.mjs'
 import { deferred } from '../deferred'
 import { useEffects } from '../music/useEffects.js'
 import { setChannelEnabled } from '../music/mix.js'
@@ -233,6 +233,13 @@ export default function Games({
       // Only a live move can finish its animation. Recovered results go
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
+      if (state.kind === 'snake' && state.tick > 0 && !state.result) {
+        // The renderer predicts up to two steps. Keep confirmations within
+        // that window even on a slow phone, but don't play a stale backlog.
+        const contact = end - state.nextRemaining - commitDelay
+        snapshot.silent =
+          !live || received > contact + 2 * state.interval || (prev.tick === state.tick && prev.silent)
+      }
       if (live && state.kind === 'catch' && state.wave > prev.wave && !state.result) {
         snapshot.flavor = run.giftFlavor?.(state)
       }

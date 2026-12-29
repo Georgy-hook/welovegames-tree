@@ -1,4 +1,5 @@
 .wg-snake {
+  contain: layout paint;
   overscroll-behavior: contain;
   -webkit-touch-callout: none;
 }
@@ -6,6 +7,35 @@
   position: absolute;
   inset: 0;
   will-change: transform;
+}
+.wg-swallow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wg-morsel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% / 12);
+  height: calc(100% / 12);
+  translate: -50% -50%;
+}
+.wg-morsel img {
+  display: block;
+  filter: drop-shadow(0 0 1px #effff7) drop-shadow(0 0 2px #8affc2);
+}
+.wg-swallow[data-gold] img {
+  filter: drop-shadow(0 0 1px #fff3a6) drop-shadow(0 0 3px #ffae00);
+}
+.wg-morsel[hidden] {
+  display: none;
+}
+.wg-food.wg-approach {
+  z-index: 6;
+}
+.wg-food.wg-approach img {
+  animation: none;
 }
 .wg-seam {
   pointer-events: none;
@@ -244,11 +274,29 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-swallow[data-gold] .wg-morsel::after {
+    content: '';
+    position: absolute;
+    inset: -23%;
+    background: var(--fair-star) top center / 39% auto no-repeat;
+    animation: wg-gold-orbit 430ms 125ms ease-in-out both;
+  }
+  @keyframes wg-gold-orbit {
+    from {
+      opacity: 0;
+      transform: rotate(-90deg) scale(0.6);
+    }
+    28%,
+    72% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: rotate(310deg) scale(1.16);
+    }
+  }
   :root:not([data-motion='off']) .wg-seam > svg {
     animation: wg-crossing 220ms ease-out;
-  }
-  :root:not([data-motion='off']) .wg-rink[data-streak] .wg-part-segment {
-    animation: wg-streak-bite 165ms var(--bite-delay) ease-out;
   }
   :root:not([data-motion='off']) .wg-streak-meter {
     --wg-fuse-angle: var(--fuse-end);
@@ -280,12 +328,6 @@
     }
     70% {
       scale: 1.1;
-    }
-  }
-  @keyframes wg-streak-bite {
-    40% {
-      scale: 1.13;
-      filter: brightness(1.45);
     }
   }
   :root:not([data-motion='off']) .wg-power {

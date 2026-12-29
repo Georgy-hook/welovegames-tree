@@ -1,5 +1,6 @@
 import { targetTheme } from '../../shared/duel.mjs'
 import { rulesFor } from '../../shared/arcade.mjs'
+import { col, size } from '../../shared/snake.mjs'
 import { motionAllowed } from '../motion.js'
 
 // Reserve the target's voice first. Keep the snow impact underneath it,
@@ -79,14 +80,21 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
       } else if ((g.missed && !prev.missed) || (g.missedCell >= 0 && prev.missedCell < 0)) play('miss')
       break
     }
-    case 'snake':
-      if (g.tick <= prev.tick) return
+    case 'snake': {
+      if (g.silent || g.tick <= prev.tick) return
+      const bonus = g.saved ? 'save' : g.picked
+      const bite = g.grew && g.count > prev.count
       // A steering request may be queued or rejected. A turn and a pickup
       // can share a step, but only the pickup waits for the cell centre.
-      if (g.tick === prev.tick + 1 && Math.abs(g.dir - prev.dir) % 2 === 1) play('turn', { volume: 0.8 })
-      if (g.saved || g.picked) play('bonus', {}, contactDelay)
-      else if (g.count > prev.count) play('eat', { rate: prev.value === 5 ? 1.12 : 1 }, contactDelay)
+      if (g.tick === prev.tick + 1 && Math.abs(g.dir - prev.dir) % 2 === 1)
+        play('turn', { volume: bonus || bite ? 0.34 : 0.8 })
+      if (!bonus && !bite) return
+      const flavor = bonus || (g.count % 3 === 0 ? 'gold' : 'eat')
+      const pan = g.body ? (col(g.body[0]) / (size - 1) - 0.5) * 0.48 : 0
+      const cue = { at: g.received + contactDelay, deadline: g.finishing ? Infinity : g.end }
+      play(bonus ? 'bonus' : 'eat', { flavor, pan, cue }, contactDelay)
       break
+    }
     case 'match':
       if (g.turn > prev.turn) play(g.allBonus || g.multiplier === 2 ? 'combo' : 'pop')
       break

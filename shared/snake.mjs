@@ -178,14 +178,19 @@ export function project(g, sent, now, previous = g) {
   return { frame, center, start, turns, late, full, finished, wake }
 }
 
-export function steerAt(g, sent, now, dir) {
-  const { frame, turns, late, full, finished } = project(g, sent, now)
+export function steerAt(g, sent, now, dir, stamp = now) {
+  const { frame, turns, late, full, finished, start } = project(g, sent, now)
   if (full || finished || !Number.isInteger(dir) || dir < 0 || dir > 3) return
   const previous = turns.at(-1) ?? frame.dir
   if (dir % 2 === previous % 2) return
   // Once a corner is committed, the second key in a quick pair is always
   // for the next cell. Never replace a deliberate turn with another one.
-  return frame.tick + (late && !turns.length ? 0 : 1 + turns.length)
+  // A queued touch on a busy phone is a warning that the outbound event
+  // may also be delayed by a frame. Only claim a late corner when there
+  // is room for that jitter. Fast taps retain the full grace window.
+  const queued = Math.max(0, Math.min(60, now - stamp))
+  const inTime = now - start + (g.latency ?? 0) + queued <= commitDelay - 15
+  return frame.tick + (late && inTime && !turns.length ? 0 : 1 + turns.length)
 }
 
 // The server sends a pickup only once it has committed the move. On a

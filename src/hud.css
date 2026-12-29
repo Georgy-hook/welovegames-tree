@@ -699,7 +699,7 @@
     container: compact-hud / size;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
-  .game:has(> .actions) {
+  .game[data-actions] {
     display: flex;
     align-items: end;
     justify-content: center;
@@ -707,10 +707,10 @@
   }
 }
 @container compact-hud (min-width: 350px) {
-  .game:has(> button.growth) > :is(.view, .rail) {
+  main.game[data-actions='single'] > :is(.view, .rail) {
     --floor: calc(var(--bottom) + var(--action-h) + 6px);
   }
-  .game:has(> button.growth) > :is(.growth, .actions) {
+  main.game[data-actions='single'] > :is(.growth, .actions) {
     position: relative;
     inset: auto;
     translate: none;
@@ -723,7 +723,7 @@
   }
 }
 @container compact-hud (min-width: 410px) {
-  .game:has(> button.growth) > .chat-button {
+  main.game[data-actions='single'] > .chat-button {
     position: relative;
     inset: auto;
     margin-bottom: 4px;
