@@ -458,8 +458,9 @@ test('Lights: no duplicate hint or restore; a queued restore requires the latest
   assert.equal(commands.length, 4)
 })
 
-test('Lights: H and R shortcuts work on pad keys and buttons, never on text fields or modifiers', () => {
+test('Lights: N, legacy H and R work on pad keys and buttons, never on text fields or modifiers', () => {
   for (const [code, action] of [
+    ['KeyN', HINT],
     ['KeyH', HINT],
     ['KeyR', RESTORE],
   ]) {
@@ -480,4 +481,21 @@ test('Lights: H and R shortcuts work on pad keys and buttons, never on text fiel
     }
   }
   assert.equal(lightShortcut({ code: 'KeyG' }), null)
+})
+
+test('Lights: match physical shortcuts and localized keys on keyboards without codes', () => {
+  for (const [code, key, action] of [
+    ['KeyN', 'т', HINT],
+    ['KeyH', 'Р', HINT],
+    ['KeyR', 'к', RESTORE],
+  ]) {
+    assert.equal(lightShortcut({ code, key }), action)
+    assert.equal(lightShortcut({ key }), action)
+    assert.equal(lightShortcut({ code: 'Unidentified', key }), action)
+    assert.equal(lightShortcut({ key: code.at(-1) }), action)
+    assert.equal(lightShortcut({ key, repeat: true }), null)
+    assert.equal(lightShortcut({ key, shiftKey: true }), null)
+    assert.equal(lightShortcut({ key, ctrlKey: true }), null)
+    assert.equal(lightShortcut({ code: 'KeyQ', key }), null)
+  }
 })

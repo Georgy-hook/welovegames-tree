@@ -1,5 +1,79 @@
 import { arcade } from '../../shared/arcade.mjs'
-import { catchWindow } from '../../shared/catch.mjs'
+import { catchWindow, createSledHold } from '../../shared/catch.mjs'
+import { wrappedGift } from './giftParade.js'
+import { createPadFlash, createPadInput } from './padInput.js'
+
+// Count gifts, not waves or successful catches. The first five belong to
+// the normal roster. "GG" closes the run even after misses and shields.
+const guests = new Map([
+  [6, 'pizza'],
+  [9, 'gg'],
+  [15, 'dodo'],
+  [21, 'pizza'],
+  [27, 'gg'],
+  [33, 'dodo'],
+  [39, 'pizza'],
+  [arcade.catch.gifts, 'gg'],
+])
+
+export function catchPresent(number, guestsReady, parade, standard) {
+  const guest = guests.get(number + 1)
+  return (guest && guestsReady[guest]) || wrappedGift(parade, number, standard)
+}
+
+// Optional local art starts after Twitch. Decode each type once. A missing
+// guest leaves its normal gift in place, without shifting the other slots.
+export async function catchCameos(images, signal, budget) {
+  const ready = {}
+  if (budget <= 0 || signal.aborted) return ready
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal.addEventListener('abort', cancel, { once: true })
+  const timeout = setTimeout(cancel, budget)
+  try {
+    await Promise.allSettled(
+      [...new Set(guests.values())].map(async (name) => {
+        const path = '/arcade/party/' + name + '.webp'
+        await images.ready([path], controller.signal)
+        if (!controller.signal.aborted) ready[name] = { name, cameo: name, src: images.url(path) }
+      }),
+    )
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', cancel)
+  }
+  return signal.aborted ? {} : ready
+}
+
+// Use the shared touch ownership and gap rules but keep the quicker repeat
+// cadence of the sled. Crossing the gap stops the previous direction.
+export function createCatchArrows(advance, highlight, strike) {
+  const hold = createSledHold()
+  const flash = createPadFlash((step, on) => strike(on ? step : null))
+  const pad = createPadInput({
+    repeat: false,
+    press(step) {
+      flash.show(step)
+      hold.hold(step, () => advance(step))
+    },
+    mark(step, on) {
+      if (!on) hold.stop()
+      highlight(on ? step : null)
+    },
+  })
+  return {
+    ...pad,
+    tap(step) {
+      pad.reset()
+      flash.show(step)
+      advance(step)
+    },
+    reset() {
+      pad.reset()
+      flash.reset()
+    },
+  }
+}
 
 // A physical number row also works on layouts where unshifted key labels
 // are punctuation. With Num Lock off, preserve the normal navigation keys.

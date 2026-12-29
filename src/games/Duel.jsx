@@ -7,12 +7,47 @@ import {
   hintCells,
   personalBest,
   practiceThrow,
+  targetTheme,
   throwWindow,
+  warningTime,
 } from '../../shared/duel.mjs'
 import { Board } from './Board'
+import { RoundIcon, useRoundArt } from './RoundArt'
 import { ignoreGameKey } from './Controls'
 import { ArcadeFeedback } from './arcadeSounds'
 import './duel.css'
+
+function targetName(topic, t) {
+  if (topic === 'bets') return t('Ставки', 'Bets')
+  if (topic === 'casino') return t('Казино', 'Casino')
+  return t('Вихорьков', 'Vikhorkov')
+}
+
+function quip(topic, t, alternate) {
+  if (topic === 'bets')
+    return alternate ? t('Ставки в сугроб!', 'Bets on ice!') : t('Ставки в бан!', 'Bets banned!')
+  if (topic === 'casino')
+    return alternate ? t('Слот замёрз!', 'Slot frozen!') : t('Слот в бан!', 'Slot banned!')
+  return alternate ? t('Оп-оп!', 'Oop!') : t('Чат, проветрим!', 'Air it out, chat!')
+}
+
+// Only one timer per open shot. The CSS countdown has no per-frame JS work,
+// and the quarter-time color cue also works with motion switched off.
+function Deadline({ clock, style }) {
+  const [urgent, setUrgent] = useState(false)
+  useLayoutEffect(() => {
+    const remaining = warningTime(clock) - performance.now()
+    if (remaining <= 0) {
+      setUrgent(true)
+      return
+    }
+    const timer = setTimeout(() => setUrgent(true), Math.ceil(remaining))
+    return () => clearTimeout(timer)
+  }, [clock])
+  return (
+    <i aria-hidden="true" className="duel-deadline" data-urgent={urgent || undefined} style={style} />
+  )
+}
 
 function useNumberKeys(area, count, shoot) {
   const fire = useEffectEvent((cell, stamp) => shoot?.(cell, stamp))
@@ -55,8 +90,10 @@ function primary(e) {
 function Warmup({ g, t }) {
   const area = useRef(null)
   const play = useContext(ArcadeFeedback)
+  const pictures = useRoundArt(g)
   const [drill, setDrill] = useState({ target: 1, start: 0 })
   const waiting = drill.target < 0
+  const topic = targetTheme((waiting ? drill.cell : drill.target) + 1)
   function tap(cell, stamp) {
     const now = performance.now()
     const choice = Math.floor(Math.random() * 2)
@@ -78,11 +115,11 @@ function Warmup({ g, t }) {
   const cue =
     waiting && drill.hit === false
       ? t('Мимо!', 'Miss!')
-      : drill.reaction != null
+      : waiting && drill.reaction != null
         ? drill.reaction + t(' мс', ' ms')
-        : waiting && drill.hit
-          ? t('В точку!', 'On target!')
-          : t(`Жмите ${drill.target + 1}`, `Tap ${drill.target + 1}`)
+        : waiting
+          ? quip(topic, t, false)
+          : targetName(topic, t) + ' №' + (drill.target + 1)
   return (
     <div
       className="duel-drill"
@@ -90,11 +127,7 @@ function Warmup({ g, t }) {
       role="group"
       aria-label={t('Разминка без очков', 'Unscored warm-up')}
     >
-      <div
-        role="status"
-        aria-atomic="true"
-        aria-label={!waiting ? t(`Мишень ${drill.target + 1}`, `Target ${drill.target + 1}`) : undefined}
-      >
+      <div role="status" aria-atomic="true">
         {t('Разминка', 'Warm-up')} · {cue}
       </div>
       {[0, 1, 2].map((cell) => {
@@ -106,8 +139,9 @@ function Warmup({ g, t }) {
             type="button"
             aria-disabled={waiting}
             aria-keyshortcuts={String(cell + 1)}
-            aria-label={(target ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (cell + 1)}
+            aria-label={(target ? targetName(topic, t) + ' ' : t('Клетка ', 'Cell ')) + (cell + 1)}
             data-target={target || undefined}
+            data-topic={target ? topic : undefined}
             data-result={result ? (drill.hit ? 'hit' : 'miss') : undefined}
             onPointerDown={(e) => {
               if (!waiting && primary(e)) tap(cell, e.timeStamp)
@@ -117,7 +151,11 @@ function Warmup({ g, t }) {
             }}
           >
             {target || (result && drill.hit) ? (
-              <img src={target ? g.pictures.target : g.pictures.snowball} alt="" draggable="false" />
+              <img
+                src={target ? pictures?.[topic] || g.pictures.target : g.pictures.snowball}
+                alt=""
+                draggable="false"
+              />
             ) : result ? (
               '×'
             ) : null}
@@ -183,22 +221,12 @@ export function Search({ g, t, left: limit }) {
   )
 }
 
-function feedback(g, t, goal, rounds, phase, cells) {
+function feedback(g, t, goal, rounds, phase, topic) {
   if (phase === 'ready')
     return g.medal
       ? t(`Медаль за ${goal} из ${rounds}`, `Medal for ${goal} of ${rounds}`)
       : t('Приготовьтесь…', 'Get ready…')
-  if (cells.length === 2)
-    return t(`Дальше ${cells[0] + 1} или ${cells[1] + 1}`, `Next ${cells[0] + 1} or ${cells[1] + 1}`)
-  if (cells.length === 3)
-    return t(`Дальше ${cells[0] + 1}–${cells[2] + 1}`, `Next ${cells[0] + 1}–${cells[2] + 1}`)
-  if (g.hit && g.streak % 3 === 2 && g.turn + 1 < rounds)
-    return t('Ещё 1 до подсказки', '1 more for a hint')
-  if (g.hit && g.medal && g.mine <= goal) return t(`Медаль ${g.mine}/${goal}`, `Medal ${g.mine}/${goal}`)
-  if (g.hit === true)
-    return g.streak > 1
-      ? t(`Серия из ${g.streak}!`, `${g.streak} in a row!`)
-      : t('В точку!', 'You hit it!')
+  if (g.hit) return quip(topic, t, g.turn > rounds / 2)
   if (phase === 'pending') return t('Бросок…', 'Throwing…')
   if (phase === 'early') return t('Рано!', 'Too soon!')
   if (phase === 'miss') return t('Мимо!', 'Miss!')
@@ -208,7 +236,7 @@ function feedback(g, t, goal, rounds, phase, cells) {
   if (g.rivalMissed) return t(`Ваш шанс! №${g.target + 1}`, `Your shot! #${g.target + 1}`)
   if (g.turn === rounds) return t(`Финал! №${g.target + 1}`, `Last shot! #${g.target + 1}`)
   if (g.turn === 5 || g.turn === 9) return t(`Быстрее! №${g.target + 1}`, `Faster! #${g.target + 1}`)
-  return t('Мишень ', 'Target ') + (g.target + 1)
+  return targetName(topic, t) + ' №' + (g.target + 1)
 }
 
 function useThrowClock(g) {
@@ -241,8 +269,19 @@ export function Duel({ g, move, t, pad, left }) {
   const [shot, setShot] = useState(null)
   const phase = duelPhase(g, shot, inTime)
   const open = phase === 'aim'
+  const pictures = useRoundArt(g)
+  const topic = targetTheme(g.turn)
+  const name = targetName(topic, t)
   const best = personalBest(g, shot)
   const cells = hintCells(g)
+  // Keep the punchline on *every* successful throw, including a third in a
+  // row. The next cell numbers temporarily replace the round counter.
+  const next =
+    cells.length === 2
+      ? `${cells[0] + 1} / ${cells[1] + 1}`
+      : cells.length === 3
+        ? `${cells[0] + 1}–${cells[2] + 1}`
+        : ''
   const timer = open
     ? {
         animationDuration: clock.duration + 'ms',
@@ -295,6 +334,7 @@ export function Duel({ g, move, t, pad, left }) {
         </span>
       </div>
       <Board
+        kind={g.kind}
         columns={3}
         phase={open ? g.turn : 0}
         t={t}
@@ -318,6 +358,7 @@ export function Duel({ g, move, t, pad, left }) {
               type="button"
               key={i}
               data-key={i + 1}
+              data-topic={aim || hit || spent ? topic : undefined}
               data-pending={pending || undefined}
               data-hint={hint || undefined}
               data-missed={miss || undefined}
@@ -330,7 +371,7 @@ export function Duel({ g, move, t, pad, left }) {
               }
               aria-label={
                 (aim
-                  ? t('Мишень ', 'Target ')
+                  ? t('Мишень ', 'Target ') + name + ' '
                   : hint
                     ? t('Возможная мишень ', 'Possible target ')
                     : t('Клетка ', 'Cell ')) +
@@ -363,8 +404,18 @@ export function Duel({ g, move, t, pad, left }) {
                 <img draggable="false" src={g.pictures.snowball} alt="" />
               ) : aim || spent ? (
                 <>
-                  <img draggable="false" src={g.pictures.target} alt="" />
-                  {aim && <i aria-hidden="true" className="duel-deadline" style={timer} />}
+                  <RoundIcon
+                    className="duel-poster"
+                    key={g.turn}
+                    src={pictures?.[topic]}
+                    fallback={g.pictures.target}
+                  />
+                  {aim && <Deadline key={g.turn + '-timer'} clock={clock} style={timer} />}
+                  {aim && topic !== 'gust' && (
+                    <span className="duel-topic" aria-hidden="true">
+                      {name}
+                    </span>
+                  )}
                 </>
               ) : miss ? (
                 <span aria-hidden="true">×</span>
@@ -383,8 +434,15 @@ export function Duel({ g, move, t, pad, left }) {
         aria-atomic="true"
       >
         <span>
-          {g.turn > 0 && `${g.turn}/${rounds} · `}
-          {feedback(g, t, goal, rounds, phase, cells)}
+          {g.turn > 0 && !next && `${g.turn}/${rounds} · `}
+          {feedback(g, t, goal, rounds, phase, topic)}
+          {next && (
+            <em className="duel-next">
+              <span className="sr-only">{t(' Дальше ', ' Next ')}</span>
+              <span aria-hidden="true">→ </span>
+              {next}
+            </em>
+          )}
         </span>
         {(open || g.target < 0) && g.duration > 0 && (
           <i

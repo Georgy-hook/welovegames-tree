@@ -7,8 +7,33 @@ import {
   hintCells,
   personalBest,
   practiceThrow,
+  targetTheme,
   throwWindow,
+  warningTime,
 } from '../shared/duel.mjs'
+
+test('A duel rotates all three targets fairly without relying on player or cell IDs', () => {
+  const trio = ['bets', 'casino', 'gust']
+  const list = Array.from({ length: 12 }, (_, i) => targetTheme(i + 1))
+  for (let i = 0; i < list.length; i++) {
+    if (i % 3 === 0) assert.deepEqual(list.slice(i, i + 3).sort(), trio)
+    assert.notEqual(list[i], list[(i + 1) % list.length])
+    assert.equal(targetTheme(i + 1), list[i])
+  }
+  for (const turn of [undefined, null, 0, -1, 1.5, '2']) assert.equal(targetTheme(turn), null)
+})
+
+test('The warning follows the last playable quarter, including a late first frame and a tighter clock', () => {
+  const view = { id: 'a', target: 4, turn: 8, duration: 1470, end: 11370, latency: 100 }
+  const onTime = throwWindow(null, view, 10000)
+  const late = throwWindow(null, view, 11100)
+  assert.equal(warningTime(onTime), onTime.start + onTime.duration * 0.75)
+  assert.equal(warningTime(late), warningTime(onTime))
+  assert.ok(warningTime(late) <= late.start)
+  const tighter = throwWindow(onTime, { ...view, end: view.end - 80 }, 10810)
+  assert.equal(warningTime(tighter), warningTime(onTime) - 80)
+  assert.equal(warningTime(throwWindow(tighter, view, 11000)), warningTime(tighter))
+})
 
 test('Warm-up ignores reading time, held inputs, old targets and the end of matchmaking', () => {
   const first = { target: 1, start: 0 }

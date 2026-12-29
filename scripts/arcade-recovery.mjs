@@ -107,13 +107,24 @@ async function tab(primary = false) {
   await page.locator('.wg-choice:enabled').first().waitFor()
   return page
 }
-async function solve(page, state = () => game) {
+async function solve(page, state = () => game, fallback) {
+  let checked = 0
   while (!state().result) {
     const snapshot = state()
     if (!snapshot.blocked) {
       const grid = page.locator('.wg-lights')
       await expect(grid).toHaveAttribute('aria-busy', 'false')
       await sleep(115)
+      if (fallback && snapshot.level !== checked) {
+        const lamps = await grid
+          .locator('button img')
+          .evaluateAll(
+            (icons, src) => icons.filter((icon) => icon.currentSrc === src && icon.naturalWidth).length,
+            fallback,
+          )
+        assert.equal(lamps, snapshot.lamps.length)
+        checked = snapshot.level
+      }
       await grid.locator('button').nth(toggle(snapshot)).tap()
     }
     await expect.poll(() => state() !== snapshot, { intervals: [16, 35, 60] }).toBe(true)
@@ -192,6 +203,16 @@ try {
   assert.equal(starts, 0)
   // A missing lamp must never cost a second of the timer or start a game.
   await p.route('**/art/arc-lamp.webp', (route) => route.abort(), { times: 1 })
+  // Losing both optional variants must still leave all three fields playable.
+  const failedLamps = new Set()
+  await p.route(
+    /\/arcade\/party\/(aqua|ruby)\.webp$/,
+    (route) => {
+      failedLamps.add(route.request().url())
+      return route.abort()
+    },
+    { times: 2 },
+  )
   await tap('[data-kind=lights]')
   await get('[data-result=art]').waitFor()
   assert.equal(starts, 0)
@@ -210,7 +231,9 @@ try {
   await p.bringToFront()
   assert.equal(game.id, first)
   holdResult = true
-  await solve(p)
+  const fallback = await get('.wg-lights img').first().getAttribute('src')
+  await solve(p, () => game, fallback)
+  assert.equal(failedLamps.size, 2)
   assert.equal(game.coins, 30)
   assert.equal(typeof releaseResult, 'function')
   await back()

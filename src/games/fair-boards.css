@@ -1,7 +1,7 @@
 /* The painted controls sit underneath their labels. Their press animation
    never moves a hit area, a focus outline, or a cell in a timed board. */
 @media (forced-colors: none) {
-  .wg-round .wg-stage :is(.wg-key, .memory-note button, .lights-actions button, .match-request) {
+  .wg-round .wg-stage :is(.wg-key, .memory-note button, .match-request) {
     position: relative;
     isolation: isolate;
     border-color: transparent;
@@ -12,7 +12,7 @@
     --enamel: var(--fair-blue);
   }
 
-  .wg-round .wg-stage :is(.wg-key, .memory-note button, .lights-actions button, .match-request)::before {
+  .wg-round .wg-stage :is(.wg-key, .memory-note button, .match-request)::before {
     content: '';
     position: absolute;
     inset: -1px;
@@ -44,15 +44,11 @@
   }
 
   .wg-round .wg-stage .wg-key:active::before,
-  .wg-round
-    .wg-stage
-    :is(.memory-note, .lights-actions)
-    button:not([aria-disabled='true']):active::before {
+  .wg-round .wg-stage .memory-note button:not([aria-disabled='true']):active::before {
     filter: brightness(1.23);
   }
 
-  .wg-round .wg-stage .match-request,
-  .wg-round .wg-stage .lights-actions button[data-recovery] {
+  .wg-round .wg-stage .match-request {
     --enamel: var(--fair-teal);
   }
 
@@ -61,20 +57,10 @@
   }
 
   .wg-round .wg-stage .memory-note button,
-  .wg-round .wg-stage .lights-actions button:first-child[aria-disabled='false'],
   .wg-round .wg-stage .match-request[data-all] {
     --enamel: var(--fair-gold);
     color: #532905;
     text-shadow: 0 1px 0 #fff3bd;
-  }
-
-  .wg-round .wg-stage .lights-actions button[aria-disabled='true']::before {
-    filter: saturate(0.25) brightness(0.82);
-  }
-
-  .wg-round .wg-stage .lights-actions button[aria-busy='true'] {
-    outline: 2px dashed currentColor;
-    outline-offset: -5px;
   }
 
   @media (min-width: 492px), (max-width: 399px) {
@@ -165,8 +151,8 @@
   .wg-round.wg-games[data-game='snow'] .wg-snow .wg-target::after {
     background: var(--fair-orb-blue) center / contain no-repeat;
     padding: 0;
-    width: 1.8em;
-    height: 1.8em;
+    width: min(1.8em, 25%);
+    height: min(1.8em, 25%);
     display: grid;
     place-items: center;
     text-shadow: 0 1px 2px #081c42;
@@ -246,9 +232,7 @@
   @media (hover: hover) {
     .wg-round
       .wg-stage
-      :is(.wg-key, .memory-note button, .lights-actions button):where(
-        :not([aria-disabled='true'], :active)
-      ):hover::before {
+      :is(.wg-key, .memory-note button):where(:not([aria-disabled='true'], :active)):hover::before {
       filter: brightness(1.12);
     }
   }

@@ -113,8 +113,8 @@ export function howTo(kind, medal, t) {
         [
           'coin',
           t(
-            'По 3 монеты, за каждый третий — 5. Для серии уложитесь в 12 шагов.',
-            '3 coins each, 5 for every third. Keep a streak by collecting within 12 steps.',
+            'По 3 монеты, каждый третий даёт 5. Для серии успейте за 12 шагов, пока горит фитиль.',
+            '3 coins each, 5 for every third. Beat the 12-step fuse to keep your streak.',
           ),
         ],
       ]
@@ -166,8 +166,8 @@ export function howTo(kind, medal, t) {
         [
           'bolt',
           t(
-            'Проба двух ходов — жест между лампами или P + стрелки. H — совет, R — возврат.',
-            'Drag between lamps or use P + arrows to preview two moves. H for a hint, R for your best position.',
+            'Проба двух ходов — жест между лампами или P + стрелки. N — совет, R — возврат.',
+            'Drag between lamps or use P + arrows to preview two moves. N for a hint, R to restore.',
           ),
         ],
         [
@@ -281,7 +281,10 @@ export function firstMove(kind, t) {
         'Find two pairs in a row to earn the round’s only hint.',
       )
     case 'snow':
-      return t('На одну мишень даётся один бросок.', 'You get one throw per target.')
+      return t(
+        'Ставки и казино — в сугроб! Одна цель, один бросок.',
+        'Bury those betting ads in snow! One throw per target.',
+      )
     case 'snake':
       return t(
         'За краем поля змейка появится с другой стороны.',
@@ -299,8 +302,8 @@ export function firstMove(kind, t) {
       )
     case 'catch':
       return t(
-        'Ловите смайлики WELOVEGAMES. Щит достанет и соседние подарки.',
-        'Catch WELOVEGAMES emotes. A shield reaches the lanes on both sides.',
+        'Ловите смайлики, GG, додо и пиццу. Щит ловит и по бокам.',
+        'Catch emotes, GG, dodos and pizza. A shield covers both sides.',
       )
   }
 }

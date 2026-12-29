@@ -346,7 +346,18 @@ async function exercise(app, host, scenario) {
     if (scenario === 'online') {
       // The 16th gift is immediately followed by a shield. Both the guest
       // and the guard instructions must survive this particular overlap.
+      const guests = new Set()
       for (let wave = 2; wave <= 18; wave++) {
+        const current = q('.catch-drop[data-current] [data-cameo]')
+        const cameo = await current.evaluateAll((list) => list[0]?.dataset.cameo)
+        if (cameo) {
+          guests.add(cameo)
+          assert(
+            await current
+              .locator('img.catch-face')
+              .evaluate((img) => img.complete && img.naturalWidth > 0),
+          )
+        }
         await q('.catch-lane').nth(game.rows[0].lane).tap()
         await expect.poll(() => game.wave, { intervals: [30], timeout: 2500 }).toBe(wave)
         if (wave === 17) {
@@ -356,6 +367,7 @@ async function exercise(app, host, scenario) {
           await expect(q('.catch-notice')).toContainText('Щит на 3 волны')
         }
       }
+      assert.deepEqual([...guests].sort(), ['dodo', 'gg', 'pizza'])
       assert.equal(game.shield, 3)
       await expect(q('.catch-notice')).toContainText('Ловим рядом')
       await expect(q('.catch-guard')).toBeVisible()

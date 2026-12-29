@@ -1,5 +1,8 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { Lightbulb, RotateCcw } from 'lucide-react'
 import { Board } from './Board'
+import { MenuArt } from './MenuArt'
+import { RoundIcon, useRoundArt } from './RoundArt'
 import {
   forecastLamps,
   trackLightMiss,
@@ -28,7 +31,31 @@ function useRecharge(at) {
   return seconds
 }
 
+// Keep a recognizable icon during slow/offline starts. Only swap the artwork
+// after decoding, never the focusable target or the overlay with its shortcut.
+function ActionIcon({ name, shortcut, counter, fallback: Icon }) {
+  return (
+    <>
+      <span className="lights-cap" aria-hidden="true">
+        <MenuArt
+          alt=""
+          src={'/arcade/party/' + name + '.webp'}
+          draggable="false"
+          onLoad={(e) => {
+            e.currentTarget.dataset.ready = ''
+          }}
+        />
+        <Icon strokeWidth={2.6} />
+      </span>
+      <kbd aria-hidden="true">{shortcut}</kbd>
+      {counter != null && <b aria-hidden="true">{counter}</b>}
+    </>
+  )
+}
+
 export default function Lights({ g, move, t, pad }) {
+  const extra = useRoundArt(g)
+  const glass = ['amber', 'aqua', 'ruby'][g.level - 1]
   const [hover, setHover] = useState(null)
   const [focus, setFocus] = useState(null)
   const [plan, setPlan] = useState(null)
@@ -69,6 +96,13 @@ export default function Lights({ g, move, t, pad }) {
   const preview = waiting ? null : planning ? plan.first : (hover ?? focus)
   const second = planning ? (plan.keyboard ? focus : plan.second) : null
   const forecast = forecastLamps(lamps, g.size, preview, second)
+  const isTarget = (i) => preview === i || (forecast?.count === 2 && second === i)
+  // A lit link shows two connected lamps. A cyan link follows a proposed
+  // move even if two overlapping crosses cancel the toggles at both ends.
+  function link(a, b) {
+    if (forecast?.effects[a] && forecast.effects[b] && (isTarget(a) || isTarget(b))) return 'preview'
+    return lamps[a] && lamps[b] ? 'lit' : 'off'
+  }
   const marked =
     !planning && !waiting && !pending.length && misses?.board === lamps.join('') ? misses.cells : 0
   useLayoutEffect(() => {
@@ -83,7 +117,7 @@ export default function Lights({ g, move, t, pad }) {
   const hinted = g.hint !== null && (!pending.length || pending[0] === HINT)
   const ready = !waiting && (g.medal ? g.hintsLeft > 0 : !seconds)
   const canRestore = !waiting && (g.canRestore || pending.some((cell) => cell < HINT))
-  const restore = t('Вернуть лучшую позицию уровня', 'Restore the best position on this level')
+  const restore = t('Вернуть лучший расклад', 'Restore the best position')
   // Teach recovery once, only after the server confirms the mistake.
   // Don't interrupt a series of taps or compete with a requested hint.
   const [firstMiss, setFirstMiss] = useState(null)
@@ -95,8 +129,8 @@ export default function Lights({ g, move, t, pad }) {
   const lastMove = g.distance === 1 && !hinted && !pending.length
   const moveAdvice = explainRestore
     ? t(
-        'Иногда лампы нужно гасить. «Вернуть» отменит ошибку.',
-        'A good move can turn lamps off. Restore undoes this mistake.',
+        'Иногда лампы нужно гасить. Стрелка вернёт лучший расклад.',
+        'Sometimes lamps need to go dark. The curved arrow restores your best position.',
       )
     : lastMove
       ? t(
@@ -106,7 +140,6 @@ export default function Lights({ g, move, t, pad }) {
       : marked && !hinted
         ? t('«×» — этот ход уже уводил от цели.', '× marks a move that took you farther from the goal.')
         : ''
-  const restoreHelp = explainRestore ? restore + '. ' + moveAdvice : restore
   const advice = !planning
     ? g.turn === 0 && !hinted
       ? t(
@@ -133,22 +166,18 @@ export default function Lights({ g, move, t, pad }) {
             'Отпустите, чтобы выйти. «=» — без изменений.',
             'Release to exit the preview. “=” means no change.',
           )
-  const hint = g.medal
-    ? t('Совет, осталось подсказок ', 'Hints left ') + g.hintsLeft
-    : t('Подсказка — ход к цели', 'Hint — a move towards the goal')
+  const hint = hinted
+    ? t('Перейти к подсвеченной лампе', 'Locate the highlighted lamp')
+    : t('Подсказать ход', 'Show a hint')
+  const hintHelp = g.medal
+    ? t('Осталось подсказок ', 'Hints left ') + g.hintsLeft
+    : seconds
+      ? t('Следующая подсказка через ', 'Next hint in ') + seconds + t(' с', 's')
+      : t('Покажет лампу, которая приблизит вас к цели.', 'Highlights a lamp that brings you closer.')
+  const counter = g.medal ? g.hintsLeft : seconds ? seconds + t('с', 's') : null
   const bonus = g.medal
     ? t('За первую серию из трёх — ещё подсказка.', 'Your first streak of three earns an extra hint.')
     : t('Три точных хода подряд заряжают подсказку.', 'Three good moves in a row recharge your hint.')
-  const hintText = hinted
-    ? t('К лампе', 'Locate')
-    : g.medal
-      ? t('Совет ×', 'Hint ×') + g.hintsLeft
-      : seconds
-        ? t('Подск. ', 'Hint ') + seconds + t(' с', 's')
-        : g.charged
-          ? t('Подсказка!', 'Hint!')
-          : t('Подсказка', 'Hint')
-  const shortHint = hinted || g.medal ? hintText : seconds ? seconds + t(' с', 's') : t('Совет', 'Hint')
 
   useEffect(() => {
     const stage = actions.current?.closest('.wg-stage')
@@ -276,11 +305,13 @@ export default function Lights({ g, move, t, pad }) {
         )}
       </p>
       <Board
+        kind={g.kind}
         columns={g.size}
         phase={phase}
         t={t}
         pad={pad}
         className="wg-grid wg-lights"
+        data-glass={glass}
         data-clear={g.blocked || undefined}
         data-planning={planning || undefined}
         style={{ '--columns': g.size }}
@@ -302,7 +333,7 @@ export default function Lights({ g, move, t, pad }) {
           const suggestedHere = hinted && g.hint === i
           const effect = forecast?.effects[i]
           const tried = !!(marked & (1 << i))
-          const target = preview === i || (forecast?.count === 2 && second === i)
+          const target = isTarget(i)
           const row = Math.floor(i / g.size) + 1
           const col = (i % g.size) + 1
           return (
@@ -330,6 +361,8 @@ export default function Lights({ g, move, t, pad }) {
               }
               data-lamp={i}
               data-effect={effect}
+              data-west={col > 1 ? link(i, i - 1) : undefined}
+              data-north={row > 1 ? link(i, i - g.size) : undefined}
               data-hint={suggestedHere || undefined}
               style={{ '--wave': row + col - 2 }}
               data-pending={pending.includes(i) || undefined}
@@ -355,7 +388,8 @@ export default function Lights({ g, move, t, pad }) {
                 input.press(i)
               }}
             >
-              <img src={g.pictures['arc-lamp']} alt="" draggable="false" />
+              <RoundIcon key={g.level} src={extra?.[glass]} fallback={g.pictures['arc-lamp']} />
+              {g.blocked && <i className="lights-glint" aria-hidden="true" />}
               {tried && (
                 <i aria-hidden="true" className="lights-miss">
                   ×
@@ -367,14 +401,10 @@ export default function Lights({ g, move, t, pad }) {
                 </i>
               )}
               {suggestedHere && (
-                <>
-                  <span className="lights-here" aria-hidden="true">
-                    {t('Сюда!', 'Here!')}
-                  </span>
-                  <span className="lights-tiny" aria-hidden="true">
-                    {t('Тут', 'Tap')}
-                  </span>
-                </>
+                <b className="lights-hint-tag" aria-hidden="true">
+                  <span className="lights-here">{t('Сюда!', 'Here!')}</span>
+                  <span className="lights-tiny">{t('Тут', 'Tap')}</span>
+                </b>
               )}
             </button>
           )
@@ -389,29 +419,33 @@ export default function Lights({ g, move, t, pad }) {
           <>
             <button
               type="button"
-              title={hint}
-              aria-description={hinted ? t('Подсвеченная лампа', 'Highlighted lamp') : hint}
-              aria-keyshortcuts="H"
+              className="lights-action"
+              title={hint + ' (N) · ' + hintHelp}
+              aria-label={hint}
+              aria-description={hintHelp}
+              aria-keyshortcuts="N H"
               aria-busy={pending.includes(HINT)}
               aria-disabled={!hinted && !ready}
               data-charged={g.charged || undefined}
+              data-fired={g.action === 'hint' || undefined}
               onClick={showHint}
             >
-              <span className="lights-long">{hintText}</span>
-              <span className="lights-short">{shortHint}</span>
-              <kbd aria-hidden="true">H</kbd>
+              <ActionIcon name="hint" shortcut="N" counter={counter} fallback={Lightbulb} />
             </button>
             <button
               type="button"
-              title={restoreHelp}
-              aria-description={restoreHelp}
+              className="lights-action"
+              title={restore + ' (R)'}
+              aria-label={restore}
+              aria-description={explainRestore ? moveAdvice : undefined}
               data-recovery={explainRestore || undefined}
+              data-fired={g.action === 'restore' || undefined}
               aria-keyshortcuts="R"
               aria-busy={pending.includes(RESTORE)}
               aria-disabled={!canRestore}
               onClick={() => !document.hidden && canRestore && input.press(RESTORE)}
             >
-              {t('Вернуть', 'Restore')} <kbd aria-hidden="true">R</kbd>
+              <ActionIcon name="undo" shortcut="R" fallback={RotateCcw} />
             </button>
           </>
         )}

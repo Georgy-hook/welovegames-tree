@@ -1,4 +1,18 @@
-import { col, row, size } from '../../shared/snake.mjs'
+import { col, row, size, streakSteps } from '../../shared/snake.mjs'
+
+// The number counts centres reached. The fuse may only burn as far as
+// the head is already gliding. If prediction stalls, both stop together.
+export function streakFuse(streak, current, center, frame, start, now) {
+  if (!streak || current.count !== streak.count) return null
+  const elapsed = center.tick - streak.tick
+  if (elapsed < 0 || elapsed >= streakSteps) return null
+  const remaining = streakSteps - elapsed
+  return {
+    remaining,
+    target: frame.tick > center.tick ? remaining - 1 : remaining,
+    duration: Math.max(0, Math.min(frame.interval, start + frame.interval - now)),
+  }
+}
 
 // A cell is still the only unit the server collides with. The same small
 // piece of artwork is repeated along the travelled path to fill the joins.

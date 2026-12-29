@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { boardEdge, createPadInput, directionOf, ignoreGameKey } from '../src/games/padInput.js'
+import {
+  boardEdge,
+  createPadFlash,
+  createPadInput,
+  directionOf,
+  ignoreGameKey,
+} from '../src/games/padInput.js'
 
 function pad({ repeat = true, canMove = () => true } = {}) {
   const pending = new Map()
@@ -66,6 +72,52 @@ test('fingertip jitter over a gap is ignored, but a fresh tap always moves', () 
   input.up(1)
   input.tick(600)
   assert.deepEqual(input.steps(), [2, 2])
+})
+
+test('a queued quick tap replaces a held finger without repeating either key', () => {
+  const input = pad()
+  input.down(6, 2, 88)
+  input.tick(270)
+  input.tap('action', 358)
+  input.slide(6, 1, 359)
+  input.up(6)
+  input.tick(800)
+  assert.deepEqual(input.moves, [
+    { slot: 2, stamp: 88, held: false },
+    { slot: 'action', stamp: 358, held: false },
+  ])
+  assert.equal(input.marks.size, 0)
+  assert.equal(input.pending.size, 0)
+})
+
+test('fast taps keep one visual strike at a time and clear it on reset or idle', () => {
+  const strikes = new Set()
+  const pending = new Map()
+  const flash = createPadFlash(
+    (slot, active) => {
+      if (active) strikes.add(slot)
+      else strikes.delete(slot)
+    },
+    (callback, ms) => {
+      assert.equal(pending.size, 0)
+      assert(ms > 33 && ms < 100)
+      const handle = {}
+      pending.set(handle, callback)
+      return handle
+    },
+    (handle) => pending.delete(handle),
+  )
+  for (const slot of [0, 0, 'action', 3]) {
+    flash.show(slot)
+    assert.deepEqual([...strikes], [slot])
+  }
+  const [expire] = pending.values()
+  expire()
+  assert.equal(strikes.size, 0)
+  flash.show(0)
+  flash.reset()
+  assert.equal(strikes.size, 0)
+  assert.equal(pending.size, 0)
 })
 
 test('boards step immediately, repeat after a hold and stop at the edge', () => {

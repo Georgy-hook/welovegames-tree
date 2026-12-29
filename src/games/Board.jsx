@@ -24,7 +24,7 @@ function releasedNear(e, press, touch) {
 
 // Only the current cell belongs in the Tab sequence. Disabled cells are
 // still focusable so the layout is consistent when navigating with arrows.
-export function Board({ children, columns, t, pad, phase, onActivate, ...rest }) {
+export function Board({ children, columns, t, pad, phase, kind, onActivate, ...rest }) {
   const grid = useRef(null)
   const action = useRef(onActivate)
   const clearPreview = useRef(rest.onPointerCancel)
@@ -259,7 +259,7 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
           )}
         </div>
       </div>
-      {pad && <VirtualPad t={t} onDirection={step} onAction={activate} />}
+      {pad && <VirtualPad kind={kind} t={t} onDirection={step} onAction={activate} />}
     </>
   )
 }

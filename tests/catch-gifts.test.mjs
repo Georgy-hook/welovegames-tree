@@ -3,13 +3,113 @@ import assert from 'node:assert/strict'
 import { catchRun } from '../server/catch.mjs'
 import { catchLead, catchWindow, catchPreview } from '../shared/catch.mjs'
 import {
+  catchCameos,
   catchGuide,
   catchPopupDuration,
+  catchPresent,
   catchRunway,
   catchShortcut,
+  createCatchArrows,
   fallingGift,
   landedGift,
 } from '../src/games/catchGifts.js'
+
+test('a single finger can switch sled arrows, leave the pad and yield to a second thumb or keyboard', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const steps = []
+  let lit, strike
+  const pad = createCatchArrows(
+    (step) => steps.push(step),
+    (dir) => {
+      lit = dir
+    },
+    (dir) => {
+      strike = dir
+    },
+  )
+  pad.down(1, -1)
+  pad.slide(1, null)
+  assert.equal(lit, null)
+  t.mock.timers.tick(250)
+  pad.slide(1, -1)
+  pad.slide(1, 1)
+  assert.deepEqual(steps, [-1, 1])
+  assert.equal(lit, 1)
+  t.mock.timers.tick(136)
+  assert.deepEqual(steps, [-1, 1, 1])
+  pad.down(2, -1)
+  pad.slide(1, 1)
+  pad.up(1)
+  assert.equal(lit, -1)
+  pad.down('ArrowRight', 1)
+  pad.up(2)
+  assert.equal(lit, 1)
+  t.mock.timers.tick(136)
+  pad.reset()
+  t.mock.timers.tick(300)
+  assert.deepEqual(steps, [-1, 1, 1, -1, 1, 1])
+  assert.equal(lit, null)
+  assert.equal(strike, null)
+  pad.tap(-1)
+  assert.equal(strike, -1)
+  t.mock.timers.tick(68)
+  assert.equal(strike, null)
+  pad.down(5, 1)
+  pad.up(5)
+  assert.equal(strike, 1)
+  assert.equal(lit, null)
+  t.mock.timers.tick(300)
+  assert.equal(strike, null)
+  assert.deepEqual(steps.slice(6), [-1, 1])
+})
+
+test('a guest sprite failure affects only its own slots, leaving the emote order intact', async () => {
+  const requests = []
+  const ready = async ([path]) => {
+    requests.push(path)
+    if (path.endsWith('pizza.webp')) throw Error('missing pizza')
+  }
+  const controller = new AbortController()
+  const art = { ready, url: (src) => 'blob:' + src }
+  const available = await catchCameos(art, controller.signal, 1000)
+  assert.deepEqual(
+    requests.sort(),
+    ['dodo', 'gg', 'pizza'].map((name) => '/arcade/party/' + name + '.webp'),
+  )
+  const parade = [{ name: 'wlgOne' }, { name: 'wlgTwo' }]
+  const item = (number) => catchPresent(number - 1, available, parade, 'fallback')
+  assert.equal(item(0), null)
+  assert.equal(item(1), parade[0])
+  assert.equal(item(6), parade[1])
+  assert.equal(item(9).src, 'blob:/arcade/party/gg.webp')
+  assert.equal(item(10), parade[1])
+  assert.equal(item(15).cameo, 'dodo')
+  assert.deepEqual(catchPresent(5, available, [], 'fallback'), { name: 'gift', src: 'fallback' })
+  assert.deepEqual(await catchCameos(art, controller.signal, 0), {})
+  controller.abort()
+  assert.deepEqual(await catchCameos(art, controller.signal, 1000), {})
+  assert.equal(requests.length, 3)
+})
+
+test('a stalled cameo download respects the timer and preserves already decoded guests', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const controller = new AbortController()
+  const art = {
+    ready: async ([path], signal) => {
+      if (!path.endsWith('dodo.webp')) return
+      await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    },
+    url: (src) => src,
+  }
+  const loading = catchCameos(art, controller.signal, 250)
+  await Promise.resolve()
+  t.mock.timers.tick(250)
+  assert.deepEqual(Object.keys(await loading).sort(), ['gg', 'pizza'])
+  const next = catchCameos(art, controller.signal, 250)
+  await Promise.resolve()
+  controller.abort()
+  assert.deepEqual(await next, {})
+})
 
 test('number row and numpad choose the same five lanes without stealing navigation or punctuation', () => {
   for (let lane = 0; lane < 5; lane++) {
@@ -99,6 +199,48 @@ function round(t, medal) {
     t.mock.timers.tick(start + g.rows[0].at - Date.now())
   }
   return { g, land, start }
+}
+
+for (const medal of [false, true]) {
+  test('guest gifts survive shifts and bonus pickups and finish on GG, medal=' + medal, (t) => {
+    const { g, land } = round(t, medal)
+    const guests = Object.fromEntries(
+      ['pizza', 'gg', 'dodo'].map((name) => [name, { name, cameo: name }]),
+    )
+    const parade = ['wlgOne', 'wlgTwo', 'duck', 'wlgThree', 'wlgFour', 'deer'].map((name) => ({ name }))
+    const pick = (n) => catchPresent(n, guests, parade, 'plain')
+    const seen = new Map()
+    const cameos = []
+    let remote = 0
+    while (g.rows.length) {
+      g.rows.forEach((row, i) => {
+        const item = pick(fallingGift(g, i))
+        if (row.kind === 'shield') assert.equal(item, null)
+        if (seen.has(row.at)) assert.equal(item, seen.get(row.at))
+        else seen.set(row.at, item)
+      })
+      const current = g.rows[0]
+      const item = seen.get(current.at)
+      if (item?.cameo) cameos.push([g.wave, item.cameo])
+      if (item?.name.startsWith('wlg')) remote++
+      const miss = g.wave === 0 || g.wave === 9
+      land(miss ? (current.lane + 2) % 5 : current.lane)
+      assert.equal(pick(landedGift(g)), miss ? null : item)
+    }
+    assert.deepEqual(cameos, [
+      [6, 'pizza'],
+      [9, 'gg'],
+      [15, 'dodo'],
+      [22, 'pizza'],
+      [28, 'gg'],
+      [35, 'dodo'],
+      [42, 'pizza'],
+      [47, 'gg'],
+    ])
+    assert.ok(remote >= 28)
+    assert.equal(g.caught, 42)
+    assert.equal(pick(landedGift(g)).cameo, 'gg')
+  })
 }
 
 for (const rtt of [800, 1000]) {

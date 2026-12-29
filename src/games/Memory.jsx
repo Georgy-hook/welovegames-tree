@@ -95,6 +95,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
         </span>
       </p>
       <Board
+        kind={g.kind}
         columns={4}
         phase={g.blocked ? phase + 4 : phase}
         t={t}

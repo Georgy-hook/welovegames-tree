@@ -291,6 +291,7 @@ async function play(kind) {
     let id = requestAnimationFrame(frame)
   })
   const seen = []
+  const bulbImages = new Map()
   const start = Date.now()
   let took = false
   let pendingTurn
@@ -299,7 +300,16 @@ async function play(kind) {
     if (kind === 'lights') {
       if (!g.blocked) {
         await sleep(140)
-        if (g.hint === null && g.taps === 0) await press('h')
+        if (!bulbImages.has(g.level)) {
+          const bulbs = await get('.wg-lights button img').evaluateAll((nodes) =>
+            nodes.map((el) => el.currentSrc),
+          )
+          assert.equal(bulbs.length, g.lamps.length)
+          assert.equal(new Set(bulbs).size, 1)
+          assert(bulbs[0].startsWith('blob:'))
+          bulbImages.set(g.level, bulbs[0])
+        }
+        if (g.hint === null && g.taps === 0) await press('n')
         else {
           if (g.hint !== null) {
             await expect(get('.wg-lights [data-hint]')).toBeFocused()
@@ -443,6 +453,7 @@ async function play(kind) {
   )
   if (kind === 'lights' || kind === 'catch') await take('result-' + kind, 450)
   if (kind === 'lights') {
+    assert.equal(new Set(bulbImages.values()).size, 3)
     // Returning from standings restores the result, its focus and the exact payment.
     await tap('.wg-final .wg-rank-entry')
     const score = get('.wg-ranks[data-kind="lights"][data-mode="medal"] [data-mine]')

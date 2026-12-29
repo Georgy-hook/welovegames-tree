@@ -118,7 +118,14 @@ try {
   await open()
   await expect(music).toHaveAttribute('data-state', 'off')
   await enter(primary)
+  if (primary === 'lights') {
+    await expect(music).toHaveAttribute('aria-keyshortcuts', 'Shift+N')
+    await page.keyboard.press('n')
+    await expect(get('.wg-lights [data-hint]')).toBeFocused()
+    await expect(music).toHaveAttribute('data-state', 'off')
+  }
   await back()
+  await expect(music).toHaveAttribute('aria-keyshortcuts', 'N')
   assert.equal(await count(), 0)
   assert.deepEqual(downloads, [])
   await close()
@@ -187,7 +194,12 @@ try {
   await enter(primary)
   await playing(primary)
   assert.ok((await time()) >= marker - 0.1)
-  await tap('.wg-music')
+  if (primary === 'lights') {
+    const turn = game.turn
+    await page.keyboard.press('Shift+n')
+    await expect(music).toHaveAttribute('data-state', 'off')
+    assert.equal(game.turn, turn, 'Music shortcut must not spend a hint')
+  } else await tap('.wg-music')
   await playing()
   await expect(music).toHaveAttribute('data-state', 'off')
   mode = 'fail'

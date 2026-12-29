@@ -597,6 +597,11 @@ async function snake() {
   const pickup = packets.find((s) => s.tick === 6)
   assert.equal(pickup.count, 1)
   assert(pickup.power)
+  const fuse = get('.wg-streak[role=meter]')
+  await expect(fuse).toHaveAttribute('aria-valuemax', '12')
+  await expect(fuse.locator('.wg-fuse-tip')).toBeVisible()
+  const remaining = Number(await fuse.getAttribute('aria-valuenow'))
+  assert.ok(remaining > 0 && remaining <= 12)
   assert.deepEqual(pickup.queued, [1])
   assert.equal(game.dir, 1)
   assert.deepEqual(
@@ -630,12 +635,29 @@ async function snow() {
   rival.emit('game:start', 'snow')
   await play('snow')
   const cells = await points('.wg-snow button')
-  await get('.wg-target').waitFor()
+  // The label must sit below the entire crossed-out ticket, including its rim.
+  const checkSign = async (theme) => {
+    await get('.wg-target[data-topic=' + theme + ']').waitFor()
+    const { clear, fixed, warning } = await get('.wg-target').evaluate((el) => {
+      const poster = el.querySelector('.duel-poster')
+      const label = el.querySelector('.duel-topic')
+      return {
+        clear:
+          label.offsetWidth > 0 &&
+          poster.getBoundingClientRect().bottom <= label.getBoundingClientRect().top,
+        fixed: getComputedStyle(poster).animationName === 'none',
+        warning: !!el.querySelector('.duel-deadline'),
+      }
+    })
+    assert.deepEqual({ clear, fixed, warning }, { clear: true, fixed: true, warning: true })
+  }
+  await checkSign('bets')
   const target = game.target
   await touch('touchStart', cells[target])
   await until(() => game.mine === 1)
   await release()
-  await get('.wg-target').waitFor()
+  await expect(get('.wg-feedback')).toContainText('Ставки в бан!')
+  await checkSign('casino')
   assert.deepEqual(sent, [[target, 1]])
   // No second shot if a finger stays down until after the visible timer.
   const end = game.remaining
@@ -644,6 +666,7 @@ async function snow() {
   assert.equal(sent.length, 1)
   // The actual browser's echo takes 200 ms. The local rival gets no credit.
   // Its first correct throw must leave the measured window for our response.
+  await get('.wg-target[data-topic=gust]').waitFor()
   await until(() => game.turn === 3 && game.theirs === 1)
   assert.ok(duration >= 135 && duration < 600, 'Close race settled after ' + duration + ' ms')
   assert.equal(sent.length, 1)

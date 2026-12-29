@@ -1,17 +1,35 @@
 import React, { useContext, useLayoutEffect, useRef } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  CopyCheck,
+  Crosshair,
+  Grid2X2Check,
+  Power,
+} from 'lucide-react'
 import { ArcadeFeedback } from './arcadeSounds'
-import { createPadInput, directionOf, ignoreGameKey } from './padInput'
+import { createPadFlash, createPadInput, directionOf, ignoreGameKey } from './padInput'
 import './controls.css'
 
 export { directionOf, ignoreGameKey }
 
 const directions = [
-  [ArrowUp, 'Вверх', 'Up', 'ArrowUp W'],
-  [ArrowRight, 'Вправо', 'Right', 'ArrowRight D'],
-  [ArrowDown, 'Вниз', 'Down', 'ArrowDown S'],
-  [ArrowLeft, 'Влево', 'Left', 'ArrowLeft A'],
+  [ArrowUp, 'Вверх', 'Up', 'ArrowUp W', '↑ / W'],
+  [ArrowRight, 'Вправо', 'Right', 'ArrowRight D', '→ / D'],
+  [ArrowDown, 'Вниз', 'Down', 'ArrowDown S', '↓ / S'],
+  [ArrowLeft, 'Влево', 'Left', 'ArrowLeft A', '← / A'],
 ]
+
+const actions = {
+  memory: [CopyCheck, 'Открыть карту', 'Turn over card'],
+  snow: [Crosshair, 'Бросить снежок', 'Throw snowball'],
+  match: [Grid2X2Check, 'Собрать группу', 'Collect group'],
+  lights: [Power, 'Переключить лампу', 'Toggle light'],
+}
+const pick = [Check, 'Выбрать', 'Select']
 
 function slotAt(pad, x, y) {
   const key = document.elementFromPoint(x, y)?.closest('.wg-key')
@@ -21,7 +39,15 @@ function slotAt(pad, x, y) {
 
 // The art and keyboard legends don't change on each server tick. The
 // handler ref still follows the newest turn and its permitted actions.
-const PadKey = React.memo(function PadKey({ icon: Icon, label, slot, shortcut, input, dispatch }) {
+const PadKey = React.memo(function PadKey({
+  icon: Icon,
+  label,
+  slot,
+  shortcut,
+  legend,
+  input,
+  dispatch,
+}) {
   return (
     <button
       type="button"
@@ -29,7 +55,7 @@ const PadKey = React.memo(function PadKey({ icon: Icon, label, slot, shortcut, i
       data-slot={slot}
       aria-label={label}
       aria-keyshortcuts={shortcut}
-      title={label}
+      title={label + ' (' + legend + ')'}
       onPointerDown={(e) => {
         if (document.hidden || e.button !== 0 || e.defaultPrevented) return
         // Keep keyboard focus on the board when switching between input methods.
@@ -39,7 +65,7 @@ const PadKey = React.memo(function PadKey({ icon: Icon, label, slot, shortcut, i
         } catch (error) {
           // A quick tap can be released before its queued event is dispatched.
           if (error.name !== 'NotFoundError') throw error
-          dispatch.current(slot, e.timeStamp)
+          input.current.tap(slot, e.timeStamp)
           return
         }
         input.current.down(e.pointerId, slot, e.timeStamp)
@@ -53,15 +79,16 @@ const PadKey = React.memo(function PadKey({ icon: Icon, label, slot, shortcut, i
       onClick={(e) => {
         // Screen readers and programmatic clicks may not send pointer or key events.
         if (!document.hidden && !e.defaultPrevented && e.detail === 0 && !e.nativeEvent.pointerType)
-          dispatch.current(slot, e.timeStamp)
+          input.current.tap(slot, e.timeStamp)
       }}
     >
-      <Icon aria-hidden strokeWidth={2.8} />
+      <Icon aria-hidden strokeWidth={slot === 'action' ? 2.4 : 2.8} />
     </button>
   )
 })
 
-export function VirtualPad({ t, onDirection, onAction }) {
+export function VirtualPad({ kind, t, onDirection, onAction }) {
+  const [actionIcon, actionRu, actionEn] = actions[kind] ?? pick
   const feedback = useContext(ArcadeFeedback)
   const pad = useRef(null)
   const input = useRef(null)
@@ -79,9 +106,13 @@ export function VirtualPad({ t, onDirection, onAction }) {
   useLayoutEffect(() => {
     const element = pad.current
     const keyAt = (slot) => element.querySelector('[data-slot="' + slot + '"]')
+    const flash = createPadFlash((slot, active) => keyAt(slot)?.toggleAttribute('data-strike', active))
     const controller = createPadInput({
       repeat,
-      press: (...args) => dispatch.current(...args),
+      press(slot, stamp, held) {
+        if (!held) flash.show(slot)
+        return dispatch.current(slot, stamp, held)
+      },
       mark: (slot, active) => keyAt(slot)?.toggleAttribute('data-held', active),
     })
     input.current = controller
@@ -93,12 +124,16 @@ export function VirtualPad({ t, onDirection, onAction }) {
     }
     function reset() {
       controller.reset()
+      flash.reset()
       release()
     }
     function changeInput(e) {
       // An arrow moves focus within the grid itself. A tap on a cell, or
       // moving to any other control, should immediately end a directional hold.
-      if (element.contains(e.target)) return
+      if (element.contains(e.target)) {
+        if (e.type === 'pointerdown') release()
+        return
+      }
       if (e.type === 'focusin' && e.target.closest?.('.wg-grid')) return
       reset()
     }
@@ -119,6 +154,7 @@ export function VirtualPad({ t, onDirection, onAction }) {
       reset()
       active = { code: e.code || e.key, button }
       button.setAttribute('data-keyboard', '')
+      flash.show(slot)
     }
     document.addEventListener('keydown', highlight, true)
     document.addEventListener('keyup', release, true)
@@ -155,23 +191,25 @@ export function VirtualPad({ t, onDirection, onAction }) {
       onPointerCancel={(e) => input.current.up(e.pointerId)}
       onLostPointerCapture={(e) => input.current.up(e.pointerId)}
     >
-      {directions.map(([Icon, ru, en, shortcut], index) => (
+      {directions.map(([Icon, ru, en, shortcut, legend], index) => (
         <PadKey
           key={index}
           icon={Icon}
           label={t(ru, en)}
           slot={index}
           shortcut={shortcut}
+          legend={legend}
           input={input}
           dispatch={dispatch}
         />
       ))}
       {onAction && (
         <PadKey
-          icon={Check}
-          label={t('Выбрать', 'Select')}
+          icon={actionIcon}
+          label={t(actionRu, actionEn)}
           slot="action"
           shortcut="Enter Space"
+          legend={t('Enter / пробел', 'Enter / Space')}
           input={input}
           dispatch={dispatch}
         />

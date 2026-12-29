@@ -23,7 +23,8 @@ export function useArcadeMusic(host) {
   return music
 }
 
-export function ArcadeMusicButton({ music, t }) {
+export function ArcadeMusicButton({ music, t, lightKeys = false }) {
+  const shortcut = lightKeys ? 'Shift+N' : 'N'
   const status = music.getStatus()
   const enabled = !['off', 'error'].includes(status)
   const label = t('Музыка мини-игр', 'Mini-game music')
@@ -42,11 +43,11 @@ export function ArcadeMusicButton({ music, t }) {
       className="wg-music"
       aria-label={label}
       aria-description={description}
-      aria-keyshortcuts="N"
+      aria-keyshortcuts={shortcut}
       aria-pressed={enabled}
       aria-busy={status === 'loading'}
       data-state={status}
-      title={description + ' (N)'}
+      title={description + ' (' + shortcut + ')'}
       onClick={music.toggle}
     >
       {status === 'error' ? (

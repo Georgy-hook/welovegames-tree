@@ -2,6 +2,33 @@
 // and one frame for the player's last visible opportunity to press.
 const frame = 16
 
+// Each block of three rounds has all three targets. Only the server turn
+// is shared across both seats, including when a bot takes someone's place.
+const themes = [
+  'bets',
+  'casino',
+  'gust',
+  'casino',
+  'gust',
+  'bets',
+  'gust',
+  'bets',
+  'casino',
+  'bets',
+  'gust',
+  'casino',
+]
+
+export function targetTheme(turn) {
+  return Number.isInteger(turn) && turn > 0 ? themes[(turn - 1) % themes.length] : null
+}
+
+// The return trip and the paint margin have already been deducted. Keep
+// the same warning threshold after a shorter deadline replaces a snapshot.
+export function warningTime(clock) {
+  return clock.end - clock.duration / 4
+}
+
 // Some browsers report epoch milliseconds instead of performance time.
 function pressTime(stamp, now) {
   return stamp > 0 && stamp <= now ? stamp : now

@@ -8,20 +8,22 @@ import {
   catchLead,
   catchPreview,
   catchWindow,
-  createSledHold,
   createSledSender,
   steerSled,
 } from '../../shared/catch.mjs'
 import {
+  catchCameos,
   catchGuide,
   catchPopupDuration,
+  catchPresent,
   catchRunway,
   catchShortcut,
+  createCatchArrows,
   fallingGift,
   landedGift,
   scheduleLanding,
 } from './catchGifts'
-import { giftParade, replaceFailedGift, wrappedGift, streakName } from './giftParade'
+import { giftParade, replaceFailedGift, streakName } from './giftParade'
 import './catch.css'
 
 const lanes = [0, 1, 2, 3, 4]
@@ -152,6 +154,7 @@ function Drop({ row, current, start, inputLead, safe, risk, bonus, pictures, pre
         <span
           className="catch-present"
           data-present={present.name}
+          data-cameo={present.cameo}
           data-bonus={bonus || undefined}
           style={{ left: left(lane) }}
         >
@@ -183,7 +186,8 @@ function useSled(g, move, pad, nextContact) {
   const seq = useRef(g.ack)
   const animation = useRef(null)
   const contact = useRef(0)
-  const [held] = useState(createSledHold)
+  const [steering, setSteering] = useState(null)
+  const [strike, setStrike] = useState(null)
   const drag = useRef(null)
   const send = useRef(move)
   // The starting lane is visible before the player has selected any lane.
@@ -221,29 +225,39 @@ function useSled(g, move, pad, nextContact) {
     sender.select(x, dragging && now < contact.current - 70)
   }
 
+  const [arrows] = useState(() =>
+    createCatchArrows(
+      (delta) => {
+        const x = target.current + delta
+        if (!lanes.includes(x)) return false
+        go(x)
+        return true
+      },
+      setSteering,
+      setStrike,
+    ),
+  )
+
   function select(lane) {
-    held.stop()
+    arrows.reset()
     drag.current = null
     go(lane)
   }
 
   function hold(delta, id) {
     drag.current = null
-    held.hold(id, () => {
-      const x = target.current + delta
-      if (!lanes.includes(x)) return false
-      go(x)
-      return true
-    })
+    if (id == null) arrows.tap(delta)
+    else arrows.down(id, delta)
   }
 
   useEffect(() => {
     const cancel = () => {
-      held.stop()
+      arrows.reset()
       drag.current = null
       sender.flush()
     }
     function key(e) {
+      if (e.key === 'Tab') return cancel()
       const shortcut = catchShortcut(e)
       if (shortcut >= 0) {
         if (ignoreGameKey(e)) return
@@ -256,10 +270,11 @@ function useSled(g, move, pad, nextContact) {
       e.preventDefault()
       if (!e.repeat) hold(dir === 1 ? 1 : -1, e.code || e.key)
     }
-    const release = (e) => held.stop(e.code || e.key)
+    const release = (e) => arrows.up(e.code || e.key)
     window.addEventListener('keydown', key)
     window.addEventListener('keyup', release)
     window.addEventListener('blur', cancel)
+    window.addEventListener('pagehide', cancel)
     document.addEventListener('visibilitychange', cancel)
     window.addEventListener('resize', cancel)
     return () => {
@@ -267,10 +282,11 @@ function useSled(g, move, pad, nextContact) {
       window.removeEventListener('keydown', key)
       window.removeEventListener('keyup', release)
       window.removeEventListener('blur', cancel)
+      window.removeEventListener('pagehide', cancel)
       document.removeEventListener('visibilitychange', cancel)
       window.removeEventListener('resize', cancel)
     }
-  }, [pad, held, sender])
+  }, [pad, arrows, sender])
 
   function steer(e, dragging = false) {
     const d = drag.current
@@ -298,11 +314,11 @@ function useSled(g, move, pad, nextContact) {
         (!e.isPrimary && e.pointerType !== 'touch')
       )
         return
-      held.stop()
-      e.currentTarget.setPointerCapture(e.pointerId)
+      arrows.reset()
       const rect = e.currentTarget.getBoundingClientRect()
       drag.current = { id: e.pointerId, x: rect.left, width: rect.width / 5 }
       steer(e)
+      if (!capture(e)) release(e)
     },
     onPointerMove: (e) => steer(e, true),
     onPointerUp(e) {
@@ -314,6 +330,9 @@ function useSled(g, move, pad, nextContact) {
   }
   function button(delta) {
     return {
+      'aria-keyshortcuts': delta < 0 ? 'ArrowLeft A' : 'ArrowRight D',
+      'data-held': steering === delta || undefined,
+      'data-strike': strike === delta || undefined,
       onPointerDown(e) {
         if (
           document.hidden ||
@@ -323,19 +342,45 @@ function useSled(g, move, pad, nextContact) {
         )
           return
         e.preventDefault()
-        e.currentTarget.setPointerCapture(e.pointerId)
-        hold(delta, e.pointerId)
+        hold(delta, capture(e) ? e.pointerId : null)
       },
-      onPointerUp: (e) => held.stop(e.pointerId),
-      onPointerCancel: (e) => held.stop(e.pointerId),
-      onLostPointerCapture: (e) => held.stop(e.pointerId),
+      onPointerMove(e) {
+        if (!(e.buttons & 1)) return arrows.up(e.pointerId)
+        const key = document.elementFromPoint(e.clientX, e.clientY)?.closest('.wg-key')
+        const overPad = key && key.parentElement === e.currentTarget.parentElement
+        arrows.slide(e.pointerId, overPad ? (key.dataset.slot === '3' ? -1 : 1) : null)
+      },
+      onPointerUp: (e) => arrows.up(e.pointerId),
+      onPointerCancel: (e) => arrows.up(e.pointerId),
+      onLostPointerCapture: (e) => arrows.up(e.pointerId),
       onClick(e) {
-        if (!document.hidden && !e.detail && !e.nativeEvent.pointerType) select(target.current + delta)
+        if (!document.hidden && !e.detail && !e.nativeEvent.pointerType) hold(delta, null)
       },
     }
   }
   const impact = g.event && g.event !== 'miss' && lane === g.landed && moved <= g.received
-  return { lane, active: !!g.ack || !!moved, board, button, select, sled, impact }
+  return {
+    lane,
+    active: !!g.ack || !!moved,
+    board,
+    button,
+    select,
+    sled,
+    impact,
+    steering: steering ?? strike,
+  }
+}
+
+// On a busy phone the tap can already have ended by the time the event
+// arrives. Apply the tap once without leaving a repeat timer behind.
+function capture(e) {
+  try {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    return true
+  } catch (error) {
+    if (error.name !== 'NotFoundError') throw error
+    return false
+  }
 }
 
 const translate = (lane) => 'translateX(' + lane * 100 + '%)'
@@ -347,22 +392,38 @@ export default function Catch({ g, move, t, pad, left: limit }) {
   // Match the server countdown. A delayed or restored round may already be live.
   const [deadline] = useState(() => start - 300)
   const [parade, setParade] = useState(null)
+  const [cameos, setCameos] = useState({})
   const { giftArt } = g
   useEffect(() => {
     if (!giftArt) return
     const controller = new AbortController()
     const time = Math.min(1800, deadline - performance.now())
     giftParade(giftArt, controller.signal, time).then((list) => {
-      if (!controller.signal.aborted) setParade(performance.now() < deadline ? list : [])
+      if (controller.signal.aborted) return
+      setParade(performance.now() < deadline ? list : [])
+      // The first guest enters the preview after four waves. Even on
+      // a slow connection, freeze its appearance before the first catch.
+      const by = deadline + 2000
+      // Reserve a gap after aborting a hung request so the other, already
+      // decoded guests can still join the run.
+      if (performance.now() < by - 300)
+        catchCameos(giftArt.images, controller.signal, by - performance.now() - 300).then(
+          (available) => {
+            if (!controller.signal.aborted && performance.now() < by) setCameos(available)
+          },
+        )
     })
     return () => controller.abort()
   }, [giftArt, deadline])
-  const present = (number) => wrappedGift(parade || [], number, g.pictures.gift)
+  const present = (number) => catchPresent(number, cameos, parade || [], g.pictures.gift)
   function onFailure(e) {
     const src = e.currentTarget.getAttribute('src')
-    if (src !== g.pictures.gift) setParade((list) => replaceFailedGift(list, src))
+    const name = e.currentTarget.parentElement?.dataset.cameo
+    if (name) setCameos((old) => (old[name]?.src === src ? { ...old, [name]: null } : old))
+    else if (src !== g.pictures.gift) setParade((list) => list && replaceFailedGift(list, src))
   }
   const collected = present(landedGift(g))
+  const guestName = { pizza: t('Пицца', 'Pizza'), gg: 'GG', dodo: t('Додо', 'Dodo') }
   const labels = {
     gift: t('Подарок', 'Gift'),
     shield: t('Щит', 'Shield'),
@@ -387,7 +448,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     )
     return () => clearTimeout(timer)
   }, [expires])
-  const { lane, active, board, button, select, sled, impact } = useSled(
+  const { lane, active, board, button, select, sled, impact, steering } = useSled(
     g,
     move,
     pad,
@@ -414,10 +475,11 @@ export default function Catch({ g, move, t, pad, left: limit }) {
   const { bonus, danger: threatened, risk, inReach } = catchGuide(g, preview, lane, limit)
   const stay = active ? catchRunway(g.rows, preview, lane) : 0
   const nextGift = cue && present(fallingGift(g, index))
+  const description = nextGift?.box ? nextGift.name : guestName[nextGift?.cameo]
   const itemName =
     cue &&
     (bonus ? t('Подарок с бонусом', 'Bonus gift') : labels[cue.kind]) +
-      (nextGift?.box ? ' · ' + nextGift.name : '')
+      (description ? ' · ' + description : '')
   const target = cue && itemName + ' · ' + t('полоса ', 'lane ') + (cue.lane + 1)
   const missed = gifts - g.caught - g.giftsLeft
   const needed = goal - g.caught
@@ -508,10 +570,13 @@ export default function Catch({ g, move, t, pad, left: limit }) {
               className="catch-pop"
               data-event={g.event}
               data-present={collected?.name}
+              data-cameo={collected?.cameo}
               style={{ '--lane-x': 10 + g.landed * 20 + 'cqw' }}
             >
               {collected && <img src={collected.src} alt="" onError={onFailure} />}
-              {feedback[g.event]}
+              {collected?.cameo && g.event === 'gift'
+                ? guestName[collected.cameo] + (delta ? ' +1' : '!')
+                : feedback[g.event]}
             </b>
           )}
           {g.rows.map((row, i) => (
@@ -532,6 +597,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
           <div
             ref={sled}
             className="catch-sled"
+            data-drive={steering ?? undefined}
             data-threat={threatened || undefined}
             style={{ transform: translate(lane) }}
           >
@@ -594,7 +660,12 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         )}
       </p>
       {pad && (
-        <div className="wg-pad wg-cross catch-pad" role="group" aria-label={t('Управление', 'Controls')}>
+        <div
+          className="wg-pad wg-cross catch-pad"
+          role="group"
+          aria-label={t('Управление', 'Controls')}
+          onContextMenu={(e) => e.preventDefault()}
+        >
           <button
             type="button"
             className="wg-key"

@@ -221,6 +221,7 @@ export default function Games({
         faces: run.assets.faces,
         pictures: run.assets.pictures,
         giftArt: run.assets.giftArt,
+        ...((state.kind === 'snow' || state.kind === 'lights') && { decals: run.images }),
         received,
         latency: latency.current,
         end,
@@ -495,6 +496,9 @@ export default function Games({
     }
   }, [])
 
+  // N belongs to the hint even during the pause between light boards.
+  // Never rely on the order in which the two window listeners were attached.
+  const lightKeys = g?.kind === 'lights' && !g.result
   const shortcut = useEffectEvent((e) => {
     if (
       g?.guide ||
@@ -509,7 +513,7 @@ export default function Games({
       e.altKey ||
       e.ctrlKey ||
       e.metaKey ||
-      e.shiftKey ||
+      (e.code === 'KeyN' ? e.shiftKey !== lightKeys : e.shiftKey) ||
       e.defaultPrevented
     )
       return
@@ -622,7 +626,7 @@ export default function Games({
               <BackButton {...{ t, playing, leave }} />
               <strong>{title(g.kind, t)}</strong>
               {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} t={t} />}
-              <ArcadeMusicButton music={music} t={t} />
+              <ArcadeMusicButton music={music} t={t} lightKeys={lightKeys} />
               <SoundButton {...{ t, sound, toggleSound }} globalMuted={!enabled} />
               <PadSwitch {...{ pad, togglePad, t }} compact />
             </div>

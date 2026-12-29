@@ -2,8 +2,36 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { snake } from '../server/snake.mjs'
 import { ahead, commitDelay, edgeCrossing, mealStreak, size, streakSteps } from '../shared/snake.mjs'
+import { streakFuse } from '../src/games/snakePath.js'
 
 const meal = (tick, count, id = 'a') => ({ id, count, tick, grew: true })
+
+test('the fuse follows only the current glide, including ice, a late packet and a stalled head', () => {
+  const first = meal(10, 1)
+  const streak = mealStreak(null, first)
+  const at = (tick, interval, now, step = 1) =>
+    streakFuse(streak, first, { tick }, { tick: tick + step, interval }, 1000, now)
+  assert.deepEqual(at(10, 260, 1000), { remaining: 12, target: 11, duration: 260 })
+  assert.deepEqual(at(11, 350, 1050), { remaining: 11, target: 10, duration: 300 })
+  assert.deepEqual(at(11, 350, 1290), { remaining: 11, target: 10, duration: 60 })
+  assert.deepEqual(at(12, 350, 2000, 0), { remaining: 10, target: 10, duration: 0 })
+  assert.deepEqual(at(21, 260, 1000), { remaining: 1, target: 0, duration: 260 })
+  assert.equal(at(22, 260, 1000), null)
+  assert.equal(at(9, 260, 1000), null)
+})
+
+test('the last possible meal relights the fuse only once confirmed', () => {
+  const first = mealStreak(null, meal(10, 1))
+  const next = meal(22, 2)
+  const frame = { tick: 23, interval: 260 }
+  const read = (streak) => streakFuse(streak, next, next, frame, 1000, 1000)
+  assert.equal(read(null), null)
+  assert.equal(read(first), null)
+  const relit = mealStreak(first, next)
+  assert.equal(relit.chain, 2)
+  assert.equal(read(relit).remaining, streakSteps)
+  assert.deepEqual(read(mealStreak(relit, next)), read(relit))
+})
 
 test('a meal on the 12th step still extends a streak, with no score or speed dependence', () => {
   const first = mealStreak(null, meal(7, 1))

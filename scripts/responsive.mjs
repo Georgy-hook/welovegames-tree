@@ -295,14 +295,18 @@ async function exercise(url, index, width, height, lang, theme) {
   async function checkLights() {
     const actions = get('.lights-actions button')
     await expect(actions).toHaveCount(2)
-    const hint = get('.lights-actions [aria-keyshortcuts="H"]')
+    const hint = get('.lights-actions [aria-keyshortcuts~="N"]')
     const restore = get('.lights-actions [aria-keyshortcuts="R"]')
     for (const control of [hint, restore]) {
       await expect(control).toBeVisible()
       await expect(control).toHaveAccessibleName(/\S/)
     }
     await expect(restore).toHaveAttribute('aria-disabled', 'true')
-    await oneMove(() => press('h'), 16)
+    const note = get('.wg-music')
+    await expect(note).toHaveAttribute('aria-keyshortcuts', 'Shift+N')
+    const musicBefore = await note.getAttribute('aria-pressed')
+    await oneMove(() => press('n'), 16)
+    await expect(note).toHaveAttribute('aria-pressed', musicBefore)
     const suggested = get('.wg-lights button[data-hint]')
     await expect(suggested).toBeFocused()
     const lamp = await suggested.evaluate((el) => [...el.parentElement.children].indexOf(el))

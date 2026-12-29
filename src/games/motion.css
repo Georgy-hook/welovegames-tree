@@ -99,12 +99,8 @@
     }
   }
 
-  /* The target is visible at full opacity on the first frame. */
   .wg-search > img {
     animation: wg-scan 1.65s ease-in-out infinite;
-  }
-  .wg-target img {
-    animation: wg-aim 165ms ease-out;
   }
   :root:not([data-motion='off']) .wg-snow [data-pending] img {
     animation: wg-launch 110ms ease-out;
@@ -135,14 +131,6 @@
     }
     70% {
       transform: translate(18%, -6%) rotate(9deg);
-    }
-  }
-  @keyframes wg-aim {
-    from {
-      transform: scale(0.85) rotate(-18deg);
-    }
-    66% {
-      transform: scale(1.04);
     }
   }
   @keyframes wg-throw {

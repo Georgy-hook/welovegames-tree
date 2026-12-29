@@ -173,6 +173,29 @@ try {
           if (fixture && typeof msg === 'string' && msg.startsWith('42["game:start",')) {
             if (fixture === 'waiting') return
             const [, kind, request] = JSON.parse(msg.slice(2))
+            // Keep the sign visible for every resize, including the fractional
+            // width between a hidden caption and a labelled target.
+            if (fixture === 'sign') {
+              client.send(
+                '42' +
+                  JSON.stringify([
+                    'game',
+                    {
+                      kind,
+                      request,
+                      id: 'mock' + request,
+                      medal,
+                      turn: pad === 'on' ? 1 : 2,
+                      target: 4,
+                      mine: 0,
+                      theirs: 0,
+                      duration: 30000,
+                      remaining: 30000,
+                    },
+                  ]),
+              )
+              return
+            }
             if (fixture === 'practice') {
               client.send(
                 '42' +
@@ -368,6 +391,37 @@ try {
             )
             cross('.wg-menu button,.close')
             cross('header #modalHeading,.wg-menu .wg-options,.wg-menu > .wg-music,.wg-menu > .wg-sound')
+            for (const sign of arr('.wg-target .duel-topic, .wg-target .duel-poster')) {
+              const tile = sign.parentElement
+              const number = getComputedStyle(tile, '::after')
+              const cell = r(tile)
+              const keySize = parseFloat(number.width)
+              const left =
+                cell.right -
+                parseFloat(getComputedStyle(tile).borderRightWidth) -
+                parseFloat(number.right) -
+                keySize
+              const top =
+                cell.bottom -
+                parseFloat(getComputedStyle(tile).borderBottomWidth) -
+                parseFloat(number.bottom) -
+                parseFloat(number.height)
+              const box = r(sign)
+              if (sign.classList.contains('duel-topic')) {
+                if (
+                  box.top < r(tile.querySelector('.duel-poster')).bottom - 0.5 ||
+                  box.right > left + 0.5
+                )
+                  issues.push('caption covers sign or key')
+              } else if (tile.dataset.topic !== 'gust') {
+                // Both circular WebPs include a small transparent edge.
+                const gap = Math.hypot(
+                  left + keySize / 2 - box.x - box.width / 2,
+                  top + keySize / 2 - box.y - box.height / 2,
+                )
+                if (gap < box.width * 0.48 + keySize * 0.46 - 0.5) issues.push('key covers sign')
+              }
+            }
             for (const poster of arr('.wg-poster')) {
               // object-fit contains the picture within the element's box.
               // Only the visible area needs to clear the payout and medal.
@@ -467,6 +521,13 @@ try {
       await click('.wg-choice[data-kind=snow]')
       await q('.duel-drill [data-target]').waitFor()
       await check('practice')
+      await click('.wg-back-button')
+      await q('.wg-choice:enabled').first().waitFor()
+      fixture = 'sign'
+      await click('.wg-choice[data-kind=snow]')
+      await q('.wg-target .duel-poster').waitFor()
+      await check('sign')
+      await q('.wg-target').waitFor()
       await click('.wg-back-button')
       await q('.wg-choice:enabled').first().waitFor()
       fixture = 'waiting'

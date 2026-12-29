@@ -58,6 +58,7 @@ export function menuGallery() {
 // fully decoded URL. Hold one local blob per unique picture for this round.
 // Revoke on every exit path. HTTP caching still works across rounds.
 export function roundImages(kind, pixels, localBlobs) {
+  const lifetime = new AbortController()
   const sources = new Map()
   const pending = new Map()
   let disposed = false
@@ -66,7 +67,7 @@ export function roundImages(kind, pixels, localBlobs) {
     signal.throwIfAborted()
     // Keep only successfully decoded, bundled images while the arcade is open.
     // External emotes are always selected afresh. Object URLs are round-local.
-    const cache = /^\/(?:art|arcade|hud)\/[a-z0-9-]+\.webp$/.test(asset) ? localBlobs : null
+    const cache = /^\/(?:art|arcade(?:\/party)?|hud)\/[a-z0-9-]+\.webp$/.test(asset) ? localBlobs : null
     let data = cache?.get(asset)
     if (!data) {
       const res = await fetch(asset, {
@@ -110,6 +111,7 @@ export function roundImages(kind, pixels, localBlobs) {
   }
 
   return {
+    signal: lifetime.signal,
     url: (src) => sources.get(src) ?? src,
     async emote(src, signal) {
       // Some image hosts allow <img> but not CORS. Keep their established
@@ -132,6 +134,7 @@ export function roundImages(kind, pixels, localBlobs) {
     },
     release() {
       disposed = true
+      lifetime.abort()
       for (const url of sources.values()) URL.revokeObjectURL(url)
       sources.clear()
       pending.clear()

@@ -19,19 +19,83 @@
 }
 
 .wg-grid.wg-lights {
+  --lamp-aura: #fff3a7;
+  --wire-light: #fff1a4;
+  --wire-glow: #ffc14c;
+  --lamp-gap: clamp(4px, min(2.15cqw, 2.15cqh), 14px);
+  --lamp-rim: clamp(2px, min(0.7cqw, 0.7cqh), 4px);
+  --link-width: clamp(2px, min(0.9cqw, 0.9cqh), 5px);
   grid-template: repeat(var(--columns), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr));
-  gap: clamp(3px, min(1.45cqw, 1.45cqh), 10px);
+  gap: var(--lamp-gap);
+}
+.wg-lights[data-glass='aqua'] {
+  --lamp-aura: #adfffe;
+  --wire-light: #bdfffb;
+  --wire-glow: #47e5ea;
+}
+.wg-lights[data-glass='ruby'] {
+  --lamp-aura: #ffe1d2;
+  --wire-light: #ffded4;
+  --wire-glow: #ff798f;
 }
 .wg-grid.wg-lights button {
   position: relative;
   background: #193958;
-  border: clamp(2px, min(0.85cqw, 0.85cqh), 5px) solid #345476;
+  border: var(--lamp-rim) solid #345476;
   box-shadow: inset 0 3px 6px #051c3a70;
 }
+.wg-grid.wg-lights button:active {
+  transform: none;
+}
+/* Each connection belongs to just one cell. The gaps stay transparent to
+   pointer events, so the existing touch tolerance still wins there. */
+.wg-grid.wg-lights [data-west]::before,
+.wg-grid.wg-lights [data-north]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  background-color: #467590;
+  box-shadow:
+    inset 0 -1px #041e39a6,
+    inset 0 1px #a1dcff54;
+}
+.wg-grid.wg-lights [data-west]::before {
+  width: var(--lamp-gap);
+  height: var(--link-width);
+  right: calc(100% + var(--lamp-rim));
+}
+.wg-grid.wg-lights [data-north]::after {
+  height: var(--lamp-gap);
+  width: var(--link-width);
+  bottom: calc(100% + var(--lamp-rim));
+}
+.wg-grid.wg-lights [data-west='lit']::before,
+.wg-grid.wg-lights [data-north='lit']::after {
+  background-color: var(--wire-light);
+  box-shadow:
+    0 0 6px var(--wire-glow),
+    0 0 1px #f7892e;
+}
+.wg-grid.wg-lights [data-west='preview']::before,
+.wg-grid.wg-lights [data-north='preview']::after {
+  background-color: #d6fcff;
+  box-shadow:
+    0 0 6px #29e9ff,
+    0 0 1px #0e366a;
+}
+.wg-grid.wg-lights img {
+  object-fit: contain;
+  width: 87%;
+  height: 87%;
+  transform-origin: 50% 12%;
+}
 .wg-lights [aria-pressed='false'] img {
-  filter: grayscale(1) brightness(0.75);
-  opacity: 0.65;
+  filter: grayscale(1) brightness(0.85);
+  opacity: 0.68;
   scale: 0.82;
+}
+.wg-lights [aria-pressed='true'] img {
+  filter: drop-shadow(0 2px 3px #bb500f66) drop-shadow(0 0 5px var(--lamp-aura));
 }
 .wg-grid.wg-lights [aria-pressed='true'] {
   background: #ffebac;
@@ -48,21 +112,29 @@
   box-shadow: inset 0 0 0 4px #163058;
 }
 .wg-games .wg-grid.wg-lights button[data-hint] {
-  border: 3px dashed #9dffcf;
+  border-style: dashed;
+  border-color: #9dffcf;
   box-shadow: inset 0 0 0 4px #086556;
   outline-offset: 0;
+}
+/* Size the tag against the lamp, but leave the link widths relative to the
+   playfield, including on the active hint. */
+.lights-hint-tag {
   container-type: inline-size;
+  position: absolute;
+  width: 100%;
+  bottom: 4%;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
 }
 .wg-lights [data-hint] span {
-  position: absolute;
-  bottom: 4%;
   line-height: 1.1;
   border-radius: 6px;
   background: #085846;
   color: white;
   font-weight: 900;
   font-size: clamp(10px, 20cqi, 19px);
-  pointer-events: none;
 }
 .wg-games .wg-grid.wg-lights [data-hint] span {
   padding: 0.28em 0.84em;
@@ -137,44 +209,135 @@
   }
 }
 .wg-round .lights-actions {
-  container-type: inline-size;
+  --action-size: clamp(44px, 8.7cqh, 66px);
   grid-area: response;
   display: flex;
   align-items: center;
   justify-content: center;
   justify-self: center;
-  gap: 6px;
+  gap: calc(var(--action-size) * 0.46);
   width: min(100%, 340px);
-  min-height: 44px;
+  height: var(--action-size);
   margin-top: 6px;
   line-height: 1.1;
 }
-.lights-actions button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-  flex: 1;
-  background: var(--tile);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  min-height: 44px;
-  padding: 2px 4px;
-  color: inherit;
+/* The labels, keyboard focus and the 44px touch target never move when the
+   enamel cap sinks in. Keep both controls at full size in a narrow rail. */
+.wg-games .lights-actions .lights-action {
+  position: relative;
+  width: var(--action-size);
+  height: 100%;
+  flex: none;
+  border-radius: 50%;
+  transform: none;
+  filter: none;
+  touch-action: manipulation;
+  user-select: none;
+}
+.lights-action > * {
+  pointer-events: none;
+}
+.lights-cap {
+  position: absolute;
+  inset: 3%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  border-radius: 50%;
+  filter: drop-shadow(0 2px 0 #532a19) drop-shadow(0 2px 2px #01102975);
+}
+.lights-cap img {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+.lights-cap img[data-ready] {
+  visibility: visible;
+}
+.lights-cap img[data-ready] + svg {
+  display: none;
+}
+.lights-cap svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  padding: 20%;
+  color: #ffdf71;
+  background: var(--fair-small-orb) center / contain no-repeat;
+}
+.lights-action :is(kbd, b) {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  right: 3%;
+  top: 0;
+  border-radius: 50%;
+  min-width: 1.52em;
+  height: 1.52em;
+  border: 1px solid #ffc95e;
+  box-shadow: 0 1px 3px #04152eb3;
+  color: #fffbe6;
+  background: #132d5d;
   font: inherit;
   font-weight: 900;
-  white-space: nowrap;
+  font-size: clamp(11px, calc(var(--action-size) * 0.22), 14px);
   font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 -3px #142c4f30;
+  line-height: 1;
 }
-.lights-actions button:first-child[aria-disabled='false'] {
-  background: #ffce55;
-  color: #482d19;
+.lights-action b {
+  inset: auto auto 0 3%;
+  border-radius: 1em;
+  padding-inline: 0.42em;
+  color: #4a2600;
+  background: #ffe69a;
+  border-color: #fff7cd;
 }
-.lights-actions button[data-recovery] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: color-mix(in srgb, var(--accent) 15%, var(--tile));
+.lights-action[data-fired]:first-child .lights-cap,
+.lights-action[data-recovery] .lights-cap,
+.lights-action[data-charged] .lights-cap {
+  box-shadow:
+    0 0 9px #fff1ad,
+    0 0 16px #f2a93296;
+}
+.wg-games .lights-actions [aria-disabled='true'] {
+  cursor: default;
+}
+.lights-action[aria-disabled='true']:not([aria-busy='true']) .lights-cap {
+  filter: grayscale(0.95) brightness(0.8);
+}
+.lights-action[aria-disabled='true'] :is(kbd, b) {
+  border-color: #bed6ec;
+  background: #284564;
+  color: #e4effd;
+}
+.lights-action[aria-busy='true'] .lights-cap {
+  outline: 2px dashed var(--ink);
+}
+@media (hover: hover) {
+  .lights-action[aria-disabled='false']:hover .lights-cap {
+    filter: brightness(1.13) drop-shadow(0 3px 0 #532a19) drop-shadow(0 2px 3px #0110299c);
+  }
+}
+.wg-games .lights-action[aria-disabled='false']:active .lights-cap {
+  filter: brightness(1.18);
+}
+@media (forced-colors: active) {
+  .lights-action .lights-cap img[data-ready] {
+    visibility: hidden;
+  }
+  .lights-action .lights-cap img + svg {
+    display: block;
+    background: ButtonFace;
+    border-radius: 50%;
+    border: 1px solid ButtonText;
+  }
+  .wg-lights button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -5px;
+  }
 }
 /* Keep the original instructions in the layout so a new tip never moves the
    board. The outer small still follows the compact layout's visibility rules. */
@@ -190,30 +353,41 @@
 .lights-advice [role='status'] {
   color: var(--ink);
 }
-.wg-games .lights-actions button[aria-disabled='true'] {
-  color: var(--muted);
-  cursor: default;
-  box-shadow: none;
-}
-.lights-actions kbd {
-  padding: 1px 4px;
-  border: 1px solid;
-  border-radius: 5px;
-  font: inherit;
-  font-size: 0.85em;
-}
-.wg-games .lights-actions button[aria-busy='true'] {
-  border: 1px dashed currentColor;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 15%, var(--tile));
-}
-@media (hover: hover) {
-  .lights-actions button[aria-disabled='false']:hover {
-    filter: brightness(1.08);
-    border-color: var(--accent);
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .lights-cap {
+    transition: transform 165ms cubic-bezier(0.17, 0.9, 0.35, 1.45);
+  }
+  @media (hover: hover) {
+    :root:not([data-motion='off']) .lights-action[aria-disabled='false']:hover .lights-cap {
+      transform: translateY(-4%) rotate(-7deg);
+    }
+  }
+  :root:not([data-motion='off']) .wg-games .lights-action[aria-disabled='false']:active .lights-cap {
+    transform: translateY(4%) scale(0.91);
+    transition-duration: 55ms;
+  }
+  :root:not([data-motion='off']) .lights-action:is([aria-busy='true'], [data-fired]) .lights-cap {
+    animation: wg-light-press 230ms ease-out;
+  }
+  @keyframes wg-light-press {
+    21% {
+      transform: translateY(5%) scale(0.91);
+    }
+    65% {
+      transform: translateY(-2%) scale(1.02);
+    }
+  }
+  :root:not([data-motion='off']) .lights-action[data-recovery] .lights-cap {
+    animation: wg-light-rewind 450ms ease-out;
+  }
+  @keyframes wg-light-rewind {
+    35% {
+      transform: rotate(-24deg);
+    }
+    72% {
+      transform: rotate(7deg);
+    }
+  }
   :root:not([data-motion='off']) .wg-lights :is(.lights-effect, .lights-miss),
   :root:not([data-motion='off']) .lights-forecast b {
     animation: wg-light-mark 155ms ease-out;
@@ -248,9 +422,10 @@
   :root:not([data-motion='off']) .wg-lights button:active img {
     scale: 0.7;
   }
-  /* A short diagonal ripple fits the existing 520 ms between boards. */
+  /* Even the last lamp of the 4x4 grid finishes inside the 390 ms final
+     hold. The previous boards stay for 520 ms, leaving time to breathe. */
   :root:not([data-motion='off']) .wg-lights[data-clear] img {
-    animation: wg-light-up 285ms calc(var(--wave) * 32ms) ease-out;
+    animation: wg-light-up 238ms calc(var(--wave) * 24ms) ease-out;
   }
   @keyframes wg-light-up {
     0% {
@@ -262,6 +437,17 @@
     75% {
       transform: scale(0.99) rotate(-3deg);
     }
+  }
+  :root:not([data-motion='off']) .wg-lights .lights-glint {
+    position: absolute;
+    pointer-events: none;
+    height: 43%;
+    width: 35%;
+    left: 3%;
+    top: 5%;
+    background: var(--fair-star) center / contain no-repeat;
+    opacity: 0;
+    animation: fair-board-glint 238ms calc(var(--wave) * 24ms) ease-out;
   }
   :root:not([data-motion='off']) .lights-stats [data-streak] b,
   :root:not([data-motion='off']) .lights-actions strong,
@@ -287,7 +473,6 @@
   }
   .wg-round .lights-actions {
     font-size: clamp(12px, 1.8cqw, 15px);
-    gap: 4px;
   }
 }
 @media (max-width: 399px), (max-height: 400px) {
@@ -300,28 +485,5 @@
   .wg-games .lights-stats {
     gap: 2.6cqw;
     font-size: clamp(13px, 3cqw, 17px);
-  }
-}
-
-/* Keyboard hints need room inside the scrollwork. Measure the button row,
-   which can be narrower on a landscape tablet than on a portrait phone. */
-.lights-short {
-  display: none;
-}
-@container (max-width: 247px) {
-  .lights-actions kbd {
-    display: none;
-  }
-}
-@container (max-width: 299px) {
-  .lights-actions .lights-long {
-    display: none;
-  }
-  .lights-actions .lights-short {
-    display: inline;
-  }
-  .lights-actions button {
-    padding-inline: 1px;
-    font-size: clamp(11px, 6cqi, 14px);
   }
 }

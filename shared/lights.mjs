@@ -78,8 +78,15 @@ export function lightShortcut(e) {
     e.target?.closest?.('input,textarea,select,[role="textbox"],[inert]')
   )
     return null
-  if (e.code === 'KeyH') return HINT
+  // Physical N (Т on a Russian keyboard) is printed on the bulb. Keep the
+  // previous H binding as well. Some on-screen keyboards only supply key.
+  if (e.code === 'KeyN' || e.code === 'KeyH') return HINT
   if (e.code === 'KeyR') return RESTORE
+  if (!e.code || e.code === 'Unidentified') {
+    const key = e.key?.toLowerCase()
+    if (['n', 'т', 'h', 'р'].includes(key)) return HINT
+    if (key === 'r' || key === 'к') return RESTORE
+  }
   return null
 }
 

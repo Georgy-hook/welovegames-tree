@@ -482,6 +482,25 @@
   min-height: 0;
   object-fit: contain;
 }
+/* The guest itself is the gift. Keep its silhouette inside one lane, with
+   room for the coin at its upper right and the landing line underneath. */
+.catch-present[data-cameo] .catch-face {
+  filter: drop-shadow(0 2px 2px #09265099);
+}
+.catch-present[data-cameo='gg'] .catch-face {
+  width: 110%;
+  max-width: none;
+}
+.catch-present[data-cameo][data-bonus] .catch-face {
+  width: 94%;
+  justify-self: start;
+}
+.wg-round .catch-pop[data-event='gift'][data-cameo='gg'] {
+  color: #b7ff72;
+}
+.wg-round .catch-pop[data-event='gift'][data-cameo]:not([data-cameo='gg']) {
+  color: #ffdd96;
+}
 .catch-present:has(.catch-box):not([data-present='gift']) .catch-face {
   position: absolute;
   width: 87%;
@@ -506,7 +525,84 @@
   width: min(7cqw, 7.5cqh);
   translate: 38% -6%;
 }
+/* During a slide, :active remains on the original key. Light only the
+   direction that actually owns the sled. Hit targets stay stationary. */
+@media (forced-colors: none) {
+  .wg-round .wg-stage .catch-pad .wg-key:active::before {
+    filter: none;
+  }
+  .wg-round .wg-stage .catch-pad .wg-key:is([data-held], [data-strike]) {
+    --enamel: var(--fair-teal);
+    color: #fff7c0;
+  }
+  .wg-round .wg-stage .catch-pad .wg-key:is([data-held], [data-strike])::before {
+    filter: brightness(1.13);
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-round .wg-stage .catch-pad .wg-key:active::before,
+  :root:not([data-motion='off']) .catch-pad .wg-key:active svg {
+    scale: 1;
+  }
+  :root:not([data-motion='off'])
+    .wg-round
+    .wg-stage
+    .catch-pad
+    .wg-key:is([data-held], [data-strike])::before {
+    scale: 0.94;
+    transition-duration: 55ms;
+  }
+  :root:not([data-motion='off']) .catch-pad .wg-key svg {
+    transition:
+      translate 115ms ease-out,
+      scale 115ms ease-out;
+  }
+  :root:not([data-motion='off']) .catch-pad .wg-key:is([data-held], [data-strike]) svg {
+    translate: 9% 0;
+    scale: 0.9;
+    transition-duration: 45ms;
+  }
+  :root:not([data-motion='off']) .catch-pad :is([data-held], [data-strike])[data-slot='3'] svg {
+    translate: -9% 0;
+  }
+  /* Lean the artwork only, never the moving hitbox or the guard. */
+  :root:not([data-motion='off']) .catch-sled > img:first-child {
+    transform-origin: 50% 95%;
+    transition: rotate 125ms ease-out;
+  }
+  :root:not([data-motion='off']) .catch-sled[data-drive] > img:first-child {
+    rotate: 4deg;
+    transition-duration: 65ms;
+  }
+  :root:not([data-motion='off']) .catch-sled[data-drive='-1'] > img:first-child {
+    rotate: -4deg;
+  }
+  :root:not([data-motion='off']) .catch-drop[data-current] [data-cameo] .catch-face {
+    animation: catch-arrival 430ms ease-out;
+  }
+  :root:not([data-motion='off']) .catch-pop[data-cameo] img {
+    animation-name: catch-cheer;
+  }
+  @keyframes catch-arrival {
+    28% {
+      rotate: -7deg;
+      scale: 1.07;
+    }
+    67% {
+      rotate: 4deg;
+    }
+  }
+  @keyframes catch-cheer {
+    from {
+      transform: translateY(28%) scale(0.7);
+    }
+    37% {
+      transform: translateY(-13%) scale(1.18) rotate(-8deg);
+    }
+    65% {
+      transform: scale(1.08, 0.95) rotate(4deg);
+    }
+  }
   :root:not([data-motion='off']) .catch-streak i[data-lit] {
     animation: wg-gain 200ms ease-out;
   }

@@ -160,6 +160,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         </span>
       </div>
       <Board
+        kind={g.kind}
         columns={6}
         phase={g.turn}
         pad={pad}

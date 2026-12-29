@@ -30,6 +30,28 @@ export function directionOf(e) {
   return index % 4
 }
 
+// Down and up can arrive in the same frame on a busy phone. Give the
+// keycap one brief impression without extending the actual button hold.
+export function createPadFlash(mark, schedule = setTimeout, clear = clearTimeout) {
+  let slot = null
+  let timer
+  function reset() {
+    if (slot === null) return
+    clear(timer)
+    mark(slot, false)
+    slot = null
+  }
+  return {
+    show(next) {
+      reset()
+      slot = next
+      mark(next, true)
+      timer = schedule(reset, 68)
+    },
+    reset,
+  }
+}
+
 // The most recent finger owns the pad. An older finger lifting must never
 // release its replacement, or resume a hold after the player has stopped.
 export function createPadInput({ press, mark, repeat, schedule = setTimeout, clear = clearTimeout }) {
@@ -66,6 +88,12 @@ export function createPadInput({ press, mark, repeat, schedule = setTimeout, cle
   }
 
   return {
+    tap(next, stamp) {
+      // Capture may have expired while the pointerdown was still queued.
+      // Honor that tap once and cancel any previous finger's auto-repeat.
+      reset()
+      return press(next, stamp, false)
+    },
     down(id, next, stamp) {
       reset()
       owner = id

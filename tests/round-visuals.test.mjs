@@ -332,6 +332,58 @@ test('replays reuse decoded local files but keep fresh, disposable image URLs', 
   assert.equal(revoke.mock.callCount(), 6)
 })
 
+test('both ban signs keep an opaque red diagonal all the way across the objects at phone and desktop sizes', async () => {
+  for (const name of ['bets', 'casino']) {
+    const file = 'public/arcade/party/' + name + '.webp'
+    for (const size of [40, 64, 96, 212]) {
+      const rgba = await sharp(file).resize(size).ensureAlpha().raw().toBuffer()
+      // Cross the centre of the slash from the upper-right rim through the
+      // ball/ticket or slot machine to the lower-left rim. Allow specular highlights.
+      for (let y = Math.round(size * 0.2); y < Math.round(size * 0.8); y++) {
+        const pos = (y * size + size - 1 - y) * 4
+        const [r, g, b, alpha] = rgba.subarray(pos, pos + 4)
+        assert(alpha > 235 && r > 145 && r > Math.max(g, b) + 52, name + ' at ' + size + 'px, row ' + y)
+      }
+    }
+  }
+})
+
+test('target and gift icons decode once per round and reuse their bytes without retaining external art', async (t) => {
+  const local = new Map()
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (src) => {
+    calls.push(src)
+    return new Response(new Blob([src]))
+  })
+  sprites(t)
+  const badge = '/arcade/party/gg.webp'
+  const target = '/arcade/party/bets.webp'
+  const urls = new Set()
+  for (let replay = 0; replay < 2; replay++) {
+    const images = roundImages('snow', 780, local)
+    await Promise.all([
+      images.ready([target, badge], images.signal),
+      images.ready([target], images.signal),
+    ])
+    urls.add(images.url(target))
+    await images.emote('https://example.com/arcade/party/bets.webp', images.signal)
+    assert.equal(images.signal.aborted, false)
+    images.release()
+    assert.equal(images.signal.aborted, true)
+    assert.equal(images.url(target), target)
+    await assert.rejects(images.ready(['/arcade/party/gust.webp'], images.signal), {
+      name: 'AbortError',
+    })
+  }
+  assert.equal(urls.size, 2)
+  assert.deepEqual([...local.keys()].sort(), [target, badge])
+  assert.deepEqual(calls, [
+    target,
+    badge,
+    ...Array(2).fill('https://example.com/arcade/party/bets.webp'),
+  ])
+})
+
 test('rules share only confirmed images at the exact resolution with the board and back', async (t) => {
   const gallery = menuGallery()
   const calls = []

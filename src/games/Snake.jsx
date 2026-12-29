@@ -19,7 +19,7 @@ import {
   streakSteps,
   swipeDirection,
 } from '../../shared/snake.mjs'
-import { delta, makeTrail, sampleTrail, followPhase, unwrap, steps } from './snakePath'
+import { delta, makeTrail, sampleTrail, followPhase, streakFuse, unwrap, steps } from './snakePath'
 import './snake-extras.css'
 
 function position(cell) {
@@ -237,27 +237,67 @@ function useSteering(g, move) {
   return { ...path, steer }
 }
 
-function PowerStatus({ g, center, t, labels, hazard, streak, remaining }) {
+function StreakMeter({ streak, fuse, t }) {
+  const { remaining, target, duration } = fuse
+  const degree = 360 / streakSteps
+  const label = t('Шагов до конца серии', 'Steps left in the streak')
+  return (
+    <span
+      className="wg-streak"
+      role="meter"
+      title={label + ' · ' + remaining}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={streakSteps}
+      aria-valuenow={remaining}
+    >
+      {/* Only a new meal relights the fuse. Don't sweep backwards on a refill. */}
+      <span
+        key={streak.tick}
+        className="wg-streak-meter"
+        data-low={remaining <= 3 || undefined}
+        aria-hidden
+        style={{
+          '--fuse-start': remaining * degree + 'deg',
+          '--fuse-end': target * degree + 'deg',
+          '--fuse-time': duration + 'ms',
+        }}
+      >
+        <b>{remaining}</b>
+        <span className="wg-fuse-tip" />
+      </span>
+    </span>
+  )
+}
+
+function PowerStatus({ g, center, t, labels, hazard, streak, fuse }) {
   const [notice, setNotice] = useState(null)
   const arrived = center.tick >= g.tick
   useEffect(() => {
     if (!arrived || (!g.saved && !g.picked)) return
     setNotice({ saved: g.saved, picked: g.picked, trimmed: g.trimmed, until: g.tick + 5 })
   }, [g, arrived])
-  const message = notice && center.tick < notice.until
+  // Shield and ice already have counters. Leave room for the chain when
+  // both are active. A warning must never hide the remaining fuse.
+  const message = notice && center.tick < notice.until && (!fuse || notice.saved || notice.trimmed)
   const active = (kind, steps) => (
     <span className="wg-effect" title={labels[kind] + t(' · шагов ', ' · steps ') + steps}>
       <img src={g.pictures[kind]} alt={labels[kind]} />
-      {steps}
+      <span>{steps}</span>
     </span>
   )
   return (
     <div className="wg-power-status">
-      {center.shield > 0 && active('shield', center.shield)}
-      {center.slow > 0 && active('snow', center.slow)}
+      {(center.shield > 0 || center.slow > 0) && (
+        <span className="wg-effects">
+          {center.shield > 0 && active('shield', center.shield)}
+          {center.slow > 0 && active('snow', center.slow)}
+        </span>
+      )}
+      {fuse && <StreakMeter {...{ streak, fuse, t }} />}
       <span role="status">
         {hazard !== undefined ? (
-          <strong className="wg-danger">{t('Поверните!', 'Turn!')}</strong>
+          <strong className="wg-danger">{t('Поворот!', 'Turn!')}</strong>
         ) : message ? (
           notice.saved ? (
             t('Щит спас!', 'Saved!')
@@ -266,22 +306,9 @@ function PowerStatus({ g, center, t, labels, hazard, streak, remaining }) {
           ) : (
             labels[notice.picked]
           )
-        ) : remaining > 0 ? (
-          <span
-            className="wg-streak"
-            title={t('Шагов до конца серии', 'Steps left in the streak') + ' · ' + remaining}
-          >
-            <span>
-              {t('Серия ', 'Streak ')}
-              {streak.chain}
-              <span className="wg-steps-left" aria-hidden>
-                {' · '}
-                {remaining}/{streakSteps}
-              </span>
-            </span>
-            <span className="wg-streak-meter" aria-hidden data-low={remaining <= 3 || undefined}>
-              <i style={{ transform: 'scaleX(' + remaining / streakSteps + ')' }} />
-            </span>
+        ) : fuse ? (
+          <span className="wg-streak-label">
+            <span>{t('Серия ', 'Streak ')}</span>×{streak.chain}
           </span>
         ) : center.power ? (
           <>
@@ -310,8 +337,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const [lastMeal, setLastMeal] = useState(null)
   const streak = mealStreak(lastMeal, current)
   if (streak !== lastMeal) setLastMeal(streak)
-  const elapsed = streak && current.count === streak.count ? center.tick - streak.tick : streakSteps
-  const remaining = Math.max(0, streakSteps - elapsed)
+  const fuse = streakFuse(streak, current, center, frame, start, performance.now())
   const snack = faces[current.count]
   const { goal } = rulesFor('snake', g.medal)
   const bonus = current.value === 5
@@ -413,7 +439,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             style={{ '--tick': frame.interval + 'ms' }}
             data-shield={shield > 0 || undefined}
             data-slow={slow > 0 || undefined}
-            data-streak={(streak?.chain > 1 && elapsed < 2) || undefined}
+            data-streak={(streak?.chain > 1 && fuse?.remaining > streakSteps - 2) || undefined}
           >
             <Body frame={frame} start={start} look={turns[0]} />
             {hazard !== undefined && (
@@ -488,7 +514,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           )}
         </div>
       </div>
-      <PowerStatus {...{ g, center, t, labels, hazard, streak, remaining }} />
+      <PowerStatus {...{ g, center, t, labels, hazard, streak, fuse }} />
       {pad && <VirtualPad t={t} onDirection={steer} />}
       <small>
         <span className="wg-bonus-key">

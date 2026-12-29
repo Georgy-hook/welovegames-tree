@@ -27,48 +27,84 @@
 .wg-seam[data-blocked] > svg {
   background: #fff3ca;
 }
+/* One animated angle controls the arc and the contact point. No extra
+   render loop, even when the head is waiting for a network update. */
+@property --wg-fuse-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 360deg;
+}
 .wg-streak {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  line-height: 1.15;
-  gap: 2px;
+  flex: none;
+  margin: 0 0.2em;
+  font-size: var(--fuse-size);
 }
 .wg-streak-meter {
-  height: 3px;
-  border-radius: 4px;
-  background-color: #132d53;
-  overflow: hidden;
+  --wg-fuse-angle: var(--fuse-start);
+  --frost: #a4ffef;
+  --ember: #ffdc6b;
+  position: relative;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: conic-gradient(var(--frost), var(--ember) var(--wg-fuse-angle), #284772 0deg);
+  box-shadow:
+    0 0 0 1px #0f2445,
+    0 0 0.2em #41ceff52;
 }
-.wg-streak-meter i {
-  display: block;
-  height: 100%;
-  transform-origin: left;
-  background-color: #84ffe9;
+.wg-streak-meter[data-low] {
+  --frost: #ffda75;
+  --ember: #ff613a;
+  box-shadow:
+    0 0 0 1px #321515,
+    0 0 0.25em #ff913480;
 }
-.wg-streak-meter[data-low] i {
-  background-color: #ffba53;
+.wg-streak-meter b {
+  position: absolute;
+  inset: 10%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #0c264b;
+  color: #fff7da;
+  font-size: max(10px, 0.45em);
+  font-weight: var(--weight-title);
+  line-height: 1;
+  text-shadow: none;
 }
-.wg-steps-left {
-  display: inline-block;
-  min-width: 6.5ch;
+.wg-streak-meter[data-low] b {
+  background: #602120;
 }
-@container (max-width: 250px) {
-  .wg-power-status:has(.wg-effect) .wg-steps-left {
-    display: none;
-  }
+.wg-fuse-tip {
+  position: absolute;
+  inset: 0;
+  rotate: var(--wg-fuse-angle);
+}
+/* Point away from the numerals even at six o'clock. The spark sits 76%
+   down the source, 5% down the dial at twelve. */
+.wg-fuse-tip::before {
+  content: '';
+  position: absolute;
+  inset: -28.44% 28% auto;
+  height: 44%;
+  background: url('/arcade/party/spark.webp') center / contain no-repeat;
+  transform-origin: 50% 76%;
+  rotate: 36deg;
 }
 .wg-power-status {
   grid-area: response;
   container-type: inline-size;
-  min-height: 28px;
+  /* Always reserve the row. Collecting food must not move the controls. */
+  --fuse-size: clamp(20px, 5.9cqh, 41px);
+  min-height: calc(1.55 * var(--fuse-size));
   font-size: 14px;
   font-weight: 800;
   gap: 7px;
   font-variant-numeric: tabular-nums;
 }
 .wg-power-status,
-.wg-power-status > span {
+.wg-power-status > span,
+.wg-power-status .wg-effect {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -83,6 +119,7 @@
   object-fit: contain;
 }
 .wg-power-status .wg-effect {
+  gap: 3px;
   padding: 1px 5px;
   border-radius: 12px;
   background: var(--tile);
@@ -177,7 +214,6 @@
   .wg-power-status {
     font-size: 12px;
     gap: 3px;
-    min-height: 22px;
   }
   .wg-power-status img {
     width: 15px;
@@ -214,8 +250,28 @@
   :root:not([data-motion='off']) .wg-rink[data-streak] .wg-part-segment {
     animation: wg-streak-bite 165ms var(--bite-delay) ease-out;
   }
-  :root:not([data-motion='off']) .wg-streak-meter i {
-    transition: transform 110ms linear;
+  :root:not([data-motion='off']) .wg-streak-meter {
+    --wg-fuse-angle: var(--fuse-end);
+    transition: --wg-fuse-angle var(--fuse-time) linear;
+  }
+  @starting-style {
+    :root:not([data-motion='off']) .wg-streak-meter {
+      --wg-fuse-angle: var(--fuse-start);
+    }
+  }
+  :root:not([data-motion='off']) .wg-fuse-tip::before {
+    animation: wg-fuse-burn 530ms ease-in-out infinite;
+  }
+  :root:not([data-motion='off']) .wg-streak-meter[data-low] .wg-fuse-tip::before {
+    animation-duration: 330ms;
+  }
+  @keyframes wg-fuse-burn {
+    30% {
+      transform: rotate(7deg) scale(0.94, 1.12);
+    }
+    70% {
+      transform: rotate(-6deg) scale(1.08, 0.96);
+    }
   }
   @keyframes wg-crossing {
     from {
@@ -246,9 +302,9 @@
 }
 /* A shield and slow-down can be active together. Keep the warning in the
    same row so that the controls never jump as an effect starts or ends. */
-@container (max-width: 210px) {
-  .wg-power-status > span {
-    font-size: clamp(11px, 7cqi, 13px);
+@container (max-width: 266px) {
+  .wg-power-status > span:not(.wg-streak) {
+    font-size: clamp(11px, 6cqi, 13px);
     gap: 2px;
   }
   .wg-power-status img {
@@ -257,6 +313,21 @@
   }
   .wg-power-status .wg-effect {
     padding-inline: 2px;
+    gap: 1px;
+  }
+}
+@container (max-width: 227px) {
+  .wg-power-status .wg-effect {
+    flex-direction: column;
+    border: 0;
+    background: none;
+    padding: 0;
+    line-height: 1;
+    font-size: 11px;
+  }
+  .wg-effects ~ [role='status'] .wg-streak-label > span {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 @container (max-width: 168px) {
