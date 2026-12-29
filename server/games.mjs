@@ -10,7 +10,7 @@ import { arcade, kinds, coinLimit, coinWindow, rulesFor } from '../shared/arcade
 const solo = { memory, snake, match, lights, catch: catchRun }
 
 // Exactly one active game per player, across all of their tabs.
-export function attachGames(io, { player, reward, settle, restorePayments }) {
+export function attachGames(io, { player, reward, settle, restorePayments, arcadeRandom }) {
   const games = new Map()
   const pages = new Map()
   const payments = new Map()
@@ -109,7 +109,7 @@ export function attachGames(io, { player, reward, settle, restorePayments }) {
     // A departing opponent is replaced in place, keeping scores and timers.
     g.quit?.()
   }
-  const hooks = { player, send, finish }
+  const hooks = { player, send, finish, random: arcadeRandom }
   io.on('connection', (socket) => {
     const pid = socket.data.playerId
     // A reconnect may beat the stale transport's heartbeat timeout. Only the

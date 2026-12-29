@@ -107,6 +107,9 @@ export function match(g, { send, finish, random = randomInt }) {
     const cells = s.choices.find((group) => group.includes(cell))
     if (!cells) return
     last = now
+    // Echo the accepted cell only. A second choice can be sent while a
+    // delayed reply for this turn is still on its way to the player.
+    s.picked = cell
     // Score with the current request first. A large group can renew the next
     // turn's wildcard, but it never stacks with the regular multiplier.
     s.multiplier = multiplier(s, cells)

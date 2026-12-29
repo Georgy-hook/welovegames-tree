@@ -1,5 +1,6 @@
 import React, { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Board from './Board'
+import MatchPiece, { useMatchBurst } from './MatchBurst'
 import { ArcadeFeedback } from './arcadeSounds'
 import { createMatchInput, matchPlans, matchSelection } from '../../shared/match-input.mjs'
 import { matchFaces } from './faces'
@@ -13,10 +14,10 @@ export default function Match({ g, move, t, catalog = [], pad }) {
   const [hover, setHover] = useState(null)
   const [focus, setFocus] = useState(null)
   const [miss, setMiss] = useState(null)
-  const [picked, setPicked] = useState(null)
   const touch = useRef(null)
   const faces = useMemo(() => matchFaces(catalog, failed, t), [catalog, failed, t])
   const { cells, hint } = useMemo(() => matchPlans(g), [g])
+  const burst = useMatchBurst(g)
   const active = hover ?? focus
   const highlighted = !g.finishing && cells[matchSelection(g.turn, pending, active)]
   const invalid = !g.finishing && pending === null && miss?.turn === g.turn
@@ -25,9 +26,9 @@ export default function Match({ g, move, t, catalog = [], pad }) {
   const preview = !invalid && highlighted ? highlighted.gain : 0
   const total = g.score + preview
   const join = preview ? highlighted.join : null
-  const cleared = picked?.id === g.id && picked?.turn + 1 === g.turn ? picked.plan : null
   const any = t('Все ×2', 'All ×2')
   const remaining = g.goal - g.score
+  const won = g.finishing && g.matchFx?.win
   const last = g.turn + 1 === g.moves
   const feedback = g.finishing
     ? null
@@ -37,7 +38,9 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         ? t('Новое поле', 'New board')
         : g.allBonus && any
   const tactic = g.finishing
-    ? t('Победная группа!', 'Winning group!')
+    ? won
+      ? t('Победная группа!', 'Winning group!')
+      : t(`Ходы закончились. Не хватило ${remaining}.`, `Out of moves. ${remaining} short.`)
     : invalid
       ? t(
           `Группа в рамке даст +${hint.gain}. Ход сохранён.`,
@@ -70,6 +73,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         input.suspend()
         clearPress()
         setFocus(null)
+        setMiss(null)
       }
     }
     document.addEventListener('visibilitychange', hide)
@@ -93,39 +97,25 @@ export default function Match({ g, move, t, catalog = [], pad }) {
     e.currentTarget.children[cell].focus({ preventScroll: true })
   }
 
-  function face(i) {
-    return (
-      <img
-        src={faces[i].image}
-        alt=""
-        draggable={false}
-        onError={() => setFailed((prev) => (prev.includes(i) ? prev : [...prev, i]))}
-      />
-    )
-  }
+  const imageFailed = (i) => setFailed((prev) => (prev.includes(i) ? prev : [...prev, i]))
   // Moving focus or hovering updates the preview, never the pictures.
   const sprites = useMemo(
     () =>
       g.board.map((v, i) => {
-        // The winning move includes the old deal without a refill.
-        const distance = g.finishing ? 0 : g.reset ? 6 : g.fall?.[i]
+        // The last move carries the previous deal, including stale fall distances.
+        const distance = !burst || g.finishing ? 0 : g.reset ? 6 : g.fall?.[i]
         return (
-          <span
-            style={
-              distance
-                ? {
-                    '--column': i % 6,
-                    '--drop': `calc(${-distance} * (100% + var(--match-space) + 2px))`,
-                  }
-                : undefined
-            }
-            className={distance ? 'match-drop' : ''}
-          >
-            {face(v)}
-          </span>
+          <MatchPiece
+            index={i}
+            distance={distance}
+            image={faces[v].image}
+            onError={() => imageFailed(v)}
+            gain={g.gain}
+            burst={burst?.final && burst.paths[i] ? burst : null}
+          />
         )
       }),
-    [g.board, g.fall, g.reset, g.finishing, faces],
+    [g.board, g.fall, g.reset, g.finishing, g.gain, faces, burst],
   )
   return (
     <>
@@ -133,7 +123,7 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         <span
           className="match-progress"
           key={g.turn}
-          data-gain={g.gain || undefined}
+          data-gain={burst ? g.gain : undefined}
           style={{
             '--score': `${Math.min(100, (g.score / g.goal) * 100)}%`,
             '--projected': `${Math.min(100, (total / g.goal) * 100)}%`,
@@ -148,10 +138,18 @@ export default function Match({ g, move, t, catalog = [], pad }) {
           className="match-request"
           role="img"
           data-all={g.allBonus || undefined}
+          data-unlocked={(g.allBonus && !!burst) || undefined}
           aria-label={g.allBonus ? any : t('Бонус за ', 'Bonus for ') + faces[g.bonus].name + ' ×2'}
         >
           <span>
-            {t('Бонус', 'Bonus')} {face(g.bonus)} ×2
+            {t('Бонус', 'Bonus')}{' '}
+            <img
+              src={faces[g.bonus].image}
+              alt=""
+              draggable={false}
+              onError={() => imageFailed(g.bonus)}
+            />{' '}
+            ×2
           </span>
           {g.allBonus && <b key={g.turn}>{any}</b>}
         </span>
@@ -167,6 +165,9 @@ export default function Match({ g, move, t, catalog = [], pad }) {
         t={t}
         className="wg-grid wg-match"
         aria-busy={pending !== null}
+        data-burst={burst?.tier}
+        data-aiming={(!!burst && (!!highlighted || invalid || unavailable)) || undefined}
+        style={burst ? { '--flight': burst.duration + 'ms' } : undefined}
         data-odd={g.turn % 2 === 1 || undefined}
         aria-label={t('Смайлики, поле 6 на 6', 'Emotes, 6 by 6 board')}
         aria-keyshortcuts="PageUp PageDown"
@@ -211,10 +212,12 @@ export default function Match({ g, move, t, catalog = [], pad }) {
                     )
                   : '')
               }
-              aria-disabled={!plan}
+              aria-disabled={!!g.finishing || !plan}
               data-face={v}
+              data-impact={burst?.cell === i || undefined}
               data-pending={(pending !== null && selected) || undefined}
-              data-winner={(g.finishing && cleared?.group.includes(i)) || undefined}
+              data-winner={(won && g.matchFx?.group.includes(i)) || undefined}
+              data-cleared={(g.finishing && !!burst?.paths[i]) || undefined}
               data-unavailable={(unavailable && active.cell === i) || undefined}
               data-hint={(invalid && plan === hint) || undefined}
               data-join={join?.source.includes(i) || undefined}
@@ -247,18 +250,26 @@ export default function Match({ g, move, t, catalog = [], pad }) {
                 setFocus(null)
               }}
               onClick={() => {
-                if (pending !== null || document.hidden) return
+                if (g.finishing || pending !== null || document.hidden) return
                 if (!plan) {
-                  play('miss', { volume: 0.55 })
+                  play('miss', { scatter: 'miss', volume: 0.8, pan: ((i % 6) / 5 - 0.5) * 0.76 })
                   return setMiss({ turn: g.turn, cell: i })
                 }
                 setHover(null)
-                if (input.press(i)) setPicked({ id: g.id, turn: g.turn, plan })
+                input.press(i)
               }}
             >
               {sprites[i]}
-              {cleared?.group.includes(i) && <i key={g.turn} className="match-pop" aria-hidden="true" />}
-              {!g.reset && cleared?.join?.landing.includes(i) && (
+              {!burst?.final && burst?.paths[i] && (
+                <MatchPiece
+                  key={g.turn}
+                  burst={burst}
+                  index={i}
+                  image={faces[burst.face].image}
+                  gain={g.gain}
+                />
+              )}
+              {burst?.linked?.includes(i) && (
                 <i key={'join' + g.turn} className="match-linked" aria-hidden="true" />
               )}
             </button>

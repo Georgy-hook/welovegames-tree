@@ -99,8 +99,14 @@ test('duel, matches, catch and lamps distinguish the confirmed outcome from a ne
   assert.deepEqual(events('snow', snow, { mine: 3, hintRow: 0 }), ['hit', 'bonus'])
   assert.deepEqual(events('snow', snow, { missedCell: 0, missed: false }), ['miss'])
   assert.deepEqual(events('snow', { ...snow, missedCell: 0, missed: true }, { missed: false }), [])
-  assert.deepEqual(events('match', { turn: 1 }, { turn: 2 }), ['pop'])
-  assert.deepEqual(events('match', { turn: 1 }, { turn: 2, multiplier: 2 }), ['combo'])
+  const matchFx = { group: [3, 4, 5], size: 3, face: 0, tier: 1, final: false }
+  const move = { turn: 2, received: 10, end: 1000, matchFx }
+  assert.deepEqual(events('match', { turn: 1 }, move), ['pop', 'knock'])
+  assert.deepEqual(events('match', { turn: 1 }, { ...move, matchFx: { ...matchFx, double: true } }), [
+    'combo',
+    'knock',
+  ])
+  assert.deepEqual(events('match', { turn: 1 }, { ...move, silent: true }), [])
   for (const [event, name] of Object.entries({
     gift: 'catch',
     bonus: 'bonus',

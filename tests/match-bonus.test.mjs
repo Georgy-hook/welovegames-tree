@@ -262,6 +262,7 @@ test('Medal deals support a real winning line through refills without exposing t
     'largest',
     'gain',
     'multiplier',
+    'picked',
     'fall',
   ])
   let sawReset = false
@@ -280,6 +281,7 @@ test('Medal deals support a real winning line through refills without exposing t
         : s.choices.slice().sort((a, b) => gain(b) - gain(a))[0]
       g.move(group[0], turn - 1)
       g.move(group.at(-1), turn)
+      assert.equal(s.picked, group.at(-1))
       t.mock.timers.tick(220)
     }
     return results[0].result === 'win'

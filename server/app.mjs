@@ -123,6 +123,7 @@ export function createGameServer({
   percent,
   now = Date.now,
   mutagenRoll,
+  arcadeRandom,
   labTwitchOnly = false,
   geneAuction = true,
 } = {}) {
@@ -784,6 +785,7 @@ export function createGameServer({
   })
   const announceRecord = attachArcadeRanks(io, { store, allow, signal: lifetime.signal })
   attachGames(io, {
+    arcadeRandom,
     player: store.player,
     restorePayments: store.restorePayments,
     settle(id, coins, mark, payments) {

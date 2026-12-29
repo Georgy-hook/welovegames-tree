@@ -202,7 +202,7 @@ export function useFestivities(balance, reduced, holdCoinFlight) {
     const other =
       center(
         gameResult?.querySelector(
-          ':is([data-game="memory"], [data-game="lights"]) .wg-payout .wg-gold img',
+          ':is([data-game="memory"], [data-game="lights"], [data-game="match"]) .wg-payout .wg-gold img',
         ),
       ) ||
       center(gameResult) ||

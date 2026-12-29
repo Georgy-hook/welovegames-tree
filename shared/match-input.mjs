@@ -9,7 +9,7 @@ export function matchSelection(turn, pending, active) {
 
 // Show just one connection, on the original emotes. This leaves the rest of
 // the board legible on a phone. Ignore existing groups that only fall as a unit.
-function connection(g, group) {
+export function matchConnection(g, group) {
   const { board, fall } = settle(g.board, group, 6)
   let best
   for (const landing of groups(board, 6)) {
@@ -33,7 +33,7 @@ export function matchPlans(g) {
     const win = g.score + gain >= g.goal
     const continues = !win && g.turn + 1 < g.moves
     const unlocks = continues && group.length >= g.bonusSize
-    const plan = { group, gain, win, unlocks, join: continues ? connection(g, group) : null }
+    const plan = { group, gain, win, unlocks, join: continues ? matchConnection(g, group) : null }
     for (const cell of group) cells[cell] = plan
     // A missed tap should always reveal a possible finish in the last move.
     // At equal scores favour a wildcard, then the larger guaranteed follow-up.

@@ -67,6 +67,7 @@ const accents = {
   hang: 330,
   fly: 600,
   'lights-finale': 1050,
+  'match-shower': 540,
 }
 let unlocked = false
 let localUnlocked = false

@@ -14,6 +14,7 @@ import { HINT } from '../shared/lights.mjs'
 import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
 import { clips } from '../src/music/fxClips.js'
 import { lightSamples } from '../src/games/lightsFeedback.js'
+import { matchSamples } from '../src/games/matchFeedback.js'
 import { choose, detours, toggle } from './arcade-strategy.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
@@ -133,6 +134,7 @@ async function setup() {
     ...snakeClips,
     ...memoryClips,
     ...lightSamples,
+    ...matchSamples,
   ].map((name) => {
     const bytes = readFileSync('dist/sounds/' + name + '.mp3')
     return [name, bytes.length, bytes.toString('base64')]
@@ -711,7 +713,7 @@ async function play(kind) {
     snake: ['turn'],
     snow: ['snowball', 'hit'],
     lights: ['lights-on', 'lights-wave', 'lights-finale'],
-    match: [heard.includes('combo') ? 'combo' : 'pop'],
+    match: [matchSamples.slice(0, 3).find((name) => heard.includes(name)) ?? 'match-pop', 'match-fall'],
   }
   for (const name of required[kind]) assert(heard.includes(name), kind + ' missing ' + name)
   await expect(get('.wg-result-buttons button').first()).toBeVisible()

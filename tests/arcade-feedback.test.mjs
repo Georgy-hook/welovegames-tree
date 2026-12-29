@@ -66,7 +66,22 @@ test('Only completed attempts get a tip. Missing points and gifts agree with dif
 
 test('Final actions have time to land before victory, without an extra gift hold or a phantom hit', () => {
   const cases = [
-    [{ kind: 'match', turn: 1, multiplier: 2 }, 'combo'],
+    [
+      {
+        kind: 'match',
+        turn: 1,
+        matchFx: {
+          group: [0, 1, 2],
+          size: 3,
+          face: 0,
+          tier: 1,
+          double: true,
+          final: true,
+          duration: 370,
+        },
+      },
+      'combo',
+    ],
     [{ kind: 'snake', grew: true, count: 1, tick: 1, dir: 1 }, 'eat'],
     [{ kind: 'memory', pairs: 1, turn: 1, cards: [3, 3], streak: 1 }, 'pair'],
     [{ kind: 'lights', turn: 1, action: 'clear', lightFx: { wave: lightWave(4, true) } }, 'combo'],

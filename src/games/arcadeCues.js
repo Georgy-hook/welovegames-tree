@@ -4,6 +4,7 @@ import { col, size } from '../../shared/snake.mjs'
 import { motionAllowed } from '../motion.js'
 import { memoryFeedback, playMemory } from './memoryFeedback.js'
 import { playLampChanges } from './lightsFeedback.js'
+import { playMatch } from './matchFeedback.js'
 
 // Reserve the target's voice first. Keep the snow impact underneath it,
 // or at full level if that particular sample isn't ready at confirmation.
@@ -37,7 +38,7 @@ export function playDuelHit(
 // packets often carry the previous score, pickup or target a second time.
 export function arcadeCues(prev, g, play, contactDelay = 0) {
   if (prev && (prev.id !== g.id || prev.kind !== g.kind || prev.result)) return
-  if ((g.kind === 'memory' || g.kind === 'lights') && g.silent) return
+  if ((g.kind === 'memory' || g.kind === 'lights' || g.kind === 'match') && g.silent) return
   if (g.result) {
     if (g.result === 'win') play('win')
     else if (g.result === 'draw') play('bonus', { rate: 0.9 })
@@ -92,7 +93,7 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
       break
     }
     case 'match':
-      if (g.turn > prev.turn) play(g.allBonus || g.multiplier === 2 ? 'combo' : 'pop')
+      if (g.turn === prev.turn + 1 && g.matchFx) playMatch(play, g.matchFx, g)
       break
     case 'catch': {
       if (g.wave <= prev.wave) return

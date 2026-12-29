@@ -12,6 +12,7 @@ import { warmDuelArt } from './RoundArt'
 import { title, firstMove } from './arcadeCopy'
 import { ArcadeFeedback, createArcadeSounds } from './arcadeSounds'
 import { lightFeedback } from './lightsFeedback'
+import { matchFeedback } from './matchFeedback'
 import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
 import {
   BackButton,
@@ -111,12 +112,32 @@ export default function Games({
   const inputRef = useRef(null)
   const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
-  const holdRewards = playing && (g.kind === 'memory' || g.kind === 'lights')
+  const holdRewards = playing && (g.kind === 'memory' || g.kind === 'lights' || g.kind === 'match')
   useLayoutEffect(() => {
     if (!holdRewards) return
     setHoldCoinFlight(true)
     return () => setHoldCoinFlight(false)
   }, [holdRewards, setHoldCoinFlight])
+
+  // A big clear can take a frame or two to reach the compositor. The
+  // floating score ends with the last flight, regardless of board size.
+  useLayoutEffect(() => {
+    if (!g?.finishing || !g.matchFx?.final) return
+    const run = active.current
+    const score = panel.current?.querySelector('.match-points')
+    if (!run?.outro || !score) return
+    const hold = finishTime(g)
+    const after = () => {
+      if (active.current !== run) return
+      clearTimeout(run.outro)
+      run.outro = setTimeout(run.finishView, hold - g.matchFx.duration)
+    }
+    // Keep a bounded fallback when the tab hides or motion is disabled mid-flight.
+    clearTimeout(run.outro)
+    run.outro = setTimeout(run.finishView, hold + 350)
+    score.addEventListener('animationend', after, { once: true })
+    return () => score.removeEventListener('animationend', after)
+  }, [g])
 
   const syncAudio = useEffectEvent(() => {
     if (!sound) audio.stop()
@@ -242,6 +263,12 @@ export default function Games({
       // Only a live move can finish its animation. Recovered results go
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
+      if (state.kind === 'match') {
+        const advanced = prev && state.turn > prev.turn
+        snapshot.silent = !live || (advanced && run.matchCell == null)
+        snapshot.matchFx = matchFeedback(prev, snapshot, run.matchCell)
+        if (advanced) run.matchCell = null
+      }
       if (state.kind === 'lights') {
         snapshot.silent = !live
         snapshot.lightFx = lightFeedback(prev, snapshot)
@@ -262,7 +289,8 @@ export default function Games({
       }
       const delay = live && state.kind === 'snake' ? contactDelay(snapshot, received) : 0
       const showLast =
-        state.result === 'win' ||
+        (state.result === 'win' && state.kind !== 'match') ||
+        snapshot.matchFx?.final ||
         (snapshot.memoryFx?.first != null && (state.result === 'loss' || state.result === 'timeout')) ||
         (state.kind === 'snow' && (state.result === 'loss' || state.result === 'draw'))
       const outro = live && showLast ? finishTime(snapshot, delay) : 0
@@ -318,13 +346,18 @@ export default function Games({
     }
     function hide() {
       if (!document.hidden) {
-        // Practice is entirely local. Its first tap after returning to
-        // the tab won't pass through move() to rearm the effects.
-        if (active.current?.previous?.searching) syncAudio()
+        // Practice and tapping a lone emote are local actions. Neither
+        // passes through move() to rearm effects after returning.
+        const run = active.current
+        if (run?.previous?.searching || (run?.kind === 'match' && !run.outro)) syncAudio()
         return
       }
       audio.stop()
-      if (active.current) active.current.quiet = true
+      const run = active.current
+      if (run) {
+        run.quiet = true
+        if (run.kind === 'match') run.matchCell = null
+      }
     }
     if (!socket) return
     document.addEventListener('visibilitychange', hide)
@@ -461,6 +494,8 @@ export default function Games({
       audio.prepare(run.kind)
     }
     const token = continuous ? sequence : g.turn
+    // Also supports an older server that does not echo the chosen cell.
+    if (g.kind === 'match') run.matchCell ??= i
     if (!continuous && !run.checking) watch(run, 3200)
     socket.emit('game:move', g.id, i, token)
     // Duel accepts at most one throw per target, across all input methods.

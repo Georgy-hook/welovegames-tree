@@ -21,7 +21,7 @@ export function finishTime(g, contactDelay = 0) {
     case 'lights':
       return g.lightFx?.wave ? lightsFinishTime : 390
     case 'match':
-      return 290
+      return g.matchFx ? g.matchFx.duration + 80 : 290
     case 'snow':
       // Let either player's last impact and its short tail finish before
       // the result cue replaces them. A missed final target needs no hold.

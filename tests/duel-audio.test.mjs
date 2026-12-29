@@ -7,6 +7,7 @@ import { createArcadeSounds } from '../src/games/arcadeSounds.js'
 import { listenForEffects } from '../src/music/effects.js'
 import { clips } from '../src/music/fxClips.js'
 import { lightFeedback, playLampChanges } from '../src/games/lightsFeedback.js'
+import { matchSamples, playMatch } from '../src/games/matchFeedback.js'
 import { effectsBus } from '../src/music/mix.js'
 
 // Keep the real mixer, activation gestures and HTTP cancellation. The
@@ -132,6 +133,13 @@ test('only an audible duel loads its four clips, cancels transfers and retries f
   sound.stop()
   assert.ok(requests.every(({ signal }) => signal.aborted))
   sound.prepare('match')
+  assert.deepEqual(
+    requests
+      .splice(4)
+      .map(({ path }) => path)
+      .sort(),
+    matchSamples.map((name) => '/sounds/' + name + '.mp3').sort(),
+  )
   for (const key of ['giftSound', 'arcade-sounds']) {
     mute(key, true)
     sound.prepare('snow')
@@ -373,6 +381,82 @@ test('a missing bulb sample falls back without replacing the other attack', asyn
   assert.equal(voices.length, 2)
   assert.deepEqual(voices[0].clip, clips.switch)
   assert.equal(voices[1].buffer.path, '/sounds/lights-on.mp3')
+})
+
+test('match effects share a channel, crossfade consecutive bursts and cancel a queued landing on mute', async (t) => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path !== '/sounds/winter.mp3') paths.push(path)
+    return new Response(path)
+  })
+  const { sound, voices, step, mute, unlock } = player(t)
+  unlock()
+  mute('arcade-sounds', true)
+  sound.prepare('match')
+  assert.deepEqual(paths, [])
+  mute('arcade-sounds', false)
+  sound.prepare('match')
+  await setImmediate()
+  assert.equal(paths.length, 5)
+  const clear = async (group, tier, final = false) => {
+    playMatch(
+      sound.play,
+      { group, face: 2, size: group.length, tier, final },
+      { received: performance.now(), end: 5000 },
+    )
+    await setImmediate()
+  }
+  const miss = () => sound.play('miss', { scatter: 'miss', volume: 0.8, pan: 0.19 })
+  miss()
+  miss()
+  await setImmediate()
+  assert.equal(voices.length, 1)
+  assert.equal(voices[0].buffer.path, '/sounds/match-miss.mp3')
+  step(120)
+  await clear([0, 1, 6, 7, 12, 13, 18, 19, 24, 25], 3)
+  const [, big, land] = voices
+  assert.equal(big.buffer.path, '/sounds/match-shower.mp3')
+  assert.equal(land.buffer.path, '/sounds/match-fall.mp3')
+  assert.equal(land.at - big.at, 192 - 24)
+  assert.equal(big.bus, effectsBus(big.context, 'arcade'))
+  assert(big.pan < 0 && land.pan < 0)
+  step(220)
+  await clear([4, 5, 11], 1)
+  assert.equal(voices.length, 5)
+  assert(big.stopped && land.stopped)
+  assert(voices[3].pan > 0)
+  assert.equal(voices[3].buffer.path, '/sounds/match-pop.mp3')
+  mute('arcade-sounds', true)
+  assert(voices.every((v) => v.stopped))
+  mute('arcade-sounds', false)
+  sound.prepare('match')
+  step(300)
+  await clear([0, 1, 2, 3, 4, 5], 2, true)
+  assert.equal(voices.length, 6)
+  assert.equal(voices.at(-1).buffer.path, '/sounds/match-burst.mp3')
+  assert.equal(paths.length, 5)
+})
+
+test('a missing match clip uses only its own fallback and a stale move cannot leave a delayed knock', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path) => new Response(path, { status: path.endsWith('match-pop.mp3') ? 404 : 200 }),
+  )
+  const { sound, voices, unlock, step } = player(t)
+  unlock()
+  sound.prepare('match')
+  await setImmediate()
+  const fx = { group: [0, 1, 2], face: 1, size: 3, tier: 1 }
+  const g = { received: performance.now(), end: 5000 }
+  playMatch(sound.play, fx, g)
+  await setImmediate()
+  assert.deepEqual(voices[0].clip, clips.pop)
+  assert.equal(voices[1].buffer.path, '/sounds/match-fall.mp3')
+  step(160)
+  playMatch(sound.play, fx, g)
+  await setImmediate()
+  assert.equal(voices.length, 2)
 })
 
 test('memory staggers paper flips without silencing the last pair, holds the device and respects mute', async (t) => {

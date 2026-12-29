@@ -33,8 +33,7 @@
 /* All markers live inside the tile. The emote, the focus ring and the
    pointer target stay fully usable, including at the smallest board size. */
 .wg-match button[data-join]::after,
-.wg-match .match-linked,
-.wg-match .match-pop {
+.wg-match .match-linked {
   content: '';
   position: absolute;
   inset: 0;
@@ -42,61 +41,35 @@
   height: 100%;
   box-sizing: border-box;
   pointer-events: none;
-}
-.wg-match button[data-join]::after,
-.wg-match .match-linked {
   border-radius: inherit;
   border: 2px dashed #fff7ce;
   box-shadow: inset 0 0 0 1px #123461;
 }
 
-.wg-match :is(.match-pop, .match-linked) {
+.wg-match .match-linked {
   display: none;
 }
 
 @media (forced-colors: active) {
-  .wg-games .wg-grid.wg-match button:is([data-hint], [data-finish]) {
+  .wg-games .wg-grid.wg-match button:is([data-hint], [data-finish], [data-winner]) {
     border: 3px double Highlight;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root:not([data-motion='off']) .wg-match button[data-winner] img {
-    animation: match-nudge 235ms ease-in-out;
-  }
-  :root:not([data-motion='off']) .wg-match .match-pop {
-    display: block;
-    background: var(--fair-star) center / contain no-repeat;
-    opacity: 0;
-    animation: match-pop 155ms ease-out;
-  }
   :root:not([data-motion='off']) .wg-match .match-linked {
     display: block;
     opacity: 0;
-    animation: match-link 310ms 165ms ease-out;
+    animation: match-link calc(var(--flight) - 190ms) 190ms ease-out;
   }
-  :root:not([data-motion='off']) .wg-match:has(.match-group, .match-miss) .match-linked {
+  .wg-match[data-aiming] .match-linked {
     visibility: hidden;
   }
-  :root:not([data-motion='off']) .wg-match button[data-hint] img {
+  :root:not([data-motion='off']) .wg-match button[data-hint] > span img {
     animation: match-nudge 290ms ease-in-out;
   }
-  :root:not([data-motion='off']) .match-request[data-all] b {
+  :root:not([data-motion='off']) .match-request[data-unlocked] b {
     animation: match-nudge 260ms ease-out;
-  }
-  @keyframes match-pop {
-    from {
-      transform: scale(0.4) rotate(-17deg);
-      opacity: 0.85;
-    }
-    45% {
-      transform: scale(0.78);
-      opacity: 1;
-    }
-    to {
-      transform: translateY(-20%) scale(0.2) rotate(25deg);
-      opacity: 0;
-    }
   }
   @keyframes match-link {
     0%,
@@ -168,6 +141,12 @@
 
 .match-note .match-result > span {
   color: var(--accent);
+}
+
+/* The score already lifts on confirmation. Moving off a preview must not
+   replay that animation on the previous gain or on a recovered board. */
+.match-note .match-result > b {
+  animation: none;
 }
 
 /* Switch between one-line feedback and rules without moving the board. */
