@@ -1,0 +1,225 @@
+/* Only the two confirmed cards move. The cursor, touch area and grid never
+   turn. The cover uses the same decoded image as the rest of the deck. */
+@media (prefers-reduced-motion: no-preference) {
+  .wg-memory [data-memory-fx],
+  .memory-stats [data-tier] {
+    --accent-delay: 115ms;
+    --lift: -3%;
+    --tilt: 2deg;
+    --punch: 1.08;
+  }
+  .wg-memory [data-instant],
+  .memory-stats [data-instant] {
+    --accent-delay: 0ms;
+  }
+  .wg-memory [data-tier='2'],
+  .memory-stats [data-tier='2'] {
+    --lift: -4%;
+    --tilt: 3deg;
+    --punch: 1.13;
+  }
+  .wg-memory [data-tier='3'],
+  .memory-stats [data-tier='3'] {
+    --lift: -5%;
+    --tilt: 4deg;
+    --punch: 1.19;
+  }
+  .wg-memory [data-tier='4'],
+  .memory-stats [data-tier='4'] {
+    --lift: -6%;
+    --tilt: 5deg;
+    --punch: 1.25;
+  }
+  .wg-memory [data-left-card] {
+    --side: -1;
+  }
+  /* The first few degrees give immediate feedback, even before the
+     server has revealed the front. Buffered taps don't show a face. */
+  .wg-memory .wg-back[data-pending] .memory-tile {
+    animation: memory-ready-flip 85ms ease-out both;
+  }
+  @keyframes memory-ready-flip {
+    to {
+      transform: perspective(420px) rotateY(-22deg) scale(0.94);
+    }
+  }
+  .wg-memory [data-opening] .memory-tile::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--memory-cover) center / 100% 100% no-repeat;
+    animation: memory-cover 46ms ease-in forwards;
+  }
+  @keyframes memory-cover {
+    from {
+      transform: perspective(420px) rotateY(-22deg) scale(0.94);
+    }
+    to {
+      transform: perspective(420px) rotateY(-89deg) scale(0.91);
+      opacity: 0;
+    }
+  }
+  .wg-memory [data-opening] .memory-face {
+    animation: memory-open 162ms ease-out;
+  }
+  @keyframes memory-open {
+    0%,
+    24% {
+      opacity: 0;
+      transform: perspective(420px) rotateY(89deg) scale(0.91);
+    }
+    35% {
+      opacity: 1;
+    }
+    73% {
+      transform: perspective(420px) rotateY(-11deg) scale(1.015);
+    }
+    to {
+      transform: perspective(420px) rotateY(0);
+    }
+  }
+  .wg-memory [data-closing] .memory-tile {
+    animation: memory-close 146ms ease-out;
+  }
+  @keyframes memory-close {
+    from {
+      transform: perspective(420px) rotateY(-82deg) scale(0.94);
+    }
+    70% {
+      transform: perspective(420px) rotateY(9deg);
+    }
+  }
+  .wg-memory [data-memory-fx] .memory-mark {
+    animation: memory-mark 216ms var(--accent-delay) ease-out backwards;
+  }
+  @keyframes memory-mark {
+    from {
+      transform: scale(0.5) rotate(-23deg);
+      opacity: 0;
+    }
+    64% {
+      transform: scale(1.14) rotate(7deg);
+    }
+  }
+  .wg-memory [data-memory-fx='pair'] .memory-tile {
+    animation: memory-pair 374ms var(--accent-delay) ease-out;
+  }
+  @keyframes memory-pair {
+    20% {
+      transform: translateY(3%) scale(0.99, 0.9);
+    }
+    46% {
+      transform: translateY(max(-3px, var(--lift))) rotate(calc(var(--tilt) * var(--side, 1)))
+        scale(0.95);
+    }
+    74% {
+      transform: translateY(1.5%) rotate(calc(var(--tilt) * var(--side, 1) * -0.5)) scale(1, 0.96);
+    }
+  }
+  .wg-memory [data-memory-fx='pair'] .memory-face > :is(img, b) {
+    animation: memory-cheer 407ms var(--accent-delay) ease-out backwards;
+  }
+  .memory-stats [data-tier] b {
+    animation: memory-cheer 365ms var(--accent-delay) ease-out;
+  }
+  @keyframes memory-cheer {
+    from {
+      opacity: 1;
+    }
+    44% {
+      opacity: 1;
+      transform: scale(var(--punch));
+    }
+    68% {
+      transform: scale(0.96);
+    }
+  }
+  .wg-memory [data-memory-fx='miss'] .memory-tile {
+    animation: memory-miss 306ms var(--accent-delay) ease-out;
+  }
+  @keyframes memory-miss {
+    19% {
+      transform: translateX(calc(min(5%, 2.5px) * var(--side, 1))) rotate(calc(5deg * var(--side, 1)))
+        scale(0.92);
+    }
+    46% {
+      transform: translateX(calc(max(-4%, -2px) * var(--side, 1))) rotate(calc(-3deg * var(--side, 1)))
+        scale(0.94);
+    }
+    72% {
+      transform: translateX(calc(2% * var(--side, 1))) scale(0.97);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* Sparks travel around the rim, clear of the face and the check mark. */
+  .memory-sparks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  /* After the fourth pair the icy border and glints intensify instead
+     of adding more particles over the tiles still in play. */
+  .wg-memory [data-tier='4'] .memory-sparks::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 22%;
+    box-shadow: inset 0 0 calc(6px + 2px * var(--frost)) 2px #d6ffff;
+    opacity: 0;
+    animation: memory-frost 398ms var(--accent-delay) ease-out;
+  }
+  @keyframes memory-frost {
+    39% {
+      opacity: calc(0.52 + var(--frost) * 0.12);
+    }
+  }
+  .memory-sparks i {
+    position: absolute;
+    width: 29%;
+    aspect-ratio: 1;
+    opacity: 0;
+    background: var(--fair-star) center / contain no-repeat;
+    left: 0;
+    top: 0;
+    --spark-x: 63%;
+    --spark-y: 71%;
+    animation: memory-spark 355ms calc(var(--accent-delay) + var(--lag, 0ms)) ease-out;
+  }
+  .memory-sparks i:nth-child(2) {
+    inset: auto 0 0 auto;
+    --spark-x: -67%;
+    --spark-y: -63%;
+    --lag: 44ms;
+  }
+  .memory-sparks i:nth-child(3) {
+    inset: auto auto 3% 3%;
+    width: 21%;
+    --spark-y: -112%;
+    --lag: 90ms;
+    background-image: var(--fair-flake);
+  }
+  .memory-sparks i:nth-child(4) {
+    inset: 0 auto auto 44%;
+    width: 21%;
+    --spark-x: -88%;
+    --spark-y: 31%;
+    --lag: 123ms;
+    background-image: var(--fair-flake);
+  }
+  @keyframes memory-spark {
+    from {
+      transform: translate(var(--spark-x), var(--spark-y)) rotate(-75deg) scale(0.35);
+    }
+    38% {
+      opacity: 1;
+      transform: translate(0, 0) rotate(6deg) scale(calc(1.05 + var(--frost) * 0.075));
+    }
+    to {
+      opacity: 0;
+      transform: translate(calc(-0.2 * var(--spark-x)), calc(-0.2 * var(--spark-y))) rotate(42deg)
+        scale(0.52);
+    }
+  }
+}

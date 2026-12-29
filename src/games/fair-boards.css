@@ -117,11 +117,7 @@
   }
 
   /* The backs already carry the gilded card artwork. */
-  .wg-round .wg-memory .wg-face {
-    position: relative;
-  }
-
-  .wg-round .wg-memory .wg-face:where(:not([data-cursor], :focus)) {
+  .wg-round .wg-memory .wg-face .memory-face {
     box-shadow:
       inset 0 3px 0 #fffc,
       inset 0 -4px 5px #254d8029,
@@ -248,9 +244,8 @@
     transition-duration: 45ms;
   }
 
-  /* A single glint at a confirmed pair or a successful shot. It clears the
-     symbol before the next play and never obscures the numeric shortcut. */
-  :root:not([data-motion='off']) .wg-round :is(.wg-paired, .wg-snow [data-hit='self'])::before {
+  /* A successful shot glints once without obscuring the numeric shortcut. */
+  :root:not([data-motion='off']) .wg-round .wg-snow [data-hit='self']::before {
     content: '';
     position: absolute;
     top: 3%;
@@ -371,13 +366,13 @@
   .wg-games .wg-grid.wg-snow button.wg-target::after {
     color: #fff5da;
   }
-  .wg-games .wg-grid.wg-memory .wg-face:not(.wg-paired) {
+  .wg-games .wg-grid.wg-memory .wg-face:not(.wg-paired) .memory-face {
     background-image: url('/arcade/fair/glass-aqua.webp');
     background-size: 100% 100%;
     background-origin: border-box;
     border-radius: 22%;
   }
-  .wg-games .wg-grid.wg-memory .wg-paired {
+  .wg-games .wg-grid.wg-memory .wg-paired .memory-face {
     background-image: url('/arcade/fair/glass-green.webp');
     background-size: 100% 100%;
     background-origin: border-box;

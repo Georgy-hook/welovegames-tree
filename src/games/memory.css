@@ -5,6 +5,11 @@
 .memory-stats b {
   display: inline-block;
 }
+/* The last pair stays on screen after input closes. Keep the help row's
+   space so the board doesn't move while the two cards are celebrating. */
+.wg-round[data-game='memory'] .wg-stage[inert] > small {
+  visibility: hidden;
+}
 .memory-stats :is(.memory-streak, .memory-tight),
 .memory-note [data-ready] {
   color: var(--gold);
@@ -58,6 +63,22 @@
 .wg-games .wg-memory button {
   position: relative;
 }
+.wg-memory .memory-tile,
+.wg-memory .memory-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.wg-memory .memory-face {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+/* Keep the outline on the stationary button, above the turning card. */
+.wg-games .wg-grid.wg-memory button:is(:focus, [data-cursor]) {
+  outline-offset: 0;
+}
 /* Keep the face and its hit area intact. Each state also has a distinct
    symbol when colours or animation are unavailable. */
 .wg-memory .memory-mark {
@@ -107,24 +128,26 @@
 .wg-memory[data-blocked]:not([data-buffering], [aria-busy='true']) .wg-back img {
   opacity: 0.8;
 }
-.wg-memory .wg-back[data-pending],
-.wg-memory .wg-back[aria-disabled='false']:active {
+.wg-memory .wg-back[data-pending] .memory-face,
+.wg-memory .wg-back[aria-disabled='false']:active .memory-face {
   background: #ffe4a0;
-  border-color: #9b5500;
+  box-shadow: 0 0 0 1px #9b5500;
 }
 .wg-memory .wg-back[data-pending] img {
   opacity: 0.72;
 }
 .wg-games .wg-memory .memory-preview {
   cursor: pointer;
+}
+.wg-games .wg-memory .memory-preview .memory-face {
   background: #fff3be;
   border: 3px dashed #9b5500;
 }
-.wg-games .wg-memory .memory-preview:is(:active, [data-pending]) {
+.wg-games .wg-memory .memory-preview:is(:active, [data-pending]) .memory-face {
   border-style: solid;
   background: #ffe4a0;
 }
-.wg-games .wg-memory[data-blocked] .wg-face:not(.wg-paired) {
+.wg-games .wg-memory[data-blocked] .wg-face:not(.wg-paired) .memory-face {
   border-color: #ef8175;
 }
 .wg-games .wg-memory .wg-paired img {
@@ -146,30 +169,6 @@
   :root:not([data-motion='off']) .wg-memory .wg-back img {
     transition: opacity 100ms ease-out;
   }
-  :root:not([data-motion='off']) .wg-memory .memory-mark {
-    animation: memory-mark 180ms 85ms ease-out backwards;
-  }
-  :root:not([data-motion='off']) .wg-memory .wg-paired :is(img, b) {
-    transition: opacity 170ms ease-out 320ms;
-  }
-  :root:not([data-motion='off']) .wg-memory .wg-paired .memory-mark {
-    animation: memory-mark 220ms 210ms ease-out backwards;
-  }
-  :root:not([data-motion='off']) .wg-memory[data-blocked] .wg-face:not(.wg-paired) .memory-mark {
-    animation-delay: 165ms;
-  }
-  @keyframes memory-mark {
-    0% {
-      transform: scale(0.6) rotate(-12deg);
-      opacity: 0;
-    }
-    65% {
-      transform: scale(1.12) rotate(3deg);
-    }
-  }
-  :root:not([data-motion='off']) .memory-streak b {
-    animation: wg-gain 320ms ease-out;
-  }
   :root:not([data-motion='off']) .memory-note button {
     animation: memory-ready 220ms ease-out;
   }
@@ -180,17 +179,6 @@
   }
   :root:not([data-motion='off']) .wg-memory .wg-back[aria-disabled='false']:active img {
     scale: 0.9;
-  }
-  :root:not([data-motion='off']) .wg-memory .wg-back[data-pending] img {
-    animation: memory-turn 180ms ease-out both;
-  }
-  @keyframes memory-turn {
-    from {
-      transform: scale(0.9);
-    }
-    to {
-      transform: rotateY(-65deg) scaleY(0.93);
-    }
   }
 }
 

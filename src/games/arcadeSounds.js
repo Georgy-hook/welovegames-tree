@@ -1,13 +1,46 @@
 import { createContext } from 'react'
 import { playFx, prepareLocalFx, stopFx } from '../music/effects.js'
 import { arcadeCues } from './arcadeCues.js'
+import { memorySamples } from './memoryFeedback.js'
 
 export const ArcadeFeedback = createContext(null)
 
 const samples = {
+  memory: memorySamples,
   snow: ['duel-bets', 'duel-casino', 'duel-gust', 'duel-syberia'],
   catch: ['catch-twitch', 'catch-pizza', 'catch-gg', 'catch-dodo'],
   snake: ['snake-eat', 'snake-gold', 'snake-shield', 'snake-snow', 'snake-leaf', 'snake-save'],
+}
+
+// Two quick pairs can be in flight. Separate paper from glass, so opening
+// the next card doesn't silence the previous match. Limit each to two short
+// voices, including sounds already scheduled on the audio hardware.
+function cardMix(emit, decoded) {
+  const paper = []
+  const glass = []
+  let lastFlip = -Infinity
+  let lastMatch = -Infinity
+  return (fallback, options) => {
+    const { memory, cue } = options
+    const flip = memory === 'flip'
+    const pool = flip ? paper : glass
+    const gap = cue.at - (flip ? lastFlip : lastMatch)
+    const at = flip ? Math.min(cue.at + 80, Math.max(cue.at, lastFlip + 40)) : cue.at
+    if (flip) lastFlip = at
+    else lastMatch = at
+    const sample = 'memory-' + memory
+    const voice = new AbortController()
+    if (pool.length === 2) pool.shift().abort()
+    pool.push(voice)
+    // Compressed replies shouldn't stack two attacks at the exact same
+    // instant. Never build up a queue of late flips.
+    return emit(decoded.has(sample) ? sample : fallback, {
+      ...options,
+      cue: { ...cue, at },
+      volume: options.volume * (gap < (flip ? 130 : 330) ? 0.72 : 1),
+      signal: voice.signal,
+    })
+  }
 }
 
 // Give the rim and the confirmed outcome one shared voice. Aborting it
@@ -42,7 +75,7 @@ function sledMix(emit) {
 // and the short gap between a move and its animation's point of contact.
 export function createArcadeSounds(output = playFx, silence = stopFx) {
   let active = false
-  let loading, warm, sled, bite, rink
+  let loading, warm, sled, bite, session, cards
   const pending = new Set()
   // Keep successful decodes across replays while the arcade is open.
   // Retry a failed effect on a new round or unmute, never per pickup.
@@ -54,12 +87,13 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
   }
 
   function clear() {
-    rink?.release()
-    rink = null
+    session?.release()
+    session = null
     loading?.abort()
     loading = null
     warm = null
     sled = null
+    cards = null
     bite?.abort()
     bite = null
     cancelPending()
@@ -75,10 +109,16 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
     clear()
     active = true
     if (kind === 'catch') sled = sledMix(emit)
+    if (kind === 'memory') cards = cardMix(emit, decoded)
     const bank = samples[kind]
     if (!bank) return
     loading = new AbortController()
     const { signal } = loading
+    // Unlike the snake there are no ticks between turns to wake the
+    // speaker. Keep it ready only for the visible, unmuted round.
+    const holdDeck = () => {
+      if (cards && !session && !signal.aborted) session = decoded.get('memory-flip')?.()
+    }
     // Another tab can unmute the game before this tab gets a trusted
     // gesture. In that case the first local input can still warm the bank.
     warm = () => {
@@ -87,9 +127,13 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
         const ready = prepareLocalFx('/sounds/' + name + '.mp3', 'arcade', signal)
         if (!ready) return
         ready.then((open) => {
-          if (open && !signal.aborted) decoded.set(name, open)
+          if (open && !signal.aborted) {
+            decoded.set(name, open)
+            if (name === 'memory-flip') holdDeck()
+          }
         })
       }
+      holdDeck()
       warm = null
     }
     warm()
@@ -103,6 +147,7 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
     if (!active) return
     if (globalThis.document?.hidden) return stop()
     warm?.()
+    if (cards && options?.memory) return cards(name, options)
     if (delay > 0) {
       // Separate replies can arrive together on a slow link. A second pair
       // shouldn't cancel the first one's bounce.
@@ -140,7 +185,7 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
       // On phones, waking Web Audio can take longer than a whole contact.
       // Retain a decoded session only while the live rink is on screen.
       // This starts no sound, fetch or extra context.
-      if (!rink && !g.silent) rink = decoded.get('snake-eat')?.()
+      if (!session && !g.silent) session = decoded.get('snake-eat')?.()
     }
     arcadeCues(prev, g, play, delay)
     if (g.result) active = false

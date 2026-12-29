@@ -37,6 +37,7 @@ const emote = {
   price: 36,
 }
 const flavors = ['pizza', 'dodo', 'gg', 'twitch']
+const memoryClips = ['flip', 'miss', 'pair', 'double', 'triple', 'frost'].map((name) => 'memory-' + name)
 const snakeClips = ['eat', 'gold', 'shield', 'save', 'snow', 'leaf'].map((name) => 'snake-' + name)
 const app = createGameServer({ dbPath: ':memory:', extras: [emote], twitch: () => false })
 app.server.listen(0, '127.0.0.1')
@@ -126,7 +127,7 @@ async function setup() {
       )
     })
   } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
-  const samples = [...flavors.map((f) => 'catch-' + f), ...snakeClips].map((name) => {
+  const samples = [...flavors.map((f) => 'catch-' + f), ...snakeClips, ...memoryClips].map((name) => {
     const bytes = readFileSync('dist/sounds/' + name + '.mp3')
     return [name, bytes.length, bytes.toString('base64')]
   })
@@ -695,7 +696,7 @@ async function play(kind) {
     }
   }
   const required = {
-    memory: ['card', 'pair'],
+    memory: ['memory-flip', 'memory-pair'],
     catch: ['land', 'catch'],
     snake: ['turn'],
     snow: ['snowball', 'hit'],

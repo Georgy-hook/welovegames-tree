@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 import { arcadeCues } from '../src/games/arcadeCues.js'
+import { memoryFeedback } from '../src/games/memoryFeedback.js'
 import { finishTime } from '../src/games/arcadeProgress.js'
 import { createArcadeSounds } from '../src/games/arcadeSounds.js'
 import { scheduleLanding } from '../src/games/catchGifts.js'
@@ -25,35 +26,72 @@ function events(kind, state, change) {
 }
 
 test('memory reveals both cards once, skips re-flipping an exposed hint and ignores the unlock', () => {
-  const first = { turn: 1, first: 0, pairs: 1 }
-  const miss = { ...first, first: null, blocked: true, turn: 2 }
-  const pair = { ...first, first: null, pairs: 2, turn: 2, hintReady: true }
+  const first = { turn: 1, first: 0, pairs: 1, cards: [5, 0, 0] }
+  const miss = { ...first, first: null, blocked: true, turn: 2, cards: [5, 0, 3] }
+  const pair = { ...first, first: null, pairs: 2, turn: 2, hintReady: true, cards: [5, 5, 0] }
   assert.deepEqual(events('memory', { ...first, first: null }, first), ['card'])
   assert.deepEqual(events('memory', first, miss), ['card', 'miss'])
   assert.deepEqual(events('memory', miss, { blocked: false }), [])
   assert.deepEqual(events('memory', first, pair), ['card', 'pair'])
-  assert.deepEqual(events('memory', { ...first, first: 1 }, { hint: 0 }), ['bonus'])
+  assert.deepEqual(events('memory', { ...first, first: 1 }, { hint: 0 }), ['card'])
   assert.deepEqual(events('memory', { ...first, hint: 1 }, { ...pair, hint: null }), ['pair'])
+  assert.deepEqual(events('memory', { ...first, hint: 1 }, { ...miss, hint: null }), ['card', 'miss'])
+  assert.deepEqual(events('memory', first, { ...pair, silent: true }), [])
 })
 
-test('two quick pairs keep their distinct bounces despite a duplicate reply', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const names = []
+test('two quick pairs schedule distinct accents on the audio clock despite a duplicate reply', () => {
+  const cues = []
   const sound = createArcadeSounds(
-    (name) => names.push(name),
+    (name, { memory, cue }) => cues.push([name, memory, cue.at]),
     () => {},
   )
-  sound.prepare()
-  const start = { kind: 'memory', turn: 0, pairs: 0, first: 1 }
-  const pair = { ...start, turn: 1, pairs: 1, first: null }
+  sound.prepare('memory')
+  const start = { kind: 'memory', turn: 0, pairs: 0, first: 1, cards: [0, 2, 0, 0] }
+  const pair = {
+    ...start,
+    turn: 1,
+    pairs: 1,
+    first: null,
+    cards: [2, 2, 0, 0],
+    streak: 1,
+    received: 200,
+  }
+  pair.memoryFx = memoryFeedback(start, pair)
   sound.update(start, pair)
-  t.mock.timers.tick(70)
   sound.update(pair, { ...pair })
-  sound.update({ ...pair, first: 3 }, { ...pair, turn: 2, pairs: 2 })
-  t.mock.timers.tick(20)
-  assert.deepEqual(names, ['card', 'card', 'pair'])
-  t.mock.timers.tick(70)
-  assert.deepEqual(names, ['card', 'card', 'pair', 'pair'])
+  const next = { ...pair, memoryFx: undefined, first: 3, cards: [2, 2, 0, 3], received: 220 }
+  sound.update(pair, next)
+  sound.update(next, {
+    ...next,
+    first: null,
+    turn: 2,
+    pairs: 2,
+    streak: 2,
+    cards: [2, 2, 3, 3],
+    received: 282,
+  })
+  assert.deepEqual(cues, [
+    ['card', 'flip', 200],
+    ['pair', 'pair', 315],
+    ['card', 'flip', 240],
+    ['card', 'flip', 282],
+    ['pair', 'double', 397],
+  ])
+})
+
+test('the last medal attempt can be a pair or a miss without the normal lock', () => {
+  const first = { kind: 'memory', turn: 14, first: 1, pairs: 6, streak: 2, cards: [0, 4, 0] }
+  const loss = { ...first, turn: 15, first: null, result: 'loss', blocked: false }
+  const miss = memoryFeedback(first, { ...loss, cards: [3, 4, 0], streak: 0 })
+  assert.equal(miss.card, 0)
+  assert.equal(miss.first, 1)
+  assert.equal(miss.outcome, 'miss')
+  assert.equal(miss.tier, 0)
+  const hit = memoryFeedback(first, { ...loss, cards: [0, 4, 4], pairs: 7, streak: 3 })
+  assert.equal(hit.outcome, 'pair')
+  assert.equal(hit.tier, 3)
+  assert.equal(memoryFeedback(first, { ...first, result: 'timeout' }), undefined)
+  assert.equal(memoryFeedback(first, { ...loss, turn: 16, cards: [3, 4, 0] }), undefined)
 })
 
 test('duel, matches, catch and lamps distinguish the confirmed outcome from a new board', () => {

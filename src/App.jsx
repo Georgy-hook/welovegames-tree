@@ -164,7 +164,8 @@ export default function App() {
   // the coin flight in sync with the reveal, without touching session data.
   const [ticketWallet, setTicketWallet] = useState(null)
   const balance = ticketWallet && ticketWallet.id === data?.me?.id ? ticketWallet.coins : data?.me?.coins
-  const festivities = useFestivities(balance, reduced)
+  const [holdCoinFlight, setHoldCoinFlight] = useState(false)
+  const festivities = useFestivities(balance, reduced, holdCoinFlight)
   const [cover, setCover] = usePreference('snow-cover', snowLevels)
   const snow = Number(cover) / 100
   const setSnow = (value) => setCover(String(Math.min(100, Math.max(0, Math.round(value * 100)))))
@@ -738,6 +739,7 @@ export default function App() {
       <span className="wg-lobby-heading">{t('Мини-игры', 'Mini-games')}</span>,
       <PlayerDirectory.Provider value={data.players}>
         <Games
+          setHoldCoinFlight={setHoldCoinFlight}
           soundtrackHost={music.arcade}
           gameChat={gameChat}
           records={me.arcade}

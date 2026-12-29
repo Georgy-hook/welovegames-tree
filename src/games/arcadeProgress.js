@@ -1,5 +1,6 @@
 import { arcade, coinLimit, rulesFor } from '../../shared/arcade.mjs'
 import { motionAllowed } from '../motion.js'
+import { MISS_MS } from '../../shared/memory.mjs'
 
 // The closest possible next meal is three steps away. A longer snake
 // needs more time to carry the face, up to that next bite.
@@ -14,7 +15,8 @@ export function finishTime(g, contactDelay = 0) {
     case 'snake':
       return contactDelay + (motionAllowed() && g.grew ? swallowTime(g) + 60 : 110)
     case 'memory':
-      return 410
+      if (g.memoryFx?.outcome === 'miss') return motionAllowed() ? MISS_MS : 340
+      return motionAllowed() ? 620 : 410
     case 'lights':
       return 390
     case 'match':

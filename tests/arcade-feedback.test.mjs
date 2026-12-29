@@ -67,12 +67,13 @@ test('Final actions have time to land before victory, without an extra gift hold
   const cases = [
     [{ kind: 'match', turn: 1, multiplier: 2 }, 'combo'],
     [{ kind: 'snake', grew: true, count: 1, tick: 1, dir: 1 }, 'eat'],
-    [{ kind: 'memory', pairs: 1, turn: 1 }, 'pair'],
+    [{ kind: 'memory', pairs: 1, turn: 1, cards: [3, 3], streak: 1 }, 'pair'],
     [{ kind: 'lights', turn: 1, action: 'clear' }, 'combo'],
     [{ kind: 'snow', turn: 12, mine: 8, hit: true }, 'hit'],
   ]
   for (const [g, cue] of cases) {
     const prev = { kind: g.kind, turn: 0, count: 0, tick: 0, mine: 7, pairs: 0 }
+    if (g.kind === 'memory') Object.assign(prev, { first: 0, cards: [3, 0] })
     const calls = []
     const delay = 122
     const play = (name, _, ms = 0) => calls.push([name, ms])

@@ -5,6 +5,7 @@ import { deferred } from '../deferred'
 import { useEffects } from '../music/useEffects.js'
 import { setChannelEnabled } from '../music/mix.js'
 import { finishTime, nextReward, payoutDeadlines, roundProgress } from './arcadeProgress'
+import { memoryFeedback } from './memoryFeedback'
 import { prepareRound } from './faces'
 import { menuGallery, roundImages } from './roundImages'
 import { warmDuelArt } from './RoundArt'
@@ -63,6 +64,7 @@ const english = (_, en) => en
 
 export default function Games({
   socket,
+  setHoldCoinFlight,
   soundtrackHost,
   gameChat,
   records,
@@ -108,6 +110,12 @@ export default function Games({
   const inputRef = useRef(null)
   const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
+  const showingCards = playing && g.kind === 'memory'
+  useLayoutEffect(() => {
+    if (!showingCards) return
+    setHoldCoinFlight(true)
+    return () => setHoldCoinFlight(false)
+  }, [showingCards, setHoldCoinFlight])
 
   const syncAudio = useEffectEvent(() => {
     if (!sound) audio.stop()
@@ -233,6 +241,10 @@ export default function Games({
       // Only a live move can finish its animation. Recovered results go
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
+      if (state.kind === 'memory') {
+        snapshot.silent = !live
+        snapshot.memoryFx = memoryFeedback(prev, snapshot)
+      }
       if (state.kind === 'snake' && state.tick > 0 && !state.result) {
         // The renderer predicts up to two steps. Keep confirmations within
         // that window even on a slow phone, but don't play a stale backlog.
@@ -246,6 +258,7 @@ export default function Games({
       const delay = live && state.kind === 'snake' ? contactDelay(snapshot, received) : 0
       const showLast =
         state.result === 'win' ||
+        (snapshot.memoryFx?.first != null && (state.result === 'loss' || state.result === 'timeout')) ||
         (state.kind === 'snow' && (state.result === 'loss' || state.result === 'draw'))
       const outro = live && showLast ? finishTime(snapshot, delay) : 0
       if (outro) {
@@ -253,7 +266,7 @@ export default function Games({
           ...snapshot,
           result: undefined,
           finishing: true,
-          blocked: state.kind === 'lights' || snapshot.blocked,
+          blocked: state.kind === 'lights' || snapshot.memoryFx?.outcome === 'miss' || snapshot.blocked,
         }
         // The last action has its own sound before the result cue.
         audio.update(prev, lastFrame, delay)

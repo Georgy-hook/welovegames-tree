@@ -2,6 +2,7 @@ import { targetTheme } from '../../shared/duel.mjs'
 import { rulesFor } from '../../shared/arcade.mjs'
 import { col, size } from '../../shared/snake.mjs'
 import { motionAllowed } from '../motion.js'
+import { memoryFeedback, playMemory } from './memoryFeedback.js'
 
 // Reserve the target's voice first. Keep the snow impact underneath it,
 // or at full level if that particular sample isn't ready at confirmation.
@@ -35,6 +36,7 @@ export function playDuelHit(
 // packets often carry the previous score, pickup or target a second time.
 export function arcadeCues(prev, g, play, contactDelay = 0) {
   if (prev && (prev.id !== g.id || prev.kind !== g.kind || prev.result)) return
+  if (g.kind === 'memory' && g.silent) return
   if (g.result) {
     if (g.result === 'win') play('win')
     else if (g.result === 'draw') play('bonus', { rate: 0.9 })
@@ -45,15 +47,8 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
 
   switch (g.kind) {
     case 'memory': {
-      if (g.hint != null && prev.hint == null) return play('bonus', { volume: 0.75 })
-      if (g.first != null && prev.first == null) return play('card')
-      if (g.turn <= prev.turn || (!g.blocked && g.pairs <= prev.pairs)) return
-      // The hint has already turned its card face up. On a regular reveal
-      // let the paper flip lead into the bounce of the pair or the miss.
-      const flip = prev.hint == null
-      if (flip) play('card', { rate: 1.08, volume: 0.8 })
-      if (g.blocked) play('miss', { volume: 0.65 }, 150)
-      else play('pair', { rate: g.hintReady && !prev.hintReady ? 1.12 : 1 }, flip ? 90 : 0)
+      const fx = g.memoryFx ?? memoryFeedback(prev, g)
+      if (fx && fx.key !== prev.memoryFx?.key) playMemory(play, fx, g)
       break
     }
     case 'snow': {

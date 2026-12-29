@@ -11,6 +11,10 @@ const delays = {
   tap: 70,
   tick: 55,
   pad: 42,
+  // Memory confirms each reveal once and bounds simultaneous card voices.
+  // A hint or the next pair can legitimately arrive within 85 ms.
+  'memory-flip': 0,
+  'memory-frost': 0,
   turn: 57,
   step: 130,
   meow: 1800,

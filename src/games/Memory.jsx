@@ -1,12 +1,59 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Check, Eye, Sparkles, X } from 'lucide-react'
-import { canRequestMemoryHint, createMemoryInput, HINT } from '../../shared/memory.mjs'
+import { canRequestMemoryHint, createMemoryInput, HINT, MISS_MS } from '../../shared/memory.mjs'
+import { motionAllowed } from '../motion'
 import { Board } from './Board'
 import { replaceMemoryFace } from './memoryFaces'
 import './memory.css'
+import './memory-motion.css'
+
+// Each flip can finish independently of the next tap. In particular, a
+// second pair can start before the first two cards have finished jumping.
+function useMemoryFx({ id, silent, memoryFx }) {
+  const [playing, setPlaying] = useState([])
+  useLayoutEffect(() => {
+    function clear() {
+      setPlaying([])
+    }
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    document.addEventListener('visibilitychange', clear)
+    preference.addEventListener('change', clear)
+    return () => {
+      document.removeEventListener('visibilitychange', clear)
+      preference.removeEventListener('change', clear)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (silent || !motionAllowed()) {
+      setPlaying((active) => (active.length ? [] : active))
+      return
+    }
+    if (!memoryFx) return
+    const { outcome, flip } = memoryFx
+    // Keep a miss through the automatic close. If either card is selected
+    // immediately afterwards, the new flip takes precedence over that close.
+    const duration = outcome === 'open' ? 175 : outcome === 'miss' ? MISS_MS + 180 : flip ? 620 : 505
+    const event = { ...memoryFx, id, until: performance.now() + duration }
+    setPlaying((active) => [event, ...active.filter((fx) => fx.id === id && fx.key !== event.key)])
+  }, [id, silent, memoryFx])
+  useLayoutEffect(() => {
+    if (!playing.length) return
+    const next = Math.min(...playing.map((fx) => fx.until))
+    const timer = setTimeout(
+      () => {
+        const now = Math.max(next, performance.now())
+        setPlaying((active) => active.filter((fx) => fx.until > now))
+      },
+      Math.ceil(next - performance.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [playing])
+  return playing
+}
 
 function message(g, t, spareMoves, left, pending, seen) {
-  if (g.finishing) return t('Все пары найдены!', 'All pairs matched!')
+  if (g.finishing && g.pairs === 8) return t('Все пары найдены!', 'All pairs matched!')
+  if (g.finishing && !g.blocked) return t('Пара найдена!', 'Matched!')
   if (g.blocked && pending.length) return t('Следующая карта — ', 'Next card is ') + (pending[0] + 1)
   if (g.blocked) return t('Не совпали', 'No match')
   if (pending.includes(HINT)) return t('Ищем пару…', 'Finding the match…')
@@ -34,6 +81,8 @@ function message(g, t, spareMoves, left, pending, seen) {
 
 export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
   const suggested = useRef(null)
+  const playing = useMemoryFx(g)
+  const reward = playing.find((fx) => fx.outcome === 'pair' && fx.streak === g.streak)
   const [pictures, setPictures] = useState(faces)
   const [{ pending, buffering, buffered, seen }, setInput] = useState({
     pending: [],
@@ -45,7 +94,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
       setInput({ pending, buffering, buffered, seen }),
     ),
   )
-  const canHint = canRequestMemoryHint(g, pending)
+  const canHint = !g.finishing && canRequestMemoryHint(g, pending)
   const hint = g.hint != null
   const spareMoves = (g.moves ?? Infinity) - g.tries - (8 - g.pairs)
   // Only a press on a closed card in the grace window can span unlock.
@@ -54,9 +103,13 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
   const full = pending.length + Number(g.first != null) >= 4
 
   useLayoutEffect(() => {
-    input.sync(g, move)
+    if (!g.finishing) input.sync(g, move)
   }, [input, g, move])
   useLayoutEffect(() => {
+    if (g.finishing) {
+      input.reset()
+      return
+    }
     function hide() {
       if (document.hidden) input.suspend()
     }
@@ -67,7 +120,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
       inputRef.current = null
       input.reset(true)
     }
-  }, [input, inputRef])
+  }, [input, inputRef, g.finishing])
 
   useLayoutEffect(() => {
     const target = suggested.current
@@ -90,8 +143,17 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
         <span className={spareMoves <= 0 ? 'memory-tight' : undefined}>
           {t('Ходы', 'Moves')} <b>{g.moves ? g.tries + '/' + g.moves : g.tries}</b>
         </span>
-        <span className={g.streak > 1 ? 'memory-streak' : undefined}>
-          {t('Серия', 'Streak')} <b key={g.streak}>{g.streak}</b>
+        <span
+          className={g.streak > 1 ? 'memory-streak' : undefined}
+          data-streak={g.streak}
+          data-tier={reward?.tier}
+          data-instant={reward?.flip === false || undefined}
+        >
+          {t('Серия', 'Streak')}{' '}
+          <b key={g.streak}>
+            {g.streak > 1 && <span aria-hidden="true">×</span>}
+            {g.streak}
+          </b>
         </span>
       </p>
       <Board
@@ -105,6 +167,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
         data-blocked={g.blocked || undefined}
         data-buffering={buffering || undefined}
         data-final={g.pairs === 7 || undefined}
+        style={{ '--memory-cover': 'url(' + JSON.stringify(g.pictures.card) + ')' }}
         aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
       >
         {g.cards.map((v, i) => {
@@ -114,6 +177,14 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
           const paired = v && g.cards.indexOf(v) !== g.cards.lastIndexOf(v)
           const card = t('Карточка ', 'Card ') + (i + 1)
           const waiting = pending.includes(i)
+          const hit = playing.find((fx) => fx.card === i || fx.first === i)
+          const fx = face && (hit?.outcome !== 'miss' || g.blocked) ? hit : null
+          const partner = fx?.card === i ? fx.first : fx?.card
+          const leftCard =
+            fx?.first != null && (i % 4 < partner % 4 || (i % 4 === partner % 4 && i === fx.first))
+          const opening =
+            fx &&
+            ((fx.flip && fx.card === i) || playing.some((a) => a.outcome === 'open' && a.card === i))
           let className = v ? 'wg-face' : 'wg-back'
           let description = v ? card : undefined
           let Mark
@@ -134,7 +205,8 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
           }
           if (waiting)
             description = g.blocked ? t('Следующая карта', 'Next card') : t('Открывается', 'Turning')
-          const disabled = !!v || (g.blocked && !buffering) || waiting || pending.includes(HINT) || full
+          const disabled =
+            g.finishing || !!v || (g.blocked && !buffering) || waiting || pending.includes(HINT) || full
           return (
             <button
               key={i}
@@ -144,26 +216,51 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
               aria-disabled={disabled}
               data-phase={buffering && !v ? phase : undefined}
               data-pending={waiting || undefined}
+              data-memory-fx={fx?.outcome}
+              data-opening={opening || undefined}
+              data-closing={(!face && !waiting && hit?.outcome === 'miss') || undefined}
+              data-instant={fx?.flip === false || undefined}
+              data-left-card={leftCard || undefined}
+              data-tier={fx?.tier || undefined}
               aria-label={face ? face.name : card}
               aria-description={description}
-              onClick={() => input.press(i)}
+              onClick={() => !g.finishing && input.press(i)}
             >
-              {face?.letter ? (
-                <b aria-hidden="true" style={{ color: '#112745', fontSize: 'clamp(18px, 5cqw, 30px)' }}>
-                  {face.letter}
-                </b>
-              ) : (
-                <img
-                  key={face?.image || g.pictures.card}
-                  alt=""
-                  draggable="false"
-                  src={face?.image || g.pictures.card}
-                  onError={() => {
-                    if (face) setPictures((prev) => replaceMemoryFace(prev, value, face, t))
-                  }}
-                />
+              <span className="memory-tile" aria-hidden="true">
+                <span className="memory-face">
+                  {face?.letter ? (
+                    <b
+                      aria-hidden="true"
+                      style={{ color: '#112745', fontSize: 'clamp(18px, 5cqw, 30px)' }}
+                    >
+                      {face.letter}
+                    </b>
+                  ) : (
+                    <img
+                      key={face?.image || g.pictures.card}
+                      alt=""
+                      draggable="false"
+                      src={face?.image || g.pictures.card}
+                      onError={() => {
+                        if (face) setPictures((prev) => replaceMemoryFace(prev, value, face, t))
+                      }}
+                    />
+                  )}
+                  {Mark && <Mark aria-hidden="true" className="memory-mark" strokeWidth={2.6} />}
+                </span>
+              </span>
+              {fx?.tier > 0 && (
+                <span
+                  className="memory-sparks"
+                  aria-hidden="true"
+                  style={{ '--frost': Math.max(0, fx.streak - 4) }}
+                >
+                  <i />
+                  {fx.tier >= 2 && <i />}
+                  {fx.tier >= 3 && <i />}
+                  {fx.tier >= 4 && <i />}
+                </span>
               )}
-              {Mark && <Mark aria-hidden="true" className="memory-mark" strokeWidth={2.6} />}
             </button>
           )
         })}

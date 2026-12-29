@@ -130,7 +130,7 @@ test('only an audible duel loads its four clips, cancels transfers and retries f
   assert.equal(requests.length, 4)
   sound.stop()
   assert.ok(requests.every(({ signal }) => signal.aborted))
-  sound.prepare('memory')
+  sound.prepare('lights')
   for (const key of ['giftSound', 'arcade-sounds']) {
     mute(key, true)
     sound.prepare('snow')
@@ -289,6 +289,110 @@ test('switching from snow to the sled uses the shown gift, one voice per catch a
   assert.equal(voices.at(-1).buffer.path, '/sounds/catch-pizza.mp3')
   sound.stop()
   assert.ok(voices.every((voice) => voice.stopped))
+})
+
+test('memory staggers paper flips without silencing the last pair, holds the device and respects mute', async (t) => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path !== '/sounds/winter.mp3') paths.push(path)
+    return new Response(path)
+  })
+  const { sound, voices, step, mute, unlock } = player(t)
+  unlock()
+  mute('arcade-sounds', true)
+  sound.prepare('memory')
+  assert.deepEqual(paths, [])
+  mute('arcade-sounds', false)
+  sound.prepare('memory')
+  await setImmediate()
+  const start = { id: 'm', kind: 'memory', turn: 1, cards: [3, 0, 0, 0], first: 0, pairs: 1 }
+  const pair = {
+    ...start,
+    turn: 2,
+    cards: [3, 3, 0, 0],
+    first: null,
+    pairs: 2,
+    streak: 2,
+    received: performance.now(),
+  }
+  sound.update(start, pair)
+  await setImmediate()
+  const [flip, match] = voices
+  assert.equal(flip.buffer.path, '/sounds/memory-flip.mp3')
+  assert.equal(match.buffer.path, '/sounds/memory-double.mp3')
+  assert.equal(match.at - flip.at, 115 - 24, 'device output latency is compensated')
+  assert.equal(match.bus, effectsBus(match.context, 'arcade'))
+  assert.ok(flip.pan < 0 && match.pan < 0)
+  step(10)
+  const first = { ...pair, first: 3, cards: [3, 3, 0, 1], received: performance.now() }
+  sound.update(pair, first)
+  await setImmediate()
+  const next = voices.at(-1)
+  assert.equal(next.buffer.path, flip.buffer.path)
+  assert.ok(next.at > flip.at && next.pan > 0 && next.volume < flip.volume)
+  step(12)
+  const preview = { ...first, hint: 2, received: performance.now() }
+  sound.update(first, preview)
+  await setImmediate()
+  assert.equal(voices.length, 4)
+  assert.ok(flip.stopped && !match.stopped && !next.stopped)
+  assert.ok(voices[3].at > next.at)
+  step(100)
+  const last = {
+    ...preview,
+    first: null,
+    turn: 3,
+    pairs: 3,
+    streak: 3,
+    cards: [3, 3, 1, 1],
+    hint: null,
+    received: performance.now(),
+    finishing: true,
+    end: 0,
+  }
+  sound.update(preview, last)
+  await setImmediate()
+  assert.equal(voices.length, 5)
+  assert.equal(voices.at(-1).buffer.path, '/sounds/memory-triple.mp3')
+  assert.equal(voices.at(-1).at, performance.now())
+  mute('arcade-sounds', true)
+  assert.ok(voices.every((v) => v.stopped))
+  sound.stop()
+  mute('arcade-sounds', false)
+  sound.prepare('memory')
+  assert.equal(paths.length, 6, 'replay uses the decoded samples')
+  sound.stop()
+})
+
+test('memory uses the ordinary cue for a missing recording, never for a muted confirmation', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (path) =>
+    path.endsWith('memory-miss.mp3') ? new Response('', { status: 404 }) : new Response(path),
+  )
+  const { sound, voices, unlock } = player(t)
+  unlock()
+  sound.prepare('memory')
+  await setImmediate()
+  const first = { id: 'm', kind: 'memory', turn: 0, first: 1, cards: [0, 1], pairs: 0 }
+  const last = {
+    ...first,
+    first: null,
+    cards: [2, 1],
+    turn: 1,
+    streak: 0,
+    finishing: true,
+    received: performance.now(),
+    end: 0,
+  }
+  sound.update(first, { ...last, silent: true })
+  await setImmediate()
+  assert.equal(voices.length, 0)
+  sound.update(first, last)
+  await setImmediate()
+  assert.equal(voices.length, 2)
+  assert.equal(voices[0].buffer.path, '/sounds/memory-flip.mp3')
+  assert.deepEqual(voices[1].clip, clips.miss)
+  sound.stop()
+  assert.ok(voices.every((v) => v.stopped))
 })
 
 test('snake plays each confirmed pickup once and fades the previous tail at medal speed', async (t) => {
