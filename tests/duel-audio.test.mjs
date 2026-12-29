@@ -214,3 +214,72 @@ test('impacts share the arcade bus, follow the throw and retire on mute, drill e
   assert.equal(voices.length, heard)
   assert.equal(requests.mock.callCount(), downloads)
 })
+
+test('switching from snow to the sled uses the shown gift, one voice per catch and a clean replay', async (t) => {
+  const paths = []
+  let failed = true
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    paths.push(path)
+    if (failed && path === '/sounds/catch-pizza.mp3') return new Response('', { status: 503 })
+    return new Response(path)
+  })
+  const { sound, voices, step, mute, unlock } = player(t)
+  unlock()
+  sound.prepare('snow')
+  await setImmediate()
+  assert.ok(paths.every((path) => !path.includes('catch-')))
+  sound.prepare('catch')
+  const pickup = async (wave, flavor, event = 'gift') => {
+    const state = {
+      kind: 'catch',
+      landed: 1,
+      lane: 2,
+      flavor,
+      wave,
+      event,
+      delta: 0,
+      received: performance.now(),
+    }
+    sound.update({ ...state, wave: wave - 1 }, state)
+    sound.update(state, { ...state, ack: 42 })
+    await setImmediate()
+  }
+  await pickup(1, 'twitch') // not decoded yet
+  assert.deepEqual(voices.at(-1).clip, clips.catch)
+  await setImmediate()
+  for (const [wave, flavor] of [
+    [2, 'pizza'],
+    [3, 'pizza'],
+    [4, 'dodo'],
+    [5, 'twitch'],
+    [48, 'gg'],
+  ]) {
+    step(602)
+    await pickup(wave, flavor, wave % 4 === 0 ? 'bonus' : 'gift')
+    const current = voices.at(-1)
+    assert.equal(current.pan, -0.18)
+    assert.equal(current.bus, effectsBus(current.context, 'arcade'))
+    assert.equal(voices.filter((v) => !v.stopped).length, 1)
+    if (flavor === 'pizza') assert.deepEqual(current.clip, clips.catch)
+    else assert.equal(current.buffer.path, '/sounds/catch-' + flavor + '.mp3')
+  }
+  assert.equal(voices.length, 6)
+  assert.ok(voices.at(-1).playbackRate.value > 1)
+  const downloads = () => paths.filter((path) => path.includes('catch-'))
+  assert.equal(downloads().length, 4)
+  mute('arcade-sounds', true)
+  assert.ok(voices.every((v) => v.stopped))
+  sound.prepare('catch')
+  await pickup(1, 'twitch')
+  assert.equal(voices.length, 6)
+  assert.equal(downloads().length, 4)
+  mute('arcade-sounds', false)
+  failed = false
+  sound.prepare('catch')
+  await setImmediate()
+  assert.deepEqual(downloads().slice(4), ['/sounds/catch-pizza.mp3'])
+  await pickup(1, 'pizza')
+  assert.equal(voices.at(-1).buffer.path, '/sounds/catch-pizza.mp3')
+  sound.stop()
+  assert.ok(voices.every((voice) => voice.stopped))
+})

@@ -222,6 +222,8 @@
   height: 75%;
 }
 .catch-pop {
+  --inset: 1.45em;
+  --item-time: min(360ms, var(--popup-life, 470ms));
   position: absolute;
   bottom: calc(3% + min(16cqh, 13cqw));
   left: var(--lane-x);
@@ -239,13 +241,23 @@
 .wg-round .catch-field .catch-pop:not([hidden]) {
   display: flex;
   align-items: center;
-  gap: 0.25em;
-  padding: 0.42em 1.45em;
+  gap: 0.45em;
+  padding: 0.42em var(--inset);
 }
 .catch-pop img {
   width: clamp(17px, 6cqw, 34px);
   aspect-ratio: 1;
   object-fit: contain;
+}
+/* The open present and the second GG reuse the very same decoded sprites.
+   Overlay them in the icon slot without moving the award or the sled. */
+.catch-pop[data-flavor] img {
+  width: clamp(21px, 7.6cqw, 42px);
+}
+.catch-pop img + img {
+  display: none;
+  position: absolute;
+  left: var(--inset);
 }
 .catch-chain {
   font-variant-numeric: tabular-nums;
@@ -331,9 +343,9 @@
       transform: scale(0.97, 1.04) rotate(-2deg);
     }
   }
-  :root:not([data-motion='off']) .catch-pop img {
+  :root:not([data-motion='off']) .catch-pop > img:first-child {
     transform-origin: 50% 100%;
-    animation: catch-emote min(360ms, var(--popup-life, 470ms)) ease-out;
+    animation: catch-emote var(--item-time) ease-out;
   }
   :root:not([data-motion='off']) .catch-pop {
     animation: catch-popup var(--popup-life, 470ms) ease-out forwards;
@@ -580,9 +592,6 @@
   :root:not([data-motion='off']) .catch-drop[data-current] [data-cameo] .catch-face {
     animation: catch-arrival 430ms ease-out;
   }
-  :root:not([data-motion='off']) .catch-pop[data-cameo] img {
-    animation-name: catch-cheer;
-  }
   @keyframes catch-arrival {
     28% {
       rotate: -7deg;
@@ -592,15 +601,107 @@
       rotate: 4deg;
     }
   }
-  @keyframes catch-cheer {
+  :root:not([data-motion='off']) .catch-pop[data-flavor='pizza'] > img:first-child {
+    transform-origin: center;
+    animation-name: catch-pizza;
+  }
+  @keyframes catch-pizza {
     from {
-      transform: translateY(28%) scale(0.7);
+      transform: translateY(43%) rotate(-136deg) scale(0.65);
     }
-    37% {
-      transform: translateY(-13%) scale(1.18) rotate(-8deg);
+    39% {
+      transform: translateY(-32%) rotate(16deg) scale(1.2);
+      animation-timing-function: ease-in;
     }
-    65% {
-      transform: scale(1.08, 0.95) rotate(4deg);
+    71% {
+      transform: translateY(6%) rotate(-8deg) scale(1.05, 0.93);
+    }
+  }
+  :root:not([data-motion='off']) .catch-pop[data-flavor='dodo'] > img:first-child {
+    transform-origin: 32% 80%;
+    animation-name: catch-dodo;
+  }
+  @keyframes catch-dodo {
+    from {
+      transform: translateY(13%) rotate(14deg) scale(1, 0.7);
+    }
+    31% {
+      transform: translateY(-23%) rotate(-19deg) scale(1.07);
+    }
+    56% {
+      transform: rotate(17deg);
+    }
+    79% {
+      transform: translateY(-6%) rotate(-6deg);
+    }
+  }
+  :root:not([data-motion='off']) .catch-pop[data-flavor='gg'] > img:first-child {
+    transform-origin: center;
+    animation-name: catch-gg;
+  }
+  :root:not([data-motion='off']) .catch-pop .catch-echo {
+    display: block;
+    animation: catch-echo var(--item-time) ease-out both;
+  }
+  @keyframes catch-gg {
+    from {
+      transform: translate(-12%, -9%) scale(1.4);
+    }
+    12% {
+      transform: scale(1.05, 0.8);
+    }
+    28% {
+      transform: translateY(-7%) scale(1.1);
+    }
+    43% {
+      transform: scale(1.06, 0.93);
+    }
+  }
+  @keyframes catch-echo {
+    0%,
+    12% {
+      opacity: 0;
+    }
+    13% {
+      transform: scale(1.05, 0.8);
+      opacity: 0.75;
+    }
+    79%,
+    to {
+      transform: translate(-22%, -32%) scale(1.54);
+      opacity: 0;
+    }
+  }
+  :root:not([data-motion='off']) .catch-pop[data-flavor='twitch'] > img:first-child {
+    animation-name: catch-twitch;
+  }
+  :root:not([data-motion='off']) .catch-pop .catch-wrap {
+    display: block;
+    object-position: center bottom;
+    transform-origin: 50% 95%;
+    animation: catch-unwrap var(--item-time) ease-out both;
+  }
+  @keyframes catch-twitch {
+    from {
+      transform: scale(0.62, 0.38);
+    }
+    38% {
+      transform: translateY(-32%) scale(1.05, 1.18);
+      animation-timing-function: ease-in;
+    }
+    70% {
+      transform: scale(1.13, 0.9);
+    }
+  }
+  @keyframes catch-unwrap {
+    16% {
+      transform: scale(1.08, 0.86);
+      opacity: 1;
+    }
+    62%,
+    to {
+      transform: translateY(31%) rotate(10deg) scale(0.65);
+      opacity: 0;
     }
   }
   :root:not([data-motion='off']) .catch-streak i[data-lit] {

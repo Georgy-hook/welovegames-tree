@@ -169,6 +169,57 @@ test('the rim sounds at visible contact, even before a reply, never after cancel
   assert.equal(landings, 1)
 })
 
+test('sled contact gives way to one reward even when confirmations arrive in a burst', (t) => {
+  let now = 1200
+  t.mock.method(performance, 'now', () => now)
+  const heard = []
+  const sound = createArcadeSounds(
+    (name, options) => heard.push({ name, ...options }),
+    () => {},
+  )
+  sound.prepare('catch')
+  const wave = (n, event, extra) => {
+    const prev = { kind: 'catch', wave: n - 1 }
+    sound.update(prev, { ...prev, wave: n, received: now, event, ...extra })
+  }
+  sound.play('land', { pan: 0.18 })
+  now += 100
+  wave(1, 'gift', { flavor: 'twitch', landed: 3 })
+  assert.ok(heard[0].signal.aborted)
+  assert.ok(heard[0].volume < heard[1].volume)
+  assert.equal(heard[1].pan, 0.18)
+  now += 80
+  wave(2, 'gift', { flavor: 'pizza' })
+  wave(3, 'bonus', { flavor: 'gg' })
+  sound.play('land')
+  assert.deepEqual(
+    heard.map((h) => h.name),
+    ['land', 'catch'],
+  )
+  assert.ok(!heard[1].signal.aborted)
+  now += 100
+  wave(4, 'gift', { flavor: 'twitch' })
+  assert.ok(heard[1].signal.aborted)
+  assert.ok(heard[2].volume < heard[1].volume)
+  now += 602
+  wave(5, 'gift', { flavor: 'twitch' })
+  assert.equal(heard[3].volume, heard[2].volume, 'repeats never diminish to silence')
+  now += 602
+  wave(6, 'shield')
+  assert.equal(heard.at(-1).name, 'bonus')
+  assert.ok(heard[3].signal.aborted)
+  now += 602
+  wave(7, 'gift', { rows: [{ at: 2400 }], end: now + 42000 })
+  wave(8, 'gift', { flavor: 'dodo', rows: [{ at: 3600 }], end: now + 42000 })
+  assert.deepEqual(
+    heard.map((h) => h.name),
+    ['land', 'catch', 'catch', 'catch', 'bonus', 'catch'],
+  )
+  assert.equal(heard.at(-1).flavor, 'dodo')
+  assert.ok(heard.slice(0, -1).every((h) => h.signal.aborted))
+  sound.stop()
+})
+
 test('mute, replay, visibility and results cancel delayed sounds within the arcade only', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   globalThis.document = { hidden: false }

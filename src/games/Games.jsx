@@ -233,6 +233,9 @@ export default function Games({
       // Only a live move can finish its animation. Recovered results go
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
+      if (live && state.kind === 'catch' && state.wave > prev.wave && !state.result) {
+        snapshot.flavor = run.giftFlavor?.(state)
+      }
       const delay = live && state.kind === 'snake' ? contactDelay(snapshot, received) : 0
       const showLast =
         state.result === 'win' ||
@@ -259,7 +262,8 @@ export default function Games({
         update(lastFrame)
         return
       }
-      audio.update(state.kind === 'snow' && !live ? null : prev, snapshot, delay)
+      const restored = !live && (state.kind === 'snow' || state.kind === 'catch')
+      audio.update(restored ? null : prev, snapshot, delay)
       run.checking = false
       if (state.result) {
         if (state.result === 'busy' || state.result === 'failed') music.leave()
@@ -387,7 +391,16 @@ export default function Games({
       const board = prepareRound(kind, catalog, controller.signal, run.images)
       if (kind === 'snow') warmDuelArt(run.images)
       const [assets] = await Promise.all([board, loadBoards()])
-      if (kind === 'catch') assets.giftArt = { catalog, images: run.images, messages: gameChat?.current }
+      if (kind === 'catch') {
+        assets.giftArt = {
+          catalog,
+          images: run.images,
+          messages: gameChat?.current,
+          setRoster(resolve) {
+            run.giftFlavor = resolve
+          },
+        }
+      }
       run.assets = assets
       controller.signal.throwIfAborted()
       if (active.current !== run) return

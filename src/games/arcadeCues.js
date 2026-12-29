@@ -1,4 +1,5 @@
 import { targetTheme } from '../../shared/duel.mjs'
+import { rulesFor } from '../../shared/arcade.mjs'
 import { motionAllowed } from '../motion.js'
 
 // Reserve the target's voice first. Keep the snow impact underneath it,
@@ -91,11 +92,21 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
       break
     case 'catch': {
       if (g.wave <= prev.wave) return
+      // When the socket drains a backlog, a newer wave may already have
+      // closed. Its packet carries the total, so don't replay old pickups.
+      const next = g.rows?.[0]
+      if (next && g.received >= g.end - rulesFor('catch', g.medal).seconds * 1000 + next.at) return
       const pan = ((g.landed ?? 2) - 2) * 0.18
-      if (g.event === 'gift') play('catch', { pan, rate: 1 + ((g.streak || 1) % 4) * 0.035 })
-      else if (g.event === 'bonus' || g.event === 'shield') play('bonus', { pan })
-      else if (g.event === 'snow') play('hit', { pan, rate: 0.85 })
-      else if (g.event === 'miss') play('miss', { pan, volume: 0.55 })
+      const cue = { at: g.received, deadline: g.end }
+      if (g.event === 'gift' || g.event === 'bonus') {
+        // The fourth catch is an accent on the same voice, even when the
+        // wallet is full or the shield picked up a neighbouring gift.
+        const bonus = g.event === 'bonus'
+        const rate = bonus ? (g.flavor ? 1.1 : 1) : 1 + (((g.streak || 1) - 1) % 4) * 0.024
+        play(bonus ? 'bonus' : 'catch', { pan, cue, rate, flavor: g.flavor })
+      } else if (g.event === 'shield') play('bonus', { pan, cue })
+      else if (g.event === 'snow') play('hit', { pan, cue, rate: 0.85 })
+      else if (g.event === 'miss') play('miss', { pan, cue, volume: 0.55 })
       break
     }
     case 'lights':

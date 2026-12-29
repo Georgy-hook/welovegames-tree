@@ -21,6 +21,12 @@ export function catchPresent(number, guestsReady, parade, standard) {
   return (guest && guestsReady[guest]) || wrappedGift(parade, number, standard)
 }
 
+// A Twitch code can be identical to a local gift name. Only a decoded
+// emote in a box gets the pop, including after a guest fails to load.
+export function catchFlavor(present) {
+  return present?.cameo ?? (present?.box ? 'twitch' : undefined)
+}
+
 // Optional local art starts after Twitch. Decode each type once. A missing
 // guest leaves its normal gift in place, without shifting the other slots.
 export async function catchCameos(images, signal, budget) {
@@ -140,7 +146,7 @@ export function landedGift(g) {
 
 // Leave the final approach clear. Skip stale acknowledgements that would
 // only flash for a few frames. The score and guard still update normally.
-export function catchPopupDuration(untilContact) {
-  const duration = Math.min(470, untilContact - 120)
+export function catchPopupDuration(untilContact, untilEnd = Infinity) {
+  const duration = Math.min(470, untilContact - 120, untilEnd)
   return duration >= 150 ? duration : 0
 }

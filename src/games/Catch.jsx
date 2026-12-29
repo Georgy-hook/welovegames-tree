@@ -13,6 +13,7 @@ import {
 } from '../../shared/catch.mjs'
 import {
   catchCameos,
+  catchFlavor,
   catchGuide,
   catchPopupDuration,
   catchPresent,
@@ -113,7 +114,7 @@ function Drop({ row, current, start, inputLead, safe, risk, bonus, pictures, pre
           kind === 'gift'
             ? scheduleLanding(start + at - inputLead, () => {
                 node.current.dataset.landed = ''
-                play('land', { pan: (lane - 2) * 0.18, volume: 0.7 })
+                play('land', { pan: (lane - 2) * 0.18 })
               })
             : undefined,
         animation: node.current.animate(
@@ -416,6 +417,11 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     return () => controller.abort()
   }, [giftArt, deadline])
   const present = (number) => catchPresent(number, cameos, parade || [], g.pictures.gift)
+  // Publish only the resolved art, never a guess based on a wave number.
+  // The next server confirmation can arrive before React paints that wave.
+  useLayoutEffect(() => {
+    giftArt?.setRoster((state) => catchFlavor(present(landedGift(state))))
+  }, [giftArt, cameos, parade, g.pictures.gift])
   function onFailure(e) {
     const src = e.currentTarget.getAttribute('src')
     const name = e.currentTarget.parentElement?.dataset.cameo
@@ -423,6 +429,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     else if (src !== g.pictures.gift) setParade((list) => list && replaceFailedGift(list, src))
   }
   const collected = present(landedGift(g))
+  const flavor = catchFlavor(collected)
   const guestName = { pizza: t('Пицца', 'Pizza'), gg: 'GG', dodo: t('Додо', 'Dodo') }
   const labels = {
     gift: t('Подарок', 'Gift'),
@@ -454,14 +461,17 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     pad,
     cue ? expires - catchWindow : 0,
   )
-  // With CSS animation disabled, leave a brief static result instead of
-  // obscuring the incoming wave or hiding the result entirely.
+  // With motion off, leave a brief static result. Each wave is a new
+  // receipt. Repeated timing corrections must not extend its lifetime.
   const popup = useRef(null)
   useLayoutEffect(() => {
     const node = popup.current
     if (!node) return
+    const now = performance.now()
     const contact = at == null ? Infinity : start + at - inputLead
-    const duration = catchPopupDuration(contact - performance.now())
+    // The final GG has only the short gap before the result screen. Bind
+    // both animations to that gap, including after a delayed confirmation.
+    const duration = catchPopupDuration(contact - now, g.end - now)
     if (!duration) {
       node.hidden = true
       return
@@ -471,7 +481,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
       node.hidden = true
     }, duration)
     return () => clearTimeout(timer)
-  }, [g.wave, start, at, inputLead])
+  }, [g.wave])
   const { bonus, danger: threatened, risk, inReach } = catchGuide(g, preview, lane, limit)
   const stay = active ? catchRunway(g.rows, preview, lane) : 0
   const nextGift = cue && present(fallingGift(g, index))
@@ -496,6 +506,13 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     bonus: (guest || t('Серия', 'Streak')) + (delta ? ' +' + delta : '!'),
     snow: delta ? t('Снежок −1', 'Snow −1') : t('Снежок!', 'Snowball!'),
     shield: t('Щит ×3', 'Shield ×3'),
+  }
+  // GG already spells out its name. Keep the amount or confirmation next
+  // to the lettering and leave milestone text untouched on bonus waves.
+  if (flavor === 'gg') {
+    if (delta) feedback.gift = '+1'
+  } else if (collected?.cameo) {
+    feedback.gift = guestName[collected.cameo] + (delta ? ' +1' : '!')
   }
   return (
     <>
@@ -571,12 +588,15 @@ export default function Catch({ g, move, t, pad, left: limit }) {
               data-event={g.event}
               data-present={collected?.name}
               data-cameo={collected?.cameo}
+              data-flavor={flavor}
               style={{ '--lane-x': 10 + g.landed * 20 + 'cqw' }}
             >
-              {collected && <img src={collected.src} alt="" onError={onFailure} />}
-              {collected?.cameo && g.event === 'gift'
-                ? guestName[collected.cameo] + (delta ? ' +1' : '!')
-                : feedback[g.event]}
+              {collected && (
+                <img src={collected.src} alt={flavor === 'gg' ? guestName.gg : ''} onError={onFailure} />
+              )}
+              {flavor === 'twitch' && <img className="catch-wrap" src={collected.box} alt="" />}
+              {flavor === 'gg' && <img className="catch-echo" src={collected.src} alt="" />}
+              {feedback[g.event]}
             </b>
           )}
           {g.rows.map((row, i) => (

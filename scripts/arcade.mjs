@@ -2,6 +2,7 @@
 // fabricated incoming packets. Optional --capture writes only to work/arcade.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { expect } from '@playwright/test'
 import { io } from 'socket.io-client'
@@ -24,7 +25,17 @@ const timeout = setTimeout(
   },
   slow ? 420000 : 260000,
 )
-const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
+// Only this fixture can stand in for the Twitch CDN. In the slow run keep
+// the same catalog but let the real fallback deal with an unavailable face.
+const emote = {
+  key: 'twitch_qa',
+  name: 'wlgLove',
+  image: 'https://static-cdn.jtvnw.net/emoticons/v2/qa/static/light/3.0',
+  rarity: 'common',
+  price: 36,
+}
+const flavors = ['pizza', 'dodo', 'gg', 'twitch']
+const app = createGameServer({ dbPath: ':memory:', extras: [emote], twitch: () => false })
 app.server.listen(0, '127.0.0.1')
 await once(app.server, 'listening')
 const host = 'http://127.0.0.1:' + app.server.address().port
@@ -87,6 +98,10 @@ async function setup() {
   await page.route('**/*', (r) =>
     new URL(r.request().url()).origin === host ? r.continue() : r.abort(),
   )
+  if (!slow)
+    await page.route(emote.image, (r) =>
+      r.fulfill({ path: 'dist/hud/love.webp', headers: { 'Access-Control-Allow-Origin': host } }),
+    )
   if (slow) {
     await page.routeWebSocket('**/socket.io/**', (client) => {
       const server = client.connectToServer()
@@ -99,8 +114,12 @@ async function setup() {
       )
     })
   } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
+  const samples = flavors.map((flavor) => {
+    const bytes = readFileSync('dist/sounds/catch-' + flavor + '.mp3')
+    return ['catch-' + flavor, bytes.length, bytes.toString('base64')]
+  })
   await page.addInitScript(
-    ({ id, desktop, clips }) => {
+    ({ id, desktop, clips, samples }) => {
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('lang', 'ru')
       localStorage.setItem('theme', 'night')
@@ -108,6 +127,25 @@ async function setup() {
       localStorage.setItem('paradeMode', 'off')
       const start = AudioBufferSourceNode.prototype.start
       const byOffset = new Map(Object.entries(clips).map(([name, [offset]]) => [offset, name]))
+      // Local one-shots all start at offset zero. Identify the actual bytes
+      // before decode detaches them and only count starts on non-silent audio.
+      const byBuffer = new WeakMap()
+      const decode = BaseAudioContext.prototype.decodeAudioData
+      BaseAudioContext.prototype.decodeAudioData = function (bytes, ...args) {
+        const sample = samples.find(
+          ([, size, data]) => bytes.byteLength === size && new Uint8Array(bytes).toBase64() === data,
+        )
+        const ready = decode.call(this, bytes, ...args)
+        if (sample)
+          ready.then(
+            (buffer) => {
+              if (buffer.getChannelData(0).some((n) => Math.abs(n) > 0.01))
+                byBuffer.set(buffer, sample[0])
+            },
+            () => {},
+          )
+        return ready
+      }
       window.cues = []
       window.roundURLs = new Set()
       const makeURL = URL.createObjectURL
@@ -123,12 +161,12 @@ async function setup() {
       }
       AudioBufferSourceNode.prototype.start = function (...args) {
         const result = start.apply(this, args)
-        const cue = byOffset.get(args[1])
+        const cue = byOffset.get(args[1]) ?? byBuffer.get(this.buffer)
         if (cue) window.cues.push(cue)
         return result
       }
     },
-    { id, desktop, clips },
+    { id, desktop, clips, samples },
   )
   await page.goto(host)
   await get('.gamebtn.emerald').waitFor()
@@ -255,6 +293,27 @@ async function play(kind) {
   const cueStart = await page.evaluate(() => window.cues.length)
   console.log(kind, 'ready in', Math.round(performance.now() - loading), 'ms')
   const hits = []
+  if (kind === 'catch') {
+    // A receipt can disappear before a locator polls it. Observe the actual
+    // primary sprite, ignoring the echo and the second layer of the box.
+    await get('.wg-catch').evaluate((board) => {
+      window.pickups = []
+      board.addEventListener('animationstart', ({ target, animationName }) => {
+        if (!target.matches('.catch-pop > img:first-child')) return
+        const popup = target.parentElement
+        const field = board.getBoundingClientRect()
+        const box = popup.getBoundingClientRect()
+        window.pickups.push({
+          ...popup.dataset,
+          animationName,
+          fits: box.width > 0 && box.left >= field.left - 1 && box.right <= field.right + 1,
+          moving: target
+            .getAnimations()
+            .some((a) => a.animationName === animationName && a.effect.getTiming().duration > 40),
+        })
+      })
+    })
+  }
   if (kind === 'snow') {
     // Collect actual animation starts on the board, including the final
     // impact before the result replaces it. One layer can have many pieces.
@@ -427,6 +486,7 @@ async function play(kind) {
     }
     await next(packet)
     if (kind === 'snow' && g.mine > packet.mine) hits.push(targetTheme(g.turn))
+    if (kind === 'catch' && g.wave > packet.wave && !g.result) hits.push(g.event)
   }
   rival?.disconnect()
   rival = undefined
@@ -436,6 +496,38 @@ async function play(kind) {
   const roundCues = () => page.evaluate((from) => window.cues.slice(from), cueStart)
   await expect.poll(roundCues).toContain(g.result === 'win' ? 'win' : 'lose')
   const heard = await roundCues()
+  if (kind === 'catch') {
+    const pickups = await page.evaluate(() => window.pickups)
+    const rewards = heard.filter((c) => c === 'catch' || c === 'bonus' || c.startsWith('catch-'))
+    for (const { present, flavor, animationName, moving, fits } of pickups) {
+      const expected = present === emote.name ? 'twitch' : flavors.find((f) => f === present)
+      assert.equal(flavor, expected, present)
+      assert.equal(animationName, 'catch-' + (expected || 'emote'))
+      assert(moving && fits, present + ' missing animation or clipped receipt')
+    }
+    if (!slow) {
+      assert.equal(pickups.length, g.caught)
+      const types = flavors.filter((f) => f !== 'twitch' || process.env.TWITCH_EMOTES !== '0')
+      assert.deepEqual(new Set(pickups.map((p) => p.flavor).filter(Boolean)), new Set(types))
+      // Each successful wave has exactly one reward voice. A themed bonus
+      // must replace the ordinary bonus, including GG at the finish line.
+      let i = 0
+      const expected = []
+      for (const event of hits) {
+        if (event === 'shield') expected.push('bonus')
+        if (event !== 'gift' && event !== 'bonus') continue
+        const gift = pickups[i++]
+        assert.equal(gift.event, event)
+        expected.push(gift.flavor ? 'catch-' + gift.flavor : event === 'gift' ? 'catch' : 'bonus')
+      }
+      if (['gift', 'bonus'].includes(hits.at(-1))) assert.equal(pickups.at(-1).flavor, 'gg')
+      assert.deepEqual(rewards, expected)
+    } else {
+      // The late-popup guard may legitimately skip a few arrivals.
+      assert(!rewards.includes('catch-twitch'))
+      assert(rewards.length <= g.caught + hits.filter((event) => event === 'shield').length)
+    }
+  }
   if (kind === 'snow') {
     const impacts = await page.evaluate(() => window.impacts)
     assert.equal(new Set(hits).size, 4)

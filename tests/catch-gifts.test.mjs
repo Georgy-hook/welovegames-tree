@@ -4,6 +4,7 @@ import { catchRun } from '../server/catch.mjs'
 import { catchLead, catchWindow, catchPreview } from '../shared/catch.mjs'
 import {
   catchCameos,
+  catchFlavor,
   catchGuide,
   catchPopupDuration,
   catchPresent,
@@ -81,6 +82,12 @@ test('a guest sprite failure affects only its own slots, leaving the emote order
   assert.equal(item(0), null)
   assert.equal(item(1), parade[0])
   assert.equal(item(6), parade[1])
+  assert.equal(catchFlavor(item(6)), undefined)
+  parade[1] = { name: 'pizza', box: 'open-box', src: 'emote' }
+  assert.equal(catchFlavor(item(6)), 'twitch')
+  assert.equal(catchFlavor(item(9)), 'gg')
+  assert.equal(catchFlavor(item(15)), 'dodo')
+  assert.equal(catchFlavor(item(0)), undefined)
   assert.equal(item(9).src, 'blob:/arcade/party/gg.webp')
   assert.equal(item(10), parade[1])
   assert.equal(item(15).cameo, 'dodo')
@@ -181,6 +188,8 @@ test('the shield route stops at the first gap, skipped row, unearned pickup or e
 
 test('feedback clears before contact even with delayed acknowledgements or no motion', () => {
   assert.equal(catchPopupDuration(Infinity), 470)
+  assert.equal(catchPopupDuration(Infinity, 400), 400)
+  assert.equal(catchPopupDuration(Infinity, 140), 0)
   assert.equal(catchPopupDuration(900), 470)
   // Late course, 200 ms RTT plus the rendering frame and catch window.
   const approach = 602 - 200 - 16 - 90
@@ -221,7 +230,7 @@ for (const medal of [false, true]) {
       })
       const current = g.rows[0]
       const item = seen.get(current.at)
-      if (item?.cameo) cameos.push([g.wave, item.cameo])
+      if (item?.cameo) cameos.push([g.wave, catchFlavor(item)])
       if (item?.name.startsWith('wlg')) remote++
       const miss = g.wave === 0 || g.wave === 9
       land(miss ? (current.lane + 2) % 5 : current.lane)
