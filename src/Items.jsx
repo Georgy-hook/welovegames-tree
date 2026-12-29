@@ -1236,7 +1236,7 @@ export function Prize({ ctx, item }) {
   ) : (
     <div className="stack prize-body">
       {reward}
-      {actions}
+      <div className="prize-actions">{actions}</div>
     </div>
   )
 }

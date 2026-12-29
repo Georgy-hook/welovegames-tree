@@ -54,22 +54,43 @@ function Playhead({ audioRef, track, t }) {
 
 function Library({ player, t, title, label, skip, album, close }) {
   const dialog = useRef(null)
+  const listView = useRef(null)
   const [mixing, setMixing] = useState(false)
+  const heading = mixing ? t('Звук', 'Sound') : album
   const { track, on, loading, error, audioRef, toggle, next, select } = player
   const current = !error && track
   function dismiss() {
     dialog.current.close()
     close()
   }
+  function toggleMixer() {
+    if (!mixing) {
+      const list = dialog.current.querySelector('.music-list')
+      listView.current = { top: list.scrollTop, height: list.clientHeight }
+    }
+    setMixing(!mixing)
+  }
   useLayoutEffect(() => {
+    if (mixing) return
     const el = dialog.current
     if (!el.open) el.showModal()
-    el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [])
+    else el.querySelector('.mixer-button').focus({ preventScroll: true })
+    const list = el.querySelector('.music-list')
+    list.scrollTop = listView.current?.top ?? 0
+    let height = listView.current?.height
+    const resize = new ResizeObserver(() => {
+      if (height === list.clientHeight) return
+      height = list.clientHeight
+      const song = list.querySelector(':focus-visible') ?? list.querySelector('[aria-current]')
+      song?.scrollIntoView({ block: 'nearest' })
+    })
+    resize.observe(list)
+    return () => resize.disconnect()
+  }, [mixing])
   return (
     <dialog
       className="music-dialog"
-      aria-label={album}
+      aria-label={heading}
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault()
@@ -89,8 +110,8 @@ function Library({ player, t, title, label, skip, album, close }) {
       }}
     >
       <div className="music-heading">
-        <MixerButton t={t} active={mixing} onClick={() => setMixing(!mixing)} />
-        <h2>{mixing ? t('Звук', 'Sound') : album}</h2>
+        <MixerButton t={t} active={mixing} onClick={toggleMixer} />
+        <h2>{heading}</h2>
         <button
           className="music-close"
           type="button"
@@ -101,7 +122,7 @@ function Library({ player, t, title, label, skip, album, close }) {
         </button>
       </div>
       {mixing ? (
-        <Mixer t={t} back={() => setMixing(false)} fromLibrary />
+        <Mixer t={t} back={toggleMixer} fromLibrary />
       ) : (
         <div className="music-desk">
           <div className="music-deck" data-playing={on && !loading}>

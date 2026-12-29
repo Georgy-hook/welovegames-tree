@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
 import SettingToggle from '../SettingToggle'
 import { useMix } from './useEffects.js'
@@ -70,6 +71,7 @@ function Fader({ name, label, value, icon }) {
 }
 
 export function Mixer({ t, back, fromLibrary = false }) {
+  const panel = useRef(null)
   const mix = useMix()
   const { enabled, music, effects } = mix
   const groups = [
@@ -78,8 +80,16 @@ export function Mixer({ t, back, fromLibrary = false }) {
     ['arcade', t('Мини-игры', 'Mini-games'), 'games'],
     ['scene', t('Зимние сценки', 'Winter scenes'), 'snow'],
   ]
+  useLayoutEffect(() => {
+    const el = panel.current
+    const resize = new ResizeObserver(() => {
+      el.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest' })
+    })
+    resize.observe(el.parentElement)
+    return () => resize.disconnect()
+  }, [])
   return (
-    <div className="fx-mixer" data-quiet={!enabled || undefined}>
+    <div className="fx-mixer" ref={panel} data-quiet={!enabled || undefined}>
       <div className="fx-panel fx-master">
         <SettingToggle
           icon={enabled ? <Volume2 size={24} /> : <VolumeX size={24} />}

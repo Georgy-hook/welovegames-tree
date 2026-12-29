@@ -173,22 +173,28 @@ export default function Lab({
   }
   useLayoutEffect(() => {
     const node = root.current
+    const modal = node.closest('.dialog')
     if (!panel) {
+      const send = node.querySelector('.gene-send')
       if (origin.current) {
         const target = node.querySelector(origin.current)
         const control = target?.disabled ? node.querySelector('[data-gene-search]') : target
-        control?.closest('.gene-send')?.scrollIntoView({ block: 'nearest' })
+        send?.scrollIntoView({ block: 'nearest' })
         control?.focus()
         origin.current = null
       }
-      return
+      if (!send || !modal || !selected) return
+      const resize = new ResizeObserver(() => {
+        if (send.contains(document.activeElement)) send.scrollIntoView({ block: 'nearest' })
+      })
+      resize.observe(modal)
+      return () => resize.disconnect()
     }
     if (expanded && !friends.length) {
       // Another tab can remove the last bookmark while the list is open.
       closePicker()
       return
     }
-    const modal = node.closest('.dialog')
     function cancel(event) {
       if (event.defaultPrevented || event.detail === 'click') return
       event.preventDefault()
@@ -196,7 +202,7 @@ export default function Lab({
     }
     modal?.addEventListener('cancel', cancel)
     return () => modal?.removeEventListener('cancel', cancel)
-  }, [panel, busy, expanded, friends.length])
+  }, [panel, busy, expanded, friends.length, active, selected])
   function choose(id) {
     if (busy) return
     if (selected !== id) clearNotice()

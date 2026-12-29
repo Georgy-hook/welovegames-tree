@@ -305,7 +305,7 @@
     gap: 0;
   }
 }
-@media (min-width: 415px) and (max-height: 450px) {
+@media (min-width: 415px) and (max-height: 450px), (min-width: 390px) and (max-height: 380px) {
   .game .modal-games:has(.wg-records) .dialog {
     width: min(100%, 820px);
   }
@@ -437,7 +437,7 @@
     max-height: calc(var(--room) - 78px);
   }
 }
-@media (max-height: 450px) and (min-width: 415px) {
+@media (min-width: 415px) and (max-height: 450px), (min-width: 390px) and (max-height: 380px) {
   @container session (width < 434px) {
     .wg-records {
       grid-template-columns: minmax(0, 1fr) clamp(135px, 35%, 150px);

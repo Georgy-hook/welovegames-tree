@@ -162,6 +162,11 @@
   .gene-lab .lab-window {
     --scene-height: clamp(110px, 21dvh, 130px);
   }
+  @container (width < 300px) {
+    .lab-compose .lab-window {
+      grid-template-columns: 0.85fr 1.15fr;
+    }
+  }
   .gene-lab .soc-link,
   .lab-picker .soc-link {
     min-height: 36px;
@@ -191,31 +196,42 @@
   .lab-picker > :is(.gene-people, .gene-search-heading) {
     grid-column: 1/-1;
   }
+  @container (width < 264px) {
+    .gene-send .lab-recipient {
+      gap: var(--gap-xs);
+      padding-inline: var(--gap-xs);
+    }
+  }
+  @container (width >= 420px) {
+    .gene-lab .lab-compose {
+      grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 58%);
+      align-items: start;
+      gap: var(--gap-sm);
+    }
+    .gene-lab .lab-window {
+      --scene-height: clamp(146px, 50dvh, 208px);
+      padding-inline: 3%;
+      grid-template-columns: minmax(0, 1fr) minmax(6rem, 55%);
+    }
+    .gene-lab .lab-window > .soc-mini {
+      max-width: 100%;
+      height: auto;
+    }
+    .gene-sample {
+      font-size: 13px;
+      padding-inline: 4px;
+    }
+    .gene-sample small {
+      font-size: 12px;
+    }
+  }
 }
-@media (max-height: 460px) and (min-width: 500px) {
-  .gene-lab .lab-compose {
-    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.13fr);
-    align-items: start;
-    gap: 10px;
+@media (max-height: 335px) {
+  .game .modal-social .dialog:has(.lab-compose) {
+    --header-height: 50px;
+    padding-bottom: var(--gap-md);
   }
-  .gene-lab .lab-window {
-    --scene-height: clamp(146px, 50dvh, 208px);
-    padding-inline: 3%;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  }
-  .gene-lab .lab-window > .soc-mini {
-    max-width: 100%;
-    height: auto;
-  }
-  .gene-sample {
-    font-size: 13px;
-    padding-inline: 4px;
-  }
-  .gene-sample small {
-    font-size: 12px;
-  }
-  .gene-pick > button {
-    font-size: 13px;
-    padding-inline: 3px;
+  .game .modal-social .dialog:has(.lab-compose) > header {
+    padding: 0;
   }
 }

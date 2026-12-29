@@ -246,12 +246,15 @@
   text-shadow: 0 2px 3px #030e41;
 }
 .music-heading .music-close {
-  width: 42px;
-  height: 42px;
+  width: var(--hit);
+  height: var(--hit);
   position: absolute;
-  right: 10px;
+  right: 9px;
   display: grid;
   place-items: center;
+}
+.music-heading button:focus-visible {
+  outline-offset: 0;
 }
 .music-close img {
   width: 35px;
@@ -432,7 +435,7 @@
     border-radius: 18px 18px 0 0;
   }
   .music-heading h2 {
-    width: min(282px, 100% - 88px);
+    width: min(282px, 100% - 2 * (var(--hit) + 2px + var(--gap-xs)));
     font-size: clamp(15px, 4vw, 18px);
   }
   .music-heading .music-close {
@@ -450,8 +453,8 @@
   .music-deck {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 10px;
+    gap: var(--gap-sm);
+    padding: 10px 6px 10px 10px;
     background:
       linear-gradient(90deg, #04163857, #071941eb 42%),
       var(--room) center / cover;
@@ -471,12 +474,15 @@
     color: var(--ice);
   }
   .music-controls {
-    gap: 0;
+    gap: var(--gap-xs);
   }
   .music-controls button,
   .music-controls .music-play {
-    width: 42px;
-    height: 44px;
+    width: var(--hit);
+    height: var(--hit);
+  }
+  .music-controls button:focus-visible {
+    outline-offset: 0;
   }
   .music-controls img {
     width: 38px;
@@ -493,7 +499,8 @@
 @media (max-width: 375px) {
   .music-deck {
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 7px 8px;
+    gap: var(--gap-xs);
+    padding: 7px var(--gap-sm);
   }
   .music-sleeve {
     display: none;

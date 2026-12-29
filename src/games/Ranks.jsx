@@ -221,11 +221,35 @@ export default function Ranks({ initial, t, socket, online, status, play, ready,
   useLayoutEffect(() => {
     if (!page || pending || error) return
     const el = area.current
-    if (offset === 'me') {
-      const row = el.querySelector('[data-mine]')
+    if (offset !== 'me') {
+      el.scrollTop = query.end ? el.scrollHeight : 0
+      return
+    }
+    const row = el.querySelector('[data-mine]')
+    if (!row) return
+
+    let width
+    let height
+    let top
+    function center() {
+      width = el.clientWidth
+      height = el.clientHeight
       const header = el.querySelector('thead')?.offsetHeight ?? 0
-      if (row) el.scrollTop = row.offsetTop - (el.clientHeight + header - row.offsetHeight) / 2
-    } else el.scrollTop = query.end ? el.scrollHeight : 0
+      el.scrollTop = row.offsetTop - (height + header - row.offsetHeight) / 2
+      top = el.scrollTop
+    }
+    const resize = new ResizeObserver(center)
+    function stop() {
+      resize.disconnect()
+      el.removeEventListener('scroll', onScroll)
+    }
+    function onScroll() {
+      if (el.scrollTop !== top && el.clientWidth === width && el.clientHeight === height) stop()
+    }
+    center()
+    resize.observe(el)
+    el.addEventListener('scroll', onScroll)
+    return stop
   }, [query, pending, error, page?.offset, offset === 'me' ? mine?.index : null])
   const entries = page && page.total > 0
   function retry() {

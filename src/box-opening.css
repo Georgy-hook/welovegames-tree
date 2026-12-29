@@ -70,27 +70,55 @@
     font-size: 16px;
   }
 }
-@media (max-height: 500px) and (min-width: 440px) {
+@media (min-aspect-ratio: 1/1) and (min-width: 350px) and (max-height: 500px) {
+  .game .modal-prize .dialog {
+    max-width: none;
+    padding-bottom: var(--gap-md);
+  }
   .modal-prize .prize-body .reward[data-cover]::before,
   .modal-prize .prize-body .reward[data-cover]::after {
-    width: 42%;
+    width: var(--reward-width);
   }
   .modal-prize .prize-body[data-surprise] {
     --postcard: clamp(95px, 100dvh - 207px, 155px);
-    display: grid;
-    grid-template-columns: 42% minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-items: start;
   }
-  .modal-prize .prize-body[data-surprise] .reward {
-    grid-row: 1;
+  .game .modal-prize .dialog .stack.prize-body {
+    --reward-width: max(8.5rem, 44%);
+    display: grid;
+    grid-template-columns: var(--reward-width) minmax(0, 1fr);
+    column-gap: var(--gap-sm);
+    align-items: center;
+  }
+  .modal-prize .prize-body .reward > h3 {
+    font-size: var(--text-body);
+    line-height: 1.15;
+  }
+  .modal-prize .prize-body .reward[data-cover] {
+    align-self: start;
   }
   .modal-prize .prize-actions {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    grid-column: 2;
-    align-self: center;
+    gap: var(--gap-sm);
+  }
+  .modal-prize .prize-actions .btn {
+    padding: var(--gap-xs) var(--gap-sm);
+  }
+  .modal-prize .branch-count {
+    padding-inline: var(--gap-xs);
+  }
+  .modal-prize .prize-actions .textbtn {
+    gap: var(--gap-xs);
+    text-align: center;
+  }
+  .game .prize-body .prize-skip {
+    justify-content: end;
+    padding: 8px;
+  }
+}
+@media (max-height: 310px) {
+  .modal-prize .prize-actions {
+    gap: var(--gap-xs);
   }
 }
 .prize-body[data-opening]:not([data-playing]) .reward[data-cover]::before {
@@ -150,12 +178,6 @@
 }
 .prize-body .prize-skip:focus-visible span {
   outline: 2px solid #fff4ad;
-}
-@media (max-height: 500px) and (min-width: 440px) {
-  .prize-body .prize-skip {
-    justify-content: end;
-    padding: 8px;
-  }
 }
 
 .prize-rig {

@@ -124,7 +124,9 @@
   line-height: 1.1;
 }
 .game .duck-replay {
+  min-width: min-content;
   max-width: 48%;
+  overflow-wrap: normal;
   flex: 0 0 auto;
 }
 @media (max-width: 480px), (max-height: 430px) {

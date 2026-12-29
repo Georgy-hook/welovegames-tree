@@ -16,7 +16,7 @@
     var(--available-height) - max(var(--above), var(--safe-top)) - max(var(--below), var(--safe-bottom))
   );
   --card-height: clamp(
-    68px,
+    58px,
     (var(--usable) - var(--ribbon) - 96px - var(--foot) - (var(--rows) + 1) * var(--space)) / var(--rows),
     222px
   );
@@ -444,28 +444,38 @@
     font-size: 12px;
   }
 }
-/* Keep all six start buttons in view when a phone is turned sideways. */
-@media (min-width: 415px) and (max-height: 450px) {
+@media (max-height: 380px), (min-width: 415px) and (max-height: 450px) {
   .game .modal-games:has(.wg-menu) .dialog {
     --rows: 2;
     --cols: 3;
-    --ribbon: 54px;
-    --space: 7px;
-    --card-height: clamp(58px, (var(--usable) - 118px - var(--foot))/2, 170px);
+    --ribbon: 46px;
+    --space: 4px;
     --inset: clamp(10px, 4vw - 3px, 32px);
   }
-  .game .modal-games:has(.wg-menu) .dialog > header {
-    justify-content: start;
-    padding-left: 94px;
+  @container menu (min-width: 375px) {
+    .game .modal-games:has(.wg-menu) .dialog > header,
+    .wg-games.wg-menu {
+      --ribbon: 54px;
+    }
+    .wg-games.wg-menu {
+      --space: 7px;
+      --card-height: clamp(58px, (var(--usable) - 118px - var(--foot))/2, 170px);
+    }
+    .game .modal-games:has(.wg-menu) .dialog > header {
+      justify-content: start;
+      padding-left: 94px;
+    }
+    .wg-menu .wg-options {
+      gap: 5px;
+      position: absolute;
+      top: 5px;
+      right: calc(var(--inset) + 50px);
+      width: auto;
+      z-index: 7;
+    }
   }
-  .wg-menu .wg-options {
-    gap: 5px;
-    position: absolute;
-    top: 5px;
-    right: calc(var(--inset) + 50px);
-    width: auto;
-    z-index: 7;
-  }
+}
+@media (min-width: 415px) and (max-height: 450px) {
   .wg-options .wg-help span,
   .wg-options .wg-medal img {
     display: none;

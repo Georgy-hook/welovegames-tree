@@ -300,33 +300,31 @@
     height: 76px;
   }
 }
-@media (max-height: 500px) and (min-width: 500px) {
-  .modal-guide .guide-pages {
-    display: grid;
-    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-    align-items: center;
-  }
-  .modal-guide .guide-actions {
-    grid-column: 1/-1;
-  }
-  .modal-guide .guide-copy h3 {
-    font-size: 17px;
-  }
-  .modal-guide .guide-copy {
+@media (orientation: portrait) and (max-height: 520px) {
+  .game .modal-profile .dialog .stack.account-form {
     gap: var(--gap-xs);
   }
+  .account-form .look-card {
+    min-height: 84px;
+    padding-block: var(--gap-sm);
+  }
+}
+@media (max-height: 310px) {
+  .game :is(.modal-guide, .modal-prize) .dialog {
+    --header-height: 48px;
+    padding-bottom: var(--gap-md);
+  }
+  .game :is(.modal-guide, .modal-prize) .dialog > header {
+    padding: 2px 0;
+  }
+  .game :is(.modal-guide, .modal-prize) .dialog > header h2 {
+    height: var(--hit);
+  }
+}
+@media (max-height: 500px) and (min-width: 500px) {
   .modal-profile .dialog,
-  .modal-prize .dialog,
   .modal-chat .dialog {
     max-width: 540px;
-  }
-  .modal-prize .prize-body {
-    display: grid;
-    grid-template-columns: 42% minmax(0, 1fr);
-    align-items: center;
-  }
-  .modal-prize .reward {
-    grid-row: 1/3;
   }
   .modal-chat .blank img {
     display: none;
