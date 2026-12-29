@@ -126,16 +126,6 @@
     right: 3px;
   }
 }
-.game .ornament-author .ornament-story:has(.paint-room) {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: center;
-  padding: 0;
-}
-.game .ornament-author .ornament-story:has(.paint-room) h3 {
-  font-size: 17px;
-}
 @media (max-height: 460px) {
   .game .ornament-author .paint-room,
   .game .reward .paint-room {

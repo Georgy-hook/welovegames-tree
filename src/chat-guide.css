@@ -34,11 +34,13 @@
     gap: 4px;
   }
 }
-.guide-media .guide-motion,
-.chat-body .chat-latest {
+.guide-media .guide-motion {
   position: absolute;
   right: 6px;
   bottom: 6px;
+}
+.guide-media .guide-motion,
+.chat-body .chat-latest {
   min-width: 40px;
   min-height: 40px;
   border-radius: 22px;
@@ -53,10 +55,25 @@
   border: 1px solid #fff9;
 }
 .chat-body .chat-latest {
-  padding-inline: 12px;
+  max-width: 44%;
+  padding: var(--gap-xs) var(--gap-sm);
+}
+.chat-body .chat-tabs {
+  display: flex;
+  gap: var(--gap-xs);
+}
+.chat-tabs .switch {
+  min-width: 0;
+  flex: 1;
+  gap: var(--gap-xs);
+}
+.chat-tabs:has(.chat-latest) .switch button {
+  padding-inline: var(--gap-xs);
+  white-space: normal;
+  text-wrap: balance;
 }
 .game > .chat-dock > header,
-.chat-body > :is(.switch, .chat-form, .chat-limit, .twitch-tools) {
+.chat-body > :is(.chat-tabs, .chat-form, .chat-limit, .twitch-tools) {
   flex: none;
 }
 .chat-body .chat-history {
@@ -69,6 +86,7 @@
 .game .chat-body .chat-history .chat-log {
   min-height: 0;
   max-height: 100%;
+  container: chat-log / size;
   overscroll-behavior: contain;
 }
 .game .chat-body .chat-history:has(.emote-grid) .chat-log {
@@ -101,7 +119,10 @@
   grid-column: 1/-1;
 }
 .game .chat-body .chat-history .emote-grid:has(.emote-code) {
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
+}
+.chat-history .chat-msg:last-child {
+  margin-bottom: 0;
 }
 .chat-history .chat-msg button {
   min-height: 34px;
@@ -140,6 +161,9 @@
 .twitch-tools a:is(:hover, :focus-visible) span {
   text-decoration: underline;
 }
+.game > div.offline:has(+ .modal-chat :is(.chat-limit, .twitch-offline)) {
+  display: none;
+}
 .chat-body .twitch-offline {
   background: var(--tile);
   padding: 12px;
@@ -168,18 +192,53 @@
   min-width: 44px;
   min-height: 44px;
 }
-@container chat-frame (max-height:232px) {
-  .game .modal-chat .chat-body:has(.emote-grid) .switch {
+@container chat-frame (height < 270px) {
+  .game .modal-chat .chat-body:has(.emote-grid) .chat-tabs {
     display: none;
+  }
+  .game .modal-chat .dialog:has(.chat-history) {
+    padding-bottom: var(--gap-sm);
+  }
+  .game .modal-chat .dialog .stack.chat-body:has(.chat-history) {
+    gap: var(--gap-xs);
+  }
+}
+@container chat-dock (height < 200px) {
+  .chat-dock .chat-body:has(.emote-grid) .chat-tabs,
+  .chat-dock .chat-latest svg {
+    display: none;
+  }
+  .chat-dock .chat-history .emote-grid,
+  .chat-dock .chat-tabs:has(.chat-latest) {
+    margin-right: var(--hit);
+  }
+  .game > .chat-dock .chat-tabs:has(.chat-latest) .switch {
+    margin-right: 0;
+  }
+  .chat-dock .chat-latest {
+    padding: 2px var(--gap-xs);
+  }
+  .chat-dock .chat-tabs:has(.chat-latest) .switch button {
+    padding-inline: 0;
   }
 }
 
 .chat-history .chat-msg.long button {
-  position: sticky;
-  top: 0;
   display: block;
   width: 100%;
   background: var(--panel);
+}
+@container chat-log (height >= 82px) {
+  .chat-history .chat-msg.long button {
+    position: sticky;
+    top: 0;
+  }
+}
+@container chat-log (height < 82px) {
+  .chat-history .chat-msg.long {
+    max-width: 100%;
+    padding-inline: var(--gap-xs);
+  }
 }
 .game .chat-body .chat-history .messages:has(.blank) {
   min-height: fit-content;

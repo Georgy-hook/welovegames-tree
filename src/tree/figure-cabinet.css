@@ -277,19 +277,28 @@
   }
 }
 
-@media (max-height: 540px) and (min-width: 440px) {
+@media (max-height: 540px) and (min-width: 440px), (max-height: 390px) and (min-width: 360px) {
   .game .modal-figurines .dialog {
     width: min(100%, 790px);
   }
 
   .figure-cabinet {
-    grid-template-columns: minmax(0, 1fr) clamp(224px, 49vw, 346px);
+    grid-template-columns: minmax(0, 1fr) clamp(212px, 54%, 346px);
     grid-template-rows: minmax(0, 1fr);
     column-gap: 12px;
   }
 
   .figure-shelf button:not(.btn) {
     height: clamp(44px, 14dvh, 72px);
+  }
+}
+
+@media (max-width: 359px) and (max-height: 390px) {
+  .figure-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--gap-sm);
   }
 }
 
@@ -319,9 +328,10 @@
 
 /* On very short phones put the shelf below the model so the paint,
    copy selector and primary action stay visible at the same time. */
-@media (min-width: 480px) and (max-height: 330px) {
+@media (min-width: 360px) and (max-height: 330px) {
   .figure-cabinet[data-color] {
-    grid-template-columns: minmax(0, 1fr) clamp(215px, 45vw, 346px);
+    container: cabinet / size;
+    grid-template-columns: minmax(0, 1fr) clamp(205px, 48%, 346px);
     grid-template-rows: 1fr auto auto 1fr;
     gap: 4px;
   }
@@ -350,6 +360,27 @@
   .figure-cabinet[data-color] .figure-actions {
     grid-row: 4;
     align-self: start;
+  }
+
+  @container cabinet (width < 425px) {
+    .figure-shelf {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .figure-shelf button:not(.btn) {
+      height: 34px;
+    }
+  }
+
+  @container cabinet (width < 425px) and (height < 188px) {
+    .figure-cabinet[data-color] .figure-shelf {
+      grid-row: 3 / 5;
+    }
+
+    .figure-cabinet[data-color] .figure-stage {
+      grid-row-end: 3;
+    }
   }
 }
 

@@ -43,7 +43,7 @@ export function Portrait({ player, lazy = false, interactive = false }) {
   )
 }
 
-export function StyledName({ player, t, profile = false }) {
+export function StyledName({ player, t, profile = false, title }) {
   const { ink, badge } = player.style || {}
   const color = byId.get(ink)
   const pin = byId.get(badge)
@@ -57,7 +57,7 @@ export function StyledName({ player, t, profile = false }) {
           <TwitchMark />
         </span>
       )}
-      <bdi title={profile ? player.name : undefined}>{player.name}</bdi>
+      <bdi title={title}>{player.name}</bdi>
       {pin && <img src={pin.image} className="look-badge" title={labelOf(pin, t)} alt="" />}
     </span>
   )
@@ -110,7 +110,7 @@ export function IdentityCard({ player, t, fallbackBanner, profile = false }) {
         key={[ink, badge, title].join(':')}
         onAnimationEnd={profile ? finishGreeting : undefined}
       >
-        <StyledName player={player} t={t} profile={profile} />
+        <StyledName player={player} t={t} profile={profile} title={player.name} />
         {subtitle && <span className="look-title">{labelOf(subtitle, t)}</span>}
       </div>
     </div>

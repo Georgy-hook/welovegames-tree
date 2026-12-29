@@ -103,7 +103,7 @@
   flex-direction: column;
 }
 .modal-chat .dialog > header,
-.modal-chat .chat-body > :is(.switch, .chat-form, .textbtn) {
+.modal-chat .chat-body > .textbtn {
   flex: none;
 }
 .modal-chat .chat-body {
@@ -156,7 +156,7 @@
   padding: 8px;
 }
 @container chat-frame (max-height:232px) {
-  .modal-chat .chat-body:has(.chat-form:focus-within) .switch {
+  .modal-chat .chat-body:has(.chat-form:focus-within) .chat-tabs {
     display: none;
   }
   .modal-chat .chat-body:has(.chat-form:focus-within) .chat-log {
@@ -310,14 +310,14 @@
   }
 }
 @media (max-height: 310px) {
-  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries, .modal-ornament) .dialog {
     --header-height: 48px;
     padding-bottom: var(--gap-md);
   }
-  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog > header {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries, .modal-ornament) .dialog > header {
     padding: 2px 0;
   }
-  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog > header h2 {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries, .modal-ornament) .dialog > header h2 {
     height: var(--hit);
   }
 }

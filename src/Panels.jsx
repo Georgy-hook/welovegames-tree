@@ -15,10 +15,13 @@ export function Modal({ title, close, kind, t, tools, children }) {
   const down = useRef(false)
   const leaving = useRef(false)
   useLayoutEffect(() => {
-    if (kind !== 'parade' && kind !== 'about') return
+    if (!['parade', 'about', 'auctionAlerts', 'social'].includes(kind)) return
     const dialog = box.current
     const resize = new ResizeObserver(() => {
-      dialog.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      const target = dialog.querySelector(
+        kind === 'social' ? '.gene-auction :focus-visible' : ':focus-visible',
+      )
+      target?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     })
     resize.observe(dialog)
     return () => resize.disconnect()

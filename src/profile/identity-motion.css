@@ -4,17 +4,17 @@
   animation: none;
 }
 
-.look-card[data-profile] .look-sign {
+:is(.look-card[data-profile], .ornament-author) .look-sign {
   max-width: 100%;
 }
 
-.look-card[data-profile] .look-name {
+:is(.look-card[data-profile], .ornament-author) .look-name {
   display: flex;
   align-items: center;
   max-width: 100%;
 }
 
-.look-card[data-profile] .look-name bdi {
+:is(.look-card[data-profile], .ornament-author) .look-name bdi {
   overflow: hidden;
   overflow-wrap: normal;
   text-overflow: ellipsis;
@@ -28,7 +28,7 @@
   -webkit-line-clamp: 2;
 }
 
-.look-card[data-profile] .look-badge {
+:is(.look-card[data-profile], .ornament-author) .look-badge {
   flex: none;
 }
 

@@ -159,8 +159,14 @@ function Emote({ entry, code, inPicker }) {
 function TwitchChat({ t, day }) {
   const [attempt, retry] = useState(0)
   const [online, connect] = useState(navigator.onLine)
+  const refresh = useRef(null)
   useEffect(() => {
-    const update = () => connect(navigator.onLine)
+    const update = () => {
+      const button = refresh.current
+      if (!navigator.onLine && button === document.activeElement)
+        button.closest('.chat-body').querySelector('.switch [aria-pressed=true]')?.focus()
+      connect(navigator.onLine)
+    }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     return () => {
@@ -203,6 +209,7 @@ function TwitchChat({ t, day }) {
         </a>
         <button
           className="textbtn"
+          ref={refresh}
           disabled={!online}
           aria-label={t('Перезагрузить чат Twitch', 'Reload Twitch chat')}
           title={t('Перезагрузить чат Twitch', 'Reload Twitch chat')}
@@ -340,9 +347,20 @@ export function Chat({
   }, [active, following, last, seen])
   useLayoutEffect(() => {
     if (picking) {
-      const button = picker.current?.querySelector('button:not(:disabled)')
-      if (button) button.focus()
-      else picker.current?.focus()
+      const grid = picker.current
+      const button = grid.querySelector('button:not(:disabled)')
+      if (!button) {
+        grid.focus()
+        return
+      }
+      button.focus()
+      const resize = new ResizeObserver(() => {
+        const current = document.activeElement
+        if (grid.contains(current)) current.scrollIntoView({ block: 'nearest' })
+      })
+      resize.observe(grid)
+      resize.observe(button)
+      return () => resize.disconnect()
     } else if (cursor.current !== null && field.current) {
       field.current.focus()
       field.current.setSelectionRange(cursor.current, cursor.current)
@@ -389,29 +407,42 @@ export function Chat({
         }
       }}
     >
-      <div className="switch">
-        <button
-          aria-pressed={!twitch}
-          onClick={() => {
-            tab(false)
-            follow(true)
-            setPicker(false)
-          }}
-        >
-          {t('Игра', 'Game')} · {world.online}
-          {unread && !active && (
-            <span className="chat-dot" role="img" aria-label={t('Новые сообщения', 'New messages')} />
-          )}
-        </button>
-        <button
-          aria-pressed={twitch}
-          onClick={() => {
-            setPicker(false)
-            tab(true)
-          }}
-        >
-          Twitch
-        </button>
+      <div className="chat-tabs">
+        <div className="switch">
+          <button
+            aria-pressed={!twitch}
+            onClick={() => {
+              tab(false)
+              follow(true)
+              setPicker(false)
+            }}
+          >
+            {t('Игра', 'Game')} · {world.online}
+            {unread && !active && (
+              <span className="chat-dot" role="img" aria-label={t('Новые сообщения', 'New messages')} />
+            )}
+          </button>
+          <button
+            aria-pressed={twitch}
+            onClick={() => {
+              setPicker(false)
+              tab(true)
+            }}
+          >
+            Twitch
+          </button>
+        </div>
+        {!twitch && !picking && !following && (
+          <button
+            className="chat-latest"
+            onClick={() => {
+              follow(true)
+              log.current?.focus({ preventScroll: true })
+            }}
+          >
+            <ArrowDown size={16} /> {unread ? t('Новые сообщения', 'New messages') : t('Вниз', 'Latest')}
+          </button>
+        )}
       </div>
       {twitch ? (
         <TwitchChat t={t} day={day} />
@@ -452,18 +483,6 @@ export function Chat({
                 {messages}
               </div>
             </section>
-            {!picking && !following && (
-              <button
-                className="chat-latest"
-                onClick={() => {
-                  follow(true)
-                  log.current?.focus({ preventScroll: true })
-                }}
-              >
-                <ArrowDown size={16} />{' '}
-                {unread ? t('Новые сообщения', 'New messages') : t('Вниз', 'Latest')}
-              </button>
-            )}
             {picking && (
               <div
                 ref={picker}

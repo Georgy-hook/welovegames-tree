@@ -17,12 +17,16 @@
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
-.game .identity .square > .auction-badge,
-.dialog > header > .auction-inbox-button .auction-badge {
+.game .identity .square > .auction-badge {
   position: absolute;
   z-index: 1;
   right: -3px;
   top: -1px;
+}
+.dialog > header > .auction-inbox-button .auction-badge {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 .dialog > header > .auction-inbox-button {
   position: absolute;
@@ -51,7 +55,7 @@
 }
 .auction-banner {
   position: relative;
-  gap: 0;
+  gap: var(--gap-xs);
   grid-template-columns: minmax(0, 1fr) var(--hit);
   border: 1px solid color-mix(in srgb, var(--gold) 68%, var(--panel));
   border-radius: 20px;
@@ -64,10 +68,8 @@
     var(--panel) 70%
   );
 }
-/* Stay visible after a bidder has scrolled down to the confirmation buttons.
-   On a short viewport keep the controls reachable above the soft keyboard. */
 @media (min-height: 420px) {
-  .gene-auction > .auction-banner {
+  .gene-auction > .auction-banner:not(:has(~ :focus-visible, ~ * :focus-visible)) {
     position: sticky;
     top: var(--header-height);
     z-index: 2;
@@ -89,6 +91,7 @@
 .auction-banner-controls {
   display: grid;
   grid-auto-rows: var(--hit);
+  gap: var(--gap-xs);
   align-content: space-between;
   color: var(--muted);
 }
@@ -102,7 +105,7 @@
   color: var(--accent);
 }
 .auction-inbox > .spread {
-  gap: 3px;
+  gap: var(--gap-xs);
   flex-wrap: wrap;
 }
 .auction-inbox .textbtn {
@@ -131,6 +134,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
 }
 .auction-lines > strong {
@@ -140,6 +144,14 @@
 .auction-lines > span {
   font-size: var(--text-small);
   color: var(--muted);
+}
+.auction-banner .auction-lines bdi {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 .auction-link,
 .auction-stamp {
@@ -203,11 +215,26 @@
   .auction-lines > span {
     font-size: var(--text-caption);
   }
+  .auction-link {
+    column-gap: var(--gap-xs);
+  }
   .auction-inbox .auction-message {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 3px;
     padding-right: 8px;
   }
+  .auction-inbox .auction-message > img {
+    grid-row: span 2;
+  }
+  .auction-inbox .auction-lines {
+    display: contents;
+  }
+  .auction-inbox .auction-lines > span:not(.auction-stamp) {
+    grid-column: 1 / -1;
+  }
 }
-@container auction-alert (width < 265px) {
+@container auction-alert (width < 300px) {
   .auction-banner .auction-message > img {
     display: none;
   }

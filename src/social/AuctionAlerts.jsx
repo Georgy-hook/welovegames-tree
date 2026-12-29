@@ -109,7 +109,7 @@ function AlertText({ entry, t, enabled, ended }) {
       ) : (
         <span>
           {sold ? t('Покупатель ', 'Buyer ') : t('Гены от ', 'Genes from ')}
-          <bdi>{name}</bdi>
+          <bdi title={name}>{name}</bdi>
         </span>
       )}
       <span className="auction-link">
@@ -228,6 +228,7 @@ export function AuctionBanner({ ctx }) {
 export function AuctionInbox({ ctx }) {
   const { alerts, lang, t, status, open } = ctx
   const [pending, setPending] = useState(false)
+  const inbox = useRef(null)
   const now = useServerTime(
     ctx.clockOffset,
     alerts.rows.filter((a) => !a.closed).map((a) => a.expires),
@@ -243,7 +244,7 @@ export function AuctionInbox({ ctx }) {
     [lang],
   )
   return (
-    <section className="auction-inbox" aria-label={t('Аукцион генов', 'Gene auction')}>
+    <section ref={inbox} className="auction-inbox" aria-label={t('Аукцион генов', 'Gene auction')}>
       <div className="spread">
         <button type="button" className="textbtn" onClick={() => open('menu')}>
           <ArrowLeft size={17} />
@@ -255,10 +256,13 @@ export function AuctionInbox({ ctx }) {
             data-alert-read-all
             className="textbtn"
             disabled={pending || status !== 'online'}
-            onClick={async () => {
+            onClick={async (event) => {
+              const keyboard = event.currentTarget.matches(':focus-visible')
               setPending(true)
               await alerts.read(alerts.rows[0], true)
               setPending(false)
+              if (keyboard && document.activeElement === document.body)
+                inbox.current?.querySelector('[data-alert-item]')?.focus()
             }}
           >
             <CheckCheck size={18} />

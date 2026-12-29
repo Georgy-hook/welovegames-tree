@@ -419,7 +419,7 @@ export default function App() {
       if (wide.matches && kind === 'chat') {
         changingScreen()
         show({})
-        pin(true)
+        toggleDock(true)
       } else if (!wide.matches && pinned) {
         pin(false)
         if (!modal.kind && !selected) {

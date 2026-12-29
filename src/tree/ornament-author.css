@@ -17,28 +17,104 @@
 .ornament-author > p {
   text-align: center;
 }
-.ornament-story {
-  gap: 14px;
-  padding-inline: 8px;
+.ornament-author .ornament-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-md);
+  text-align: center;
 }
-.ornament-story .bauble {
-  width: clamp(52px, 12dvh, 76px);
-  height: auto;
-  filter: drop-shadow(0 3px 4px #08153642);
+.game .ornament-story h3 {
+  font-size: 17px;
 }
 .ornament-story small {
   margin-top: 3px;
 }
-@media (max-height: 420px) {
-  .modal-ornament .ornament-author {
-    gap: 8px;
+@media (max-height: 600px), (min-width: 541px) and (max-height: 700px) {
+  .game .modal-ornament .dialog {
+    padding-bottom: var(--row-gap);
+  }
+  .game .modal-ornament .dialog .stack.ornament-author {
+    gap: clamp(var(--gap-xs), 3dvh - 10px, var(--gap-md));
   }
   .ornament-author .look-card {
-    padding-block: 8px;
+    padding-block: var(--gap-md);
     min-height: 74px;
+  }
+}
+@media (max-height: 560px) {
+  .ornament-author .ornament-story {
+    gap: var(--gap-xs);
+  }
+  .ornament-story :is(h3, small) {
+    text-wrap: balance;
+    line-height: 1.2;
   }
   .ornament-author .look-face {
     width: 54px;
     height: 54px;
+  }
+  .game .ornament-author .paint-room {
+    height: clamp(124px, 26dvh, 156px);
+  }
+}
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  .game .modal-ornament .dialog {
+    width: 100%;
+    max-width: 700px;
+    padding-inline: clamp(10px, 6vw - 18px, 22px);
+    container: ornament / inline-size;
+  }
+}
+@container ornament (min-width: 330px) {
+  .ornament-author {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max(186px, 48%);
+    align-items: center;
+  }
+  .ornament-author .ornament-story {
+    grid-area: 1 / 1 / 4 / 2;
+    grid-template-rows: minmax(96px, 1fr) auto;
+    height: min(
+      342px,
+      calc(
+        var(--available-height) - max(var(--above), var(--safe-top)) -
+          max(var(--below), var(--safe-bottom)) - var(--header-height) - 16px
+      )
+    );
+  }
+  .ornament-author:not(:has(> .btn)) .ornament-story {
+    grid-row-end: 3;
+  }
+  .ornament-author:not(:has(> button)) .ornament-story {
+    grid-row-end: 2;
+  }
+  .game .ornament-author .paint-room {
+    height: 100%;
+  }
+  .game .dialog .ornament-author .art-visibility {
+    grid-column: 2;
+    gap: var(--gap-xs);
+  }
+  .ornament-author > .btn {
+    padding-inline: var(--gap-sm);
+  }
+}
+@container ornament (330px <= width < 510px) {
+  .ornament-author .look-card {
+    padding-inline: var(--gap-sm);
+    gap: var(--gap-xs);
+  }
+  .ornament-author .look-face {
+    width: 44px;
+    height: 44px;
+  }
+  .ornament-author .look-sign {
+    padding-inline: var(--gap-xs);
+  }
+  .game .ornament-author .art-visibility {
+    padding-inline: var(--gap-sm);
+  }
+  .ornament-author .art-visibility img {
+    display: none;
   }
 }
