@@ -136,6 +136,7 @@
   line-height: 1.15;
 }
 .duck-clue small {
+  flex: none;
   font-size: 12px;
   font-weight: 800;
   color: #8effc1;
@@ -204,6 +205,7 @@
 @media (max-height: 470px) and (orientation: landscape) {
   .game .modal-discoveries .dialog {
     width: min(100%, 720px);
+    container: album / inline-size;
   }
   .duck-album {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
@@ -232,5 +234,64 @@
   }
   .game .duck-stickers button {
     height: clamp(44px, 19dvh, 74px);
+  }
+}
+@media (orientation: landscape) and (max-width: 470px) {
+  .game .modal-discoveries .dialog {
+    padding-inline: var(--gap-md);
+  }
+}
+@media (orientation: landscape) and (max-height: 330px) {
+  .game .modal-discoveries .dialog {
+    padding-bottom: var(--gap-md);
+  }
+}
+@container album (max-width: 460px) {
+  .game .dialog .duck-album .duck-clue-actions :is(.btn, .textbtn) {
+    padding-inline: var(--gap-xs);
+  }
+}
+@container album (max-width: 410px) {
+  .duck-album {
+    grid-template-columns: minmax(92px, 0.44fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 2px var(--gap-xs);
+  }
+  .duck-stickers {
+    grid-row: 1 / -1;
+    grid-template-columns: repeat(2, 1fr);
+    align-self: stretch;
+    gap: var(--gap-xs);
+  }
+  .game .duck-stickers button {
+    height: 100%;
+  }
+  .duck-score {
+    grid-column: 2;
+    flex-wrap: nowrap;
+    gap: var(--gap-xs);
+  }
+  .duck-score progress {
+    min-width: var(--gap-sm);
+    flex-basis: var(--gap-sm);
+    order: 0;
+  }
+  .duck-clue {
+    grid-row: 2;
+  }
+  .game .duck-clue p {
+    margin-top: 2px;
+  }
+  .duck-album .duck-to-clearing {
+    grid-column: 2;
+    gap: var(--gap-xs);
+    padding-top: 2px;
+  }
+  .duck-album .duck-to-clearing img {
+    width: clamp(26px, 9cqw, 32px);
+    height: auto;
+  }
+  .duck-album .duck-to-clearing strong {
+    overflow-wrap: normal;
   }
 }

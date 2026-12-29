@@ -300,9 +300,11 @@
   .fir-info:not([data-try-trim]) .fir-stats {
     grid-row: 1 / 3;
   }
-  .fir-goal,
+  .fir-goal {
+    grid-area: 1 / 3;
+  }
   .fir-snow {
-    grid-column: 3;
+    grid-area: 2 / 3;
   }
 }
 
@@ -616,23 +618,153 @@
     gap: 4px;
   }
 }
+@media (max-height: 440px) and (min-width: 410px) {
+  .modal-tree .fir-info:not([data-owner]) .fir-snow :is(input, button):focus-visible {
+    scroll-margin-block-start: min(190px, 100dvh - 140px);
+  }
+  .fir-info:has(.lab-full) {
+    & .fir-snow {
+      padding-top: 2px;
+    }
+    & :is(.fir-snow, .fir-goal) img {
+      width: 22px;
+      height: 22px;
+    }
+    & .fir-goal progress {
+      margin-block: 3px;
+    }
+    & .fir-snow small {
+      display: block;
+      text-wrap: balance;
+    }
+  }
+  @container compact-hud (width < 556px) {
+    .game .modal-tree .dialog {
+      container: compact-fir / inline-size;
+      padding-inline: 12px;
+    }
+  }
+}
+@media (max-height: 510px) and (410px <= width < 730px) {
+  .modal-tree .dialog:has(.fir-info[data-owner]) {
+    container: compact-fir / inline-size;
+  }
+}
 @media (max-height: 510px) and (min-width: 410px) {
   .game .modal-tree .dialog:has(.fir-info[data-owner]) {
     width: min(100%, 800px);
     padding-inline: 13px;
   }
-  .fir-info[data-owner] {
-    grid-template-columns: 39% minmax(0, 1fr);
+  .game .fir-info[data-owner] .tinsel-open {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 0 var(--gap-sm);
+    padding-inline: var(--gap-md);
+  }
+  .fir-info .tinsel-open img {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .fir-info .tinsel-open svg {
+    grid-area: 1 / 3 / 3 / 4;
+  }
+  .fir-info .tinsel-open small {
+    margin: 0;
+  }
+}
+@container compact-fir (min-width: 354px) {
+  .modal-tree .fir-info {
+    grid-template-columns: minmax(118px, 2fr) minmax(min(248px, 100% - 124px), 3fr);
+    column-gap: var(--gap-sm);
+  }
+  .modal-tree .fir-stats {
+    display: contents;
+  }
+  .modal-tree .fir-steps {
+    grid-area: 1 / 1;
+    width: 100%;
+    justify-self: center;
+    margin: 0;
+  }
+  .modal-tree .fir-stage {
+    grid-area: 1 / 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--gap-xs);
+    align-items: center;
+    justify-content: space-between;
+    overflow-wrap: normal;
+  }
+  .modal-tree .fir-stage::after {
+    content: '';
+    flex-basis: 100%;
+  }
+  .modal-tree .fir-stage :is(h3, strong) {
+    order: 1;
+    margin: 0;
+  }
+  .modal-tree .fir-portrait {
+    grid-area: 2 / 1 / 4 / 2;
+  }
+  .modal-tree .fir-goal,
+  .fir-info[data-owner] .fir-lights {
+    grid-area: 2 / 2;
+  }
+  .modal-tree .fir-snow {
+    grid-area: 3 / 2;
+  }
+  .fir-info:has(.lab-full) {
+    row-gap: var(--gap-xs);
+    line-height: 1.14;
+    & .fir-portrait {
+      grid-area: 1 / 1 / 3 / 2;
+      min-height: 132px;
+    }
+    & .fir-steps {
+      grid-area: 3 / 1;
+    }
+    & .lab-entry.lab-full {
+      grid-area: 4 / 1;
+      padding-inline: 3px;
+      gap: var(--gap-xs);
+    }
+    & .fir-snow {
+      grid-area: 3 / 2 / 5 / 3;
+    }
   }
   .fir-info[data-owner] .fir-portrait {
-    grid-area: 1 / 1;
-    min-height: 161px;
+    grid-area: 2 / 1 / 6 / 2;
+    position: sticky;
+    top: var(--header-height);
+    align-self: start;
+    height: clamp(165px, 100dvh - 175px, 300px);
+  }
+  .fir-info[data-owner] .fir-stats > :not(.fir-stage, .fir-steps),
+  .game .fir-info[data-owner] :is(.tinsel-open, .fir-goal, .fir-snow, .art-visibility) {
+    grid-area: auto / 2;
+  }
+}
+@container compact-fir (width < 400px) {
+  .lab-full img {
+    display: none;
+  }
+}
+@media (max-height: 510px) and (min-width: 730px) {
+  .fir-info[data-owner] {
+    grid-template-columns: 27% 28% minmax(0, 1fr);
+    column-gap: 11px;
+  }
+  .fir-info[data-owner] .fir-portrait {
+    grid-area: 1 / 1 / 5 / 2;
+    position: sticky;
+    top: var(--header-height);
+    align-self: start;
+    height: clamp(185px, 100dvh - 110px, 310px);
   }
   .fir-info[data-owner] .fir-lights {
-    grid-area: 1 / 2;
+    grid-area: 1 / 3;
   }
   .fir-info[data-owner] .fir-stats {
-    grid-area: 2 / 1 / 4 / 2;
+    grid-area: 1 / 2;
     align-self: start;
   }
   .fir-info[data-owner] .fir-steps {
@@ -643,30 +775,12 @@
     grid-area: 2 / 2;
   }
   .fir-info[data-owner] .fir-goal {
-    grid-area: 3 / 2;
-  }
-  .fir-info[data-owner] .fir-snow {
-    grid-area: 4 / 1 / 5 / -1;
-  }
-}
-@media (max-height: 510px) and (min-width: 730px) {
-  .fir-info[data-owner] {
-    grid-template-columns: 27% 28% minmax(0, 1fr);
-    column-gap: 11px;
-  }
-  .fir-info[data-owner] .fir-lights {
-    grid-area: 1 / 3;
-  }
-  .fir-info[data-owner] .fir-stats {
-    grid-area: 1 / 2;
-  }
-  .game .fir-info[data-owner] .tinsel-open {
-    grid-area: 2 / 1 / 3 / 3;
-  }
-  .fir-info[data-owner] .fir-goal {
     grid-area: 2 / 3;
   }
   .fir-info[data-owner] .fir-snow {
-    grid-area: 3 / 1 / 4 / -1;
+    grid-area: 3 / 2 / 4 / -1;
+  }
+  .game .fir-info[data-owner] .art-visibility {
+    grid-area: 4 / 2 / 5 / -1;
   }
 }

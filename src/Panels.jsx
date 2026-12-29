@@ -14,6 +14,16 @@ export function Modal({ title, close, kind, t, tools, children }) {
   latest.current = close
   const down = useRef(false)
   const leaving = useRef(false)
+  useLayoutEffect(() => {
+    if (kind !== 'parade' && kind !== 'about') return
+    const dialog = box.current
+    const resize = new ResizeObserver(() => {
+      dialog.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    resize.observe(dialog)
+    return () => resize.disconnect()
+  }, [kind])
+
   function dismiss(event) {
     const el = box.current
     if (!el || el.querySelector(':is(.studio,.account-form)[aria-busy=true]')) return

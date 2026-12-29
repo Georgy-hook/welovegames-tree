@@ -258,3 +258,146 @@
     --scene: 76px;
   }
 }
+
+@media (max-height: 375px) {
+  .game .modal-worldLab .dialog {
+    container: ballot / inline-size;
+  }
+}
+@media (max-height: 520px) {
+  .game .modal-worldLab .dialog:has(.world-lab[data-phase='vote']) {
+    width: min(100%, 720px);
+    container: ballot / inline-size;
+  }
+}
+@container ballot (width > 0px) {
+  .world-lab {
+    gap: var(--gap-sm);
+  }
+  .wl-options {
+    --scene: clamp(56px, 50dvh - 184px, 76px);
+    row-gap: var(--gap-sm);
+  }
+  .wl-score > img {
+    width: 34px;
+    height: 34px;
+  }
+  .wl-score > div {
+    display: grid;
+    grid-template-columns: minmax(48px, 1fr) auto;
+    align-items: center;
+    column-gap: var(--gap-sm);
+  }
+  .wl-row {
+    grid-column: 1 / -1;
+  }
+}
+@container ballot (min-width: 424px) {
+  .world-lab:not([data-phase='vote']) {
+    & .wl-score > div {
+      grid-template-columns: auto minmax(48px, 1fr) minmax(0, auto) auto;
+    }
+    & .wl-row {
+      display: contents;
+    }
+    & .wl-row [role='timer'] {
+      grid-area: 1 / 4;
+    }
+    & .wl-options {
+      --scene: clamp(46px, 50dvh - 114px, 76px);
+    }
+  }
+}
+@container ballot (min-width: 356px) {
+  .world-lab[data-phase='vote'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'score status'
+      'choices choices'
+      'try action'
+      'rules back';
+    & .wl-score {
+      grid-area: score;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1px var(--gap-xs);
+      align-content: center;
+    }
+    & .wl-score > div,
+    & .wl-actions {
+      display: contents;
+    }
+    & .wl-row {
+      gap: var(--gap-xs);
+    }
+    & .wl-score > img {
+      width: 20px;
+      height: 20px;
+      grid-row: 2;
+    }
+    & .wl-bar {
+      grid-row: 2;
+      margin-block: 0;
+    }
+    & .wl-score small {
+      grid-column: 1 / -1;
+    }
+    & p {
+      grid-area: status;
+      align-self: center;
+      line-height: 1.2;
+    }
+    & .wl-options {
+      grid-area: choices;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      --scene: clamp(40px, 60dvh - 152px, 94px);
+    }
+    & .wl-options::before {
+      right: calc(25% + 1px);
+    }
+    & .wl-option {
+      gap: 2px;
+      padding-block: 0 4px;
+    }
+    & .wl-option b {
+      padding-inline: 1px;
+    }
+    & .wl-option[data-lab-option='keep'] {
+      grid-column: auto;
+      grid-template: 1fr auto / auto;
+      justify-items: center;
+      text-align: center;
+      padding-inline: 0;
+    }
+    & .wl-option[data-lab-option='keep'] svg {
+      inset: 4px auto auto;
+      transform: none;
+      width: 20px;
+      height: 20px;
+    }
+    & .wl-option[data-lab-option='keep']:has(svg) b {
+      padding: 28px 1px 0;
+    }
+    & .wl-try {
+      grid-area: try;
+      padding: 3px;
+      line-height: 1.15;
+      text-wrap: balance;
+    }
+    & .wl-actions .btn {
+      grid-area: action;
+      padding: 4px 6px;
+      text-wrap: balance;
+    }
+    & .wl-actions .btn + .btn {
+      grid-area: back;
+    }
+    & .wl-rules {
+      grid-area: rules;
+      align-self: center;
+    }
+    & .wl-actions:has(.btn:only-child) + .wl-rules {
+      grid-column: 1 / -1;
+    }
+  }
+}

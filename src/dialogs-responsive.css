@@ -310,14 +310,14 @@
   }
 }
 @media (max-height: 310px) {
-  .game :is(.modal-guide, .modal-prize) .dialog {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog {
     --header-height: 48px;
     padding-bottom: var(--gap-md);
   }
-  .game :is(.modal-guide, .modal-prize) .dialog > header {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog > header {
     padding: 2px 0;
   }
-  .game :is(.modal-guide, .modal-prize) .dialog > header h2 {
+  .game :is(.modal-guide, .modal-prize, .modal-discoveries) .dialog > header h2 {
     height: var(--hit);
   }
 }

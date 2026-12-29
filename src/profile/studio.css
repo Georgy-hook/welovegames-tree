@@ -27,6 +27,74 @@
   align-self: center;
   font-size: 14px;
 }
+@media (orientation: landscape) and (max-height: 480px) {
+  .game[data-signin] .modal-profile .dialog:has(.account-form) {
+    width: min(100%, 680px);
+    max-width: none;
+    container: guest-profile / inline-size;
+  }
+  @container guest-profile (min-width: 336px) {
+    .game .modal-profile .dialog .stack.account-form {
+      display: grid;
+      grid-template-columns: minmax(min(58%, 238px), 1.1fr) minmax(0, 1fr);
+      grid-auto-flow: dense;
+      align-items: center;
+      gap: var(--gap-sm) var(--row-gap);
+    }
+    .account-form > * {
+      grid-column: 2;
+      min-width: 0;
+    }
+    .account-form > :is(.look-card, .profile-tallies, .account-tools, .clear-photo) {
+      grid-column: 1;
+    }
+    .account-form .look-card {
+      min-height: 84px;
+      padding: 7px;
+      gap: 7px;
+    }
+    .account-nickname > span {
+      flex-wrap: wrap;
+    }
+    .account-form > button.btn {
+      padding-inline: 5px;
+    }
+    .game .modal-profile .dialog .account-form .btn.twitch {
+      flex-wrap: nowrap;
+      padding: var(--gap-xs);
+      gap: var(--gap-xs);
+      text-align: center;
+    }
+    .account-form > small:not(#nickname-error) {
+      order: 1;
+    }
+    .account-form > :is(.account-tools, .btn, small) {
+      align-self: start;
+    }
+    .account-form .profile-tallies dl > div {
+      padding-inline: 0;
+    }
+  }
+  @container guest-profile (336px <= width < 400px) {
+    .account-form .look-card .look-face {
+      width: 54px;
+      height: 54px;
+    }
+    .account-tools {
+      grid-template-columns: 1fr;
+    }
+  }
+  @container guest-profile (400px <= width <= 570px) {
+    .account-tools .btn img,
+    .account-tools .textbtn svg {
+      display: none;
+    }
+    .account-tools .btn,
+    .account-tools .textbtn {
+      padding-inline: 2px;
+    }
+  }
+}
 .shop-dressing {
   display: flex;
   align-items: center;

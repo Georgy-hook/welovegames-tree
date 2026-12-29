@@ -129,6 +129,14 @@ $('#copy').onclick = async () => {
 }
 address.onclick = () => address.select()
 
+const footer = panel.querySelector('footer')
+const resize = new ResizeObserver(() => {
+  panel.style.setProperty('--actions-height', footer.offsetHeight + 'px')
+  panel.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+})
+resize.observe(panel)
+resize.observe(footer)
+
 let play = !reduced.matches && preset !== 'still'
 choice.value = preset
 function apply() {

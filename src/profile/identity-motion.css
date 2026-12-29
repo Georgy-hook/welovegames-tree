@@ -4,10 +4,20 @@
   animation: none;
 }
 
-.look-card[data-profile] .look-name:has(.look-twitch) {
+.look-card[data-profile] .look-sign {
+  max-width: 100%;
+}
+
+.look-card[data-profile] .look-name {
   display: flex;
   align-items: center;
   max-width: 100%;
+}
+
+.look-card[data-profile] .look-name bdi {
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
 }
 
 .look-card[data-profile] .look-name:has(.look-twitch) bdi {
@@ -16,7 +26,6 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 
 .look-card[data-profile] .look-badge {

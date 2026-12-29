@@ -259,3 +259,24 @@
     }
   }
 }
+
+@container compact-hud (410px <= width <= 475px) {
+  .game > .lab-preview {
+    grid-template-columns: 182px minmax(0, 1fr) auto 80px;
+    gap: var(--gap-xs);
+    pointer-events: none;
+  }
+  .lab-preview > * {
+    pointer-events: auto;
+  }
+  .lab-preview .lp-picker {
+    padding-inline: 1px;
+  }
+  .lp-meta {
+    gap: 2px;
+  }
+  .lab-preview [data-preview-back] {
+    width: 100%;
+    padding-inline: 3px;
+  }
+}
