@@ -2,6 +2,16 @@ export const HINT = 16
 export const MISS_MS = 560
 const BUFFER_MS = 200
 
+// H and the touch button must agree, even with one more card lined up
+// behind an unconfirmed pair. A miss cancels that speculative hint.
+export function canRequestMemoryHint(state, picks) {
+  if (state.blocked || !state.hintReady || picks.includes(HINT)) return false
+  // The input queue includes the acknowledged card, the view only has
+  // pending cards. Count the acknowledged one exactly once.
+  const count = picks.length + Number(state.first != null && !picks.includes(state.first))
+  return count === 1 || count === 3
+}
+
 // Submit the first two cards together if needed, but never send a third with
 // the same token. Keep at most one more pair until the current match is known.
 export function createMemoryInput(notify, now = () => performance.now()) {
@@ -11,6 +21,7 @@ export function createMemoryInput(notify, now = () => performance.now()) {
   let expires = Infinity
   let bufferAt = Infinity
   let buffered = false
+  let seen = 0
 
   function reset(silent = false) {
     clearTimeout(timer)
@@ -18,7 +29,7 @@ export function createMemoryInput(notify, now = () => performance.now()) {
     picks = state?.first != null ? [state.first] : []
     sent = picks.length
     bufferAt = Infinity
-    if (!silent) notify([], false, buffered)
+    if (!silent) notify([], false, buffered, seen)
   }
 
   // Measure from the visible miss, not from either tap. A stalled connection
@@ -26,6 +37,13 @@ export function createMemoryInput(notify, now = () => performance.now()) {
   function miss() {
     reset(true)
     buffered = false
+    // Only keep positions the server actually revealed, never the pictures
+    // or a speculative third tap. Medal runs have a finite move budget.
+    if (state.moves == null) {
+      state.cards.forEach((face, i) => {
+        if (face && state.cards.indexOf(face) === state.cards.lastIndexOf(face)) seen |= 1 << i
+      })
+    }
     const closes = (state.received ?? now()) + MISS_MS
     bufferAt = closes - BUFFER_MS
     expires = Math.min(state.end, closes + BUFFER_MS)
@@ -33,7 +51,7 @@ export function createMemoryInput(notify, now = () => performance.now()) {
       const time = now()
       if (time >= expires) return reset()
       const ready = time >= bufferAt
-      notify([], ready, false)
+      notify([], ready, false, seen)
       timer = setTimeout(update, Math.ceil((ready ? expires : Math.min(bufferAt, expires)) - time))
     }
     update()
@@ -42,7 +60,7 @@ export function createMemoryInput(notify, now = () => performance.now()) {
   function pump() {
     clearTimeout(timer)
     const pending = picks.filter((i) => i === HINT || !state.cards[i])
-    notify(pending, false, buffered)
+    notify(pending, false, buffered, seen)
     if (!pending.length) {
       expires = Infinity
       return
@@ -71,6 +89,10 @@ export function createMemoryInput(notify, now = () => performance.now()) {
     state = g
     send = move
     if (prev === g) return
+    if (!prev || prev.id !== g.id) {
+      seen = 0
+      buffered = false
+    }
     if (g.result || now() >= g.end) return reset()
     if (g.blocked) {
       if (prev?.id === g.id && prev.blocked && prev.turn === g.turn) return
@@ -105,7 +127,7 @@ export function createMemoryInput(notify, now = () => performance.now()) {
     if (state.blocked && (now() < bufferAt || picks.length || i === HINT)) return
     if (picks.length >= 4 || picks.includes(HINT) || picks.includes(i)) return
     if (i === HINT) {
-      if (!state.hintReady || picks.length % 2 !== 1) return
+      if (!canRequestMemoryHint(state, picks)) return
     } else if (!Number.isInteger(i) || state.cards[i] !== 0) return
     if (state.blocked) buffered = true
     picks.push(i)

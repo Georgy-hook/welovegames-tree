@@ -29,6 +29,15 @@ export function useVirtualPad() {
     }
   }, [])
   const togglePad = useCallback(() => {
+    // G may be pressed with focus on a key that is about to disappear.
+    // Return to the current cell, or the switch for a game without cells.
+    const controls = pad && document.activeElement?.closest('.wg-pad')
+    if (controls) {
+      const round = controls.closest('.wg-round')
+      const next =
+        round?.querySelector('.wg-grid [tabindex="0"]') ?? round?.querySelector('.wg-pad-switch')
+      next?.focus({ preventScroll: true })
+    }
     prefs.setItem(key, pad ? 'off' : 'on')
     setPad(!pad)
   }, [pad])

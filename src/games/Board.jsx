@@ -1,5 +1,6 @@
 import React, { Children, cloneElement, useEffect, useLayoutEffect, useRef } from 'react'
-import { VirtualPad, directionOf } from './Controls'
+import { VirtualPad, directionOf, ignoreGameKey } from './Controls'
+import { boardEdge } from './padInput'
 import './match.css'
 
 // Small slips can cross the gutter and just enter a neighbour. Credit the
@@ -40,6 +41,7 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
       old.removeAttribute('data-cursor')
     }
     const current = cells[index]
+    if (!current) return
     if (current.tabIndex !== 0) current.tabIndex = 0
     current.toggleAttribute('data-cursor', !!pad)
     position.current = index
@@ -52,16 +54,21 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
   })
 
   function focusCell(index) {
-    grid.current?.children[index]?.focus({ preventScroll: true })
+    const button = grid.current?.children[index]
+    if (button && document.activeElement !== button) button.focus({ preventScroll: true })
   }
 
   function step(direction) {
     const delta = [-columns, 1, columns, -1][direction]
     const cursor = position.current
     const next = cursor + delta
-    const crossedRow =
-      Math.abs(delta) === 1 && Math.floor(cursor / columns) !== Math.floor(next / columns)
-    focusCell(crossedRow || !grid.current.children[next] ? cursor : next)
+    const crossedRow = direction % 2 === 1 && Math.floor(cursor / columns) !== Math.floor(next / columns)
+    if (crossedRow || !grid.current.children[next]) {
+      focusCell(cursor)
+      return false
+    }
+    focusCell(next)
+    return true
   }
 
   function activate(stamp) {
@@ -91,40 +98,48 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
 
   useEffect(() => {
     function key(e) {
-      if (
-        document.hidden ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        !grid.current ||
-        grid.current.closest('[inert]') ||
-        e.target?.isContentEditable ||
-        e.target?.closest?.('input,textarea,select,[role="textbox"]')
-      )
-        return
-      const direction = directionOf(e)
-      if (direction >= 0) {
+      const board = grid.current
+      if (e.shiftKey || !board || board.closest('[inert]')) return
+      const jump = e.key === 'Home' || e.key === 'End'
+      if (jump || e.key === 'Enter' || e.key === ' ') {
+        if (ignoreGameKey(e, jump) || (e.target !== document.body && !board.contains(e.target))) return
         e.preventDefault()
-        step(direction)
+        if (jump)
+          focusCell(
+            boardEdge(
+              position.current,
+              columns,
+              board.children.length,
+              e.key === 'End',
+              e.ctrlKey || e.metaKey,
+            ),
+          )
+        else if (!e.repeat) activate(e.timeStamp)
         return
       }
-      if (e.key !== 'Enter' && e.key !== ' ') return
-      if (e.target !== document.body && !grid.current.contains(e.target)) return
+      const direction = directionOf(e)
+      if (direction === -1) return
       e.preventDefault()
-      if (!e.repeat) activate(e.timeStamp)
+      step(direction)
     }
     window.addEventListener('keydown', key)
     window.addEventListener('blur', cancel)
+    window.addEventListener('pagehide', cancel)
+    window.addEventListener('resize', cancel)
     document.addEventListener('visibilitychange', cancel)
     return () => {
       window.removeEventListener('keydown', key)
       window.removeEventListener('blur', cancel)
+      window.removeEventListener('pagehide', cancel)
+      window.removeEventListener('resize', cancel)
       document.removeEventListener('visibilitychange', cancel)
     }
   }, [columns])
+
+  useLayoutEffect(() => {
+    // Reflow can put a different cell under a stationary finger.
+    if (clickPress.current || presses.current.size) cancel()
+  }, [columns, pad])
 
   return (
     <>
@@ -155,7 +170,7 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
                 child.props.onFocus?.(e)
               },
               onPointerDown(e) {
-                if (document.hidden || e.button !== 0) return
+                if (document.hidden || e.defaultPrevented || e.button !== 0) return
                 const press = {
                   i,
                   phase: child.props['data-phase'] ?? phase,
@@ -182,9 +197,32 @@ export function Board({ children, columns, t, pad, phase, onActivate, ...rest })
                 }
                 child.props.onPointerDown?.(e)
               },
+              onPointerMove(e) {
+                const press = presses.current.get(e.pointerId)
+                // Some games use drag to preview moves and handle cancellation
+                // themselves. On simple tap boards, a long swipe cancels a tap.
+                if (
+                  !rest.onPointerMove &&
+                  press &&
+                  Math.hypot(e.clientX - press.x, e.clientY - press.y) > 22
+                ) {
+                  presses.current.delete(e.pointerId)
+                  if (!presses.current.size) clearPreview.current?.(e)
+                }
+                child.props.onPointerMove?.(e)
+              },
+              onLostPointerCapture(e) {
+                // Mouse capture is normally released just before click.
+                // Keep its pending validation but cancel interrupted touches.
+                if (presses.current.delete(e.pointerId) && !presses.current.size)
+                  clearPreview.current?.(e)
+                if (e.pointerType !== 'touch' && e.buttons) clickPress.current = null
+                child.props.onLostPointerCapture?.(e)
+              },
               onPointerCancel(e) {
                 presses.current.delete(e.pointerId)
                 if (e.pointerType !== 'touch') clickPress.current = null
+                child.props.onPointerCancel?.(e)
               },
               onPointerUp(e) {
                 if (document.hidden || e.pointerType !== 'touch') return

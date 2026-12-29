@@ -47,7 +47,15 @@ export function makeTrail(frame) {
     pieces.push({ i, part: head ? 'head' : tail ? 'tail' : 'segment', copies })
   }
   const lastBend = grew || previousTail == null || previousTail === body[last] ? last - 1 : last
-  return { dir, grew, tick, last, lastBend, trail, pieces }
+  // A full straight glide is a rigid translation. Include the outgoing tip:
+  // it may still be turning even when the visible cells form a straight line.
+  const dx = trail[0].x - trail[1].x
+  const dy = trail[0].y - trail[1].y
+  const straight =
+    !grew &&
+    tick > 0 &&
+    trail.every(({ x, y }, i) => x + i * dx === trail[0].x && y + i * dy === trail[0].y)
+  return { dir, grew, tick, last, lastBend, trail, pieces, stride: straight ? { dx, dy } : null }
 }
 
 // Evaluate position and the *forward* tangent together. Straight segments

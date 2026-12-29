@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { memory } from '../server/memory.mjs'
-import { createMemoryInput, HINT } from '../shared/memory.mjs'
+import { canRequestMemoryHint, createMemoryInput, HINT } from '../shared/memory.mjs'
 
 function round(t, { legacy = false, medal = false } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
@@ -215,10 +215,11 @@ function client(game) {
   const { g, frames } = game
   const sent = []
   const pending = []
-  let buffering
-  const input = createMemoryInput((cells, ready) => {
+  let buffering, seen
+  const input = createMemoryInput((cells, ready, _buffered, visited) => {
     pending.push(cells)
     buffering = ready
+    seen = visited
   }, Date.now)
   function show(frame = frames.at(-1), extra) {
     input.sync({ ...frame, id: 'memory', end: g.deadline, ...extra }, (i) => {
@@ -227,8 +228,71 @@ function client(game) {
     })
   }
   show()
-  return { ...input, sent, pending, show, canBuffer: () => buffering }
+  return { ...input, sent, pending, show, canBuffer: () => buffering, seen: () => seen }
 }
+
+test('Memory: seen markers remember only confirmed misses and reset between rounds', (t) => {
+  const game = round(t)
+  const { press, show, seen, suspend } = client(game)
+  game.pick(0, 8)
+  show()
+  for (const i of [1, 15, 2, 10]) press(i)
+  assert.equal(seen(), 0)
+  game.tick(90)
+  show()
+  const missed = (1 << 1) | (1 << 15)
+  assert.equal(seen(), missed)
+  game.tick(560)
+  show()
+  suspend()
+  assert.equal(seen(), missed)
+  game.pick(15, 5)
+  show()
+  assert.equal(seen(), missed | (1 << 5))
+  show(game.frames[0], { id: 'new-round' })
+  assert.equal(seen(), 0)
+})
+
+test('Memory: a medal run has no seen markers', (t) => {
+  const game = round(t, { medal: true })
+  const { show, seen } = client(game)
+  game.pick(1, 2)
+  show()
+  game.tick(560)
+  show()
+  assert.equal(seen(), 0)
+})
+
+test('Memory: the hint button and H stay in sync through a queued third card', (t) => {
+  const game = round(t)
+  game.pick(0, 8)
+  game.pick(1, 9)
+  const { press, pending, show, sent } = client(game)
+  const ready = () => canRequestMemoryHint(game.frames.at(-1), pending.at(-1))
+  assert.equal(ready(), false)
+  press(2)
+  assert.equal(ready(), true)
+  press(10)
+  assert.equal(ready(), false)
+  press(3)
+  assert.equal(ready(), true)
+  show()
+  assert.deepEqual(pending.at(-1), [10, 3])
+  assert.equal(ready(), true)
+  press(HINT)
+  assert.equal(ready(), false)
+  game.tick(90)
+  show()
+  show()
+  assert.deepEqual(sent, [
+    [2, 2],
+    [10, 2],
+    [3, 3],
+    [HINT, 3],
+  ])
+  assert.equal(game.s.hint, 11)
+  assert.equal(ready(), false)
+})
 
 test('Memory: a late tap during a visible miss queues only the next first card at 200 ms RTT', (t) => {
   const { tick, s, ...game } = round(t, { medal: true })

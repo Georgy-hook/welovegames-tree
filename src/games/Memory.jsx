@@ -1,38 +1,51 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { createMemoryInput, HINT } from '../../shared/memory.mjs'
+import { Check, Eye, Sparkles, X } from 'lucide-react'
+import { canRequestMemoryHint, createMemoryInput, HINT } from '../../shared/memory.mjs'
 import { Board } from './Board'
 import { replaceMemoryFace } from './memoryFaces'
 import './memory.css'
 
-function message(g, t, spareMoves, left, pending) {
+function message(g, t, spareMoves, left, pending, seen) {
+  if (g.finishing) return t('Все пары найдены!', 'All pairs matched!')
   if (g.blocked && pending.length) return t('Следующая карта — ', 'Next card is ') + (pending[0] + 1)
   if (g.blocked) return t('Не совпали', 'No match')
   if (pending.includes(HINT)) return t('Ищем пару…', 'Finding the match…')
   if (pending.length && (g.hintReady || g.hint != null)) return t('Открываем карты…', 'Turning cards…')
   if (g.hint != null) return t('Выберите подсвеченную карту', 'Select the highlighted card')
+  if (g.pairs === 7) return t('Осталась одна пара!', 'One last pair!')
   if (g.hintReady) return t('Подсказка готова! Откройте карту', 'Hint ready! Open a card')
   if (spareMoves < 0)
     return left === 0
       ? t('Соберите как можно больше пар', 'Match as many as you can')
-      : t('Собирайте пары за монеты', 'Keep matching for coins')
+      : t('Ещё можно заработать монеты', 'You can still earn coins')
   if (spareMoves === 0) return t('Нужны пары без промахов', 'Match every remaining pair')
-  if (!g.hintUsed) return t('Первая серия из 2 пар даст подсказку', 'First two in a row earn one hint')
+  if (!g.hintUsed && g.streak === 1)
+    return t('Ещё пара подряд — и подсказка!', 'One more in a row for a hint!')
   if (g.first != null) return t('Найдите вторую карту', 'Find the other card')
+  if (seen && !g.streak)
+    return (
+      <>
+        <Eye size={16} aria-hidden="true" /> {t('Эти карты вы уже видели', 'Cards you’ve seen before')}
+      </>
+    )
+  if (!g.hintUsed) return t('Две пары подряд дают подсказку', 'Two pairs in a row earn a hint')
   return t('Откройте две карты', 'Open two cards')
 }
 
 export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
   const suggested = useRef(null)
   const [pictures, setPictures] = useState(faces)
-  const [{ pending, buffering, buffered }, setInput] = useState({ pending: [], buffered: false })
+  const [{ pending, buffering, buffered, seen }, setInput] = useState({
+    pending: [],
+    buffered: false,
+    seen: 0,
+  })
   const [input] = useState(() =>
-    createMemoryInput((pending, buffering, buffered) => setInput({ pending, buffering, buffered })),
+    createMemoryInput((pending, buffering, buffered, seen) =>
+      setInput({ pending, buffering, buffered, seen }),
+    ),
   )
-  const canHint =
-    !g.blocked &&
-    g.hintReady &&
-    !pending.includes(HINT) &&
-    (g.first == null ? pending.length === 1 : pending.every((i) => i === g.first))
+  const canHint = canRequestMemoryHint(g, pending)
   const hint = g.hint != null
   const spareMoves = (g.moves ?? Infinity) - g.tries - (8 - g.pairs)
   // Only a press on a closed card in the grace window can span unlock.
@@ -90,6 +103,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
         aria-busy={pending.length > 0}
         data-blocked={g.blocked || undefined}
         data-buffering={buffering || undefined}
+        data-final={g.pairs === 7 || undefined}
         aria-label={t('Пары, поле 4 на 4', 'Pairs, 4 by 4 board')}
       >
         {g.cards.map((v, i) => {
@@ -101,12 +115,21 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
           const waiting = pending.includes(i)
           let className = v ? 'wg-face' : 'wg-back'
           let description = v ? card : undefined
+          let Mark
           if (preview) {
+            Mark = Sparkles
             className = 'wg-face memory-preview'
             description = t('Подсказка. Выберите эту карту', 'Hint. Select this card')
           } else if (paired) {
+            Mark = Check
             className = 'wg-face wg-paired'
             description = t('Пара найдена', 'Matched')
+          } else if (g.blocked && v) {
+            Mark = X
+            description = card + t('. Не совпали', '. No match')
+          } else if (!v && !waiting && seen & (1 << i)) {
+            Mark = Eye
+            description = t('Уже открывали', 'Previously opened')
           }
           if (waiting)
             description = g.blocked ? t('Следующая карта', 'Next card') : t('Открывается', 'Turning')
@@ -139,6 +162,7 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
                   }}
                 />
               )}
+              {Mark && <Mark aria-hidden="true" className="memory-mark" strokeWidth={2.6} />}
             </button>
           )
         })}
@@ -149,8 +173,8 @@ export default function Memory({ g, move, t, faces, pad, left, inputRef }) {
             {t('Показать пару', 'Show match')} <kbd>H</kbd>
           </button>
         ) : (
-          <span data-ready={g.hintReady || hint || undefined}>
-            {message(g, t, spareMoves, left, pending)}
+          <span data-ready={(!g.blocked && (g.hintReady || hint || g.pairs === 7)) || undefined}>
+            {message(g, t, spareMoves, left, pending, seen)}
           </span>
         )}
       </div>

@@ -1,9 +1,133 @@
 import { rewardChange } from './arcadeProgress'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { rulesFor } from '../../shared/arcade.mjs'
-import { canThrow, duelPhase, throwWindow } from '../../shared/duel.mjs'
+import {
+  canThrow,
+  duelPhase,
+  hintCells,
+  personalBest,
+  practiceThrow,
+  throwWindow,
+} from '../../shared/duel.mjs'
 import { Board } from './Board'
+import { ignoreGameKey } from './Controls'
+import { ArcadeFeedback } from './arcadeSounds'
 import './duel.css'
+
+function useNumberKeys(area, count, shoot) {
+  const fire = useEffectEvent((cell, stamp) => shoot?.(cell, stamp))
+  const active = !!shoot
+  useLayoutEffect(() => {
+    if (!active) return
+    function key(e) {
+      if (
+        ignoreGameKey(e) ||
+        e.repeat ||
+        e.shiftKey ||
+        area.current?.closest('[inert]') ||
+        !/^[1-9]$/.test(e.key) ||
+        Number(e.key) > count
+      )
+        return
+      e.preventDefault()
+      fire(Number(e.key) - 1, e.timeStamp)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [area, count, active])
+}
+
+function primary(e) {
+  return (
+    !document.hidden &&
+    e.isPrimary &&
+    e.button === 0 &&
+    !e.defaultPrevented &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey
+  )
+}
+
+// Warm up on the same art, keys and pointer-down timing as the real board.
+// No matchmaking traffic, score or coins. Unmounting cancels the next target.
+function Warmup({ g, t }) {
+  const area = useRef(null)
+  const play = useContext(ArcadeFeedback)
+  const [drill, setDrill] = useState({ target: 1, start: 0 })
+  const waiting = drill.target < 0
+  function tap(cell, stamp) {
+    const now = performance.now()
+    const choice = Math.floor(Math.random() * 2)
+    setDrill((prev) => practiceThrow(prev, cell, stamp, now, g.end, choice))
+  }
+  useNumberKeys(area, 3, waiting ? null : tap)
+  useEffect(() => {
+    if (!waiting) return
+    play?.(drill.hit ? 'hit' : 'miss', { volume: 0.52, pan: (drill.cell - 1) * 0.25 })
+    const timer = setTimeout(
+      () => {
+        if (performance.now() >= g.end) return
+        setDrill({ ...drill, target: drill.next, start: performance.now() })
+      },
+      350 + Math.random() * 220,
+    )
+    return () => clearTimeout(timer)
+  }, [drill, waiting, g.end, play])
+  const cue =
+    waiting && drill.hit === false
+      ? t('Мимо!', 'Miss!')
+      : drill.reaction != null
+        ? drill.reaction + t(' мс', ' ms')
+        : waiting && drill.hit
+          ? t('В точку!', 'On target!')
+          : t(`Жмите ${drill.target + 1}`, `Tap ${drill.target + 1}`)
+  return (
+    <div
+      className="duel-drill"
+      ref={area}
+      role="group"
+      aria-label={t('Разминка без очков', 'Unscored warm-up')}
+    >
+      <div
+        role="status"
+        aria-atomic="true"
+        aria-label={!waiting ? t(`Мишень ${drill.target + 1}`, `Target ${drill.target + 1}`) : undefined}
+      >
+        {t('Разминка', 'Warm-up')} · {cue}
+      </div>
+      {[0, 1, 2].map((cell) => {
+        const target = drill.target === cell
+        const result = waiting && drill.cell === cell
+        return (
+          <button
+            key={cell}
+            type="button"
+            aria-disabled={waiting}
+            aria-keyshortcuts={String(cell + 1)}
+            aria-label={(target ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (cell + 1)}
+            data-target={target || undefined}
+            data-result={result ? (drill.hit ? 'hit' : 'miss') : undefined}
+            onPointerDown={(e) => {
+              if (!waiting && primary(e)) tap(cell, e.timeStamp)
+            }}
+            onClick={(e) => {
+              if (!waiting && !e.detail && !e.nativeEvent.pointerType) tap(cell, e.timeStamp)
+            }}
+          >
+            {target || (result && drill.hit) ? (
+              <img src={target ? g.pictures.target : g.pictures.snowball} alt="" draggable="false" />
+            ) : result ? (
+              '×'
+            ) : null}
+            <span>{cell + 1}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 export function Search({ g, t, left: limit }) {
   const { rounds, goal, max } = rulesFor('snow', g.medal)
@@ -17,22 +141,25 @@ export function Search({ g, t, left: limit }) {
   }, [g.end, left, now])
   return (
     <div className="wg-center wg-search">
-      <img
-        alt=""
-        data-preview="rule-find"
-        onLoad={(e) => {
-          e.currentTarget.dataset.ready = ''
-        }}
-        width="56"
-        height="56"
-        src="/art/find.webp"
-      />
-      <strong role="status">{t('Ищем соперника…', 'Finding a rival…')}</strong>
+      <strong role="status">
+        <img
+          alt=""
+          data-preview="rule-find"
+          onLoad={(e) => {
+            e.currentTarget.dataset.ready = ''
+          }}
+          width="26"
+          height="26"
+          src="/art/find.webp"
+        />
+        {t('Ищем соперника…', 'Finding a rival…')}
+      </strong>
       <span role="timer">
         {left
           ? t(`Через ${left} с подключится бот.`, `A bot will join in ${left}s.`)
           : t('Подключаем бота…', 'Connecting a bot…')}
       </span>
+      {left > 0 && <Warmup key={g.id} g={g} t={t} />}
       <small>
         {t('Один бросок на мишень. Попадите первым!', 'One throw per target. Hit it first!')}
         <br />
@@ -47,22 +174,26 @@ export function Search({ g, t, left: limit }) {
         <br />
         {g.medal
           ? t(
-              `Для медали попадите хотя бы ${goal} раз из ${rounds}.`,
+              `Медаль за победу и минимум ${goal} попаданий из ${rounds}.`,
               `Win with at least ${goal} hits in ${rounds} rounds for a medal.`,
             )
-          : t('Три попадания подряд дают подсказку.', 'Hit three in a row to earn a hint.')}
+          : t('Мишень не бывает дважды подряд в одной клетке.', 'Targets never repeat back to back.')}
       </small>
     </div>
   )
 }
 
-function feedback(g, t, goal, rounds, phase) {
+function feedback(g, t, goal, rounds, phase, cells) {
   if (phase === 'ready')
     return g.medal
       ? t(`Медаль за ${goal} из ${rounds}`, `Medal for ${goal} of ${rounds}`)
       : t('Приготовьтесь…', 'Get ready…')
-  if (g.hintRow != null)
-    return t(`Серия ${g.streak} · ряд ${g.hintRow + 1}`, `Streak ${g.streak} · row ${g.hintRow + 1}`)
+  if (cells.length === 2)
+    return t(`Дальше ${cells[0] + 1} или ${cells[1] + 1}`, `Next ${cells[0] + 1} or ${cells[1] + 1}`)
+  if (cells.length === 3)
+    return t(`Дальше ${cells[0] + 1}–${cells[2] + 1}`, `Next ${cells[0] + 1}–${cells[2] + 1}`)
+  if (g.hit && g.streak % 3 === 2 && g.turn + 1 < rounds)
+    return t('Ещё 1 до подсказки', '1 more for a hint')
   if (g.hit && g.medal && g.mine <= goal) return t(`Медаль ${g.mine}/${goal}`, `Medal ${g.mine}/${goal}`)
   if (g.hit === true)
     return g.streak > 1
@@ -75,6 +206,8 @@ function feedback(g, t, goal, rounds, phase) {
   if (phase === 'rival') return t('+1 сопернику', 'Rival scores')
   if (phase === 'timeout') return t('Время вышло', 'Time’s up')
   if (g.rivalMissed) return t(`Ваш шанс! №${g.target + 1}`, `Your shot! #${g.target + 1}`)
+  if (g.turn === rounds) return t(`Финал! №${g.target + 1}`, `Last shot! #${g.target + 1}`)
+  if (g.turn === 5 || g.turn === 9) return t(`Быстрее! №${g.target + 1}`, `Faster! #${g.target + 1}`)
   return t('Мишень ', 'Target ') + (g.target + 1)
 }
 
@@ -89,14 +222,14 @@ function useThrowClock(g) {
     if (!clock) return
     const left = clock.end - performance.now()
     if (left <= 0) {
-      setExpired(clock.turn)
+      setExpired(clock)
       return
     }
-    const timer = setTimeout(() => setExpired(clock.turn), Math.ceil(left))
+    const timer = setTimeout(() => setExpired(clock), Math.ceil(left))
     return () => clearTimeout(timer)
   }, [clock])
   const current = clock && clock.turn === g.turn && clock.id === g.id ? clock : null
-  return { clock: current, open: !!current && expired !== g.turn }
+  return { clock: current, open: !!current && expired !== current && current.end > current.start }
 }
 
 export function Duel({ g, move, t, pad, left }) {
@@ -108,51 +241,28 @@ export function Duel({ g, move, t, pad, left }) {
   const [shot, setShot] = useState(null)
   const phase = duelPhase(g, shot, inTime)
   const open = phase === 'aim'
+  const best = personalBest(g, shot)
+  const cells = hintCells(g)
+  const timer = open
+    ? {
+        animationDuration: clock.duration + 'ms',
+        animationDelay: Math.min(0, clock.end - clock.start - clock.duration) + 'ms',
+      }
+    : {
+        animationDuration: g.duration + 'ms',
+        animationDelay: Math.min(0, g.remaining - g.duration) + 'ms',
+      }
   function shoot(cell, stamp) {
     // All controls share one attempt, even before the server replies.
     if (document.hidden || g.target < 0 || g.missed || !canThrow(clock, stamp, performance.now())) return
     if (sent.current?.turn === g.turn && sent.current.id === g.id) return
-    sent.current = { id: g.id, turn: g.turn, cell }
+    sent.current = { id: g.id, turn: g.turn, cell, previousBest: g.fastest }
     setShot(sent.current)
     move(cell)
   }
-  useLayoutEffect(() => {
-    function key(e) {
-      if (
-        document.hidden ||
-        !clock ||
-        e.repeat ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        status.current?.closest('[inert]') ||
-        e.target?.isContentEditable ||
-        e.target?.closest?.('input,textarea,select,[role="textbox"]') ||
-        !/^[1-9]$/.test(e.key)
-      )
-        return
-      e.preventDefault()
-      shoot(Number(e.key) - 1, e.timeStamp)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  })
+  useNumberKeys(status, 9, clock ? shoot : null)
   function aim(e) {
-    if (
-      document.hidden ||
-      !clock ||
-      !e.isPrimary ||
-      e.button !== 0 ||
-      e.defaultPrevented ||
-      e.altKey ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.shiftKey
-    )
-      return
+    if (!clock || !primary(e)) return
     const grid = e.currentTarget
     let button = e.target.closest('button')
     if (!button) {
@@ -199,10 +309,10 @@ export function Duel({ g, move, t, pad, left }) {
         {Array.from({ length: 9 }, (_, i) => {
           const aim = open && g.target === i
           const pending = phase === 'pending' && shot.cell === i
-          const showTarget = g.target === i && (open || phase === 'miss' || phase === 'pending')
           const hit = g.hitCell === i
           const miss = g.missedCell === i
-          const hint = g.hintRow === Math.floor(i / 3)
+          const spent = g.target === i && !aim && !miss && !pending
+          const hint = cells.includes(i)
           return (
             <button
               type="button"
@@ -211,10 +321,21 @@ export function Duel({ g, move, t, pad, left }) {
               data-pending={pending || undefined}
               data-hint={hint || undefined}
               data-missed={miss || undefined}
+              data-spent={spent || undefined}
               data-hit={hit ? (g.hit ? 'self' : 'rival') : undefined}
               aria-disabled={!open}
               aria-keyshortcuts={String(i + 1)}
-              aria-label={(aim ? t('Мишень ', 'Target ') : t('Клетка ', 'Cell ')) + (i + 1)}
+              aria-description={
+                hit && best != null ? t(`Лучший бросок ${best} мс`, `Fastest hit ${best} ms`) : undefined
+              }
+              aria-label={
+                (aim
+                  ? t('Мишень ', 'Target ')
+                  : hint
+                    ? t('Возможная мишень ', 'Possible target ')
+                    : t('Клетка ', 'Cell ')) +
+                (i + 1)
+              }
               className={aim ? 'wg-target' : ''}
               onClick={(e) => {
                 // Keys and pad use onActivate. Only standalone assistive
@@ -231,11 +352,20 @@ export function Duel({ g, move, t, pad, left }) {
                     alt=""
                   />
                   {reward > 0 && <b aria-hidden="true">+{reward}</b>}
+                  {best != null && (
+                    <span className="duel-best" aria-hidden="true">
+                      {best}
+                      {t(' мс', ' ms')}
+                    </span>
+                  )}
                 </>
               ) : pending ? (
                 <img draggable="false" src={g.pictures.snowball} alt="" />
-              ) : showTarget ? (
-                <img draggable="false" src={g.pictures.target} alt={t('Мишень', 'Target')} />
+              ) : aim || spent ? (
+                <>
+                  <img draggable="false" src={g.pictures.target} alt="" />
+                  {aim && <i aria-hidden="true" className="duel-deadline" style={timer} />}
+                </>
               ) : miss ? (
                 <span aria-hidden="true">×</span>
               ) : (
@@ -254,19 +384,14 @@ export function Duel({ g, move, t, pad, left }) {
       >
         <span>
           {g.turn > 0 && `${g.turn}/${rounds} · `}
-          {feedback(g, t, goal, rounds, phase)}
+          {feedback(g, t, goal, rounds, phase, cells)}
         </span>
         {(open || g.target < 0) && g.duration > 0 && (
           <i
             aria-hidden="true"
-            key={open ? 'aim' : 'prepare'}
+            key={`${g.id}:${g.turn}:${open ? 'aim' : 'prepare'}`}
             data-prepare={!open || undefined}
-            style={{
-              animationDuration: (open ? clock.duration : g.duration) + 'ms',
-              animationDelay:
-                Math.min(0, open ? clock.end - clock.start - clock.duration : g.remaining - g.duration) +
-                'ms',
-            }}
+            style={timer}
           />
         )}
       </p>
@@ -275,8 +400,8 @@ export function Duel({ g, move, t, pad, left }) {
         <span className="duel-keys">1–9.</span>
         <br />
         {t(
-          'Три попадания подряд подсветят ряд следующей мишени.',
-          'Hit three in a row to reveal the next target’s row.',
+          'Три попадания подряд покажут, где ждать мишень.',
+          'Hit three in a row to see where to aim next.',
         )}
       </small>
     </>

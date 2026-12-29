@@ -1,4 +1,5 @@
 import { rulesFor } from '../../shared/arcade.mjs'
+import { roundProgress } from './arcadeProgress.js'
 
 export function title(kind, t) {
   return {
@@ -41,10 +42,13 @@ export function howTo(kind, medal, t) {
       return [
         [
           'card',
-          t(
-            `Найдите 8 пар за ${seconds} с. Запоминайте смайлики и игрушки.`,
-            `Match 8 pairs in ${seconds}s. Remember the emotes and ornaments.`,
-          ) + (medal ? t(` У вас ${moves} ходов.`, ` You have ${moves} moves.`) : ''),
+          t(`Найдите 8 пар за ${seconds} с. `, `Match 8 pairs in ${seconds}s. `) +
+            (medal
+              ? t(`У вас ${moves} ходов.`, `You have ${moves} moves.`)
+              : t(
+                  'Значок глаза появится на картах, которые вы уже видели.',
+                  'An eye marks cards you’ve already seen.',
+                )),
         ],
         [
           'find',
@@ -66,15 +70,15 @@ export function howTo(kind, medal, t) {
         [
           'target',
           t(
-            'Попадите раньше соперника. Жмите на цель или её номер (1\u2060–\u20609). Всего 12 целей, по броску на каждую.',
+            'Попадите первым! Жмите на цель или цифру 1\u2060–\u20609. На каждую из 12 целей один бросок.',
             'Hit the target first. Tap it or press its number (1\u2060–\u20609). You get one throw per target, 12 in total.',
           ),
         ],
         [
           'snowball',
           t(
-            'После 3 попаданий подряд увидите ряд следующей цели. Бот вступит в игру через 8 с поиска.',
-            'Hit three in a row to see which row comes next. A bot joins after 8s if no player is available.',
+            'Во время поиска можно размяться. Мишень меняет клетку. После 3 попаданий подряд покажем, где ждать следующую.',
+            'Warm up while you wait. Targets never repeat back to back. Hit 3 in a row to see where to aim next.',
           ),
         ],
         [
@@ -84,10 +88,7 @@ export function howTo(kind, medal, t) {
             'Earn 2 coins per hit and 8 more for a win.',
           ) +
             (medal
-              ? t(
-                  ' Для медали победите с 8 попаданиями или больше.',
-                  ' Win with 8 or more hits to earn a medal.',
-                )
+              ? t(' Для медали выиграйте с 8+ попаданиями.', ' Win with 8 or more hits to earn a medal.')
               : ''),
         ],
       ]
@@ -96,27 +97,24 @@ export function howTo(kind, medal, t) {
         [
           'snake-head',
           t(
-            `Соберите 10 смайликов за ${seconds} с. Поворачивайте свайпом, стрелками или WASD. Можно пройти сквозь край поля.`,
+            `Соберите 10 смайликов за ${seconds} с. Свайп, стрелки или WASD. Края поля соединены.`,
             `Collect 10 emotes in ${seconds}s. Swipe or use arrows or WASD. Cross an edge to wrap around.`,
           ),
         ],
         [
           'shield',
           t(
-            'Щит спасёт от одного укуса за хвост в течение 32 шагов.',
+            'Щит на 32 шага спасёт от одного укуса.',
             'A shield saves you from one tail bite within 32 steps.',
           ),
         ],
-        [
-          'snow',
-          t('Снежинка замедляет змейку на 16 шагов.', 'A snowflake slows you down for 16 steps.'),
-        ],
+        ['snow', t('Замедление на 16 шагов.', 'A snowflake slows you down for 16 steps.')],
         ['leaf', t('Лист убирает до трёх звеньев хвоста.', 'A leaf trims up to three tail segments.')],
         [
           'coin',
           t(
-            'Смайлик приносит 3 монеты. Каждый третий блестит и даёт 5.',
-            'An emote pays 3 coins. Every third one sparkles and pays 5.',
+            'По 3 монеты, за каждый третий — 5. Для серии уложитесь в 12 шагов.',
+            '3 coins each, 5 for every third. Keep a streak by collecting within 12 steps.',
           ),
         ],
       ]
@@ -132,8 +130,8 @@ export function howTo(kind, medal, t) {
         [
           'bolt',
           t(
-            'Смайлик в рамке даёт двойные очки. Группа от 6 удвоит и следующий ход.',
-            'The featured emote scores double. Clear 6 or more to double any group next turn.',
+            'Зажмите группу, чтобы увидеть очки. Смайлик в рамке даёт ×2. Группа от 6 удвоит следующий ход.',
+            'Hold a group to preview its score. The featured emote scores double. Clear 6 or more to double the next move.',
           ),
         ],
         [
@@ -168,8 +166,8 @@ export function howTo(kind, medal, t) {
         [
           'bolt',
           t(
-            'H — совет. R — к лучшей позиции. «До цели» — минимум ходов.',
-            'H for a hint, R for your best position. “To go” shows the fewest moves left.',
+            'Проба двух ходов — жест между лампами или P + стрелки. H — совет, R — возврат.',
+            'Drag between lamps or use P + arrows to preview two moves. H for a hint, R for your best position.',
           ),
         ],
         [
@@ -185,39 +183,91 @@ export function howTo(kind, medal, t) {
         [
           'arc-sled',
           t(
-            `Поймайте ${goal} из ${gifts} за ${seconds} с. Ведите сани пальцем, жмите на полосу или ← →.`,
-            `Catch ${goal} of ${gifts} gifts in ${seconds}s. Tap a lane, drag the sled or use ← → or A/D.`,
+            `Поймайте ${goal} из ${gifts} за ${seconds} с. Свайп, касание, ← →, A/D или 1–5.`,
+            `Catch ${goal} of ${gifts} in ${seconds}s. Tap, drag or press ← →, A/D or 1–5.`,
           ),
         ],
         [
           'coin',
           t(
-            'Монета за 1‑й, 3‑й, 5‑й… Ещё одна за каждые 4 подряд. До 32 монет.',
-            '1 coin for gifts 1, 3, 5… Get 1 more for every 4 in a row. Max 32.',
+            'Монета за 1‑й, 3‑й, 5‑й… Ещё одна за 4 подряд. До 32.',
+            '1 coin for gifts 1, 3, 5… +1 for 4 in a row. Max 32.',
           ),
         ],
         [
           'snowball',
           t(
-            'Снежок сбивает серию и отнимает монету. За 4 подарка одна монета защищена.',
-            'Snowballs break your streak and cost 1 coin. Every 4 gifts lock in a coin.',
+            'Снежок прерывает серию и отнимает монету. Каждые 4 подарка защищают одну.',
+            'Snowballs end streaks and cost 1 coin. Every 4 gifts protect 1 coin.',
           ),
         ],
         [
           'shield',
           t(
-            'Щит на 3 волны. Снежки безвредны, сани ловят и рядом.',
-            'Shields block snowballs and reach the next lanes for 3 waves.',
+            'Щит от снежков на 3 волны. Сани ловят и рядом.',
+            'Shields block hits and extend reach for 3 waves.',
           ),
         ],
         [
           'present-duck',
           t(
-            'До старта напишите wlgNyduck в чате игры. Ловите утку!',
-            'Send wlgNyduck in game chat before you play to catch a duck.',
+            'Хотите утку? До старта отправьте wlgNyduck в чат.',
+            'For a duck, send wlgNyduck in chat before playing.',
           ),
         ],
       ]
+  }
+}
+
+function ending(n, one, few, many) {
+  if (n % 100 >= 11 && n % 100 <= 14) return many
+  const digit = n % 10
+  return digit === 1 ? one : digit > 1 && digit < 5 ? few : many
+}
+
+// The last screen explains one useful move without asking the player to
+// read the whole guide. A draw needs a lead, not just another target.
+export function retryTip(g, t) {
+  if (!['crash', 'loss', 'timeout', 'draw'].includes(g.result)) return ''
+  const left = roundProgress(g)?.left
+  switch (g.kind) {
+    case 'memory':
+      return t(
+        `${left === 1 ? 'Осталась' : 'Осталось'} ${left} ${ending(left, 'пара', 'пары', 'пар')}. Две пары подряд дают подсказку.`,
+        `${left} ${left === 1 ? 'pair' : 'pairs'} left. Match two in a row for a hint.`,
+      )
+    case 'snake':
+      return g.result === 'crash'
+        ? t(
+            `До цели ещё ${left}. Красная стрелка предупреждает об укусе.`,
+            `${left} to go. A red arrow warns of a tail bite.`,
+          )
+        : t(
+            `До цели ещё ${left}. Срежьте путь через край поля.`,
+            `${left} to go. Take a shortcut through the edge.`,
+          )
+    case 'snow':
+      return g.medal && left
+        ? t(
+            `До медали не хватило ${left} ${ending(left, 'попадания', 'попаданий', 'попаданий')}. Цель можно выбрать цифрой от 1 до 9.`,
+            `${left} more ${left === 1 ? 'hit' : 'hits'} for a medal. Press 1–9 to aim.`,
+          )
+        : t('Бросок только один. Дождитесь мишени.', 'One throw per target. Wait for the bullseye.')
+    case 'match':
+      return t(
+        `Не хватило ${left} ${ending(left, 'очка', 'очков', 'очков')}. Зажмите группу, чтобы увидеть очки.`,
+        `${left} ${left === 1 ? 'point' : 'points'} short. Hold a group to check its score.`,
+      )
+    case 'lights':
+      return t(
+        `Осталось ${left} ${left === 1 ? 'поле' : 'поля'}. Проведите между лампами, чтобы проверить два хода.`,
+        `${left} ${left === 1 ? 'board' : 'boards'} left. Drag between lamps to try two moves for free.`,
+      )
+    case 'catch':
+      return t(
+        `Не хватило ${left} ${ending(left, 'подарка', 'подарков', 'подарков')}. Со щитом сани ловят и на соседних полосах.`,
+        `${left} ${left === 1 ? 'gift' : 'gifts'} short. A shield also catches gifts in adjacent lanes.`,
+      )
   }
 }
 

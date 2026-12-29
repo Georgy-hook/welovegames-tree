@@ -60,13 +60,17 @@ function formatTime(seconds) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
-export function Clock({ g }) {
-  const seconds = Math.min(
-    rulesFor(g.kind, g.medal).seconds,
-    useTime(g.end - (g.kind === 'snake' ? commitDelay : 0)),
-  )
+export function Clock({ g, t }) {
+  const duration = rulesFor(g.kind, g.medal).seconds
+  const seconds = Math.min(duration, useTime(g.end - (g.kind === 'snake' ? commitDelay : 0)))
   return (
-    <span className="wg-clock" role="timer" data-urgent={seconds <= 10 || undefined}>
+    <span
+      className="wg-clock"
+      role="timer"
+      aria-label={t('Осталось времени', 'Time left')}
+      data-urgent={seconds <= 10 || undefined}
+      style={{ '--remaining': seconds / duration }}
+    >
       {formatTime(seconds)}
     </span>
   )
@@ -365,7 +369,7 @@ export function Lobby({
 
 // Match layout.css so hidden reminders never fetch artwork on small screens.
 export const goalSpace = window.matchMedia('(min-width: 732px) and (min-height: 640px)')
-export function Goal({ kind, medal, records, t }) {
+export const Goal = React.memo(function Goal({ kind, medal, value, records, t }) {
   const [visible, setVisible] = useState(goalSpace.matches)
   useEffect(() => {
     const sync = () => setVisible(goalSpace.matches)
@@ -379,7 +383,7 @@ export function Goal({ kind, medal, records, t }) {
   const target = {
     snake: t('Соберите 10 смайликов', 'Collect 10 emotes'),
     catch: t(`Поймайте ${goal} из ${gifts}`, `Catch ${goal} of ${gifts}`),
-    lights: t('Зажгите все лампы', 'Light all the lamps'),
+    lights: t('Зажгите 3 гирлянды', 'Light all 3 boards'),
     memory: medal
       ? t(`8 пар за ${moves} ходов`, `8 pairs in ${moves} moves`)
       : t('Найдите все пары', 'Find all the pairs'),
@@ -392,6 +396,17 @@ export function Goal({ kind, medal, records, t }) {
     <div className="wg-goal">
       <Preview kind={kind} />
       <strong>{target}</strong>
+      {goal != null && (
+        <div
+          className="wg-progress"
+          role="progressbar"
+          aria-label={target}
+          aria-valuenow={value}
+          aria-valuemin={0}
+          aria-valuemax={goal}
+          style={{ '--done': value / goal }}
+        />
+      )}
       {(medal || best) && (
         <span>
           {medal && (
@@ -407,7 +422,7 @@ export function Goal({ kind, medal, records, t }) {
       )}
     </div>
   )
-}
+})
 
 export function BackButton({ t, playing, leave, back }) {
   const label = back ? t('Назад', 'Back') : t('Игры', 'Games')

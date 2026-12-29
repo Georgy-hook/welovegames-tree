@@ -57,7 +57,7 @@
 | [agoragames/leaderboard](https://github.com/agoragames/leaderboard#ranking-styles) | При ничьей игроки делят место, за двумя первыми идёт третье. При фильтрации сохраняем места всех участников. |
 | [Steam Trade Offer Manager](https://github.com/DoctorMcKay/node-steam-tradeoffer-manager/wiki/TradeOffer) | Входящие и исходящие сделки показываем раздельно. Перед согласием видны сумма и результат. |
 | [JavaScript Snakes](https://github.com/jakesgordon/javascript-snakes) | Принцип очереди направлений. У нас два поворота можно задать заранее. При выходе за край спрайты плавно переходят на другую сторону поля. |
-| [flood-fill](https://github.com/hughsk/flood-fill) | Адаптировали алгоритм поиска связанных групп для «Смайлопада». [Лицензия MIT и реализация](../server/match-fill.mjs). |
+| [flood-fill](https://github.com/hughsk/flood-fill) | Адаптировали алгоритм поиска связанных групп для «Смайлопада». [Лицензия MIT и реализация](../shared/match-fill.mjs). |
 
 При работе над экранами пригодились [разбор игровых интерфейсов GDevelop](https://gdevelop.io/zh-tw/blog/borrowing-without-copying-ui) и [заметки об инвентаре Sigil of Kings](https://byte-arcane.github.io/sigil-of-kings-website/2024/06/28/gui-inventory/). Поэтому у игры раздельные экраны выбора предмета и действия с ним. В небольшой стартовой коллекции поиск спрятан, с седьмой игрушки появляется автоматически. Текст всех кнопок остаётся в HTML, а рисунки можно менять независимо от перевода.
 

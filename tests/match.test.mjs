@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groups } from '../server/match-fill.mjs'
+import { groups } from '../shared/match-fill.mjs'
 import { collapse, match, prepare } from '../server/match.mjs'
 
 test('Match joins bent groups but excludes diagonals, pairs and row wrap', () => {

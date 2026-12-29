@@ -4,7 +4,7 @@ import { contactDelay } from '../../shared/snake.mjs'
 import { deferred } from '../deferred'
 import { useEffects } from '../music/useEffects.js'
 import { setChannelEnabled } from '../music/mix.js'
-import { nextReward, payoutDeadlines } from './arcadeProgress'
+import { finishTime, nextReward, payoutDeadlines, roundProgress } from './arcadeProgress'
 import { prepareRound } from './faces'
 import { menuGallery, roundImages } from './roundImages'
 import { title, firstMove } from './arcadeCopy'
@@ -56,6 +56,9 @@ function loadBoards() {
 let requestSequence = 0
 const Ranks = deferred(() => import('./Ranks'))
 const emptyCatalog = []
+// Stable translators keep memoized emote artwork and controls intact across ticks.
+const russian = (ru) => ru
+const english = (_, en) => en
 
 export default function Games({
   socket,
@@ -74,7 +77,7 @@ export default function Games({
   useEffect(() => {
     loadBoards().catch(() => {}) // A click retries a failed prefetch.
   }, [])
-  const t = (ru, en) => (lang === 'ru' ? ru : en)
+  const t = lang === 'ru' ? russian : english
   const [g, update] = useState(null)
   const [medal, changeMode] = useState(false)
   const [audio] = useState(createArcadeSounds)
@@ -222,13 +225,20 @@ export default function Games({
         latency: latency.current,
         end,
       }
-      const delay =
-        state.kind === 'snake' && !run.checking && !document.hidden
-          ? contactDelay(snapshot, received)
-          : 0
-      if (delay && state.result === 'win') {
-        // Payment is already final. Show the last pickup and let the scarf
-        // clear the target before replacing the board, even on loopback.
+      // Only a live move can finish its animation. Recovered results go
+      // straight to the summary, and a delayed tab never replays effects.
+      const live = !!prev && !run.checking && !document.hidden
+      const delay = live && state.kind === 'snake' ? contactDelay(snapshot, received) : 0
+      const outro = live && state.result === 'win' ? finishTime(snapshot, delay) : 0
+      if (outro) {
+        const lastFrame = {
+          ...snapshot,
+          result: undefined,
+          finishing: true,
+          blocked: state.kind === 'lights' || snapshot.blocked,
+        }
+        // The last action has its own sound before the victory cue.
+        audio.update(prev, lastFrame, delay)
         run.finishView = () => {
           if (active.current !== run) return
           clearTimeout(run.outro)
@@ -237,8 +247,8 @@ export default function Games({
           run.images.release()
           update({ ...state, received: performance.now() })
         }
-        run.outro = setTimeout(run.finishView, delay + 80)
-        update({ ...snapshot, result: undefined, finishing: true })
+        run.outro = setTimeout(run.finishView, outro)
+        update(lastFrame)
         return
       }
       audio.update(prev, snapshot, delay)
@@ -335,10 +345,8 @@ export default function Games({
 
   async function play(kind, mode = medal) {
     if (!ready || !socket.connected || active.current) return
-    if (g?.ranks) {
-      changeMode(mode)
-      fromRecords.current = false
-    }
+    if (mode !== medal) changeMode(mode)
+    if (g?.ranks) fromRecords.current = false
     // Keep an in-flight cover only if the active board will show it.
     gallery.interrupt(!pad && goalSpace.matches ? poster(kind) : null)
     const controller = new AbortController()
@@ -613,13 +621,21 @@ export default function Games({
             <div className="wg-bar">
               <BackButton {...{ t, playing, leave }} />
               <strong>{title(g.kind, t)}</strong>
-              {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} />}
+              {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} t={t} />}
               <ArcadeMusicButton music={music} t={t} />
               <SoundButton {...{ t, sound, toggleSound }} globalMuted={!enabled} />
               <PadSwitch {...{ pad, togglePad, t }} compact />
             </div>
-            <div className="wg-stage">
-              {playing && !pad && <Goal kind={g.kind} medal={g.medal} records={records} t={t} />}
+            <div className="wg-stage" inert={g.finishing || undefined}>
+              {playing && !pad && (
+                <Goal
+                  kind={g.kind}
+                  medal={g.medal}
+                  value={roundProgress(g)?.value}
+                  records={records}
+                  t={t}
+                />
+              )}
               {g.result ? (
                 <Result {...{ g, t, network, play, entries, openGuide, openRanks, records, tryPrize }} />
               ) : g.starting ? (

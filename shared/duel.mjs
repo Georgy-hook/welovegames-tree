@@ -2,14 +2,57 @@
 // and one frame for the player's last visible opportunity to press.
 const frame = 16
 
+// Some browsers report epoch milliseconds instead of performance time.
+function pressTime(stamp, now) {
+  return stamp > 0 && stamp <= now ? stamp : now
+}
+
+// A practice throw is local to matchmaking. Never carry a queued event into
+// the next prompt. The first tap starts the drill, without counting reading time.
+export function practiceThrow(drill, cell, stamp, now, end, choice) {
+  const pressed = pressTime(stamp, now)
+  if (drill.target < 0 || pressed < drill.start || now >= end) return drill
+  const hit = cell === drill.target
+  return {
+    target: -1,
+    next: (drill.target + 1 + choice) % 3,
+    cell,
+    hit,
+    reaction: hit && drill.start > 0 ? Math.round(pressed - drill.start) : null,
+  }
+}
+
 // Use only the frame already reserved by throwWindow. A busy main thread
 // must not discard a press made on the last visible frame, or carry a press
 // made during preparation into the next turn. No client time goes on the wire.
 export function canThrow(clock, stamp, now) {
   if (!clock || now >= clock.end + frame) return false
-  // Some browsers report epoch milliseconds instead of performance time.
-  const pressed = stamp > 0 && stamp <= now ? stamp : now
+  const pressed = pressTime(stamp, now)
   return pressed >= clock.start && pressed < clock.end
+}
+
+// Show the same server-measured time as the results screen, only on the
+// throw that actually set the record. A stale local shot is not a win.
+export function personalBest(g, shot) {
+  if (
+    !g.hit ||
+    !g.fastest ||
+    !shot ||
+    shot.id !== g.id ||
+    shot.turn !== g.turn ||
+    shot.cell !== g.hitCell
+  )
+    return null
+  return shot.previousBest == null || g.fastest < shot.previousBest ? g.fastest : null
+}
+
+// The server sends a private row and never repeats the previous cell. Keep
+// the winning tile intact if that row contains it, even after a reconnect.
+export function hintCells(g) {
+  if (!g.hit || g.target >= 0 || !Number.isInteger(g.hintRow) || g.hintRow < 0 || g.hintRow > 2)
+    return []
+  const first = g.hintRow * 3
+  return [first, first + 1, first + 2].filter((cell) => cell !== g.hitCell)
 }
 
 export function duelPhase(g, shot, open) {

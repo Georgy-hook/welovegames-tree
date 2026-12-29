@@ -2,7 +2,82 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catchRun } from '../server/catch.mjs'
 import { catchLead, catchWindow, catchPreview } from '../shared/catch.mjs'
-import { catchPopupDuration, fallingGift, landedGift } from '../src/games/catchGifts.js'
+import {
+  catchGuide,
+  catchPopupDuration,
+  catchRunway,
+  catchShortcut,
+  fallingGift,
+  landedGift,
+} from '../src/games/catchGifts.js'
+
+test('number row and numpad choose the same five lanes without stealing navigation or punctuation', () => {
+  for (let lane = 0; lane < 5; lane++) {
+    const key = String(lane + 1)
+    assert.equal(catchShortcut({ key, code: 'Digit' + key }), lane)
+    assert.equal(catchShortcut({ key, code: 'Numpad' + key }), lane)
+    assert.equal(catchShortcut({ key: '&', code: 'Digit' + key }), lane)
+    assert.equal(catchShortcut({ key, code: 'Digit' + key, shiftKey: true }), -1)
+  }
+  for (const e of [
+    { key: 'End', code: 'Numpad1' },
+    { key: '0' },
+    { key: '6', code: 'Digit6' },
+    { key: 'F1', code: 'F1' },
+    { key: 'ArrowRight' },
+    {},
+  ])
+    assert.equal(catchShortcut(e), -1)
+})
+
+test('the lane guide never grants an unconfirmed shield, bonus, or loss on a late wave', () => {
+  const cue = { kind: 'gift', lane: 3, snow: [2] }
+  const g = { earned: 2, caught: 3, streak: 3, risk: true }
+  assert.deepEqual(catchGuide(g, { cue, shield: 0, index: 0 }, 2, 20), {
+    inReach: false,
+    danger: true,
+    risk: true,
+    bonus: true,
+  })
+  assert.deepEqual(catchGuide(g, { cue, shield: 0, index: 1 }, 2, 20), {
+    inReach: false,
+    danger: true,
+    risk: false,
+    bonus: false,
+  })
+  assert.deepEqual(catchGuide(g, { cue, shield: 1, index: 1 }, 2, 20), {
+    inReach: true,
+    danger: false,
+    risk: false,
+    bonus: false,
+  })
+  assert.deepEqual(catchGuide(g, { cue, shield: 0, index: 0 }, 3, 1), {
+    inReach: true,
+    danger: false,
+    risk: false,
+    bonus: false,
+  })
+  assert.deepEqual(catchGuide(g, { cue: undefined, shield: 0, index: 2 }, 2, 20), {
+    inReach: false,
+    danger: false,
+    risk: false,
+    bonus: false,
+  })
+})
+
+test('the shield route stops at the first gap, skipped row, unearned pickup or end of cover', () => {
+  const rows = [1, 3, 2].map((lane) => ({ lane, kind: 'gift' }))
+  const preview = { index: 0, shield: 3 }
+  assert.equal(catchRunway(rows, preview, 2), 3)
+  assert.equal(catchRunway(rows, preview, 0), 1)
+  assert.equal(catchRunway(rows, preview, 3), 0)
+  assert.equal(catchRunway(rows, { index: 1, shield: 2 }, 3), 2)
+  assert.equal(catchRunway(rows, { index: 1, shield: 1 }, 3), 1)
+  assert.equal(catchRunway(rows, { index: 1, shield: 0 }, 3), 0)
+  assert.equal(catchRunway(rows, { index: 2, shield: 3 }, 3), 1)
+  rows[1].kind = 'shield'
+  assert.equal(catchRunway(rows, preview, 2), 1)
+})
 
 test('feedback clears before contact even with delayed acknowledgements or no motion', () => {
   assert.equal(catchPopupDuration(Infinity), 470)
@@ -139,6 +214,49 @@ test('misses and snow consume numbers, while a wider catch uses the gift, not th
   assert.equal(landedGift(g), 5)
   assert.equal(g.caught, 4)
 })
+
+for (const medal of [false, true]) {
+  test('visible lanes, bonuses and penalties match every server ruling, medal=' + medal, (t) => {
+    const { g, land } = round(t, medal)
+    const limit = 7
+    let adjacent = 0,
+      snow = 0,
+      bonus = 0,
+      capped = 0
+    while (g.rows.length) {
+      const cue = g.rows[0]
+      const preview = { cue, shield: g.shield, index: 0 }
+      const lane = g.shield
+        ? cue.lane === 4
+          ? 3
+          : cue.lane + 1
+        : g.wave === 11 || g.wave === 23
+          ? cue.snow[0]
+          : cue.lane
+      const guide = catchGuide(g, preview, lane, limit)
+      const before = Math.min(limit, g.earned)
+      const base = Number(g.caught % 2 === 0)
+      land(lane)
+      const delta = Math.min(limit, g.earned) - before
+      assert.equal(guide.inReach, ['gift', 'bonus', 'shield'].includes(g.event))
+      assert.equal(guide.danger, g.event === 'snow')
+      if (guide.danger) {
+        snow++
+        assert.equal(guide.risk, delta < 0)
+      }
+      if (guide.inReach && cue.kind === 'gift') {
+        assert.equal(guide.bonus, delta > base)
+        if (lane !== cue.lane) adjacent++
+        if (guide.bonus) bonus++
+        if (g.event === 'bonus' && !guide.bonus) capped++
+      }
+    }
+    assert.equal(snow, 2)
+    assert.equal(adjacent, 12)
+    assert.ok(bonus > 0)
+    assert.ok(capped > 0)
+  })
+}
 
 test('a missing row or a missed shield never selects an emote', () => {
   const g = { rows: [{ kind: 'shield' }, { kind: 'gift' }], giftsLeft: 39, event: 'miss' }

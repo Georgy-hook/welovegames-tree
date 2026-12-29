@@ -259,3 +259,81 @@
     border: 1px solid ButtonText;
   }
 }
+
+/* The digits stay still while the short fuse counts down. Keep the
+   motion inside the enamel, even at the compact phone breakpoint. */
+.wg-games .wg-clock {
+  position: relative;
+}
+.wg-games .wg-clock::after,
+.wg-goal .wg-progress::after {
+  content: '';
+  position: absolute;
+  transform-origin: left center;
+  background: #71f6cd;
+  border-radius: 99px;
+}
+.wg-games .wg-clock::after {
+  bottom: 17%;
+  left: 19%;
+  right: 19%;
+  height: 2px;
+  transform: scaleX(var(--remaining));
+}
+.game .modal-games .wg-games .wg-bar .wg-clock[data-urgent] {
+  color: #ffcf80;
+}
+.wg-games .wg-clock[data-urgent]::after {
+  background: #ffad52;
+}
+.wg-goal .wg-progress {
+  position: relative;
+  width: 76%;
+  height: 7px;
+  border-radius: 99px;
+  background: #071638;
+  box-shadow: 0 0 0 1px #deb458a8;
+}
+.wg-goal .wg-progress::after {
+  inset: 1px;
+  transform: scaleX(var(--done));
+}
+.wg-games .wg-final .wg-retry-tip {
+  line-height: 1.32;
+  color: var(--ink);
+  max-width: 40ch;
+  font-size: clamp(13px, 2.1vh, 16px);
+}
+.wg-games .wg-final .wg-challenge img {
+  width: 16px;
+  height: 23px;
+  object-fit: contain;
+}
+@media (max-width: 365px), (max-height: 430px) {
+  .wg-games .wg-final .wg-challenge img {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-games .wg-clock::after {
+    transition: transform 950ms linear;
+  }
+  :root:not([data-motion='off']) .wg-goal .wg-progress::after {
+    transition: transform 230ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-challenge:is(:hover, :focus-visible) img {
+    transform-origin: top center;
+    animation: wg-medal-swing 430ms ease-out;
+  }
+}
+@keyframes wg-medal-swing {
+  28% {
+    transform: rotate(-13deg);
+  }
+  62% {
+    transform: rotate(9deg);
+  }
+  85% {
+    transform: rotate(-3deg);
+  }
+}

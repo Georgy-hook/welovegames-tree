@@ -2,7 +2,7 @@ import { rewardChange } from './arcadeProgress'
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { ArcadeFeedback } from './arcadeSounds'
-import { directionOf } from './Controls'
+import { directionOf, ignoreGameKey } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
 import {
   catchLead,
@@ -12,7 +12,15 @@ import {
   createSledSender,
   steerSled,
 } from '../../shared/catch.mjs'
-import { catchPopupDuration, fallingGift, landedGift, scheduleLanding } from './catchGifts'
+import {
+  catchGuide,
+  catchPopupDuration,
+  catchRunway,
+  catchShortcut,
+  fallingGift,
+  landedGift,
+  scheduleLanding,
+} from './catchGifts'
 import { giftParade, replaceFailedGift, wrappedGift, streakName } from './giftParade'
 import './catch.css'
 
@@ -49,10 +57,34 @@ function Countdown({ start, t }) {
   )
 }
 
+// Use the very same rim and contact clock as the drop. The target stays
+// still while the fill closes in, even if a different lane is selected.
+// Never restart the fill on every pointermove or network acknowledgement.
+function LandingGuide({ cue, contact, ready }) {
+  const meter = useRef(null)
+  const mounted = useRef(null)
+  useLayoutEffect(() => {
+    mounted.current ??= performance.now()
+    const duration = 550
+    meter.current.style.setProperty('--ready-in', contact - mounted.current - duration + 'ms')
+    meter.current.style.setProperty('--approach', duration + 'ms')
+  }, [contact])
+  return (
+    <span
+      ref={meter}
+      className="catch-guide"
+      aria-hidden="true"
+      data-kind={cue.kind}
+      data-ready={ready || undefined}
+      style={{ left: left(cue.lane) }}
+    />
+  )
+}
+
 // One compositor animation per wave, even when four lanes are occupied.
 // Keep the original clock across renders. Only resync a noticeably late
 // wave, e.g. after coming back from a background tab.
-function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onFailure }) {
+function Drop({ row, current, start, inputLead, safe, risk, bonus, pictures, present, onFailure }) {
   const play = useContext(ArcadeFeedback)
   const node = useRef(null)
   const flight = useRef(null)
@@ -61,9 +93,14 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
     const delay = start + at - fall - performance.now()
     // The animation delay is relative to mount, not the last render.
     // Avoid reading layout or restarting in-flight animations on movement.
-    if (!flight.current || Math.abs(flight.current.start - start) > 90) {
+    if (
+      !flight.current ||
+      flight.current.animation.playState === 'idle' ||
+      Math.abs(flight.current.start - start) > 90
+    ) {
       flight.current?.animation.cancel()
       flight.current?.cancelLanding?.()
+      delete node.current.dataset.landed
       const travel = fall - inputLead
       const duration = travel + catchWindow
       flight.current = {
@@ -94,7 +131,7 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
         ),
       }
     }
-  }, [at, fall, start, inputLead, kind, lane, play])
+  }, [at, fall, start, inputLead, kind, lane, play, current])
   useLayoutEffect(
     () => () => {
       flight.current?.animation.cancel()
@@ -104,7 +141,13 @@ function Drop({ row, start, inputLead, safe, risk, bonus, pictures, present, onF
     [],
   )
   return (
-    <div className="catch-drop" aria-hidden ref={node} style={{ '--contact': catchWindow + 'ms' }}>
+    <div
+      className="catch-drop"
+      aria-hidden
+      ref={node}
+      data-current={current || undefined}
+      style={{ '--contact': catchWindow + 'ms' }}
+    >
       {present ? (
         <span
           className="catch-present"
@@ -162,6 +205,7 @@ function useSled(g, move, pad, nextContact) {
   function go(x, dragging = false) {
     if (!lanes.includes(x)) return
     const now = performance.now()
+    if (x === target.current && !seq.current && !dragging) setLane({ lane: x, moved: now })
     if (x !== target.current) {
       target.current = x
       setLane({ lane: x, moved: now })
@@ -175,6 +219,12 @@ function useSled(g, move, pad, nextContact) {
     // Discrete presses, releases and last-moment corrections go straight
     // through. Only coalesce continuous drag samples far from contact.
     sender.select(x, dragging && now < contact.current - 70)
+  }
+
+  function select(lane) {
+    held.stop()
+    drag.current = null
+    go(lane)
   }
 
   function hold(delta, id) {
@@ -194,6 +244,13 @@ function useSled(g, move, pad, nextContact) {
       sender.flush()
     }
     function key(e) {
+      const shortcut = catchShortcut(e)
+      if (shortcut >= 0) {
+        if (ignoreGameKey(e)) return
+        e.preventDefault()
+        if (!e.repeat) select(shortcut)
+        return
+      }
       const dir = directionOf(e)
       if (dir !== 1 && dir !== 3) return
       e.preventDefault()
@@ -234,7 +291,13 @@ function useSled(g, move, pad, nextContact) {
   }
   const board = {
     onPointerDown(e) {
-      if (e.button !== 0 || (!e.isPrimary && e.pointerType !== 'touch')) return
+      if (
+        document.hidden ||
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        (!e.isPrimary && e.pointerType !== 'touch')
+      )
+        return
       held.stop()
       e.currentTarget.setPointerCapture(e.pointerId)
       const rect = e.currentTarget.getBoundingClientRect()
@@ -252,7 +315,13 @@ function useSled(g, move, pad, nextContact) {
   function button(delta) {
     return {
       onPointerDown(e) {
-        if (e.button !== 0 || (!e.isPrimary && e.pointerType !== 'touch')) return
+        if (
+          document.hidden ||
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          (!e.isPrimary && e.pointerType !== 'touch')
+        )
+          return
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
         hold(delta, e.pointerId)
@@ -261,18 +330,18 @@ function useSled(g, move, pad, nextContact) {
       onPointerCancel: (e) => held.stop(e.pointerId),
       onLostPointerCapture: (e) => held.stop(e.pointerId),
       onClick(e) {
-        if (!e.detail && !e.nativeEvent.pointerType) go(target.current + delta)
+        if (!document.hidden && !e.detail && !e.nativeEvent.pointerType) select(target.current + delta)
       },
     }
   }
   const impact = g.event && g.event !== 'miss' && lane === g.landed && moved <= g.received
-  return { lane, board, button, go, sled, impact }
+  return { lane, active: !!g.ack || !!moved, board, button, select, sled, impact }
 }
 
 const translate = (lane) => 'translateX(' + lane * 100 + '%)'
 
 export default function Catch({ g, move, t, pad, left: limit }) {
-  const { seconds, goal, max, gifts } = rulesFor('catch', g.medal)
+  const { seconds, goal, gifts } = rulesFor('catch', g.medal)
   const start = g.end - seconds * 1000
   const [inputLead] = useState(() => catchLead(g))
   // Match the server countdown. A delayed or restored round may already be live.
@@ -303,7 +372,8 @@ export default function Catch({ g, move, t, pad, left: limit }) {
   // One wake-up per visible wave. A late acknowledgement must never
   // point back at a drop that has already disappeared.
   const [clock, setClock] = useState(g.received)
-  const { cue, shield, index, expires } = catchPreview(g, start, inputLead, Math.max(clock, g.received))
+  const preview = catchPreview(g, start, inputLead, Math.max(clock, g.received))
+  const { cue, shield, index, expires } = preview
   useLayoutEffect(() => {
     if (!Number.isFinite(expires)) return
     const now = performance.now()
@@ -317,7 +387,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     )
     return () => clearTimeout(timer)
   }, [expires])
-  const { lane, board, button, go, sled, impact } = useSled(
+  const { lane, active, board, button, select, sled, impact } = useSled(
     g,
     move,
     pad,
@@ -341,11 +411,8 @@ export default function Catch({ g, move, t, pad, left: limit }) {
     }, duration)
     return () => clearTimeout(timer)
   }, [g.wave, start, at, inputLead])
-  const bonus =
-    index === 0 &&
-    cue?.kind === 'gift' &&
-    g.streak % 4 === 3 &&
-    g.earned + (1 - (g.caught % 2)) < Math.min(max, limit)
+  const { bonus, danger: threatened, risk, inReach } = catchGuide(g, preview, lane, limit)
+  const stay = active ? catchRunway(g.rows, preview, lane) : 0
   const nextGift = cue && present(fallingGift(g, index))
   const itemName =
     cue &&
@@ -377,7 +444,11 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         </span>
         <span className="catch-streak" data-earned={g.event === 'bonus' || undefined}>
           {t('Серия', 'Streak')} {g.streak}
-          <i aria-hidden="true" style={{ '--progress': g.streak ? (g.streak % 4 || 4) / 4 : 0 }} />
+          <i aria-hidden="true">
+            {[0, 1, 2, 3].map((n) => (
+              <i key={n} data-lit={n < (g.streak && (g.streak % 4 || 4)) || undefined} />
+            ))}
+          </i>
         </span>
         <span className="wg-gold">
           {limit ? (
@@ -407,16 +478,29 @@ export default function Catch({ g, move, t, pad, left: limit }) {
                 className="catch-lane"
                 key={x}
                 aria-pressed={x === lane}
+                aria-keyshortcuts={String(x + 1)}
                 aria-label={t('Полоса ', 'Lane ') + (x + 1) + (name ? ' · ' + name : '')}
                 data-target={cue?.lane === x ? cue.kind : undefined}
                 data-danger={danger || undefined}
                 data-protected={(shield > 0 && Math.abs(x - lane) <= 1) || undefined}
                 onClick={(e) => {
-                  if (!e.detail && !e.nativeEvent.pointerType) go(x)
+                  if (!document.hidden && !e.detail && !e.nativeEvent.pointerType) select(x)
                 }}
-              />
+              >
+                <span className="catch-number" aria-hidden="true">
+                  {x + 1}
+                </span>
+              </button>
             )
           })}
+          {cue && (
+            <LandingGuide
+              key={cue.at}
+              cue={cue}
+              contact={expires - catchWindow}
+              ready={inReach && (active || cue.kind === 'shield')}
+            />
+          )}
           {g.event && (
             <b
               ref={popup}
@@ -434,18 +518,34 @@ export default function Catch({ g, move, t, pad, left: limit }) {
             <Drop
               key={row.at}
               row={row}
+              current={i === index}
               present={present(fallingGift(g, i))}
               onFailure={onFailure}
               pictures={g.pictures}
               start={start}
               inputLead={inputLead}
               safe={i < g.shield}
-              risk={i === 0 && g.risk && g.earned <= limit}
+              risk={i === index && risk}
               bonus={i === 0 && bonus}
             />
           ))}
-          <div ref={sled} className="catch-sled" style={{ transform: translate(lane) }}>
-            <img src={g.pictures['arc-sled']} alt="" data-impact={impact ? g.wave % 2 : undefined} />
+          <div
+            ref={sled}
+            className="catch-sled"
+            data-threat={threatened || undefined}
+            style={{ transform: translate(lane) }}
+          >
+            <img
+              src={g.pictures['arc-sled']}
+              alt=""
+              data-impact={impact ? g.wave % 2 : undefined}
+              data-event={impact ? g.event : undefined}
+            />
+            {threatened && (
+              <span className="catch-evade" aria-hidden="true" data-left={cue.lane < lane || undefined}>
+                {cue.lane < lane ? <ArrowLeft strokeWidth={3} /> : <ArrowRight strokeWidth={3} />}
+              </span>
+            )}
             {shield > 0 && <img className="catch-guard" src={g.pictures['shield']} alt="" />}
           </div>
           {!g.wave && <Countdown {...{ start, t }} />}
@@ -455,8 +555,13 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         {target && <span className="catch-a11y">{target}. </span>}
         {shield > 0 ? (
           <>
-            <img src={g.pictures['shield']} alt={labels.shield} /> {t('Ловим рядом', 'Wider catch')}
-            &nbsp;·&nbsp;{shield}
+            <span className="catch-charges">
+              <img src={g.pictures['shield']} alt={labels.shield} />
+              {shield}
+            </span>{' '}
+            {stay > 1
+              ? t('Ловим рядом · ' + stay + ' подряд', 'Stay here to catch ' + stay)
+              : t('Ловим рядом', 'Wider catch')}
           </>
         ) : cue?.kind === 'shield' ? (
           t('Щит на 3 волны', 'Shield for 3 waves')
@@ -511,10 +616,7 @@ export default function Catch({ g, move, t, pad, left: limit }) {
         </div>
       )}
       <small>
-        {t(
-          'Коснитесь полосы или ведите пальцем. Клавиши ←\u00a0→ или A/D.',
-          'Tap a lane, drag or use ← → or A/D.',
-        )}
+        {t('Касание или свайп. Клавиши ← →, A/D или 1–5.', 'Tap, drag or use ← →, A/D or 1–5.')}
       </small>
     </>
   )

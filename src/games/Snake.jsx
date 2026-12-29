@@ -1,7 +1,7 @@
 import { rewardChange } from './arcadeProgress'
 import coin from './previews/rule-coin.webp?inline'
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useMemo } from 'react'
-import { Sparkles } from 'lucide-react'
+import { ChevronsRight, Sparkles } from 'lucide-react'
 import { directionOf, VirtualPad } from './Controls'
 import { rulesFor } from '../../shared/arcade.mjs'
 import {
@@ -12,14 +12,41 @@ import {
   leafTrim,
   powerSteps,
   danger,
+  edgeCrossing,
+  mealStreak,
+  size,
   steerAt,
+  streakSteps,
   swipeDirection,
 } from '../../shared/snake.mjs'
 import { delta, makeTrail, sampleTrail, followPhase, unwrap, steps } from './snakePath'
 import './snake-extras.css'
 
 function position(cell) {
-  return { left: ((col(cell) + 0.5) / 12) * 100 + '%', top: ((row(cell) + 0.5) / 12) * 100 + '%' }
+  return { left: ((col(cell) + 0.5) / size) * 100 + '%', top: ((row(cell) + 0.5) / size) * 100 + '%' }
+}
+
+function EdgeGuides({ crossing, hazard }) {
+  if (!crossing) return null
+  const { dir, exit, entry } = crossing
+  // The rink occupies the inner 90% of the ice. Keep both arrows in
+  // the margin so even a snack in a corner is visible and reachable.
+  const lane = 5 + (((dir % 2 ? row(exit) : col(exit)) + 0.5) * 90) / size + '%'
+  return (
+    <div className="wg-seam" data-blocked={entry === hazard || undefined} aria-hidden>
+      {['2.5%', '97.5%'].map((edge) => (
+        <ChevronsRight
+          key={edge}
+          strokeWidth={3}
+          style={{
+            left: dir % 2 ? edge : lane,
+            top: dir % 2 ? lane : edge,
+            rotate: (dir - 1) * 90 + 'deg',
+          }}
+        />
+      ))}
+    </div>
+  )
 }
 
 // Show the reward beside the snake, away from the next snack. Leave room
@@ -29,23 +56,27 @@ function scorePosition(cell, next) {
   const y = row(cell)
   const dx = x < 2 || (x < 10 && x > col(next)) ? 1 : -1
   const dy = y < 3 || (y < 9 && y > row(next)) ? 1 : -1
-  return { ...position(cell + dx + dy * 12), '--drift': dy * 14 + 'px' }
+  return { ...position(cell + dx + dy * size), '--drift': dy * 14 + 'px' }
 }
 
 // Keep the same DOM nodes through a bend. Their z-order follows the snake,
 // not the order in which the primary and intermediate links were added.
-const TrailSprites = React.memo(function TrailSprites({ path, pictures }) {
-  return path.pieces.map(({ i, part, copies }) =>
-    copies.map(([x, y], j) => (
+const TrailSprites = React.memo(function TrailSprites({ layout, head, segment, tail }) {
+  // A seam can add one copy per axis. The sprite tree only changes when
+  // their counts change, not with every move of the original or its copies.
+  return Array.from(layout, (count, i) =>
+    Array.from({ length: Number(count) }, (_, j) => (
       <span
         key={j}
         className={'wg-piece ' + (i % steps ? 'wg-link' : 'wg-joint') + (j ? ' wg-exit' : '')}
-        style={{ zIndex: 64 - i }}
-        data-index={i}
-        data-x={x}
-        data-y={y}
+        style={{ zIndex: 64 - i, '--bite-delay': i * 5 + 'ms' }}
       >
-        <img className={'wg-part-' + part} src={pictures['snake-' + part]} alt="" draggable={false} />
+        <img
+          className={'wg-part-' + (i === 0 ? 'head' : i === layout.length - 1 ? 'tail' : 'segment')}
+          src={i === 0 ? head : i === layout.length - 1 ? tail : segment}
+          alt=""
+          draggable={false}
+        />
       </span>
     )),
   )
@@ -60,37 +91,48 @@ function Body({ frame, start, look }) {
   const turning = body.length > 2 && ahead(body[2], dir) !== body[1]
   const cells = body.join(',')
   const path = useMemo(() => makeTrail(frame), [tick, dir, grew, cells, previousTail])
+  const layout = useMemo(() => path.pieces.map((piece) => piece.copies.length).join(''), [path])
   const aim = dir * 90 + (look == null ? 0 : (((look - dir + 6) % 4) - 2) * 35)
   useLayoutEffect(() => {
     const state = motion.current
     state.angles = unwrap(state.angles, aim)
     for (const node of root.current.querySelectorAll('.wg-part-head'))
       node.style.rotate = state.angles + 'deg'
-  }, [path, aim])
+  }, [layout, aim])
   useLayoutEffect(() => {
     const state = motion.current
-    const parts = path.pieces.map(({ i, part }) => ({
+    const carriage = root.current
+    let node = carriage.firstElementChild
+    const parts = path.pieces.map(({ i, part, copies }) => ({
       part,
       i,
-      nodes: [],
+      nodes: copies.map(([x, y]) => {
+        const entry = { node, x, y }
+        node = node.nextElementSibling
+        return entry
+      }),
       sample: state.samples[i] ?? {},
     }))
-    for (const node of root.current.children) {
-      parts[node.dataset.index].nodes.push({
-        node,
-        x: Number(node.dataset.x),
-        y: Number(node.dataset.y),
-      })
-    }
     const changed = path !== state.path
     state.path = path
     state.samples = parts.map((part) => part.sample)
-    let first = changed,
+    const { stride } = path
+    let rideFrom = null,
+      distance = 0,
+      first = changed,
       raf
     function paint() {
       const now = performance.now()
       const phase = followPhase(state, path, start, interval, now)
       let moving = phase < 1
+      if (rideFrom != null) {
+        distance = phase - rideFrom
+        const shift = (distance * 100) / size
+        carriage.style.transform = 'translate(' + shift * stride.dx + '%, ' + shift * stride.dy + '%)'
+        if (moving) raf = requestAnimationFrame(paint)
+        return
+      }
+      let correcting = false
       for (const { part, i, nodes, sample } of parts) {
         const x = sample.x,
           y = sample.y
@@ -105,13 +147,15 @@ function Body({ frame, start, look }) {
           if (gap > 0.0064 && gap < 2.25) {
             sample.dx = dx
             sample.dy = dy
-            sample.until = now + Math.min(100, 45 + Math.sqrt(gap) * 45)
+            sample.duration = Math.min(100, 45 + Math.sqrt(gap) * 45)
+            sample.until = now + sample.duration
           } else sample.until = 0
         }
         if (sample.until > now) {
-          const mix = (sample.until - now) / Math.min(100, 45 + Math.hypot(sample.dx, sample.dy) * 45)
+          const mix = (sample.until - now) / sample.duration
           sample.x += sample.dx * mix
           sample.y += sample.dy * mix
+          correcting = true
           moving = true
         }
         for (const record of nodes) {
@@ -127,15 +171,33 @@ function Body({ frame, start, look }) {
           }
         }
       }
+      if (stride && !state.hold && !correcting) rideFrom = phase
       first = false
       if (moving) raf = requestAnimationFrame(paint)
     }
     paint()
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      if (rideFrom == null) return
+      // Rebase samples at the last displayed position, not at an estimated
+      // time. A late turn can then use exactly the same corner interpolation.
+      for (const sample of state.samples) {
+        sample.x += distance * stride.dx
+        sample.y += distance * stride.dy
+      }
+      carriage.style.transform = ''
+    }
   }, [path, start, interval])
   return (
-    <div ref={root} className={'wg-trail' + (grew ? ' wg-chomp' : '')} data-turn={turning || undefined}>
-      <TrailSprites path={path} pictures={pictures} />
+    <div className={'wg-trail' + (grew ? ' wg-chomp' : '')} data-turn={turning || undefined}>
+      <div className="wg-carriage" ref={root}>
+        <TrailSprites
+          layout={layout}
+          head={pictures['snake-head']}
+          segment={pictures['snake-segment']}
+          tail={pictures['snake-tail']}
+        />
+      </div>
     </div>
   )
 }
@@ -175,7 +237,7 @@ function useSteering(g, move) {
   return { ...path, steer }
 }
 
-function PowerStatus({ g, center, t, labels, hazard }) {
+function PowerStatus({ g, center, t, labels, hazard, streak, remaining }) {
   const [notice, setNotice] = useState(null)
   const arrived = center.tick >= g.tick
   useEffect(() => {
@@ -204,6 +266,23 @@ function PowerStatus({ g, center, t, labels, hazard }) {
           ) : (
             labels[notice.picked]
           )
+        ) : remaining > 0 ? (
+          <span
+            className="wg-streak"
+            title={t('Шагов до конца серии', 'Steps left in the streak') + ' · ' + remaining}
+          >
+            <span>
+              {t('Серия ', 'Streak ')}
+              {streak.chain}
+              <span className="wg-steps-left" aria-hidden>
+                {' · '}
+                {remaining}/{streakSteps}
+              </span>
+            </span>
+            <span className="wg-streak-meter" aria-hidden data-low={remaining <= 3 || undefined}>
+              <i style={{ transform: 'scaleX(' + remaining / streakSteps + ')' }} />
+            </span>
+          </span>
         ) : center.power ? (
           <>
             <img src={g.pictures[center.power.kind]} alt="" />
@@ -223,10 +302,16 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const { frame, center, start, steer, turns } = useSteering(g, move)
   const { power, shield, slow } = center
   const hazard = danger(frame, turns)
+  const crossing = edgeCrossing(frame, turns, center, hazard)
   const swipe = useRef(null)
   // Do not display two snacks while a packet is ahead of the visible head.
   // Never predict a coin amount if the network is behind the animation.
   const current = center.tick < g.tick ? center : g
+  const [lastMeal, setLastMeal] = useState(null)
+  const streak = mealStreak(lastMeal, current)
+  if (streak !== lastMeal) setLastMeal(streak)
+  const elapsed = streak && current.count === streak.count ? center.tick - streak.tick : streakSteps
+  const remaining = Math.max(0, streakSteps - elapsed)
   const snack = faces[current.count]
   const { goal } = rulesFor('snake', g.medal)
   const bonus = current.value === 5
@@ -250,10 +335,12 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
     window.addEventListener('keydown', key)
     window.addEventListener('blur', cancel)
     window.addEventListener('resize', cancel)
+    document.addEventListener('visibilitychange', cancel)
     return () => {
       window.removeEventListener('keydown', key)
       window.removeEventListener('blur', cancel)
       window.removeEventListener('resize', cancel)
+      document.removeEventListener('visibilitychange', cancel)
     }
   }, [])
   function turn(e) {
@@ -306,6 +393,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
         <div
           className="wg-snake"
           style={{ backgroundImage: 'url(' + g.pictures.ice + ')' }}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || swipe.current) return
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -319,11 +407,13 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             release(e)
           }}
         >
+          <EdgeGuides crossing={crossing} hazard={hazard} />
           <div
             className="wg-rink"
             style={{ '--tick': frame.interval + 'ms' }}
             data-shield={shield > 0 || undefined}
             data-slow={slow > 0 || undefined}
+            data-streak={(streak?.chain > 1 && elapsed < 2) || undefined}
           >
             <Body frame={frame} start={start} look={turns[0]} />
             {hazard !== undefined && (
@@ -334,6 +424,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
             {turns.map((dir, index) => {
               const from = index ? ahead(frame.body[0], turns[0]) : frame.body[0]
               const cell = ahead(from, dir)
+              if (cell === hazard) return null
               const occupied = cell === current.food || cell === power?.cell || frame.body.includes(cell)
               return (
                 <span
@@ -397,7 +488,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           )}
         </div>
       </div>
-      <PowerStatus {...{ g, center, t, labels, hazard }} />
+      <PowerStatus {...{ g, center, t, labels, hazard, streak, remaining }} />
       {pad && <VirtualPad t={t} onDirection={steer} />}
       <small>
         <span className="wg-bonus-key">

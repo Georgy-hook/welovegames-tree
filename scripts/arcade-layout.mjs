@@ -173,6 +173,16 @@ try {
           if (fixture && typeof msg === 'string' && msg.startsWith('42["game:start",')) {
             if (fixture === 'waiting') return
             const [, kind, request] = JSON.parse(msg.slice(2))
+            if (fixture === 'practice') {
+              client.send(
+                '42' +
+                  JSON.stringify([
+                    'game',
+                    { kind, request, id: 'mock' + request, medal, searching: true, remaining: 8000 },
+                  ]),
+              )
+              return
+            }
             const body = {
               kind,
               request,
@@ -196,6 +206,15 @@ try {
                 // Records already have all six wins. Also replay the earlier
                 // third-medal result while the account has since moved on.
                 personal: { first: true, better: true, value: 44, best: 44, medals: medal ? 6 : 3 },
+              })
+            if (fixture === 'retry')
+              Object.assign(body, {
+                result: 'timeout',
+                badge: false,
+                personal: undefined,
+                caught: 18,
+                best: 4,
+                hits: 17,
               })
             if (fixture === 'duel')
               Object.assign(body, {
@@ -261,7 +280,7 @@ try {
                 (e) => e.getClientRects().length && e.offsetWidth && e.offsetHeight,
               )
             for (const el of arr(
-              'button,.wg-choice .wg-caption,.wg-stats,.wg-bar strong,.wg-feedback,.wg-clock,.wg-stage > *,.wg-wallet,.wg-summary,.wg-records, .wg-lobby-footer, .wg-guide-head',
+              'button,.wg-choice .wg-caption,.wg-stats,.wg-bar strong,.wg-feedback,.wg-clock,.wg-stage > *,.wg-wallet,.wg-summary,.duel-drill,.duel-drill [role=status],.wg-retry-tip,.wg-records, .wg-lobby-footer, .wg-guide-head',
             )) {
               const box = r(el)
               const name = el.className || el.textContent.slice(0, 12)
@@ -444,6 +463,12 @@ try {
         await p.keyboard.press('Escape')
         await q('.wg-lobby').waitFor()
       }
+      fixture = 'practice'
+      await click('.wg-choice[data-kind=snow]')
+      await q('.duel-drill [data-target]').waitFor()
+      await check('practice')
+      await click('.wg-back-button')
+      await q('.wg-choice:enabled').first().waitFor()
       fixture = 'waiting'
       await click(lang === 'ru' ? '.wg-choice[data-kind=catch]' : '.wg-choice[data-kind=lights]')
       await q('.wg-preparing [role=status] span')
@@ -495,11 +520,13 @@ try {
       for (const [name, kind] of [
         ['full', 'catch'],
         ['duel', 'snow'],
+        ['retry', 'catch'],
         ['best', 'memory'],
       ]) {
         fixture = name
         await click('.wg-choice[data-kind=' + kind + ']')
         await q('.wg-final').waitFor()
+        if (name === 'retry') await q('.wg-retry-tip').waitFor()
         if (name === 'full') {
           const key = medal ? 'title' : 'badge'
           await q('.wg-final .wg-prize [data-preview=' + key + ']').waitFor()

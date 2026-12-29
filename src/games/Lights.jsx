@@ -1,7 +1,8 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Board } from './Board'
 import {
-  affects,
+  forecastLamps,
+  trackLightMiss,
   createLightInput,
   lightShortcut,
   projectLamps,
@@ -30,13 +31,21 @@ function useRecharge(at) {
 export default function Lights({ g, move, t, pad }) {
   const [hover, setHover] = useState(null)
   const [focus, setFocus] = useState(null)
+  const [plan, setPlan] = useState(null)
+  const press = useRef(null)
+  const skipClick = useRef(false)
   const suggested = useRef(null)
   const actions = useRef(null)
   const [pending, setPending] = useState([])
+  const [misses, setMisses] = useState(null)
+  const previous = useRef(g)
   const [input] = useState(() => createLightInput(setPending))
   useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = g
+    if (before !== g) setMisses((memory) => trackLightMiss(memory, before, pending[0], g))
     input.sync(g, move)
-  }, [input, g, move])
+  }, [input, g, move, pending])
   useLayoutEffect(() => {
     function hide() {
       if (document.hidden) {
@@ -53,10 +62,20 @@ export default function Lights({ g, move, t, pad }) {
   const lamps = g.blocked ? g.lamps : projectLamps(g, pending)
   const checking = !g.blocked && lamps.every(Boolean)
   const waiting = g.blocked || pending.at(-1) >= HINT || checking
-  const preview = waiting ? null : (hover ?? focus)
   // Neighbors stay put across taps, so a reply between pointerdown and click
   // is safe. A hint, restore or new board invalidates a held pointer instead.
   const phase = (g.turn - g.taps) * 2 + Number(g.blocked)
+  const planning = !waiting && plan?.phase === phase
+  const preview = waiting ? null : planning ? plan.first : (hover ?? focus)
+  const second = planning ? (plan.keyboard ? focus : plan.second) : null
+  const forecast = forecastLamps(lamps, g.size, preview, second)
+  const marked =
+    !planning && !waiting && !pending.length && misses?.board === lamps.join('') ? misses.cells : 0
+  useLayoutEffect(() => {
+    press.current = null
+    setPlan(null)
+    setHover(null)
+  }, [waiting, phase])
   // The button accepts input slightly early. Dispatch still waits for recharge.
   const seconds = useRecharge(rechargeAt(g))
   // Keep the ref attached on the acknowledgement render so focus can move
@@ -74,7 +93,7 @@ export default function Lights({ g, move, t, pad }) {
     if (explainRestore && firstMiss === null) setFirstMiss(g.turn)
   }, [explainRestore, firstMiss, g.turn])
   const lastMove = g.distance === 1 && !hinted && !pending.length
-  const advice = explainRestore
+  const moveAdvice = explainRestore
     ? t(
         'Иногда лампы нужно гасить. «Вернуть» отменит ошибку.',
         'A good move can turn lamps off. Restore undoes this mistake.',
@@ -84,8 +103,36 @@ export default function Lights({ g, move, t, pad }) {
           'Нажмите тёмную лампу без горящих соседей по сторонам.',
           'Tap the dark lamp whose direct neighbors are all dark.',
         )
-      : ''
-  const restoreHelp = explainRestore ? restore + '. ' + advice : restore
+      : marked && !hinted
+        ? t('«×» — этот ход уже уводил от цели.', '× marks a move that took you farther from the goal.')
+        : ''
+  const restoreHelp = explainRestore ? restore + '. ' + moveAdvice : restore
+  const advice = !planning
+    ? g.turn === 0 && !hinted
+      ? t(
+          'Свет меняется крестом. Проведите от лампы к лампе, чтобы проверить два хода.',
+          'A tap flips a cross. Drag between lamps to preview two moves.',
+        )
+      : moveAdvice
+    : forecast.lit === lamps.length
+      ? forecast.count === 1
+        ? t(
+            'Хватит первой лампы! Отпустите и нажмите её.',
+            'The first tap solves it! Release and tap that lamp.',
+          )
+        : t(
+            'Все загорятся! Отпустите и нажмите обе по очереди.',
+            'All lit! Release, then tap both in order.',
+          )
+      : plan.keyboard
+        ? t(
+            'Стрелками выберите вторую лампу. Отпустите P для выхода.',
+            'Pick a second lamp with the arrows. Release P to exit.',
+          )
+        : t(
+            'Отпустите, чтобы выйти. «=» — без изменений.',
+            'Release to exit the preview. “=” means no change.',
+          )
   const hint = g.medal
     ? t('Совет, осталось подсказок ', 'Hints left ') + g.hintsLeft
     : t('Подсказка — ход к цели', 'Hint — a move towards the goal')
@@ -122,7 +169,7 @@ export default function Lights({ g, move, t, pad }) {
 
   const shortcut = useEffectEvent((e) => {
     const action = lightShortcut(e)
-    if (action === null || g.blocked || document.hidden) return
+    if (action === null || g.blocked || document.hidden || planning) return
     const root = actions.current?.closest('.wg-games')
     if (!root || root.closest('[inert]') || (e.target !== document.body && !root.contains(e.target)))
       return
@@ -136,18 +183,97 @@ export default function Lights({ g, move, t, pad }) {
     return () => window.removeEventListener('keydown', key)
   }, [])
 
+  // Board owns click/tap validation and pointer capture. Starting a preview
+  // requires clearing its slip tolerance AND reaching a different lamp.
+  function startPress(e, first) {
+    if (waiting || e.isPrimary === false || plan?.keyboard) return
+    skipClick.current = false
+    press.current = { id: e.pointerId, first, x: e.clientX, y: e.clientY }
+    if (e.pointerType === 'touch') setHover(first)
+  }
+
+  function drag(e) {
+    const p = press.current
+    if (!p || e.pointerId !== p.id) return
+    if (
+      p.second == null &&
+      Math.hypot(e.clientX - p.x, e.clientY - p.y) <= (e.pointerType === 'touch' ? 22 : 10)
+    )
+      return
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-lamp]')
+    if (!over || !e.currentTarget.contains(over)) return
+    const next = Number(over.dataset.lamp)
+    if ((p.second ?? p.first) === next) return
+    p.second = next
+    setPlan({ phase, first: p.first, second: next })
+  }
+
+  function release(e) {
+    const p = press.current
+    if (!p || e.pointerId !== p.id) return
+    press.current = null
+    if (e.pointerType === 'touch') setHover(null)
+    if (p.second == null) return
+    // Click follows pointerup for a mouse, even after dragging back home.
+    skipClick.current = true
+    setPlan(null)
+  }
+
+  function cancelPreview() {
+    press.current = null
+    setHover(null)
+    setPlan(null)
+  }
+
+  function planKey(e) {
+    if (
+      e.code !== 'KeyP' ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.repeat ||
+      e.nativeEvent.isComposing ||
+      waiting ||
+      press.current ||
+      e.target.dataset.lamp == null
+    )
+      return
+    e.preventDefault()
+    setPlan({ phase, keyboard: true, first: Number(e.target.dataset.lamp) })
+  }
+
   return (
     <>
       <p className="wg-stats lights-stats" aria-live="polite" aria-atomic="true">
-        <span>
-          {t('Уровень', 'Level')} <b>{g.level}/3</b>
-        </span>
-        <span title={t('Минимум ходов до цели', 'Fewest moves to solve')}>
-          {t('До цели', 'To go')} <b>{g.distance}</b>
-        </span>
-        <span data-streak={g.streak >= 3 || undefined} title={bonus}>
-          {t('Серия', 'Streak')} <b key={g.streak}>{g.streak}</b>
-        </span>
+        {planning ? (
+          <>
+            <span className="lights-forecast" data-count={forecast.count}>
+              {t('Проба', 'Preview')} <b>×{forecast.count}</b>
+            </span>
+            <span>
+              {t('Горит', 'Lit')}{' '}
+              <b>
+                {forecast.lit}/{lamps.length}
+              </b>
+            </span>
+            <span>
+              {t('Ходов', 'Moves')} <b>0</b>
+            </span>
+          </>
+        ) : (
+          <>
+            <span>
+              {t('Уровень', 'Level')} <b>{g.level}/3</b>
+            </span>
+            <span title={t('Минимум ходов до цели', 'Fewest moves to solve')}>
+              {t('До цели', 'To go')} <b>{g.distance}</b>
+            </span>
+            <span data-streak={g.streak >= 3 || undefined} title={bonus}>
+              {t('Серия', 'Streak')} <b key={g.streak}>{g.streak}</b>
+            </span>
+          </>
+        )}
       </p>
       <Board
         columns={g.size}
@@ -156,14 +282,27 @@ export default function Lights({ g, move, t, pad }) {
         pad={pad}
         className="wg-grid wg-lights"
         data-clear={g.blocked || undefined}
+        data-planning={planning || undefined}
         style={{ '--columns': g.size }}
         aria-label={t('Зажгите все лампы', 'Light up all lamps') + ' ' + g.size + '×' + g.size}
         aria-busy={!!pending.length}
-        onPointerCancel={() => setHover(null)}
-        onPointerUp={(e) => e.pointerType === 'touch' && setHover(null)}
+        aria-description={t(
+          'Стрелки или WASD — выбор, Enter или пробел — ход. Для пробы удерживайте P и выберите вторую лампу.',
+          'Move with arrows or WASD, play with Enter or Space. Hold P and pick a second lamp to preview.',
+        )}
+        onPointerCancel={cancelPreview}
+        onPointerUp={release}
+        onPointerMove={drag}
+        onKeyDown={planKey}
+        onKeyUp={(e) => {
+          if (e.code === 'KeyP' && plan?.keyboard) setPlan(null)
+        }}
       >
         {lamps.map((lit, i) => {
           const suggestedHere = hinted && g.hint === i
+          const effect = forecast?.effects[i]
+          const tried = !!(marked & (1 << i))
+          const target = preview === i || (forecast?.count === 2 && second === i)
           const row = Math.floor(i / g.size) + 1
           const col = (i % g.size) + 1
           return (
@@ -177,16 +316,27 @@ export default function Lights({ g, move, t, pad }) {
                 (suggestedHere ? t('Сюда! ', 'Here! ') : '') + t('Лампа ', 'Lamp ') + row + ', ' + col
               }
               aria-description={
-                suggestedHere ? t('Подсказка. Нажмите здесь', 'Hint. Press here') : undefined
+                suggestedHere && !planning
+                  ? t('Подсказка. Нажмите здесь', 'Hint. Press here')
+                  : tried
+                    ? t('Этот ход уводил от цели', 'This move took you farther from the goal')
+                    : effect === 'on'
+                      ? t('Загорится', 'Will light up')
+                      : effect === 'off'
+                        ? t('Погаснет', 'Will go dark')
+                        : effect === 'same'
+                          ? t('Свет не изменится', 'No change')
+                          : undefined
               }
+              data-lamp={i}
+              data-effect={effect}
               data-hint={suggestedHere || undefined}
               style={{ '--wave': row + col - 2 }}
               data-pending={pending.includes(i) || undefined}
-              data-neighbor={
-                (preview !== null && i !== preview && affects(g.size, preview, i)) || undefined
-              }
-              data-target={preview === i || undefined}
-              onPointerDown={(e) => e.pointerType === 'touch' && setHover(i)}
+              data-neighbor={(!target && !!effect) || undefined}
+              data-target={target || undefined}
+              data-second={(forecast?.count === 2 && second === i) || undefined}
+              onPointerDown={(e) => startPress(e, i)}
               onPointerEnter={(e) => e.pointerType !== 'touch' && setHover(i)}
               onPointerLeave={() => setHover(null)}
               onFocus={() => {
@@ -194,9 +344,28 @@ export default function Lights({ g, move, t, pad }) {
                 setFocus(i)
               }}
               onBlur={() => setFocus(null)}
-              onClick={() => !document.hidden && input.press(i)}
+              onClick={(e) => {
+                if (
+                  document.hidden ||
+                  planning ||
+                  press.current?.second != null ||
+                  (e.detail && skipClick.current)
+                )
+                  return
+                input.press(i)
+              }}
             >
               <img src={g.pictures['arc-lamp']} alt="" draggable="false" />
+              {tried && (
+                <i aria-hidden="true" className="lights-miss">
+                  ×
+                </i>
+              )}
+              {effect && (
+                <i key={effect} aria-hidden="true" className="lights-effect">
+                  {effect === 'on' ? '+' : effect === 'off' ? '−' : '='}
+                </i>
+              )}
               {suggestedHere && (
                 <>
                   <span className="lights-here" aria-hidden="true">

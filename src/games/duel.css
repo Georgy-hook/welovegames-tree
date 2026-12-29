@@ -1,3 +1,111 @@
+/* Keep the optional drill and matchmaking copy on the same screen. */
+.wg-games .wg-search {
+  gap: clamp(5px, 1.65dvh, 12px);
+}
+.wg-games .wg-search strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: clamp(17px, min(6.5vw, 5.3dvh), 24px);
+}
+.wg-games .wg-search strong img {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  object-fit: contain;
+}
+.wg-games .duel-drill {
+  display: grid;
+  grid-template-columns: repeat(3, clamp(46px, 9dvh, 64px));
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.wg-games .duel-drill [role='status'] {
+  grid-column: 1 / -1;
+  font-size: clamp(13px, 2.2dvh, 15px);
+  color: var(--gold);
+  font-weight: var(--weight-title);
+  justify-self: center;
+  width: max-content;
+}
+.day .wg-games .duel-drill [role='status'] {
+  color: #853d00;
+}
+.wg-games .duel-drill button {
+  aspect-ratio: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 100%;
+  border: 1px solid #85d9ff;
+  border-radius: 20%;
+  font-size: 19px;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 3px #0e2344;
+  font-weight: var(--weight-title);
+  background: #245786 url('/arcade/fair/glass-night.webp') center / 100% 100% no-repeat;
+}
+.wg-games .duel-drill img {
+  position: absolute;
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.wg-games .duel-drill [data-target] {
+  background: #ffeda3;
+  border-color: #ffbe38;
+  cursor: crosshair;
+}
+@media (hover: hover) {
+  .wg-games .duel-drill button[aria-disabled='false']:hover {
+    outline: 2px solid #fff;
+    outline-offset: -4px;
+  }
+}
+.wg-games .duel-drill [aria-disabled='true'] {
+  cursor: default;
+}
+.wg-games .duel-drill [data-result='hit'] {
+  background: #028978;
+}
+.wg-games .duel-drill [data-result='miss'] {
+  background: #a52c4b;
+  font-size: 28px;
+}
+.wg-games .duel-drill :is([data-target], [data-result]) span {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  font-size: 12px;
+  background: #163658;
+  border-radius: 50%;
+}
+@media (max-height: 420px) and (min-width: 400px) {
+  .wg-games .wg-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: center;
+  }
+  .wg-games .duel-drill {
+    grid-area: 1 / 2 / 3;
+  }
+  .wg-games .wg-search small {
+    grid-column: 1 / -1;
+    font-size: 12px;
+  }
+}
+
 /* Keep the same grid footprint for waiting, aiming, hints and scores. */
 .wg-games[data-game='snow'] .wg-snow button {
   text-shadow:
@@ -25,6 +133,14 @@
 .wg-games .wg-snow [data-pending] img {
   width: 76%;
   height: 76%;
+}
+.wg-games .wg-snow [data-spent] img {
+  opacity: 0.4;
+  width: 78%;
+  height: 78%;
+}
+.wg-snow .duel-deadline {
+  display: none;
 }
 .wg-games[data-game='snow'] .wg-snow .wg-target::after {
   right: 4%;
@@ -55,11 +171,31 @@
   font-size: 1.4em;
   line-height: 1;
 }
-.wg-games .wg-snow button[data-hint] {
+.wg-games[data-game='snow'] .wg-grid.wg-snow button[data-hint] {
   background-color: #ffe96fda;
-  border-color: #ffe075;
   color: #492d09;
   text-shadow: none;
+  border: 2px solid #ffe075;
+}
+.wg-games .wg-grid.wg-snow .duel-best {
+  position: absolute;
+  bottom: 4%;
+  padding: 0.16em 0.3em;
+  font-size: clamp(10px, 3.8cqmin, 16px);
+  font-weight: var(--weight-title);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  white-space: nowrap;
+  color: white;
+  background: #07375c;
+  text-shadow: none;
+  border-radius: 0.5em;
+  pointer-events: none;
+}
+@container (max-width: 177px) or (max-height: 177px) {
+  .wg-games .wg-grid.wg-snow .duel-best {
+    display: none;
+  }
 }
 .wg-games[data-game='snow'] .wg-grid.wg-snow [data-hit] b {
   position: absolute;
@@ -111,6 +247,32 @@
   text-wrap: balance;
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-search strong img {
+    animation: wg-scan 1.65s ease-in-out infinite;
+  }
+  :root:not([data-motion='off']) .duel-drill [data-target] img {
+    animation: wg-aim 165ms ease-out;
+  }
+  :root:not([data-motion='off']) .duel-drill [data-result='hit'] img {
+    animation: wg-launch 110ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-games .wg-snow .duel-deadline {
+    display: block;
+    position: absolute;
+    top: 5%;
+    left: 17%;
+    width: 66%;
+    height: clamp(3px, 1cqmin, 5px);
+    border-radius: 3px;
+    background: #075699;
+    box-shadow: 0 0 0 1px #feffdb;
+    transform-origin: left center;
+    animation: wg-duel-deadline linear forwards;
+    pointer-events: none;
+  }
+  :root:not([data-motion='off']) .wg-games .wg-grid.wg-snow [data-hint] {
+    animation: wg-duel-row 440ms ease-out;
+  }
   :root:not([data-motion='off']) .wg-snow [data-hit] b {
     animation: wg-duel-coins 340ms 100ms ease-out backwards;
   }
@@ -127,6 +289,20 @@
   :root:not([data-motion='off']) .wg-games[data-game='snow'] .wg-feedback i[data-prepare] {
     opacity: 0.65;
     animation-direction: reverse;
+  }
+}
+@keyframes wg-duel-row {
+  from {
+    background-color: #fffbd4;
+  }
+}
+@keyframes wg-duel-deadline {
+  65% {
+    background-color: #075699;
+  }
+  to {
+    transform: scaleX(0);
+    background-color: #bc193e;
   }
 }
 @keyframes wg-duel-coins {

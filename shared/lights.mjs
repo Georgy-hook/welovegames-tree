@@ -14,6 +14,45 @@ export function projectLamps({ lamps, size }, pending) {
   return next
 }
 
+// Use the very same taps as the optimistic board. A second cross can cancel
+// part of the first, but it can't spill into the next level after a win.
+export function forecastLamps(lamps, size, first, second) {
+  const valid = (i) => Number.isInteger(i) && i >= 0 && i < lamps.length
+  if (!valid(first)) return null
+  const once = projectLamps({ lamps, size }, [first])
+  const pair = valid(second) && second !== first && !once.every(Boolean)
+  const result = pair ? projectLamps({ lamps: once, size }, [second]) : once
+  return {
+    count: pair ? 2 : 1,
+    lit: result.filter(Boolean).length,
+    effects: result.map((lit, i) => {
+      if (lit !== lamps[i]) return lit ? 'on' : 'off'
+      return once[i] !== lamps[i] ? 'same' : null
+    }),
+  }
+}
+
+// Keep a single position, never a global ban on a lamp. A bad tap can be
+// correct later. Only mark an acknowledged step away from a best position.
+export function trackLightMiss(memory, before, cell, after) {
+  if (before.id !== after.id || before.level !== after.level || after.blocked) return null
+  if (after.turn !== before.turn + 1 || after.action !== 'tap') return memory
+  if (memory && after.distance < memory.distance) return null
+  if (
+    before.canRestore ||
+    !Number.isInteger(cell) ||
+    cell < 0 ||
+    cell >= before.lamps.length ||
+    after.distance <= before.distance
+  )
+    return memory
+  const expected = projectLamps(before, [cell])
+  if (expected.some((lit, i) => lit !== after.lamps[i])) return memory
+  const board = before.lamps.join('')
+  const cells = memory?.board === board ? memory.cells : 0
+  return { board, distance: before.distance, cells: cells | (1 << cell) }
+}
+
 export function rechargeAt(g) {
   return g.medal || g.hintAt == null ? 0 : g.received + g.remaining - g.hintAt
 }

@@ -1,4 +1,40 @@
-import { arcade, coinLimit } from '../../shared/arcade.mjs'
+import { arcade, coinLimit, rulesFor } from '../../shared/arcade.mjs'
+
+// All times are visual holds after settlement, never part of a timed record.
+// Gift catch already leaves 400 ms after its last scheduled landing.
+export function finishTime(g, contactDelay = 0) {
+  switch (g.kind) {
+    case 'snake':
+      return contactDelay + 110
+    case 'memory':
+      return 410
+    case 'lights':
+      return 390
+    case 'match':
+      return 290
+    case 'snow':
+      return g.hit ? 330 : 0
+    default:
+      return 0
+  }
+}
+
+// The medal target in a duel is a score. A normal duel only needs a lead,
+// so it has no fixed target to count down to.
+export function roundProgress(g) {
+  const { goal } = rulesFor(g.kind, g.medal)
+  if (!goal) return null
+  const field = {
+    memory: 'pairs',
+    snake: 'count',
+    match: 'score',
+    catch: 'caught',
+    lights: 'cleared',
+    snow: 'mine',
+  }[g.kind]
+  const value = Math.max(0, Math.min(g[field] ?? 0, goal))
+  return { value, goal, left: goal - value }
+}
 
 export function nextReward(entries, time) {
   let left = coinLimit

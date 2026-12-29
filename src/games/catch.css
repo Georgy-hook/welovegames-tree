@@ -14,6 +14,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .wg-games .catch-field .catch-lane {
+  position: relative;
   width: 20%;
   padding: 0;
   border: none;
@@ -71,6 +72,68 @@
 .catch-field .wg-countdown {
   font-size: clamp(12px, 9cqw, 19px);
 }
+.catch-number {
+  display: none;
+}
+@media (pointer: fine) and (hover: hover) {
+  .catch-number {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    display: block;
+    padding: 5px 0.6em 0.2em;
+    border-radius: 0 0 0.6em 0.6em;
+    color: #eff8ff;
+    background: #102143ac;
+    font-size: clamp(11px, 3.2cqw, 16px);
+    line-height: 1.1;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .catch-lane[data-target] .catch-number {
+    background: var(--target-color);
+    color: #122443;
+    text-shadow: none;
+  }
+}
+/* The fixed rim is the point of contact. The two halves meet there at
+   the same time as the parcel, independently of lane changes. */
+.catch-guide {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(1% + 6cqw);
+  width: 16%;
+  height: clamp(3px, 1.05cqw, 6px);
+  translate: -50% 50%;
+  border-radius: 99px;
+  background: #34284e9c;
+  box-shadow: 0 0 0 1px #0f244f99;
+  color: #ffda7c;
+}
+.catch-guide[data-kind='shield'] {
+  color: #7de8ff;
+}
+.catch-guide[data-ready] {
+  color: #7affc8;
+  box-shadow:
+    0 0 0 1px #0e494caa,
+    0 0 8px #48ffc5;
+}
+.catch-guide::before,
+.catch-guide::after {
+  content: '';
+  position: absolute;
+  inset: 0 50% 0 0;
+  background: currentColor;
+  border-radius: inherit;
+  transform-origin: left center;
+}
+.catch-guide::after {
+  inset: 0 0 0 50%;
+  transform-origin: right center;
+}
 .catch-drop {
   position: absolute;
   inset: 0;
@@ -83,6 +146,9 @@
   width: min(15cqw, 16cqh);
   aspect-ratio: 1;
   object-fit: contain;
+}
+.catch-drop:not([data-current]) > * {
+  opacity: 0.74;
 }
 .catch-drop > .catch-snow {
   width: min(12cqw, 13cqh);
@@ -129,6 +195,32 @@
   height: 65%;
   bottom: 8%;
 }
+.catch-sled[data-threat] > img:first-child {
+  filter: drop-shadow(0 0 3px #ff5b73);
+}
+.catch-evade {
+  position: absolute;
+  right: -9%;
+  bottom: 8%;
+  display: grid;
+  place-items: center;
+  width: clamp(16px, 6cqw, 32px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ad1638;
+  color: #fff;
+  box-shadow:
+    0 0 0 1px #fff3da,
+    0 2px 3px #0a213c80;
+}
+.catch-evade[data-left] {
+  right: auto;
+  left: -9%;
+}
+.catch-evade svg {
+  width: 75%;
+  height: 75%;
+}
 .catch-pop {
   position: absolute;
   bottom: calc(3% + min(16cqh, 13cqw));
@@ -173,12 +265,55 @@
   color: #87fff9;
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .catch-guide::before,
+  :root:not([data-motion='off']) .catch-guide::after {
+    animation: catch-ready var(--approach) linear var(--ready-in) both;
+  }
+  @keyframes catch-ready {
+    from {
+      transform: scaleX(0.24);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  :root:not([data-motion='off']) .catch-drop > * {
+    transition: opacity 95ms ease-out;
+  }
   :root:not([data-motion='off']) .catch-sled [data-impact] {
     transform-origin: 50% 95%;
     animation: catch-settle 290ms ease-out;
   }
   :root:not([data-motion='off']) .catch-sled [data-impact='1'] {
     animation-name: catch-settle-odd;
+  }
+  :root:not([data-motion='off']) .catch-sled [data-event='snow'] {
+    animation: catch-skid 240ms ease-out;
+  }
+  :root:not([data-motion='off']) .catch-sled [data-event='bonus'] {
+    animation: catch-hop 320ms ease-out;
+  }
+  @keyframes catch-skid {
+    23% {
+      transform: translateX(5%) rotate(5deg);
+    }
+    55% {
+      transform: translateX(-4%) rotate(-3deg);
+    }
+    85% {
+      transform: translateX(1%);
+    }
+  }
+  @keyframes catch-hop {
+    17% {
+      transform: scale(1.05, 0.86);
+    }
+    52% {
+      transform: translateY(-12%) rotate(-3deg);
+    }
+    85% {
+      transform: scale(1.02, 0.94);
+    }
   }
   @keyframes catch-settle {
     28% {
@@ -247,6 +382,21 @@
   height: 22px;
   object-fit: contain;
 }
+.catch-notice .catch-charges img {
+  width: 1.16em;
+  height: 1.16em;
+}
+.catch-charges {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  vertical-align: -0.19em;
+  padding-right: 0.42em;
+  border-radius: 12px;
+  color: #cefbff;
+  background: #0e4568;
+  text-shadow: none;
+}
 .wg-stage .catch-notice {
   grid-area: response;
   min-height: 26px;
@@ -298,21 +448,21 @@
 .catch-streak {
   position: relative;
 }
-.catch-streak i {
+.catch-streak > i {
   position: absolute;
-  inset: auto 0 -2px;
-  height: 3px;
+  inset: auto 0 -3px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  height: 4px;
+}
+.catch-streak i i {
   border-radius: 2px;
   background: var(--line);
-  overflow: hidden;
 }
-.catch-streak i::after {
-  content: '';
-  display: block;
-  height: 100%;
-  transform: scaleX(var(--progress));
-  transform-origin: left center;
+.catch-streak i[data-lit] {
   background: var(--gold);
+  box-shadow: 0 1px 2px #6c390f77;
 }
 .catch-streak[data-earned] {
   color: var(--gold);
@@ -357,8 +507,8 @@
   translate: 38% -6%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .catch-streak i::after {
-    transition: transform 160ms ease-out;
+  :root:not([data-motion='off']) .catch-streak i[data-lit] {
+    animation: wg-gain 200ms ease-out;
   }
   :root:not([data-motion='off']) .catch-extra,
   :root:not([data-motion='off']) .catch-streak[data-earned] {

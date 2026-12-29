@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { rulesFor } from '../shared/arcade.mjs'
-import { groups } from './match-fill.mjs'
+import { groups, settle } from '../shared/match-fill.mjs'
 import { MATCH_DELAY } from '../shared/match-input.mjs'
 
 const width = 6
@@ -10,24 +10,7 @@ const nextTile = () => randomInt(4)
 const newBoard = (random) => Array.from({ length: size }, () => random(4))
 
 export function collapse(board, cells, draw = nextTile) {
-  const next = board.slice()
-  const fall = Array(size).fill(0)
-  for (const cell of cells) next[cell] = null
-  for (let x = 0; x < width; x++) {
-    let dst = size - width + x
-    for (let i = dst; i >= 0; i -= width) {
-      if (next[i] === null) continue
-      fall[dst] = (dst - i) / width
-      next[dst] = next[i]
-      dst -= width
-    }
-    const distance = Math.floor(dst / width) + 1
-    for (; dst >= 0; dst -= width) {
-      next[dst] = draw()
-      fall[dst] = distance
-    }
-  }
-  return { board: next, fall }
+  return settle(board, cells, width, draw)
 }
 
 export function prepare(board, previous, random = randomInt) {

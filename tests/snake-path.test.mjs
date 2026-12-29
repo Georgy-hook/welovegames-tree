@@ -59,6 +59,38 @@ function move(frame, dir = frame.dir) {
   return next
 }
 
+test('one shared transform reproduces every straight sprite through both seams at arbitrary phases', () => {
+  for (const dir of [north, east, south, west]) {
+    for (let offset = 0; offset < size; offset++) {
+      const body = [cell(offset, offset)]
+      while (body.length < 7) body.push(ahead(body.at(-1), (dir + 2) % 4))
+      const path = makeTrail(move(board(body, dir)))
+      assert.ok(path.stride)
+      const { dx, dy } = path.stride
+      for (const { i } of path.pieces) {
+        const base = sampleTrail(path, i, 0.13)
+        for (const phase of [0.13, 0.45, 0.81, 1]) {
+          const point = sampleTrail(path, i, phase)
+          close(point.x, base.x + (phase - 0.13) * dx)
+          close(point.y, base.y + (phase - 0.13) * dy)
+          close(point.angle, base.angle)
+          assert.equal(point.hidden, base.hidden)
+        }
+      }
+    }
+  }
+})
+
+test('a corner, the last turn of a tail, growth, or the countdown cannot use rigid translation', () => {
+  const g = board()
+  assert.equal(makeTrail(g).stride, null)
+  assert.equal(makeTrail(move(g, north)).stride, null)
+  assert.equal(makeTrail(move({ ...g, food: ahead(g.body[0], east) })).stride, null)
+  const lastBend = move(board([77, 76, 75, 74, 62]))
+  assert.equal(makeTrail(lastBend).stride, null)
+  assert.ok(makeTrail(move(lastBend)).stride)
+})
+
 function visible(path, phase, hold = 0) {
   return path.pieces.map(({ i }) => sampleTrail(path, i, phase, {}, hold)).filter((p) => !p.hidden)
 }

@@ -59,8 +59,42 @@
   outline: 2px solid var(--accent, #80ebdd);
   outline-offset: -2px;
 }
-.wg-cross .wg-key:active {
+.wg-cross.catch-pad .wg-key:active,
+.wg-cross .wg-key:is([data-held], [data-keyboard]) {
   background-color: var(--accent, #80ebdd);
   color: var(--panel, #192e4e);
   box-shadow: inset 0 2px #142c4f38;
+}
+
+/* A drag leaves :active on the original key, even across a gap. Mirror the
+   real direction instead. Only the artwork compresses, never the hit area. */
+@media (forced-colors: none) {
+  .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key:active::before {
+    filter: none;
+  }
+  .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key:is([data-held], [data-keyboard])::before {
+    filter: brightness(1.25);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-motion='off']) .wg-round .wg-stage .wg-cross:not(.catch-pad) .wg-key:active::before,
+  :root:not([data-motion='off']) .wg-cross:not(.catch-pad) .wg-key:active svg {
+    scale: 1;
+    transition-duration: 125ms;
+  }
+  :root:not([data-motion='off'])
+    .wg-round
+    .wg-stage
+    .wg-cross:not(.catch-pad)
+    .wg-key:is([data-held], [data-keyboard])::before,
+  :root:not([data-motion='off']) .wg-cross:not(.catch-pad) .wg-key:is([data-held], [data-keyboard]) svg {
+    scale: 0.9;
+    transition-duration: 45ms;
+  }
+}
+@media (forced-colors: active) {
+  .wg-cross .wg-key:is([data-held], [data-keyboard]) {
+    outline: 3px solid Highlight;
+    outline-offset: -5px;
+  }
 }

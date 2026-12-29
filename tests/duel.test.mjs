@@ -1,7 +1,66 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { duel, sampleTransport } from '../server/duel.mjs'
-import { canThrow, duelPhase, throwWindow } from '../shared/duel.mjs'
+import {
+  canThrow,
+  duelPhase,
+  hintCells,
+  personalBest,
+  practiceThrow,
+  throwWindow,
+} from '../shared/duel.mjs'
+
+test('Warm-up ignores reading time, held inputs, old targets and the end of matchmaking', () => {
+  const first = { target: 1, start: 0 }
+  const hit = practiceThrow(first, 1, 2000, 2040, 8000, 0)
+  assert.deepEqual(hit, { target: -1, next: 2, cell: 1, hit: true, reaction: null })
+  assert.equal(practiceThrow(hit, 2, 2200, 2200, 8000, 1), hit)
+  const next = { target: hit.next, start: 2590 }
+  assert.equal(practiceThrow(next, 2, 2589, 2600, 8000, 1), next)
+  assert.equal(practiceThrow(next, 2, 7999, 8000, 8000, 0), next)
+  const valid = practiceThrow(next, 2, 2911.2, 2960, 8000, 1)
+  assert.equal(valid.reaction, 321)
+  assert.equal(valid.next, 1)
+  const miss = practiceThrow(next, 0, 2911, 2960, 8000, 0)
+  assert.equal(miss.hit, false)
+  assert.equal(miss.reaction, null)
+  assert.equal(miss.cell, 0)
+  assert.equal(practiceThrow(next, 2, 1700000000000, 2960, 8000, 0).reaction, 370)
+})
+
+test('Warm-up always switches to one of the two other targets without repeating', () => {
+  for (const target of [0, 1, 2]) {
+    const drill = { target, start: 100 }
+    const next = [0, 1].map((choice) => practiceThrow(drill, target, 300, 320, 8000, choice).next)
+    assert.deepEqual([target, ...next].sort(), [0, 1, 2])
+  }
+})
+
+test('A private streak hint excludes the last hit, stale rows and active targets', () => {
+  const hint = { hit: true, target: -1, hitCell: 4, hintRow: 1 }
+  assert.deepEqual(hintCells(hint), [3, 5])
+  assert.deepEqual(hintCells({ ...hint, hintRow: 0 }), [0, 1, 2])
+  assert.deepEqual(hintCells({ ...hint, hintRow: 2 }), [6, 7, 8])
+  assert.deepEqual(hintCells({ ...hint, target: 3 }), [])
+  assert.deepEqual(hintCells({ ...hint, hit: false }), [])
+  for (const hintRow of [undefined, null, -1, 1.5, 3]) {
+    assert.deepEqual(hintCells({ ...hint, hintRow }), [])
+  }
+})
+
+test('Only an improved server-confirmed time from this turn earns the speed marker', () => {
+  const g = { id: 'a', turn: 8, hit: true, fastest: 320, hitCell: 2 }
+  const shot = { id: 'a', turn: 8, cell: 2, previousBest: null }
+  assert.equal(personalBest(g, shot), 320)
+  assert.equal(personalBest(g, { ...shot, previousBest: 332 }), 320)
+  assert.equal(personalBest(g, { ...shot, previousBest: 320 }), null)
+  assert.equal(personalBest(g, { ...shot, cell: 1 }), null)
+  assert.equal(personalBest(g, { ...shot, id: 'b' }), null)
+  assert.equal(personalBest(g, { ...shot, turn: 7 }), null)
+  assert.equal(personalBest({ ...g, hit: false }, shot), null)
+  assert.equal(personalBest({ ...g, hit: null }, shot), null)
+  assert.equal(personalBest(g, null), null)
+})
 
 test('A queued press can spend the paint margin only on its own visible target', () => {
   for (const latency of [0, 20, 100]) {
@@ -111,6 +170,7 @@ test('Snow hints are private, accurate every third hit and never alter the payou
   const { a, b, tick, results, sent } = setup(t)
   let last = -1
   let row = null
+  let candidates = []
   for (let turn = 1; turn <= 12; turn++) {
     const { target, duration } = a.state
     assert.equal(a.state.turn, turn)
@@ -118,7 +178,11 @@ test('Snow hints are private, accurate every third hit and never alter the payou
     assert.equal(target, b.state.target)
     assert.notEqual(target, last)
     assert.equal(duration, [1650, 1470, 1290][Math.floor((turn - 1) / 4)])
-    if (row !== null) assert.equal(Math.floor(target / 3), row)
+    if (row !== null) {
+      assert.equal(Math.floor(target / 3), row)
+      assert.ok(candidates.includes(target))
+      assert.ok(!candidates.includes(last))
+    }
     tick(200 - turn)
     a.move(target, turn)
     b.move(target, turn)
@@ -129,7 +193,9 @@ test('Snow hints are private, accurate every third hit and never alter the payou
     assert.equal(a.state.streak, turn)
     assert.equal(a.state.bestStreak, turn)
     assert.equal(b.state.hintRow, null)
+    assert.deepEqual(hintCells(b.state), [])
     row = a.state.hintRow
+    candidates = hintCells(a.state)
     if (turn % 3 === 0 && turn < 12) assert.ok(Number.isInteger(row) && row >= 0 && row < 3)
     else assert.equal(row, null)
     last = target

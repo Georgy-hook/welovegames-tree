@@ -51,6 +51,45 @@
   border-radius: 5px;
   margin-left: 4px;
 }
+.memory-note span svg {
+  display: inline-block;
+  vertical-align: -0.18em;
+}
+.wg-games .wg-memory button {
+  position: relative;
+}
+/* Keep the face and its hit area intact. Each state also has a distinct
+   symbol when colours or animation are unavailable. */
+.wg-memory .memory-mark {
+  position: absolute;
+  inset: 3% 3% auto auto;
+  width: clamp(14px, 26%, 27px);
+  height: auto;
+  padding: 2px;
+  border-radius: 50%;
+  background: #193958;
+  color: #fff;
+  pointer-events: none;
+}
+.wg-memory .wg-back .memory-mark {
+  background: #103868;
+  color: #b6fff1;
+  box-shadow: 0 0 0 1px #b6fff1;
+  inset: 5% 5% auto auto;
+}
+.wg-memory .wg-paired .memory-mark {
+  background: #0a6a55;
+}
+.wg-memory .memory-preview .memory-mark {
+  background: #804006;
+  color: #fff3b1;
+}
+.wg-memory[data-blocked] .wg-face:not(.wg-paired) .memory-mark {
+  background: #ae3039;
+}
+.wg-memory[data-final] .wg-back img {
+  filter: brightness(1.1) drop-shadow(0 0 2px #ffc055);
+}
 @container (max-width: 218px) {
   .memory-note button kbd {
     display: none;
@@ -62,6 +101,11 @@
 }
 .wg-games .wg-memory [aria-disabled='true'] {
   cursor: default;
+}
+/* Wake the backs as the 200 ms buffer opens. Do not flash a separate
+   message that would vanish before a player can finish reading it. */
+.wg-memory[data-blocked]:not([data-buffering], [aria-busy='true']) .wg-back img {
+  opacity: 0.8;
 }
 .wg-memory .wg-back[data-pending],
 .wg-memory .wg-back[aria-disabled='false']:active {
@@ -87,6 +131,9 @@
   width: 85%;
   height: 85%;
 }
+.wg-memory .wg-paired :is(img, b) {
+  opacity: 0.79;
+}
 @media (hover: hover) {
   .wg-memory .wg-back[aria-disabled='false']:hover img {
     filter: brightness(1.13);
@@ -96,6 +143,30 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-memory .wg-back img {
+    transition: opacity 100ms ease-out;
+  }
+  :root:not([data-motion='off']) .wg-memory .memory-mark {
+    animation: memory-mark 180ms 85ms ease-out backwards;
+  }
+  :root:not([data-motion='off']) .wg-memory .wg-paired :is(img, b) {
+    transition: opacity 170ms ease-out 320ms;
+  }
+  :root:not([data-motion='off']) .wg-memory .wg-paired .memory-mark {
+    animation: memory-mark 220ms 210ms ease-out backwards;
+  }
+  :root:not([data-motion='off']) .wg-memory[data-blocked] .wg-face:not(.wg-paired) .memory-mark {
+    animation-delay: 165ms;
+  }
+  @keyframes memory-mark {
+    0% {
+      transform: scale(0.6) rotate(-12deg);
+      opacity: 0;
+    }
+    65% {
+      transform: scale(1.12) rotate(3deg);
+    }
+  }
   :root:not([data-motion='off']) .memory-streak b {
     animation: wg-gain 320ms ease-out;
   }

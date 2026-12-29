@@ -7,6 +7,7 @@ import { expect } from '@playwright/test'
 import { io } from 'socket.io-client'
 import { launchGraphics } from './graphics-browser.mjs'
 import { createGameServer } from '../server/app.mjs'
+import { matchPlans } from '../shared/match-input.mjs'
 import { detours } from './arcade-strategy.mjs'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
@@ -108,6 +109,114 @@ async function leave() {
   await get('.wg-lobby').waitFor()
 }
 
+async function warmup() {
+  sent.length = 0
+  await page.setViewportSize({ width: 320, height: 568 })
+  await tap('.wg-choice[data-kind=snow]')
+  const drill = get('.duel-drill')
+  const target = drill.locator('[data-target]')
+  await target.tap()
+  await expect(drill.locator('[data-result=hit]')).toBeVisible()
+  await page.setViewportSize({ width: 568, height: 320 })
+  await target.waitFor()
+  const number = await target.locator('span').textContent()
+  await press(number.trim())
+  await expect(drill.locator('[data-result=hit]')).toBeVisible()
+  assert.deepEqual(sent, [])
+  assert.equal(game.searching, true)
+  await leave()
+  await page.setViewportSize({ width: 390, height: 844 })
+}
+
+async function virtualPad() {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await play('lights')
+  const cells = get('.wg-lights button')
+  const held = get('.wg-pad [data-held]')
+  const [up, right, down, left, action] = await points('.wg-pad [data-slot]')
+  const slide = (point) => touch('touchMove', { ...point, id: right.id })
+  await touch('touchStart', right)
+  await expect(held).toHaveAttribute('data-slot', '1')
+  await expect(cells.nth(2)).toBeFocused() // held from the left edge to the right
+  const reduced = await held.evaluate((b) =>
+    [getComputedStyle(b, '::before'), getComputedStyle(b.querySelector('svg'))].every(
+      (style) => style.scale === 'none' || style.scale === '1',
+    ),
+  )
+  assert(reduced, 'Press feedback should remain still with reduced motion')
+  await slide(action)
+  await expect(held).toHaveCount(0)
+  await slide(left)
+  await slide({ x: 8, y: left.y })
+  await release()
+  await sleep(350)
+  await expect(held).toHaveCount(0)
+  await expect(cells.nth(1)).toBeFocused()
+
+  await touch('touchStart', down)
+  await touch('touchCancel')
+  await sleep(350)
+  await expect(cells.nth(4)).toBeFocused()
+  await expect(held).toHaveCount(0)
+  await page.mouse.move(up.x, up.y)
+  await page.mouse.down()
+  await page.mouse.move(right.x, right.y)
+  await expect(held).toHaveAttribute('data-slot', '1')
+  await page.mouse.move(8, 8)
+  await page.mouse.up()
+  await expect(held).toHaveCount(0)
+  await expect(cells.nth(2)).toBeFocused()
+  assert.deepEqual(sent, [], 'Sliding across the action button must never select a tile')
+
+  await page.keyboard.down('ArrowDown')
+  await expect(get('.wg-pad [data-keyboard]')).toHaveAttribute('data-slot', '2')
+  await page.keyboard.up('ArrowDown')
+  await expect(get('.wg-pad [data-keyboard]')).toHaveCount(0)
+  await press('Home')
+  await expect(cells.nth(3)).toBeFocused()
+  await press('Control+End')
+  await expect(cells.nth(8)).toBeFocused()
+  await touch('touchStart', left)
+  await press('Tab')
+  await expect(held).toHaveCount(0)
+  await sleep(350)
+  await expect(cells.nth(6)).not.toBeFocused()
+  await release()
+  await get('.wg-pad [data-slot="0"]').focus()
+  await press('g')
+  await expect(cells.nth(7)).toBeFocused()
+  await press('g')
+  await press('Control+End')
+  await touch('touchStart', left)
+  await press('g')
+  await get('.wg-pad').waitFor({ state: 'detached' })
+  await release()
+  await sleep(350)
+  await expect(cells.nth(7)).toBeFocused()
+  await press('g')
+  await get('.wg-pad').waitFor()
+  await expect(held).toHaveCount(0)
+  // Rotating the phone must cancel the hold in the new layout.
+  await press('Home')
+  await touch('touchStart', right)
+  await expect(cells.nth(7)).toBeFocused()
+  await page.setViewportSize({ width: 640, height: 360 })
+  await expect(held).toHaveCount(0)
+  await sleep(350)
+  await release()
+  await expect(cells.nth(7)).toBeFocused()
+  const [sideKey] = await points('.wg-pad [data-slot="1"]')
+  await hit(sideKey)
+  await expect(cells.nth(8)).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await press('ArrowLeft')
+  await tap('.wg-pad [data-slot="action"]')
+  await until(() => game.turn === 1)
+  assert.deepEqual(sent, [[7, 0]])
+  await leave()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+}
+
 async function memory() {
   await play('memory')
   const cells = await points('.wg-memory button')
@@ -155,12 +264,22 @@ async function memory() {
     await pair(...pairPoints)
     await until(() => game.pairs === count + 4 + i)
   }
-  await expect(get('.wg-final')).toHaveAttribute('data-result', 'win')
+  // The final pair now remains on screen for its flip. Wait on animation
+  // frames, since locator retry backoff can outrun the Replay guard itself.
+  await page.waitForFunction(() => !!document.querySelector('.wg-final[data-result="win"]'))
   await press('Enter')
   await sleep(350)
   await expect(get('.wg-final')).toHaveAttribute('data-result', 'win')
   assert.equal(game.hintUsed, true)
+  // Start the harder run from the result. Lobby and Replay must keep
+  // that difficulty until the player switches back.
+  await tap('.wg-challenge')
+  await get('.wg-memory').waitFor()
+  assert.equal(game.medal, true)
+  assert.equal(game.moves, 15)
   await leave()
+  await expect(get('.wg-medal')).toHaveAttribute('aria-pressed', 'true')
+  await tap('.wg-normal')
   return true
 }
 
@@ -174,6 +293,7 @@ async function lights() {
   await press('r')
   await until(() => game.action === 'restore')
   assert.deepEqual(game.lamps, initial)
+  await expect(get('.wg-lights .lights-miss').first()).toBeVisible()
   assert.deepEqual(sent, [
     [i, 0],
     [17, 1],
@@ -237,12 +357,36 @@ async function lampContacts() {
   const { x, width } = await buttons.nth(4).boundingBox()
   const right = x + width
   const projected = game.lamps.map((v, i) => ([1, 3, 4, 5, 7].includes(i) ? !v : v))
-  // A full drag into the next tile must not turn either lamp on or off.
-  await touch('touchStart', center)
-  await touch('touchMove', { ...cells[5], id: center.id })
-  await release()
+  // Two overlapping crosses affect the centre and the right tile twice.
+  async function forecast(active) {
+    await expect(get('.wg-lights[data-planning]')).toHaveCount(active ? 1 : 0)
+    await expect(get('.lights-forecast[data-count="2"]')).toHaveCount(active ? 1 : 0)
+    await expect(get('.wg-lights [data-effect="same"]')).toHaveCount(active ? 2 : 0)
+  }
+  for (const returnToStart of [false, true]) {
+    await touch('touchStart', center)
+    await touch('touchMove', { ...cells[5], id: center.id })
+    await forecast(true)
+    if (returnToStart) await touch('touchMove', center)
+    await release()
+    await forecast(false)
+  }
+  await buttons.nth(4).focus()
+  await page.keyboard.down('p')
+  await press('ArrowRight')
+  await forecast(true)
+  await page.keyboard.up('p')
+  await forecast(false)
+  await page.mouse.move(center.x, center.y)
+  await page.mouse.down()
+  await page.mouse.move(cells[5].x, cells[5].y)
+  await forecast(true)
+  await page.mouse.move(center.x, center.y)
+  await page.mouse.up()
+  await forecast(false)
   await sleep(220)
   assert.deepEqual(sent, [])
+  assert.equal(game.turn, 0)
   const read = await observePending('.wg-lights')
   await touch('touchStart', { ...center, x: right - 3 })
   await expect(buttons.nth(4)).toHaveAttribute('data-target', 'true')
@@ -268,7 +412,8 @@ async function lampContacts() {
 async function groupPreview() {
   await play('match')
   const cells = await points('.wg-match button')
-  const group = game.choices[0]
+  const plans = matchPlans(game).cells
+  const group = plans.find((plan) => plan?.join)?.group ?? game.choices[0]
   const first = group[0]
   const pointsExpected = group.length * (game.board[first] === game.bonus ? 2 : 1)
   // The keyboard may already be on a scoring group on entry.
@@ -277,6 +422,23 @@ async function groupPreview() {
     await get('.wg-match button').nth(other).focus()
     await expect(get('.wg-match button').nth(first)).not.toHaveClass(/match-group/)
   }
+  const start = cells[first]
+  await touch('touchStart', start)
+  await expect(get('.wg-match .match-group')).toHaveCount(group.length)
+  const join = plans[first].join
+  if (join) {
+    const marked = await get('.wg-match button').evaluateAll((buttons) =>
+      buttons.flatMap((b, i) => (b.hasAttribute('data-join') ? [i] : [])),
+    )
+    assert.deepEqual(
+      marked,
+      [...join.source].sort((a, b) => a - b),
+    )
+  }
+  await touch('touchMove', { ...start, x: start.x + (first % 6 < 3 ? 36 : -36) })
+  await expect(get('.wg-match .match-group')).toHaveCount(0)
+  await release()
+  assert.deepEqual(sent, [])
   const read = await observePending('.wg-match')
   await touch('touchStart', cells[first])
   await expect(get('.wg-match .match-group')).toHaveCount(group.length)
@@ -324,6 +486,7 @@ async function memoryMiss() {
   await until(() => game.first === 7)
   const snapshot = await read()
   assert.equal(snapshot.blocked, true)
+  await expect(get('.wg-memory .wg-back .memory-mark')).toHaveCount(2)
   assert.deepEqual(snapshot.pending, [7])
   assert.equal(snapshot.closed, 1)
   assert.equal(snapshot.note, 'Следующая карта — 8')
@@ -393,6 +556,16 @@ async function sled() {
     [2, 7],
     [3, 8],
     [4, 9],
+  ])
+  await sleep(70)
+  await press('1')
+  await press('1')
+  await press('5')
+  await until(() => sent.length >= 11)
+  await expect(get('.catch-lane').last()).toHaveAttribute('aria-pressed', 'true')
+  assert.deepEqual(sent.slice(9), [
+    [0, 10],
+    [4, 11],
   ])
   await leave()
 }
@@ -497,6 +670,8 @@ async function snow() {
 
 try {
   await setup()
+  await warmup()
+  await virtualPad()
   if (!(await memory())) assert(await memory())
   await lights()
   await match()
@@ -508,7 +683,7 @@ try {
   await snow()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed at +200 ms RTT: two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, snow press, deadline and compensated duel',
+    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, snow press, deadline and compensated duel',
   )
 } catch (error) {
   console.error('Browser errors:', errors)

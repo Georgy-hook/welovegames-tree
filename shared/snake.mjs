@@ -2,6 +2,9 @@ import { rulesFor } from './arcade.mjs'
 
 export const size = 12
 export const powerSteps = 20
+// A new target spawns 3–9 cells away with wrapping. Leave a few moves for
+// going around the body. Slowing the snake does not consume any extra steps.
+export const streakSteps = 12
 export const leafTrim = (body) => Math.min(3, Math.max(0, body.length - 4))
 const wrap = (n) => (n + size) % size
 export const col = (cell) => cell % size
@@ -21,6 +24,32 @@ export function ahead(cell, dir) {
   const x = wrap(col(cell) + [0, 1, 0, -1][dir])
   const y = wrap(row(cell) + [-1, 0, 1, 0][dir])
   return y * size + x
+}
+
+// Only confirmed meals extend a streak. Replayed acknowledgements, glides
+// and missing packets must not invent a meal or count the same one twice.
+export function mealStreak(record, { id, count, tick, grew }) {
+  if (record?.id !== id) record = null
+  if (!grew || !count || (record && (tick <= record.tick || count <= record.count))) return record
+  const kept = record && count === record.count + 1 && tick - record.tick <= streakSteps
+  return { id, count, tick, chain: kept ? record.chain + 1 : 1 }
+}
+
+// Pair the exit and entrance on the rim through the whole crossing.
+// Prefer the seam being traversed to another just around a corner.
+export function edgeCrossing(frame, turns, center, hazard) {
+  let head = frame.body[0]
+  let dir = frame.dir
+  const axis = (cell) => (dir % 2 ? col(cell) : row(cell))
+  if (center.tick < frame.tick && Math.abs(axis(head) - axis(frame.body[1])) > 1)
+    return { exit: frame.body[1], entry: head, dir }
+  for (let i = 0; i < 2; i++) {
+    dir = turns[i] ?? dir
+    const next = ahead(head, dir)
+    if (Math.abs(axis(head) - axis(next)) > 1) return { exit: head, entry: next, dir }
+    if (next === hazard) break
+    head = next
+  }
 }
 
 // A cell starts moving on the player's screen before its direction is sealed.

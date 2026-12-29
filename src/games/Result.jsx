@@ -1,6 +1,7 @@
 import React from 'react'
 import { BookOpen, ImageOff, RotateCcw, WifiOff } from 'lucide-react'
-import { rulesFor, coinLimit, coinWindow } from '../../shared/arcade.mjs'
+import { coinLimit, coinWindow } from '../../shared/arcade.mjs'
+import { mission, retryTip } from './arcadeCopy'
 import { recordLabel } from './arcadeProgress'
 import coin from './previews/rule-coin.webp?inline'
 import { MenuArt } from './MenuArt'
@@ -89,6 +90,8 @@ export default function Result({
   const ErrorIcon =
     g.result === 'offline' || g.result === 'stalled' ? WifiOff : g.result === 'art' ? ImageOff : null
   const best = g.personal
+  const tip = retryTip(g, t)
+  const challenge = !network && g.result === 'win' && !g.medal && !records?.[g.kind]?.medal
   return (
     <div className="wg-center wg-final" role="status" data-result={g.result}>
       {ErrorIcon ? (
@@ -141,12 +144,7 @@ export default function Result({
               {t('Медаль и рекорд — от 8 попаданий.', 'You need 8 hits for a medal and a record.')}
             </small>
           )}
-          {g.result === 'timeout' && g.kind === 'catch' && (
-            <small>
-              {t('До победы не хватило ', 'Gifts short of the goal · ') +
-                (rulesFor('catch', g.medal).goal - g.caught)}
-            </small>
-          )}
+          {tip && <small className="wg-retry-tip">{tip}</small>}
         </>
       )}
       {(!!g.coins || g.capped) && (
@@ -175,7 +173,25 @@ export default function Result({
             <span>{played ? t('Ещё раз', 'Play again') : t('Повторить', 'Retry')}</span>
           </button>
         )}
-        {played && (
+        {challenge && (
+          <button
+            type="button"
+            className="btn soft wg-challenge"
+            onClick={() => play(g.kind, true)}
+            title={mission(g.kind, true, t)}
+          >
+            <MenuArt
+              data-preview="medal"
+              alt=""
+              src="/hud/medal1.webp"
+              onLoad={(e) => {
+                e.currentTarget.dataset.ready = ''
+              }}
+            />
+            <span>{t('На медаль', 'Medal run')}</span>
+          </button>
+        )}
+        {played && !challenge && (
           <button type="button" className="btn soft" onClick={() => openGuide(g.kind)}>
             <BookOpen aria-hidden="true" size={17} />
             <span>{t('Правила', 'Rules')}</span>

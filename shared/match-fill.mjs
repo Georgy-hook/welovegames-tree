@@ -58,3 +58,26 @@ export function groups(board, width) {
   }
   return found
 }
+
+// Use the very same gravity for a live deal and its preview. Holes stay null
+// on the client so a forecast can never depend on an undisclosed random draw.
+export function settle(board, cells, width, draw = () => null) {
+  const next = board.slice()
+  const fall = Array(board.length).fill(0)
+  for (const cell of cells) next[cell] = null
+  for (let x = 0; x < width; x++) {
+    let dst = board.length - width + x
+    for (let i = dst; i >= 0; i -= width) {
+      if (next[i] === null) continue
+      fall[dst] = (dst - i) / width
+      next[dst] = next[i]
+      dst -= width
+    }
+    const distance = Math.floor(dst / width) + 1
+    for (; dst >= 0; dst -= width) {
+      next[dst] = draw()
+      fall[dst] = distance
+    }
+  }
+  return { board: next, fall }
+}
