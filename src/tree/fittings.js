@@ -15,6 +15,7 @@ import {
   followMount,
 } from './mounts.js'
 import { createContact } from './contact.js'
+import { assignGlassSources, glassLighting, glassSources } from './glassLights.js'
 import { createReflections } from './reflections.js'
 import { createPrints, printBatch, uploadMatrices } from './prints.js'
 import { coverLights, glassLayer } from './glassLayer.js'
@@ -123,13 +124,17 @@ function uploadSpan(attribute, first, last) {
 
 // One draw per material and shape, even on a full shared tree. The GLB is
 // exported in hook-local space with the origin at the top of the eyelet.
-function batchFor(parent, template, capacity, reflections) {
+function batchFor(parent, template, capacity, reflections, lighting) {
+  const sources = glassSources(capacity)
   const parts = []
   template.traverse((part) => {
     if (!part.isMesh) return
     const wire = part.material.name.startsWith('Gold')
     const geometry = part.geometry.clone()
-    const material = wire ? flexWire(part.material) : reflections.coat(part.material.clone())
+    const material = wire
+      ? flexWire(part.material)
+      : lighting.coat(reflections.coat(part.material.clone()))
+    if (!wire) sources.attach(geometry)
     // Glass and wire have identical slots and are always disposed together.
     // Share their matrix buffer across both the depth and colour passes.
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : capacity)
@@ -157,6 +162,7 @@ function batchFor(parent, template, capacity, reflections) {
   return {
     capacity,
     template,
+    sources,
     count: 0,
     write(i, pose, depth, tint, changed) {
       // Server snapshots may append, remove or reorder slots even when
@@ -257,7 +263,7 @@ function warmUniforms(renderer, first) {
 // Both detail levels use the same three shader variants: tinted glass,
 // ordinary glass and gold wire. Link them and the curved print together,
 // before the first main-pass draw can block on synchronous shader queries.
-function prepareGlass(renderer, scene, camera, contact, reflections, multiMap) {
+function prepareGlass(renderer, scene, camera, contact, reflections, multiMap, lighting) {
   // Compilation only needs the attribute layout. Do not fetch a GLB before
   // we know the required detail level or upload any geometry to the GPU.
   const geometry = new THREE.BufferGeometry()
@@ -265,11 +271,12 @@ function prepareGlass(renderer, scene, camera, contact, reflections, multiMap) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute([], 3))
   const samples = new THREE.Group()
   const glass = new THREE.MeshStandardMaterial({ vertexColors: true })
-  const tinted = new THREE.InstancedMesh(geometry, reflections.coat(glass.clone()), 1)
+  glassSources(1).attach(geometry)
+  const tinted = new THREE.InstancedMesh(geometry, lighting.coat(reflections.coat(glass.clone())), 1)
   tinted.setColorAt(0, neutral)
   samples.add(
     tinted,
-    new THREE.InstancedMesh(geometry, reflections.coat(glass), 1),
+    new THREE.InstancedMesh(geometry, lighting.coat(reflections.coat(glass)), 1),
     new THREE.InstancedMesh(geometry, flexWire(glass), 1),
     new THREE.InstancedMesh(geometry, printMaterial(null), 1),
   )
@@ -314,6 +321,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   let contactDay
   const network = host?.connection ?? globalThis
   const reflections = createReflections(schedule, host?.portrait, network)
+  const lighting = glassLighting()
+  let lightModel
   // The attachment map must use the final fit, even while the selected
   // ornament is arriving over the network or sliding down the leader.
   const restingSocket = new THREE.Vector4(0, 0, 0, 0)
@@ -530,7 +539,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     dirty = false
     let changed = false
     if (config?.treeKey === 'world' && config.surface && !releasePrograms)
-      releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections, multiMap)
+      releasePrograms = prepareGlass(renderer, scene, camera, contact, reflections, multiMap, lighting)
     // An empty shared tree can receive hundreds of simultaneous gifts. In
     // a large live room warm the 10 KB compact library on small screens
     // once the tree is ready. The camera still chooses the actual detail.
@@ -649,6 +658,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           // whenever a growing batch passes 4, 8 or 16 ornaments.
           THREE.MathUtils.ceilPowerOfTwo(Math.max(config.treeKey === 'world' ? 32 : 4, count)),
           reflections,
+          lighting,
         )
         batches.set(shape, batch)
       }
@@ -671,8 +681,16 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   function update(now, uniforms, day, drape) {
     const snapshot = dirty
     const changed = snapshot && sync(now)
-    if (toys.size) reflections.select(day)
     const motion = animateHere()
+    const rebuild = lightModel !== fir.prior
+    if (changed || rebuild) {
+      lightModel = fir.prior
+      assignGlassSources(batches, toys, lightModel, rebuild)
+    }
+    if (toys.size) {
+      reflections.select(day)
+      lighting.frame(fir.palette, day, motion ? now + (host?.timeOffset ?? 0) : null)
+    }
     const wave = uniforms.wave.value
     const origin = uniforms.touchPoint.value
     let moving = false

@@ -1,4 +1,5 @@
 import { seatY } from './mounts.js'
+import { lampTints } from './reflectedBulbs.js'
 
 // Estimate interception by the surrounding boughs above each shoot tip.
 // The perpendicular distance to the upper branch tests its whole span,
@@ -62,34 +63,13 @@ export const snowAmount = (value) => (Number.isFinite(value) ? Math.min(1, Math.
 // lightWhorl picks at most one lamp per branch. Store its linear radiance
 // and distance along the snow-covered bough once, without a uniform loop,
 // a point light per bulb or an extra draw when the player swaps garlands.
-const honey = [1, 0.39, 0.045]
-const strands = new Map([
-  ['berry', [[1, 0.042, 0.098], honey, [1, 0.12, 0.028]]],
-  [
-    'ice',
-    [
-      [0.08, 0.57, 1],
-      [0.09, 0.21, 1],
-      [0.41, 0.92, 1],
-    ],
-  ],
-  [
-    'aurora',
-    [
-      [0.008, 1, 0.62],
-      [1, 0.04, 0.57],
-      [0.39, 0.08, 1],
-    ],
-  ],
-])
-
 export function lampSpill(target, { branches, bulbs = [] }, palette) {
   target.fill(0, 0, branches.length * 4)
-  const strand = strands.get(palette)
+  const strand = lampTints(palette)
   for (let i = 0; i < bulbs.length; ++i) {
     const { branch, fraction, size } = bulbs[i]
     const b = branches[branch]
-    const color = strand?.[i % 3] ?? honey
+    const color = strand[i % 3]
     const base = branch * 4
     const strength = size * (0.25 + 0.15 * Math.cos(b.yaw))
     target[base] = color[0] * strength

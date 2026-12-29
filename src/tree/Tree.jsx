@@ -3,6 +3,7 @@ import { webglOptions } from '../webglOptions.js'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import { defaultLights } from '../../shared/clearing.mjs'
+import { bulbChannel } from './reflectedBulbs.js'
 import { bindBulbs } from './nightField.js'
 import pine from './pine.webp'
 import { growth, sameTree } from './growth'
@@ -86,8 +87,6 @@ const Garland = React.memo(function Garland({ bulbs, branches, threaded }) {
   // Further up, stagger the pulse across all three tints.
   const sides = [0, 0]
   return bulbs.map(({ x, y, size, branch, fraction }, i) => {
-    const bank = Number(x >= 50)
-    const flicker = sides[bank]++ < 3 || i % 4 === 0
     // At the outer contour we see the light through the ends of the boughs.
     // Use the same branch as the hook, including in the canvas fallback.
     const { yaw, pitch } = branches[branch]
@@ -97,7 +96,7 @@ const Garland = React.memo(function Garland({ bulbs, branches, threaded }) {
       <i
         className="winter-bulb"
         data-tint={i % 3}
-        data-glow={flicker ? bank : undefined}
+        data-glow={bulbChannel(i, x, sides)}
         key={branch ?? i}
         data-x={x}
         data-y={y}

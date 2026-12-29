@@ -184,7 +184,13 @@ export function printMaterial(image) {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
-      'totalEmissiveRadiance *= sampledDiffuseColor.rgb;',
+      // The glass under a print is visible through its outer lacquer
+      // at glancing angles. Preserve the ink face-on, even on a fully
+      // painted 360-degree surface. No extra texture, pass or per-print
+      // light buffers in the multi-draw and instanced print batches.
+      `totalEmissiveRadiance *= sampledDiffuseColor.rgb;
+       float edge = 1. - clamp(normal.z,0.,1.);
+       diffuseColor.a *= 1. - (.018 + .5 * edge * (1.55 - .55 * edge));`,
     )
   }
   return material

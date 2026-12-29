@@ -316,7 +316,7 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   media.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
   size.observe(canvas)
   try {
-    const setup = { type: 'init', ...options(), graphics: webglOptions }
+    const setup = { type: 'init', ...options(), graphics: webglOptions, pageOrigin: started }
     const offscreen = canvas.transferControlToOffscreen()
     canvas.dataset.worker = ''
     if (shared) {
@@ -448,6 +448,8 @@ export function runFirWorker(createView, scope = self) {
       case 'init': {
         if (typeof scope.requestAnimationFrame !== 'function') return fail()
         settings(data)
+        // The bulbs use the document timeline. Worker RAF starts later.
+        host.timeOffset = data.pageOrigin ? performance.timeOrigin - data.pageOrigin : 0
         try {
           const gl = data.canvas.getContext('webgl2', data.graphics)
           if (!gl) return fail()
