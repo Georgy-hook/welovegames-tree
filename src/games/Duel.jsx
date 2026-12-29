@@ -15,7 +15,9 @@ import { Board } from './Board'
 import { RoundIcon, useRoundArt } from './RoundArt'
 import { ignoreGameKey } from './Controls'
 import { ArcadeFeedback } from './arcadeSounds'
+import { playDuelHit } from './arcadeCues.js'
 import './duel.css'
+import './duel-impact.css'
 
 function targetName(topic, t) {
   if (topic === 'bets') return t('Ставки', 'Bets')
@@ -38,12 +40,57 @@ function quip(topic, t, alternate) {
   return alternate ? t('Оп-оп!', 'Oop!') : t('Чат, проветрим!', 'Air it out, chat!')
 }
 
+// The ticket pieces, steam and comic puff share one decoded sheet. Each
+// reel uses the actual centre seven from the cabinet visible on the tile.
+function Impact({ topic, pictures, snowball }) {
+  // A slow image must not start a second effect halfway through a hit.
+  const [art] = useState(pictures)
+  const texture = art?.[topic] && (topic === 'casino' ? art.casino : art.impact)
+  return (
+    <>
+      <i
+        aria-hidden="true"
+        className="duel-effect"
+        data-effect={topic}
+        hidden={!texture}
+        style={texture ? { '--effect-sheet': 'url(' + texture + ')' } : undefined}
+      >
+        {texture &&
+          (topic === 'casino' ? (
+            <>
+              {[0, 1, 2].map((n) => (
+                <i className="duel-reel" key={n}>
+                  <i />
+                </i>
+              ))}
+            </>
+          ) : topic === 'bets' ? (
+            <>
+              <i className="duel-paper-left" />
+              <i className="duel-paper-right" />
+              <i className="duel-football" />
+            </>
+          ) : topic === 'syberia' ? (
+            <>
+              <i className="duel-plume" />
+              <i className="duel-cloud" />
+              <i className="duel-cloud" />
+            </>
+          ) : (
+            <i className="duel-puff" />
+          ))}
+      </i>
+      <RoundIcon className="duel-splat" src={art?.splat} fallback={snowball} />
+    </>
+  )
+}
+
 // A throw can wait for the other seat. Only a confirmed hit leaves snow.
-function Snowball({ hit, snowball, splat }) {
+function Snowball({ hit, snowball, pictures, topic }) {
   return (
     <>
       <img className="duel-throw" src={snowball} draggable="false" alt="" />
-      {hit && <RoundIcon className="duel-splat" src={splat} fallback={snowball} />}
+      {hit && <Impact topic={topic} pictures={pictures} snowball={snowball} />}
     </>
   )
 }
@@ -119,16 +166,22 @@ function Warmup({ g, t }) {
   useNumberKeys(area, 3, waiting ? null : tap)
   useEffect(() => {
     if (!waiting) return
-    play?.(drill.hit ? 'hit' : 'miss', { volume: 0.52, pan: (drill.cell - 1) * 0.25 })
+    const controller = new AbortController()
+    if (drill.hit) playDuelHit(play, topic, drill.cell, { volume: 0.52, signal: controller.signal })
+    else play?.('miss', { volume: 0.52, pan: (drill.cell - 1) * 0.25 })
+    return () => controller.abort()
+  }, [drill, waiting, play, topic])
+  useEffect(() => {
+    if (!waiting) return
     const timer = setTimeout(
       () => {
         if (performance.now() >= g.end) return
         setDrill({ ...drill, target: drill.next, start: performance.now() })
       },
-      350 + Math.random() * 220,
+      drill.hit ? 540 + Math.random() * 100 : 350 + Math.random() * 220,
     )
     return () => clearTimeout(timer)
-  }, [drill, waiting, g.end, play])
+  }, [drill, waiting, g.end])
   const cue =
     waiting && drill.hit === false
       ? t('Мимо!', 'Miss!')
@@ -177,7 +230,7 @@ function Warmup({ g, t }) {
               />
             )}
             {hit ? (
-              <Snowball hit snowball={g.pictures.snowball} splat={pictures?.splat} />
+              <Snowball hit snowball={g.pictures.snowball} topic={topic} pictures={pictures} />
             ) : result ? (
               '×'
             ) : null}
@@ -420,7 +473,8 @@ export function Duel({ g, move, t, pad, left }) {
                   key={'throw-' + g.turn}
                   hit={hit}
                   snowball={g.pictures.snowball}
-                  splat={pictures?.splat}
+                  topic={topic}
+                  pictures={pictures}
                 />
               )}
               {hit && (

@@ -1,8 +1,26 @@
 import React, { useEffect, useState } from 'react'
+import { motionAllowed } from '../motion.js'
 
 const extras = {
-  snow: { bets: 'bet-slip', casino: 'slots', gust: 'gust', syberia: 'syberia', splat: 'splat' },
+  snow: {
+    bets: 'bet-slip',
+    impact: 'impact',
+    splat: 'splat',
+    casino: 'slots',
+    gust: 'gust',
+    syberia: 'syberia',
+  },
   lights: { aqua: 'aqua', ruby: 'ruby' },
+}
+
+const partyURL = (file) => '/arcade/party/' + file + '.webp'
+
+// Start the first ticket and its pieces while the board is being prepared.
+// The same pending entries are used in practice and in the timed duel.
+export function warmDuelArt(decals) {
+  const { bets, impact } = extras.snow
+  const files = motionAllowed() ? [bets, impact] : [bets]
+  decals.ready(files.map(partyURL), decals.signal).catch(() => {})
 }
 
 // Warm-up and match share one image cache. Extras never block the timer
@@ -13,7 +31,8 @@ export function useRoundArt({ kind, decals }) {
     if (!decals || !extras[kind]) return
     let active = true
     for (const [name, file] of Object.entries(extras[kind])) {
-      const path = '/arcade/party/' + file + '.webp'
+      if (name === 'impact' && !motionAllowed()) continue
+      const path = partyURL(file)
       decals.ready([path], decals.signal).then(
         () => {
           if (!active || decals.signal.aborted) return

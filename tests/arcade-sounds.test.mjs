@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 import { arcadeCues } from '../src/games/arcadeCues.js'
+import { finishTime } from '../src/games/arcadeProgress.js'
 import { createArcadeSounds } from '../src/games/arcadeSounds.js'
 import { scheduleLanding } from '../src/games/catchGifts.js'
 import { catchWindow } from '../shared/catch.mjs'
@@ -77,6 +78,56 @@ test('duel, matches, catch and lamps distinguish the confirmed outcome from a ne
   assert.deepEqual(light('hint'), ['bonus'])
   assert.deepEqual(light('restore'), ['switch'])
   assert.deepEqual(light(null), [])
+})
+
+test('both seats hear the confirmed target once, never a miss, skipped board or bot takeover', () => {
+  for (const [i, topic] of ['bets', 'casino', 'gust', 'syberia'].entries()) {
+    const board = { turn: i + 1, target: i, hitCell: -1, mine: 0, theirs: 0 }
+    const closed = { target: -1, hitCell: i }
+    for (const hit of [true, false]) {
+      const score = { ...closed, hit, mine: Number(hit), theirs: Number(!hit) }
+      assert.deepEqual(events('snow', board, score), ['duel-' + topic, 'hit'])
+      assert.deepEqual(events('snow', board, { ...score, turn: board.turn + 1 }), [])
+      assert.deepEqual(events('snow', board, { ...score, hitCell: i + 1 }), [])
+      assert.deepEqual(events('snow', board, { ...score, target: i }), [])
+      assert.deepEqual(events('snow', { ...board, ...score }, { replaced: true }), [])
+    }
+    assert.deepEqual(events('snow', board, { hitCell: i }), [])
+    assert.deepEqual(events('snow', board, { target: -1 }), [])
+    assert.deepEqual(events('snow', board, { missed: true }), ['miss'])
+  }
+})
+
+test('the last duel hit has time to finish before the result, including a rival or draw', () => {
+  const prev = { kind: 'snow', turn: 12, mine: 5, theirs: 5, target: 0 }
+  for (const [result, summary, hit] of [
+    ['win', 'win', true],
+    ['loss', 'lose', false],
+    ['draw', 'bonus', false],
+  ]) {
+    const names = []
+    const sound = createArcadeSounds(
+      (name) => names.push(name),
+      () => {},
+    )
+    sound.prepare('snow')
+    const final = {
+      ...prev,
+      mine: prev.mine + Number(hit),
+      theirs: prev.theirs + Number(!hit),
+      target: -1,
+      hitCell: 0,
+      hit,
+      end: 0,
+      result,
+    }
+    assert.ok(finishTime(final) >= 90 + 500)
+    sound.update(prev, { ...final, result: undefined, finishing: true })
+    sound.update(prev, final)
+    sound.update(prev, final)
+    assert.deepEqual(names, ['duel-gust', 'hit', summary])
+  }
+  assert.equal(finishTime({ ...prev, hit: null, hitCell: -1 }), 0)
 })
 
 test('only a real turn sounds, even with a pickup and duplicate snapshots during the glide', (t) => {

@@ -315,7 +315,7 @@ One isolated transparent cutout game VFX asset. The supplied images are our OWN 
 
 ## Мишени, подарки и лампы
 
-В [public/arcade/party](../public/arcade/party) хранятся 13 прозрачных значков WebP. Каждую иллюстрацию вырезали из исходного листа, убрали пустые поля по альфа-каналу и вписали в квадрат с небольшим запасом по краям. Подписи и номера мишеней добавляет интерфейс. Портрет статичен. Анимируются кольцо времени, бросок и всплеск снега.
+В [public/arcade/party](../public/arcade/party) хранятся 13 прозрачных значков и один лист с деталями для попаданий. Каждую иллюстрацию вырезали из исходного листа, убрали пустые поля по альфа-каналу и вписали в квадрат с небольшим запасом по краям. Подписи и номера мишеней добавляет интерфейс. Портрет статичен. Анимируются кольцо времени, бросок и всплеск снега.
 
 В первой сетке сохранили только верхний ряд и два подарка слева внизу. Купон, игровой автомат и паровоз нарисованы целиком. Снег ложится поверх цели отдельным слоем при попадании. У портрета ориентиром стал [кадр с улыбкой Игоря Вихорькова](https://memebase.ru/post/igor-vihorkov-izobrazhaet-bezumnuyu-ulybku-1178), у оранжевого значка с кусочком пиццы — [брендбук Додо](https://brandbook.dodopizza.info/dodo-logo/). Эти отсылки придуманы для конкурса. Они не означают партнёрства со стримером или брендами. В «Гирлянде» первое поле сохранило прежнюю лампочку. Новые формы появляются на втором и третьем полях.
 
@@ -350,6 +350,26 @@ UPPER RIGHT: The whole entire gold toy slot machine from reference two, without 
 LOWER LEFT: a completely ORIGINAL enchanting tiny indigo and brass clockwork steam locomotive seen nearly head-on, symmetrical, looking at you, with a bright kingfisher blue enameled boiler accented in bronze, rounded snow cap on the cab roof, short black smokestack, two glowing golden lamps and stubby snowplow, a very large gold number "3" embossed on the dark blue round front of its boiler. Make numeral 3 very thick, very simple, very big. Iconic and legible. No driver, no train cars, no other writing, no smoke, no scenery. Emphasize the front circle with gold 3. No existing game symbols, characters, or brand assets.
 LOWER RIGHT: a single spectacular fluffy snowy impact SPLAT, the result of the snowball in reference 3 hitting a window and bursting flat across it. Dense opaque white center, sculpted white and light blue snow clumps radiating out like a comic powder burst with a few individual little snowflakes or round snow specks around it. Simple broad jagged splat silhouette with puffy tips, a sense of motion, shallow blue shadows, front view. No ball, no text or emblem inside. Don't leave a hole in the center. Outside is transparent.
 All four slots independent, no gutters filled. All graphics FULLY UNCROSSED and completely unobstructed. Specifically NO ban signs, no red bars, no slashes, no red circles, no round icon frames, no words. Only the numbers "777" and "3" on their objects.
+```
+
+### Попадания в «Снежках»
+
+[Общий лист](../public/arcade/party/impact.webp) содержит шесть квадратов 160 × 160. Сверху расположены левая и правая части купона и мяч, снизу струя пара, клуб пара и зелёное облачко. Для трёх барабанов берём семёрку прямо с [автомата](../public/arcade/party/slots.webp). Портрет исчезает перед появлением облачка. Положение картинок привязано к размеру мишени и в разминке, и в матче.
+
+Встроенный Image Gen получил исходные значки купона, паровоза и снежного всплеска и такой запрос.
+
+```text
+Use case: compositing. A production-ready transparent RGBA PNG sprite sheet of SIX separate individual small parts for special effects in the same polished, painterly winter arcade game as the references. 3 columns by 2 rows, exactly 3:2 wide landscape. Each of six individual square slots has exactly one object, fitted completely inside 80 percent of the slot, with generous clear space and no touching or overlap. True transparent background. No grid lines, no backdrop, no rectilinear frames, no words, no perspective scene, no sticker borders.
+Reference 1 is the betting slip & soccer ball whose three separate pieces we need in row one. Match its drawing exactly. Reference 2 blue toy locomotive and 3 snow splat are palette and shading references ONLY for the steam and cloud, don't draw a train or snow splat.
+TOP ROW – isolated flying pieces from the original ticket.
+Top LEFT (center 16.7%,25%): just the torn-off LEFT THIRD of the cream paper betting slip. A single slim upright rectangular scrap with rounded gold LEFT edge, 2 very bold emerald green check boxes with white ticks. The RIGHT edge is sharply jagged torn white paper, with torn hanging fibers. It is the left half, no text, NO BALL, no other pieces.
+Top MIDDLE (center 50%,25%): just the torn-off RIGHT HALF of the slip, a single chunky irregular quadrilateral scrap of ivory paper with bright yellow RIGHT edge, several short emerald-green horizontal printed lines, a jagged ragged white torn LEFT edge. No check marks and NO BALL.
+Top RIGHT (center 83.3%,25%): a single separate iconic whole round black-and-white soccer ball like the one in reference 1, same pentagons and bevels, soft warm highlights and cool indigo rim. NO PAPER.
+BOTTOM ROW – 3 isolated hand painted comic particle effects. No items from the top row. Use bright areas of white with subtle icy blue-violet shaded edges, high contrast, impactful simple curls with a confident fine indigo outline, like a cheerful polished cartoon.
+Bottom LEFT (center 16.7%,75%): an upward-jetting curling plume of white STEAM, puffy and billowy at the top, begins in one thin wispy tail at its bottom center and expands into a puffy white cloud crest. For use over a little locomotive chimney. Steam only. No train.
+Bottom MIDDLE (center 50%,75%): one detached little rounded fluffy steam PUFF curling into a spiral, white on top with a pleasing frosty blue underside. Airy round steam puff only, no face, no objects.
+Bottom RIGHT (center 83.3%,75%): one comically stinky little yellow-LIME GREEN GAS CLOUD, a horizontal green airy puff with two tiny bubbles and curly darker green wind streaks whooshing toward the RIGHT. The graphic for a joke fart, no character, no face, no words.
+Make these six distinct, complete, legible at tiny size. Transparent outside all six objects. Keep every detail far from its quadrant edges.
 ```
 
 ### Вихорьков и оранжевый значок

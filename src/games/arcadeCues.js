@@ -1,3 +1,34 @@
+import { targetTheme } from '../../shared/duel.mjs'
+import { motionAllowed } from '../motion.js'
+
+// Reserve the target's voice first. Keep the snow impact underneath it,
+// or at full level if that particular sample isn't ready at confirmation.
+export function playDuelHit(
+  play,
+  topic,
+  cell,
+  {
+    rival = false,
+    volume = rival ? 0.58 : 1,
+    signal,
+    received = performance.now(),
+    end = Infinity,
+  } = {},
+) {
+  if (!play || signal?.aborted) return
+  const at = received + (motionAllowed() ? 90 : 0)
+  if (at > end) return
+  const pan = Number.isInteger(cell) ? ((cell % 3) - 1) * 0.25 : 0
+  const options = { signal, pan, cue: { at, deadline: end } }
+  const layered = topic && play('duel-' + topic, { ...options, volume })
+  play('hit', {
+    ...options,
+    rate: rival ? 0.85 : 1,
+    volume: volume * (layered ? 0.36 : 1),
+    incidental: !!layered,
+  })
+}
+
 // Only confirmed changes earn feedback. Input acknowledgements and recovery
 // packets often carry the previous score, pickup or target a second time.
 export function arcadeCues(prev, g, play, contactDelay = 0) {
@@ -23,13 +54,30 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
       else play('pair', { rate: g.hintReady && !prev.hintReady ? 1.12 : 1 }, flip ? 90 : 0)
       break
     }
-    case 'snow':
-      if (g.mine > prev.mine) {
-        play('hit')
-        if (g.hintRow != null) play('bonus', { volume: 0.8 }, 140)
+    case 'snow': {
+      const mine = g.mine === prev.mine + 1
+      const theirs = g.theirs === prev.theirs + 1
+      if (mine !== theirs) {
+        // A resync may skip a target. Never announce a different tile's
+        // theme for an old point or for a replacement opponent's snapshot.
+        if (
+          g.hitCell != null &&
+          (g.turn !== prev.turn ||
+            g.target >= 0 ||
+            g.hitCell < 0 ||
+            g.hitCell !== prev.target ||
+            g.hit !== mine)
+        )
+          return
+        playDuelHit(play, g.hitCell != null && targetTheme(g.turn), g.hitCell, {
+          rival: theirs,
+          received: g.received,
+          end: g.finishing ? Infinity : g.end,
+        })
+        if (mine && g.hintRow != null) play('bonus', { volume: 0.65 }, 350)
       } else if ((g.missed && !prev.missed) || (g.missedCell >= 0 && prev.missedCell < 0)) play('miss')
-      else if (g.theirs > prev.theirs) play('hit', { rate: 0.85, volume: 0.58 })
       break
+    }
     case 'snake':
       if (g.tick <= prev.tick) return
       // A steering request may be queued or rejected. A turn and a pickup

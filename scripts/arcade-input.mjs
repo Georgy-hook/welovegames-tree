@@ -2,6 +2,7 @@
 // All game state comes from the isolated server. No moves are injected over the wire.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { expect } from '@playwright/test'
 import { io } from 'socket.io-client'
@@ -46,6 +47,39 @@ async function setup() {
     localStorage.setItem('motion', 'off')
     localStorage.setItem('paradeMode', 'off')
   }, id)
+  // Match the exact MP3 before decodeAudioData detaches its bytes. A download
+  // alone, a silent buffer or the shared snow thud is not a themed impact.
+  const sounds = ['bets', 'casino', 'gust', 'syberia'].map((topic) => {
+    const bytes = readFileSync('dist/sounds/duel-' + topic + '.mp3')
+    return [topic, bytes.length, bytes.toString('base64')]
+  })
+  await page.addInitScript((sounds) => {
+    const topics = new WeakMap()
+    const { decodeAudioData } = BaseAudioContext.prototype
+    const { start } = AudioBufferSourceNode.prototype
+    window.impacts = []
+    BaseAudioContext.prototype.decodeAudioData = function (bytes, ...args) {
+      const clip = sounds.find(
+        ([, size, data]) => bytes.byteLength === size && new Uint8Array(bytes).toBase64() === data,
+      )
+      const ready = decodeAudioData.call(this, bytes, ...args)
+      if (clip)
+        ready.then(
+          (buffer) => {
+            if (buffer.getChannelData(0).some((sample) => Math.abs(sample) > 0.01))
+              topics.set(buffer, clip[0])
+          },
+          () => {},
+        )
+      return ready
+    }
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const result = start.apply(this, args)
+      const topic = topics.get(this.buffer)
+      if (topic && this.context.state === 'running') window.impacts.push(topic)
+      return result
+    }
+  }, sounds)
   await page.route('**/*', (r) =>
     new URL(r.request().url()).origin === host ? r.continue() : r.abort(),
   )
@@ -111,17 +145,20 @@ async function leave() {
 
 async function warmup() {
   sent.length = 0
+  // The drill must still show the hit if its sample fails. The match below
+  // needs the same file again, so a failed decode cannot poison the cache.
+  await page.route('**/sounds/duel-casino.mp3', (route) => route.abort(), { times: 1 })
   await page.setViewportSize({ width: 320, height: 568 })
   await tap('.wg-choice[data-kind=snow]')
   const drill = get('.duel-drill')
   const target = drill.locator('[data-target]')
   await target.tap()
-  await expect(drill.locator('[data-result=hit]')).toBeVisible()
+  await expect(drill.locator('[data-result=hit][data-topic=bets] .duel-splat')).toBeVisible()
   await page.setViewportSize({ width: 568, height: 320 })
   await target.waitFor()
   const number = await target.locator('span').textContent()
   await press(number.trim())
-  await expect(drill.locator('[data-result=hit]')).toBeVisible()
+  await expect(drill.locator('[data-result=hit][data-topic=casino] .duel-splat')).toBeVisible()
   assert.deepEqual(sent, [])
   assert.equal(game.searching, true)
   await leave()
@@ -328,6 +365,12 @@ async function observePending(selector) {
   const record = await get(selector).evaluateHandle((board) => {
     const snapshot = {}
     const observer = new MutationObserver(() => {
+      if (board.dataset.phase === 'pending') {
+        snapshot.clean = !board.querySelector('.duel-splat, .duel-effect')
+        snapshot.sounds = window.impacts.slice()
+        observer.disconnect()
+        return
+      }
       if (board.getAttribute('aria-busy') !== 'true') return
       const buttons = Array.from(board.children)
       snapshot.pending = buttons.flatMap((b, i) => (b.hasAttribute('data-pending') ? [i] : []))
@@ -339,7 +382,7 @@ async function observePending(selector) {
       ).length
       observer.disconnect()
     })
-    observer.observe(board, { attributes: true, attributeFilter: ['aria-busy'] })
+    observer.observe(board, { attributes: true, attributeFilter: ['aria-busy', 'data-phase'] })
     return snapshot
   })
   return async () => {
@@ -617,6 +660,7 @@ async function snake() {
 }
 
 async function snow() {
+  await page.evaluate(() => (window.impacts.length = 0))
   const { token } = app.store.login().result
   rival = io(host, { transports: ['websocket'], extraHeaders: { Cookie: 'wlgtree=' + token } })
   let received, fired, duration
@@ -658,7 +702,7 @@ async function snow() {
         clear: poster.bottom <= label.getBoundingClientRect().top + 0.5,
         fixed: getComputedStyle(art).animationName === 'none',
         warning: !!el.querySelector('.duel-deadline'),
-        clean: !el.querySelector('.duel-splat'),
+        clean: !el.querySelector('.duel-splat, .duel-effect'),
       }
     })
     assert.equal(target.label, caption)
@@ -676,18 +720,21 @@ async function snow() {
     const snapshot = await page.waitForFunction(
       (selector) => {
         const tile = document.querySelector(selector)
-        const art = tile?.querySelector('img.duel-poster')
+        const art = tile?.querySelector('.duel-poster')
         const splash = tile?.querySelector('img.duel-splat')
-        if (!art?.naturalWidth || !splash?.naturalWidth) return false
+        const effect = tile?.querySelector('.duel-effect')
+        if (!splash?.naturalWidth || (tile.dataset.topic !== 'gust' && !art?.naturalWidth)) return false
         const cell = tile.getBoundingClientRect()
-        const poster = art.getBoundingClientRect()
+        const poster = art?.getBoundingClientRect() ?? cell
         const snow = splash.getBoundingClientRect()
         const x = poster.left + poster.width / 2
         const y = poster.top + poster.height / 2
         return {
-          src: art.src,
+          src: art?.src,
           bounds: [poster.left - cell.left, poster.top - cell.top, poster.width, poster.height],
-          fixed: getComputedStyle(art).animationName === 'none',
+          fixed: !art || getComputedStyle(art).animationName === 'none',
+          effect: effect?.dataset.effect,
+          still: effect && getComputedStyle(effect).display === 'none' && !splash.getAnimations().length,
           covered: x > snow.left && x < snow.right && y > snow.top && y < snow.bottom,
           visible:
             getComputedStyle(splash).visibility === 'visible' && +getComputedStyle(splash).opacity > 0,
@@ -698,19 +745,26 @@ async function snow() {
     )
     const hit = await snapshot.jsonValue()
     await snapshot.dispose()
-    assert.equal(hit.src, target.src, topic + ' changed art after hit')
-    assert(
-      hit.bounds.every((px, i) => Math.abs(px - target.bounds[i]) < 1),
-      topic + ' jumped on hit',
-    )
+    assert.equal(hit.effect, topic)
+    assert(hit.still, topic + ' effect ignored reduced motion')
+    if (topic === 'gust') assert.equal(hit.src, undefined, 'Gust portrait remained on hit')
+    else {
+      assert.equal(hit.src, target.src, topic + ' changed art after hit')
+      assert(
+        hit.bounds.every((px, i) => Math.abs(px - target.bounds[i]) < 1),
+        topic + ' jumped on hit',
+      )
+    }
     assert(hit.fixed && hit.covered && hit.visible, topic + ' missing snow over the target')
   }
   const bets = await checkTarget('bets', 'Ставки')
   const target = game.target
+  const read = await observePending('.wg-snow')
   await touch('touchStart', cells[target])
   await until(() => game.mine === 1)
   await release()
   await checkHit('bets', bets)
+  assert.deepEqual(await read(), { clean: true, sounds: [] }, 'Impact before confirmation')
   await expect(get('.wg-feedback')).toContainText('Ставки в бан!')
   const casino = await checkTarget('casino', 'Казино')
   assert.notEqual(casino.src, bets.src)
@@ -720,7 +774,7 @@ async function snow() {
   await get('.wg-target').waitFor({ state: 'hidden', timeout: end + 300 })
   await hit(cells[target])
   assert.equal(sent.length, 1)
-  assert.equal(await get('.wg-snow .duel-splat').count(), 0)
+  assert.equal(await get('.wg-snow :is(.duel-splat, .duel-effect)').count(), 0)
   // The actual browser's echo takes 200 ms. The local rival gets no credit.
   // Its first correct throw must leave the measured window for our response.
   await get('.wg-target[data-topic=gust]').waitFor()
@@ -728,9 +782,7 @@ async function snow() {
   assert.ok(duration >= 135 && duration < 600, 'Close race settled after ' + duration + ' ms')
   // Gust's portrait is replaced by the snow itself. It must not be animated
   // or kept underneath the splash like the three inanimate targets.
-  const gust = get('.wg-snow [data-hit=rival]')
-  await gust.locator('img.duel-splat').waitFor()
-  assert.equal(await gust.locator('.duel-poster').count(), 0, 'Gust portrait remained on hit')
+  await checkHit('gust', null, 'rival')
   assert.equal(sent.length, 1)
   // Aim one quarter and three quarters of the way through the gap.
   // The target has no larger hit box than any competing cell.
@@ -765,6 +817,19 @@ async function snow() {
       await checkHit('casino', art, 'rival')
     }
   }
+  // One sound per confirmed hit, including both rival hits. No sound for
+  // the expired Casino target or our off-centre throw at the last one.
+  const sounds = () => page.evaluate(() => window.impacts)
+  const expected = ['bets', 'gust', 'syberia', 'casino']
+  await expect.poll(sounds).toEqual(expected)
+  await tap('.wg-sound')
+  await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'false')
+  const muted = await checkTarget('bets', 'Ставки')
+  await hit(cells[game.target])
+  await until(() => game.mine === 3)
+  await checkHit('bets', muted)
+  await get('.wg-target').waitFor()
+  assert.deepEqual(await sounds(), expected, 'Muted hit played a clip')
   await leave()
 }
 
@@ -783,7 +848,7 @@ try {
   await snow()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, all four snow targets, player and rival splashes, deadline and compensated duel',
+    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, all four snow targets and sounds, mute, player and rival splashes, deadline and compensated duel',
   )
 } catch (error) {
   console.error('Browser errors:', errors)

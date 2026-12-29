@@ -7,6 +7,7 @@ import { expect } from '@playwright/test'
 import { io } from 'socket.io-client'
 import { createGameServer } from '../server/app.mjs'
 import { kinds, coinLimit } from '../shared/arcade.mjs'
+import { targetTheme } from '../shared/duel.mjs'
 import { HINT } from '../shared/lights.mjs'
 import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
 import { clips } from '../src/music/fxClips.js'
@@ -253,6 +254,35 @@ async function play(kind) {
   await get('.wg-' + kind).waitFor()
   const cueStart = await page.evaluate(() => window.cues.length)
   console.log(kind, 'ready in', Math.round(performance.now() - loading), 'ms')
+  const hits = []
+  if (kind === 'snow') {
+    // Collect actual animation starts on the board, including the final
+    // impact before the result replaces it. One layer can have many pieces.
+    await get('.wg-snow').evaluate((board) => {
+      const seen = new WeakMap()
+      window.impacts = []
+      board.addEventListener('animationstart', ({ target, animationName }) => {
+        const layer = target.closest('.duel-effect')
+        if (!layer || !layer.checkVisibility({ visibilityProperty: true })) return
+        // A zero-duration animation still emits animationstart. Check the
+        // actual moving parts in the built CSS, not just the layer's exit.
+        if (
+          target === layer ||
+          !target
+            .getAnimations()
+            .some((a) => a.animationName === animationName && a.effect.getTiming().duration > 40)
+        )
+          return
+        const topic = layer.closest('[data-hit=self]')?.dataset.topic
+        if (!seen.has(layer)) {
+          const hit = { topic, effect: layer.dataset.effect, names: [] }
+          seen.set(layer, hit)
+          window.impacts.push(hit)
+        }
+        seen.get(layer).names.push(animationName)
+      })
+    })
+  }
   const realSprites = get('.wg-playfield img')
   if (['lights', 'memory', 'match', 'snake', 'catch'].includes(kind)) {
     await expect
@@ -396,6 +426,7 @@ async function play(kind) {
       }
     }
     await next(packet)
+    if (kind === 'snow' && g.mine > packet.mine) hits.push(targetTheme(g.turn))
   }
   rival?.disconnect()
   rival = undefined
@@ -405,6 +436,22 @@ async function play(kind) {
   const roundCues = () => page.evaluate((from) => window.cues.slice(from), cueStart)
   await expect.poll(roundCues).toContain(g.result === 'win' ? 'win' : 'lose')
   const heard = await roundCues()
+  if (kind === 'snow') {
+    const impacts = await page.evaluate(() => window.impacts)
+    assert.equal(new Set(hits).size, 4)
+    assert.deepEqual(
+      impacts.map((hit) => hit.topic),
+      hits,
+    )
+    for (const { topic, effect, names } of impacts) {
+      assert.equal(effect, topic)
+      const other = new Set(impacts.filter((hit) => hit.topic !== topic).flatMap((hit) => hit.names))
+      assert(
+        names.some((name) => !other.has(name)),
+        topic + ' missing its own animation',
+      )
+    }
+  }
   const required = {
     memory: ['card', 'pair'],
     catch: ['land', 'catch'],

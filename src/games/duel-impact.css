@@ -1,0 +1,254 @@
+/* Same containing block as the poster, including the small warm-up tiles.
+   Without motion or a decoded sheet, just leave the snow on the tile. */
+.duel-effect {
+  display: none;
+  pointer-events: none;
+  z-index: 1;
+}
+.wg-games .wg-snow [data-hit] :is(b, .duel-best),
+.wg-games .duel-drill [data-result] > span {
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .wg-games .duel-effect:not([hidden]) {
+    display: block;
+  }
+  /* Leave the dials or chimney visible until the second surge of snow. */
+  .wg-games
+    :is([data-hit], [data-result='hit']):has(
+      .duel-effect:not([hidden]):is([data-effect='casino'], [data-effect='syberia'])
+    ) {
+    --cover-at: 372ms;
+    --splash: wg-snow-drift;
+    --splash-time: 371ms;
+  }
+  .wg-games :is([data-topic='casino'], [data-topic='syberia']) .duel-effect {
+    animation: wg-impact-clear 48ms 372ms linear both;
+  }
+  :root:not([data-motion='off']) .wg-games .wg-snow [data-hit]:has(.duel-effect:not([hidden])) b {
+    animation-duration: 199ms;
+    animation-delay: 256ms;
+  }
+  .duel-effect > i {
+    position: absolute;
+    aspect-ratio: 1;
+    background: var(--effect-sheet) no-repeat;
+    background-size: 300% 200%;
+  }
+
+  /* Keep the same gold cabinet. Two copies of the original middle reel
+     form a seamless strip behind each of the three apertures. */
+  .duel-effect > .duel-reel {
+    top: 34%;
+    left: 11.8%;
+    width: 20.2%;
+    height: 33.6%;
+    overflow: hidden;
+    background: none;
+    border-radius: 12%;
+  }
+  .duel-reel:nth-child(2) {
+    left: 33.3%;
+    --turns: 3;
+    --lap: 81ms;
+  }
+  .duel-reel:nth-child(3) {
+    left: 54.8%;
+    --turns: 4;
+    --lap: 75ms;
+  }
+  .duel-reel > i,
+  .duel-reel > i::before {
+    position: absolute;
+    inset: 0;
+    background: var(--effect-sheet) 41.9% 51.2% / 495.05% 297.62% no-repeat;
+  }
+  .duel-reel > i {
+    animation: wg-reel var(--lap, 95ms) linear 87ms var(--turns, 2);
+  }
+  .duel-reel > i::before {
+    content: '';
+    transform: translateY(-100%);
+  }
+  .duel-effect > .duel-paper-left {
+    width: 87%;
+    top: 6%;
+    left: -9%;
+    animation: wg-paper-left 362ms 93ms ease-out both;
+  }
+  .duel-effect > .duel-paper-right {
+    width: 91%;
+    left: 14%;
+    top: 6%;
+    background-position: 50% 0;
+    animation: wg-paper-right 355ms 93ms ease-out both;
+  }
+  .duel-effect > .duel-football {
+    width: 57%;
+    top: 39%;
+    left: 38%;
+    background-position: 100% 0;
+    animation: wg-football 370ms 93ms ease-out both;
+  }
+  .duel-effect > .duel-plume {
+    width: 48%;
+    left: 26%;
+    top: -38%;
+    transform-origin: 50% 98%;
+    background-position: 0 100%;
+    animation: wg-steam 304ms 87ms ease-out both;
+  }
+  .duel-effect > .duel-cloud {
+    width: 38%;
+    left: 31%;
+    top: -9%;
+    background-position: 50% 100%;
+    animation: wg-vapour 270ms 108ms ease-out both;
+  }
+  .duel-cloud:last-child {
+    --drift: 1;
+    animation-delay: 149ms;
+    top: -7%;
+  }
+  .duel-effect > .duel-puff {
+    width: 111%;
+    left: -4%;
+    top: 0;
+    background-position: 100% 100%;
+    animation: wg-puff 367ms 88ms ease-out both;
+  }
+}
+@keyframes wg-impact-clear {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes wg-snow-drift {
+  from {
+    transform: scale(0.28);
+    opacity: 0;
+  }
+  13% {
+    transform: translateY(24%) scale(0.72, 0.54);
+    opacity: 1;
+  }
+  38%,
+  63% {
+    transform: translateY(29%) scale(0.7, 0.41);
+  }
+  92% {
+    transform: scale(1.035);
+  }
+}
+@keyframes wg-reel {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes wg-paper-left {
+  from {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  56% {
+    transform: translate(-31%, -18%) rotate(-58deg) scale(0.72);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-44%, 18%) rotate(-111deg) scale(0.43);
+    opacity: 0;
+  }
+}
+@keyframes wg-paper-right {
+  from {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  54% {
+    transform: translate(36%, 2%) rotate(56deg) scale(0.64);
+    opacity: 1;
+  }
+  to {
+    transform: translate(51%, 28%) rotate(109deg) scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes wg-football {
+  from {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  54% {
+    transform: translate(27%, 40%) rotate(78deg) scale(0.83);
+    opacity: 1;
+  }
+  72% {
+    transform: translate(44%, 23%) rotate(111deg) scale(0.7);
+  }
+  to {
+    transform: translate(62%, 44%) rotate(168deg) scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes wg-steam {
+  from {
+    transform: rotate(-51deg) scale(0.1);
+    opacity: 0;
+  }
+  38% {
+    transform: rotate(-76deg) scale(0.92);
+    opacity: 1;
+  }
+  66% {
+    transform: rotate(-85deg) scale(1.06);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-29%, 4%) rotate(-93deg) scale(0.78);
+    opacity: 0;
+  }
+}
+@keyframes wg-vapour {
+  from {
+    transform: scale(0.12);
+    opacity: 0;
+  }
+  34% {
+    opacity: 1;
+  }
+  77% {
+    opacity: 0.94;
+  }
+  to {
+    transform: translate(calc(var(--drift, -1) * 132%), -2%) scale(1.02);
+    opacity: 0;
+  }
+}
+@keyframes wg-puff {
+  from {
+    transform: translateX(-8%) scale(0.15);
+    opacity: 0;
+  }
+  32% {
+    transform: translateX(1%) scale(1.05);
+    opacity: 1;
+  }
+  52% {
+    transform: translate(6%, -4%) scale(0.93, 1.01);
+  }
+  69% {
+    transform: translate(10%, -5%) scale(1, 1.08);
+    opacity: 1;
+  }
+  to {
+    transform: translate(23%, -13%) scale(1.08);
+    opacity: 0;
+  }
+}

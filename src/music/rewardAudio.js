@@ -12,9 +12,11 @@ function rest() {
 // On a slow connection the first gesture starts the arcade artwork and
 // the effect bank together. Time out stalled transfers, not total play time.
 // Late clicks still expire independently in the mixer.
-export async function soundBytes(path, prefix) {
+export async function soundBytes(path, prefix, signal) {
+  signal?.throwIfAborted()
   const controller = new AbortController()
   const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
   let timer = setTimeout(abort, 10000)
   let reader
   try {
@@ -58,13 +60,14 @@ export async function soundBytes(path, prefix) {
     return bytes.buffer
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
     reader?.releaseLock()
   }
 }
 
 export function soundSprite(source, quickInput = false) {
   let buffer, early
-  async function load() {
+  async function load(signal) {
     // A short procedural one-shot can share the same device, resume and
     // idle suspension as the banks without fetching or decoding a file.
     if (typeof source === 'function') return source(context)
@@ -82,12 +85,14 @@ export function soundSprite(source, quickInput = false) {
         }
       : null
     try {
-      return await context.decodeAudioData(await soundBytes(source, prefix))
+      const bytes = await soundBytes(source, prefix, signal)
+      signal?.throwIfAborted()
+      return await context.decodeAudioData(bytes)
     } finally {
       early = null
     }
   }
-  return function open(input = false) {
+  return function open(input = false, signal) {
     const Audio = window.AudioContext || window.webkitAudioContext
     if (!Audio || document.hidden) return
     try {
@@ -96,7 +101,7 @@ export function soundSprite(source, quickInput = false) {
         context.addEventListener?.('statechange', rest)
       }
       const wake = context.resume()
-      buffer ??= load().catch(() => {
+      buffer ??= load(signal).catch(() => {
         buffer = null
         return null
       })

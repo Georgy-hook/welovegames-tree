@@ -7,6 +7,7 @@ import { setChannelEnabled } from '../music/mix.js'
 import { finishTime, nextReward, payoutDeadlines, roundProgress } from './arcadeProgress'
 import { prepareRound } from './faces'
 import { menuGallery, roundImages } from './roundImages'
+import { warmDuelArt } from './RoundArt'
 import { title, firstMove } from './arcadeCopy'
 import { ArcadeFeedback, createArcadeSounds } from './arcadeSounds'
 import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
@@ -108,12 +109,15 @@ export default function Games({
   const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
 
-  useLayoutEffect(() => {
+  const syncAudio = useEffectEvent(() => {
     if (!sound) audio.stop()
     else if (active.current && !document.hidden) {
       active.current.quiet = false
-      audio.prepare()
+      audio.prepare(active.current.kind)
     }
+  })
+  useLayoutEffect(() => {
+    syncAudio()
   }, [sound, audio])
 
   function stop(connection) {
@@ -230,7 +234,10 @@ export default function Games({
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
       const delay = live && state.kind === 'snake' ? contactDelay(snapshot, received) : 0
-      const outro = live && state.result === 'win' ? finishTime(snapshot, delay) : 0
+      const showLast =
+        state.result === 'win' ||
+        (state.kind === 'snow' && (state.result === 'loss' || state.result === 'draw'))
+      const outro = live && showLast ? finishTime(snapshot, delay) : 0
       if (outro) {
         const lastFrame = {
           ...snapshot,
@@ -238,7 +245,7 @@ export default function Games({
           finishing: true,
           blocked: state.kind === 'lights' || snapshot.blocked,
         }
-        // The last action has its own sound before the victory cue.
+        // The last action has its own sound before the result cue.
         audio.update(prev, lastFrame, delay)
         run.finishView = () => {
           if (active.current !== run) return
@@ -252,7 +259,7 @@ export default function Games({
         update(lastFrame)
         return
       }
-      audio.update(prev, snapshot, delay)
+      audio.update(state.kind === 'snow' && !live ? null : prev, snapshot, delay)
       run.checking = false
       if (state.result) {
         if (state.result === 'busy' || state.result === 'failed') music.leave()
@@ -281,7 +288,12 @@ export default function Games({
       stop()
     }
     function hide() {
-      if (!document.hidden) return
+      if (!document.hidden) {
+        // Practice is entirely local. Its first tap after returning to
+        // the tab won't pass through move() to rearm the effects.
+        if (active.current?.previous?.searching) syncAudio()
+        return
+      }
       audio.stop()
       if (active.current) active.current.quiet = true
     }
@@ -360,7 +372,7 @@ export default function Games({
       images: roundImages(kind, pixels, gallery.localBlobs),
     }
     active.current = run
-    if (sound) audio.prepare()
+    if (sound) audio.prepare(kind)
     music.enter(kind, title(kind, t))
     update({ kind, medal: mode, starting: true })
     // A module import cannot be aborted, even after its art has loaded.
@@ -372,10 +384,9 @@ export default function Games({
     }, 25000)
     run.watchdog = timeout
     try {
-      const [assets] = await Promise.all([
-        prepareRound(kind, catalog, controller.signal, run.images),
-        loadBoards(),
-      ])
+      const board = prepareRound(kind, catalog, controller.signal, run.images)
+      if (kind === 'snow') warmDuelArt(run.images)
+      const [assets] = await Promise.all([board, loadBoards()])
       if (kind === 'catch') assets.giftArt = { catalog, images: run.images, messages: gameChat?.current }
       run.assets = assets
       controller.signal.throwIfAborted()
@@ -409,7 +420,7 @@ export default function Games({
     if (run.previous.blocked || (g.kind === 'snow' && run.previous.target !== g.target)) return
     if (sound && run.quiet && !document.hidden) {
       run.quiet = false
-      audio.prepare()
+      audio.prepare(run.kind)
     }
     const token = continuous ? sequence : g.turn
     if (!continuous && !run.checking) watch(run, 3200)

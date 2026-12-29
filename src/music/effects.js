@@ -80,6 +80,17 @@ function ready(input) {
   return session
 }
 
+// Optional one-shots never hold the device open during a transfer. Expose
+// only decoded samples so a failed load cannot retry on every contact.
+export function prepareLocalFx(path, scope, signal) {
+  if (!allowed(scope, true) || signal.aborted) return
+  const open = soundSprite(path)
+  const session = open(false, signal)
+  if (!session) return
+  session.release()
+  return session.ready.then((buffer) => (buffer && !signal.aborted ? open : null))
+}
+
 // Never play a delayed click after a slow download or a closed overlay.
 export function stopFx(scope) {
   for (const item of active) if (!scope || scope === item.scope) item.stop()

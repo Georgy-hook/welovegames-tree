@@ -13,7 +13,9 @@ export function finishTime(g, contactDelay = 0) {
     case 'match':
       return 290
     case 'snow':
-      return g.hit ? 330 : 0
+      // Let either player's last impact and its short tail finish before
+      // the result cue replaces them. A missed final target needs no hold.
+      return g.hit || (g.hitCell ?? -1) >= 0 ? 600 : 0
     default:
       return 0
   }

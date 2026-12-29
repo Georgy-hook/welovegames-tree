@@ -68,11 +68,9 @@
     0 0 9px #ffbd52a8;
   cursor: crosshair;
 }
-.wg-games .duel-drill img.duel-poster {
-  width: 74%;
-  height: 74%;
-  top: 4%;
-  left: 5%;
+.wg-games .duel-drill [data-topic] {
+  --poster-top: 4%;
+  --poster-left: 5%;
 }
 @media (hover: hover) {
   .wg-games .duel-drill button[aria-disabled='false']:hover {
@@ -90,7 +88,7 @@
   background: #a52c4b;
   font-size: 28px;
 }
-.wg-games .duel-drill :is([data-target], [data-result]) span {
+.wg-games .duel-drill :is([data-target], [data-result]) > span {
   position: absolute;
   bottom: 1px;
   right: 1px;
@@ -155,14 +153,13 @@
   background-color: #ffedac;
   border-color: #ffd357;
 }
-.wg-games .wg-snow button[data-topic] img.duel-poster {
+.wg-games :is(.wg-snow, .duel-drill) button[data-topic] :is(.duel-poster, .duel-effect) {
   position: absolute;
-  top: 8%;
+  top: var(--poster-top, 8%);
   left: var(--poster-left, 8%);
   width: var(--poster-size, 74%);
   height: var(--poster-size, 74%);
   object-fit: contain;
-  animation: none;
 }
 .wg-games .wg-snow .duel-topic {
   display: none;
@@ -397,10 +394,10 @@
     animation: wg-impact 135ms ease-in both;
   }
   :root:not([data-motion='off']) :is([data-result='hit'], [data-hit]) .duel-poster {
-    transition: opacity 48ms 104ms linear;
+    transition: opacity 48ms var(--cover-at, 104ms) linear;
   }
   :root:not([data-motion='off']) .wg-games .duel-splat {
-    animation: wg-splat 220ms 85ms ease-out backwards;
+    animation: var(--splash, wg-splat) var(--splash-time, 220ms) 85ms ease-out backwards;
   }
   :root:not([data-motion='off']) .wg-games .wg-snow .duel-deadline {
     animation: wg-duel-deadline linear forwards;
