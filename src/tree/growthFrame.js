@@ -28,24 +28,32 @@ export function useGrowthFrame(ref, key, height, size, detail) {
       motionAllowed() &&
       node.animate
     let from = old.size
+    const shade = node.closest('.game')?.querySelector('.fir-shadow')
     if (old.zoom) {
       const t = old.zoom.effect?.getComputedTiming().progress ?? 1
       from += (1 - t) * (old.from - old.size)
       old.zoom.cancel()
+      old.cast?.cancel()
+      if (shade) delete shade.growth
       delete node.dataset.growing
     }
     if (!grow) return
     node.dataset.growing = ''
     next.from = from
     const base = node.hasAttribute('data-field-scale') ? size : 1
-    const zoom = node.animate([{ scale: (base * from) / size }, { scale: base }], {
+    const timing = {
       duration: 480,
       easing: 'ease',
-    })
+    }
+    const zoom = node.animate([{ scale: (base * from) / size }, { scale: base }], timing)
+    next.cast = shade?.animate([{ scale: from / size }, { scale: 1 }], timing)
+    if (shade) shade.growth = { motion: next.cast, from: from / size }
     next.zoom = zoom
     zoom.oncancel = zoom.onfinish = () => {
       if (prior.current !== next) return
       next.zoom = null
+      next.cast = null
+      if (shade) delete shade.growth
       delete node.dataset.growing
     }
   }, [ref, key, height, size, detail])

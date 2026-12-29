@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useLayoutEffect } from 'react'
 import { motionAllowed } from './motion'
 import { fallingSnow } from './snowfall.js'
+import { bindShade, footprint } from './tree/shadeField.js'
+import './tree/field-light.css'
 import { hud } from './session'
 
 // Crossfade the previous, already decoded panorama only after the new one
 // is ready. Keep the input targets and the live 3D canvas in place.
 export function Scenery({ day }) {
   const sky = useRef(null)
+  const shadow = useRef(null)
+  useLayoutEffect(() => bindShade(shadow.current), [])
   const last = useRef(day)
   useLayoutEffect(() => {
     const prior = last.current
@@ -52,6 +56,8 @@ export function Scenery({ day }) {
   return (
     <div className="village" aria-hidden="true">
       <div ref={sky} className="old-sky" />
+      <div className="field-rays" />
+      <canvas className="fir-shadow" width={footprint.width} height={footprint.height} ref={shadow} />
     </div>
   )
 }

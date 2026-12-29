@@ -48,7 +48,11 @@
   box-shadow:
     0 0 min(0.46cqw, 3px) min(0.11cqw, 1px) var(--bulb-rim, #fff689),
     0 0 min(1.3cqw, 8px) min(0.49cqw, 3px) var(--bulb, #ff9900),
-    0 0 min(3cqw, 19px) min(1.2cqw, 8px) var(--halo, #ff810088);
+    0 0 min(var(--bloom, 3cqw), var(--bloom-max, 19px)) min(1.2cqw, 8px) var(--halo, #ff810088);
+}
+.game.night .view .winter-bulb {
+  --bloom: 3.8cqw;
+  --bloom-max: 24px;
 }
 /* A short, shaded socket pointing back along the projected branch. */
 .winter-bulb::before {

@@ -79,12 +79,20 @@ export function createReflections(
   }
   return {
     select,
-    coat(material) {
+    // Drop Three's per-context texture before the browser restores the GPU.
+    // Preserve the decoded bitmap and every material's shared uniform.
+    contextLost() {
+      if (!village.value) return
+      village.value.dispose()
+      village.value.needsUpdate = true
+    },
+    coat(material, strength = 1) {
       material.onBeforeCompile = (shader) => {
         shader.uniforms.village = village
         shader.uniforms.reflectionAmount = amount
+        shader.uniforms.reflectionStrength = { value: strength }
         shader.fragmentShader =
-          'uniform sampler2D village;\nuniform float reflectionAmount;\n' +
+          'uniform sampler2D village;\nuniform float reflectionAmount;\nuniform float reflectionStrength;\n' +
           shader.fragmentShader.replace(
             '#include <opaque_fragment>',
             `// Mirror the windows across the actual glass normals. The print
@@ -96,7 +104,7 @@ export function createReflections(
             float fresnel = 0.077 + 0.36 * grazing * grazing * grazing;
             // Recover bright lamplight without washing out the enamel in shadow.
             vec3 villageRadiance = windows * (0.58 + 1.85 * windows);
-            outgoingLight = mix(outgoingLight, villageRadiance, reflectionAmount * fresnel);
+            outgoingLight = mix(outgoingLight, villageRadiance, reflectionAmount * reflectionStrength * fresnel);
             #include <opaque_fragment>`,
           )
       }

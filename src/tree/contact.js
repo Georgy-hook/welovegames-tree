@@ -1,14 +1,11 @@
 import { DepthTexture, Matrix4, MeshBasicMaterial, OrthographicCamera, WebGLRenderTarget } from 'three'
+import { fieldLight } from '../fieldLight.js'
 
 // Cache the depth of the glass, not a picture of the tree. Moving shoots
 // sample it at their current positions, without rerendering the casters.
 export function createContact(renderer, scene, fir) {
   const camera = new OrthographicCamera(-50, 50, 62.5, -62.5, 1, 201)
-  camera.position.set(-25, 90, 100)
-  camera.lookAt(0, 50, 0)
-  camera.updateMatrixWorld()
-  const projection = new Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5)
-  projection.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse)
+  const projection = new Matrix4()
   const uniforms = {
     contactProjection: { value: projection },
     contactRange: { value: 0 },
@@ -43,7 +40,7 @@ export function createContact(renderer, scene, fir) {
     }
   }
 
-  function update(group) {
+  function update(group, day) {
     const material = fir.leavesMesh.material
     if (disabled || !material.uniforms) return
     if (material.uniforms.contactDepth !== uniforms.contactDepth) {
@@ -60,6 +57,15 @@ export function createContact(renderer, scene, fir) {
       if (mesh.isInstancedMesh && mesh.count > 0) casts = true
     })
     if (!casts) return
+
+    // The front window light puts short shadows behind the glass on the
+    // needles. The sun and moon illuminate it from the opposite side.
+    const { fill } = fieldLight(day)
+    camera.position.set(44 * fill[0], 50 + 56 * fill[1], 100)
+    camera.lookAt(0, 50, 0)
+    camera.updateMatrixWorld()
+    projection.makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5)
+    projection.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse)
 
     const hidden = []
     const previous = renderer.getRenderTarget()

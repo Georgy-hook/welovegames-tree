@@ -316,8 +316,9 @@ function TreeView({
   }, [decorations, view, turns])
   const copies = threaded ? items : null
   useLayoutEffect(() => {
-    view?.render(model.seed ?? seed, model, day, snow, color, secondary, copies)
-  }, [seed, model, day, view, snow, color, secondary, copies])
+    if (threaded) view?.render(model.seed ?? seed, model, day, snow, color, secondary, copies, lights)
+    else view?.render(model.seed ?? seed, model, day, snow, lights)
+  }, [seed, model, day, view, snow, color, secondary, copies, threaded, lights])
   const revealed = ready || (view === null && fallbackReady)
   useEffect(() => {
     // Let the garland follow the same wave, after React has mounted its bulbs.

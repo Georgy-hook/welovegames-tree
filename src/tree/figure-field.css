@@ -5,6 +5,26 @@
   pointer-events: none;
   touch-action: none;
 }
+/* The snow comes before both rows of ceramics. Flatten the original
+   silhouette onto it after the tap or breeze has tilted the model. */
+.figure-field > .figure-cast {
+  position: absolute;
+  translate: -50% -100%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: calc(var(--cast-opacity) * var(--sunlight, 1));
+  transition: opacity 180ms ease-out;
+}
+.figure-cast canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-position: center bottom;
+  object-fit: contain;
+  transform-origin: 50% 98%;
+  transform: matrix(1, 0, calc(-1 * var(--cast-x)), calc(-1 * var(--cast-y)), 0, 0)
+    rotate(var(--figure-lean, 0deg)) var(--figure-nod, rotateX(0deg));
+}
 .figure-field > button {
   position: absolute;
   translate: -50% -100%;
@@ -27,6 +47,14 @@
   transform-origin: 50% 100%;
   rotate: var(--figure-lean, none);
   transform: var(--figure-nod, none);
+  filter: var(--shelter, none);
+  transition: filter 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .figure-field > .figure-cast,
+  .figure-field > button :is(img, .figure-angle) {
+    transition: none;
+  }
 }
 .figure-field img {
   position: relative;
@@ -47,22 +75,22 @@
   }
 }
 .figure-field .snow-contact {
-  top: 96%;
+  top: 97.4%;
   left: 50%;
-  width: 87%;
-  height: 19%;
+  width: var(--figure-foot);
+  height: 15%;
   will-change: auto;
 }
 .figure-field .snow-contact::before {
-  opacity: 0.8;
-  filter: brightness(0.22) blur(1px);
+  opacity: 0.72;
+  filter: brightness(0.31) saturate(1.42) blur(1px);
 }
 .figure-field .snow-contact::after {
-  filter: brightness(0.27) blur(3px);
-  opacity: 0.5;
+  filter: brightness(0.35) saturate(1.35) blur(3px);
+  opacity: 0.34;
 }
 .figure-field .snow-rim {
-  filter: brightness(0.91);
+  filter: brightness(0.95);
 }
 /* Only editing the tree needs the entire foreground clear. */
 .game > .view:is([data-dragging], [data-placing]) ~ .figure-field,

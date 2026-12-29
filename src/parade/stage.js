@@ -23,6 +23,8 @@ import { clamp, ease } from './math.js'
 import { clearing, dockEntrance, onPath } from './clearing.js'
 import { standingSpace } from './visitorStop.js'
 import { snowTracks } from './snow.js'
+import { canopyShade } from '../fieldLight.js'
+import { paradeShadows } from './paradeShadows.js'
 import { createSnowSeat, snowPatch } from '../snowSeat.js'
 
 const groups = [
@@ -168,10 +170,16 @@ async function performer(canvas, scene, signal, progress, interval) {
 
 async function renderedFrames({ id, actor, clip, duration: length }, signal, progress, interval) {
   if (actor === 'flamingo') {
-    const frames = (urls, token) => loadFrames(urls, token, progress, interval)
+    const images = new Map()
+    async function frames(urls, token) {
+      const sheets = await loadFrames(urls, token, progress, interval)
+      for (const sheet of sheets) images.set(sheet.src, sheet)
+      return sheets
+    }
     const { flamingoFrames } = await import('./flamingoFrames.js')
     signal.throwIfAborted()
-    return flamingoFrames(frames, signal, id === 'flamingo-santa')
+    const player = await flamingoFrames(frames, signal, id === 'flamingo-santa')
+    return { ...player, images }
   }
   if (actor === 'keeper') {
     const sheet = keeperSheet(clip)
@@ -185,7 +193,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
       sheet,
       frame(seconds) {
         const pose = keeperPoseAt(sheet, offsets, contacts, seconds)
-        return { ...pose, src: sheets[pose.page].src }
+        return { ...pose, src: sheets[pose.page].src, image: sheets[pose.page] }
       },
     }
   }
@@ -201,6 +209,7 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
         const frame = Math.round(clamp((seconds * 1000) / length) * (pages * cells - 1))
         return {
           src: sheets[Math.floor(frame / cells)].src,
+          image: sheets[Math.floor(frame / cells)],
           cell: frame % cells,
           dx: 0,
         }
@@ -212,9 +221,8 @@ async function renderedFrames({ id, actor, clip, duration: length }, signal, pro
   return {
     frame(seconds) {
       const t = Math.max(0, seconds) * 5.48
-      return {
-        src: frames[Math.floor(t * frames.length) % frames.length].src,
-      }
+      const image = frames[Math.floor(t * frames.length) % frames.length]
+      return { src: image.src, image }
     },
   }
 }
@@ -406,7 +414,20 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   }
   const pieces = new Map()
   const supports = new Map()
-  const liveModel = { key: 'model', actor: scene.actor, el: canvas }
+  const liveModel = { key: 'model', actor: scene.actor, el: canvas, image: canvas, live: true }
+  const shadows = paradeShadows(game, scene.id)
+  // Sample the projected ground in unzoomed coordinates. Keep silhouettes
+  // and sprite lighting in sync. The shader handles the keeper's height,
+  // while a flat cel uses a modest average over the full visible body.
+  function shade(body, floor, lift) {
+    if (body.live || !(body.width > 0)) return
+    const shelter = canopyShade(game, body.center, floor, body.width) * (1 - ease(lift / body.width))
+    const amount = Math.round(shelter * 32)
+    body.shelter = shelter
+    if ((body.shade ?? 0) === amount) return
+    body.shade = amount
+    body.el.style.setProperty('--sunlight', 1 - amount * 0.005)
+  }
 
   let serial = 0,
     order = 0,
@@ -527,10 +548,30 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       if (body && (owner === key || key === 'model-left')) {
         point.bodyX = body.center
         point.bodyWidth = body.width * (owner === 'model' ? 0.34 : body.el.dataset.actor ? 0.54 : 0.68)
+        if (body.serial === serial) {
+          // Both boots have their own measured depth on the snow. The
+          // full silhouette follows their midpoint through weight shifts.
+          const right = key === 'model-left' && supports.get('model-right')
+          const floor = right?.serial === serial ? (point.y + right.point.y) / 2 : point.y
+          shade(body, floor, right ? 0 : point.lift)
+          shadows.place(body, floor, right ? 0 : point.lift, serial, stage)
+        }
       }
       point.order = (body?.order || 0) + 1
       seat.update(point)
     }
+    if (aerial) {
+      // A flying visitor has no supporting foot. Use the same distant
+      // snow plane as the cloud and the parcels, including through a bank.
+      const projection = (body) => {
+        if (body?.serial !== serial) return
+        const floor = stage.top + stage.floor
+        shadows.place(body, floor, floor - body.middle - body.height * 0.38, serial, stage)
+      }
+      projection(player?.pose ? liveModel : pieces.get('model'))
+      projection(pieces.get('sleigh'))
+    }
+    shadows.finish(serial)
   }
   function move(body, x, y, width, rotate, opacity, facing, ratio = 1, originX = x) {
     const el = body.track ?? body.el
@@ -557,6 +598,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     body.middle = top + 105 * ratio
     body.width = width
     body.height = width * ratio
+    if (body.track && body.actor && body.facing !== facing)
+      body.el.style.setProperty('--edge-x', facing < 0 ? '-1px' : '1px')
     body.facing = facing
     if (body.actor === 'flamingo') body.wingTime = stage.time
     body.spin = sign * rotate
@@ -616,6 +659,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     }
     node.key = key
     node.actor = actor
+    node.image = decoded.get(src)
     node.art = undefined
     if (el.hidden) el.hidden = false
     move(node, x, y, width, rotate, opacity, sign * facing, actor === 'santa' ? 336 / 624 : 1, originX)
@@ -671,7 +715,15 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       art === 'box' ? sign : 1,
       originX,
     )
-    pieces.get(key).art = art
+    const body = pieces.get(key)
+    body.art = art
+    if (key === 'letter' || key === 'leaf' || key.startsWith('toss')) {
+      // These follow the owner's snow lane but never emit a footprint.
+      const floor = stage.top + stage.floor + offset(screenX(originX))
+      const lift = floor - body.middle - width * 0.42
+      shade(body, floor, lift)
+      shadows.place(body, floor, lift, serial, stage)
+    }
     if (art === 'snow-friend') el.lastElementChild.style.objectPosition = 'center ' + cell * 20 + '%'
     if (art !== 'snowball') return
     // The snow grains turn with the ball but the village light stays
@@ -707,6 +759,12 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     }
   }
   const groundOffset = (x) => offset(screenX(x))
+  function keeperShade(dx) {
+    const center = screenX(liveModel.origin + dx * liveModel.span)
+    const floor = stage.top + stage.floor + offset(center)
+    liveModel.shelter = canopyShade(game, center, floor, liveModel.span)
+    return liveModel.shelter
+  }
   function settleKeeper(anchor, width, x) {
     if (scene.actor === 'keeper' && anchor?.contacts)
       anchor.landingY = keeperFooting(anchor, width, x, stage, groundOffset)
@@ -728,6 +786,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         opacity,
         1,
       )
+      const body = pieces.get('model')
+      body.image = frame.image ?? player.images?.get(frame.src)
+      body.sheet = player.sheet
+      body.cell = frame.cell
       if (frame.cell != null) {
         const { width: w, height: h } = player.sheet
         el.style.objectPosition = -(frame.cell % 4) * w + 'px ' + -Math.floor(frame.cell / 4) * h + 'px'
@@ -743,6 +805,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       if (px > -half && px < stage.w + half && py > -half && py < stage.mapHeight + half)
         projected = half * 2
     }
+    liveModel.origin = x
+    liveModel.span = width
     const anchor = player.pose(
       scene.clip,
       seconds,
@@ -754,6 +818,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       bank,
       focus,
       projected,
+      stage.day,
+      scene.actor === 'keeper' ? keeperShade : undefined,
     )
     move(
       liveModel,
@@ -799,6 +865,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     if (player?.interrupted?.aborted) return
     serial++
     order = 0
+    stage.day = game.classList.contains('day')
     if (stage.size > 0) {
       // The paw and glass share the camera transform. Sample the live
       // branch on the scene clock for growth, sway and the strike itself.
@@ -850,6 +917,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     },
     close() {
       observer.disconnect()
+      shadows.close()
       cast.remove()
       foreground(false)
     },

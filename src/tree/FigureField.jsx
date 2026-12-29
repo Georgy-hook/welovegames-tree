@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react'
 import { MapPin, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import { knockPorcelain } from '../music/porcelain.js'
+import { canopyShade } from '../fieldLight.js'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
@@ -48,6 +49,7 @@ function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale,
 
 export default function FigureField({
   ids,
+  day,
   scope,
   visiting,
   overview,
@@ -127,7 +129,11 @@ export default function FigureField({
     const parts = new Map(
       Array.from(node.querySelectorAll('button'), (button) => [
         button.dataset.figure,
-        { button, rim: snowPatch(node, 'snow-rim', button.dataset.figure) },
+        {
+          button,
+          shadow: button.previousElementSibling,
+          rim: snowPatch(node, 'snow-rim', button.dataset.figure),
+        },
       ]),
     )
     let frame, state, clearance
@@ -162,6 +168,22 @@ export default function FigureField({
         figureHornBounds(viewport, area, rail),
       ]
       paint()
+    }
+    function lighting() {
+      for (const part of parts.values()) {
+        if (!part.previous) continue
+        const { x, y, width } = part.previous
+        const shade = Math.round(canopyShade(game, x, y, width) * 32) / 32
+        if (part.shade === shade) continue
+        part.shade = shade
+        // Both the photographed and rotating pose keep the same exposure.
+        // Leave the contact under the feet and the selection ring alone.
+        part.button.style.setProperty(
+          '--shelter',
+          shade ? 'brightness(' + (1 - 0.14 * shade) + ')' : 'none',
+        )
+        part.shadow.style.setProperty('--sunlight', 1 - 0.56 * shade)
+      }
     }
     function paint() {
       const { draft, active } = state
@@ -202,18 +224,26 @@ export default function FigureField({
         )
           continue
         part.previous = { x, y, width, height, area }
-        const { button, rim } = part
-        Object.assign(button.style, {
+        const { button, shadow, rim } = part
+        const box = {
           left: x + 'px',
           top: y + 'px',
           width: width + 'px',
           height: height + 'px',
-        })
+        }
+        Object.assign(button.style, box)
+        Object.assign(shadow.style, box)
+        shadow.style.filter = 'blur(' + Math.max(0.78, height * 0.023) + 'px)'
         const line = y - height * 0.006
-        const baseWidth = isGnome(id) ? width * 0.85 : height * (id === 'frog' ? 0.76 : 0.55)
-        rim.place(x, line, baseWidth, height * 0.097, 0.9, 1, x, line, area.width, area.height)
+        // The narrow oval feet measure 37% of the camera frame height,
+        // a gnome's 27%. Leave room only for the feather of the snow mask.
+        const baseWidth = height * (isGnome(id) ? 0.34 : id === 'frog' ? 0.78 : 0.47)
+        button.style.setProperty('--figure-foot', baseWidth + 'px')
+        rim.place(x, line, baseWidth, height * 0.086, 0.9, 1, x, line, area.width, area.height)
       }
+      lighting()
     }
+    game.addEventListener('fir-shadow', lighting)
     layout.current = place
     const observer = new ResizeObserver(fit)
     observer.observe(view)
@@ -225,6 +255,7 @@ export default function FigureField({
     const stopMotion = watchFigureMotion(node, parts)
     return () => {
       stopMotion()
+      game.removeEventListener('fir-shadow', lighting)
       layout.current = frameRef.current = null
       node.figureSeats = []
       observer.disconnect()
@@ -254,36 +285,42 @@ export default function FigureField({
           .map((figure) => {
             const color = isGnome(figure.id) ? gnomeColor(figure.id, gnomeColors) : undefined
             return (
-              <button
-                type="button"
-                key={figure.id}
-                data-figure={figure.id}
-                data-gnome-color={color}
-                aria-label={t('Рассмотреть фигурку ', 'Inspect figurine ') + figureName(figure, t)}
-                title={figureName(figure, t) + ' · ' + hint}
-                data-angle={angleOf(figure.id)}
-                data-holding={(active === figure.id && editor.dragging) || undefined}
-                data-rotating={(active === figure.id && editor.turning) || undefined}
-                data-editing={active === figure.id || undefined}
-                aria-description={hint}
-                aria-keyshortcuts={
-                  (enabled ? 'F2 ' : '') + 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Home End'
-                }
-                onFocus={revealFigure}
-                onPointerDown={(event) => controls.current?.start(event, figure.id)}
-                onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
-                onContextMenu={(event) => event.preventDefault()}
-                onClick={(event) => controls.current?.click(event, figure.id)}
-              >
-                <span aria-hidden="true" className="snow-contact" />
-                <img alt="" draggable={false} src={figureImage(figure.id, color)} />
-                <FigureAngle
-                  id={figure.id}
-                  angle={angleOf(figure.id)}
-                  color={color}
-                  turning={active === figure.id && editor.turning}
-                />
-              </button>
+              <React.Fragment key={figure.id}>
+                <span className="figure-cast" aria-hidden="true">
+                  <canvas width="0" height="0" />
+                </span>
+                <button
+                  type="button"
+                  data-figure={figure.id}
+                  data-gnome-color={color}
+                  aria-label={t('Рассмотреть фигурку ', 'Inspect figurine ') + figureName(figure, t)}
+                  title={figureName(figure, t) + ' · ' + hint}
+                  data-angle={angleOf(figure.id)}
+                  data-holding={(active === figure.id && editor.dragging) || undefined}
+                  data-rotating={(active === figure.id && editor.turning) || undefined}
+                  data-editing={active === figure.id || undefined}
+                  aria-description={hint}
+                  aria-keyshortcuts={
+                    (enabled ? 'F2 ' : '') +
+                    'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Home End'
+                  }
+                  onFocus={revealFigure}
+                  onPointerDown={(event) => controls.current?.start(event, figure.id)}
+                  onKeyDown={(event) => controls.current?.onKey(event, figure.id)}
+                  onContextMenu={(event) => event.preventDefault()}
+                  onClick={(event) => controls.current?.click(event, figure.id)}
+                >
+                  <span aria-hidden="true" className="snow-contact" />
+                  <FigureAngle
+                    id={figure.id}
+                    day={day}
+                    image={figureImage(figure.id, color, day)}
+                    angle={angleOf(figure.id)}
+                    color={color}
+                    turning={active === figure.id && editor.turning}
+                  />
+                </button>
+              </React.Fragment>
             )
           })}
       </div>

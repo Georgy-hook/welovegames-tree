@@ -59,14 +59,58 @@ export function snowExposure(branches) {
 
 export const snowAmount = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.62)
 
+// lightWhorl picks at most one lamp per branch. Store its linear radiance
+// and distance along the snow-covered bough once, without a uniform loop,
+// a point light per bulb or an extra draw when the player swaps garlands.
+const honey = [1, 0.39, 0.045]
+const strands = new Map([
+  ['berry', [[1, 0.042, 0.098], honey, [1, 0.12, 0.028]]],
+  [
+    'ice',
+    [
+      [0.08, 0.57, 1],
+      [0.09, 0.21, 1],
+      [0.41, 0.92, 1],
+    ],
+  ],
+  [
+    'aurora',
+    [
+      [0.008, 1, 0.62],
+      [1, 0.04, 0.57],
+      [0.39, 0.08, 1],
+    ],
+  ],
+])
+
+export function lampSpill(target, { branches, bulbs = [] }, palette) {
+  target.fill(0, 0, branches.length * 4)
+  const strand = strands.get(palette)
+  for (let i = 0; i < bulbs.length; ++i) {
+    const { branch, fraction, size } = bulbs[i]
+    const b = branches[branch]
+    const color = strand?.[i % 3] ?? honey
+    const base = branch * 4
+    const strength = size * (0.25 + 0.15 * Math.cos(b.yaw))
+    target[base] = color[0] * strength
+    target[base + 1] = color[1] * strength
+    target[base + 2] = color[2] * strength
+    target[base + 3] = fraction * b.length * Math.sin(b.pitch)
+  }
+}
+
 // Interpolate the distance above the bough, then resolve the snow line per
 // fragment. Mixing the snow at the corners washes out the whole needle card.
 export const vertexShader = `
 attribute mat4 shoot;
 attribute vec4 bough;
 attribute vec4 tint;
+attribute vec4 bulbLight;
 uniform float daylight;
 uniform vec3 shade;
+uniform vec3 snow;
+uniform vec3 keyDirection;
+uniform vec3 fillDirection;
 uniform vec4 tipColor;
 // Front position, light strength, flex angle and radius mode. All work
 // happens per vertex, before the overlapping transparent needle fragments.
@@ -82,31 +126,73 @@ uniform mat4 contactProjection;
 uniform float contactRange;
 varying vec3 contactPoint;
 varying vec3 lightColor;
-varying vec3 surface;
+varying vec3 snowLight;
+varying vec2 surface;
 varying vec2 texcoord;
-void main() {
-  vec4 p = shoot * vec4(position,1.);
-  float r = length(p.xz);
-  float reach = clamp(r * bough.w, 0., 1.);
-  float above = (p.y - bough.x - bough.y * r) * bough.z;
-  float sun = .83 - .28 * p.x / (r+1.) + daylight;
-  float sky = .72 + .28 * tint.w;
-  float light = max(.035, reach * reach * .91 + above * .69 + .09);
-  lightColor = tint.rgb * light * sun * sky + shade;
+
+void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, float shine) {
+  // Both cards describe one round shoot. Lighting the flat cards by their
+  // own normals makes a cross seam. Use the bough's outward slope, height
+  // above its spine and actual local shoot axis instead.
+  vec2 outward = p.xz / (length(p.xz) + 1.);
+  float upper = smoothstep(-.46, .62, above);
+  vec3 n = vec3(outward.x, 1.15 * upper - .49 - .74 * bough.y, outward.y) + .32 * axis;
+  // fitCanopy may squeeze the horizontal radius. Transform the normal
+  // by the inverse scale, up to a common factor.
+  n *= vec3(modelMatrix[1].y, modelMatrix[0].x, modelMatrix[1].y);
+  n *= inversesqrt(max(.001, dot(n,n)));
+  // tint.w is the amount of sky visible beyond the upper whorls. Keep the
+  // occlusion of a sheltered lower bough independent of the snow slider.
+  float opening = smoothstep(.2, .98, reach + .29 * above);
+  float exposure = (.5 + .5 * opening) * (.53 + .47 * tint.w);
+  float key = smoothstep(-.1, .84, dot(n, keyDirection)) * exposure;
+  float fill = smoothstep(-.36, .98, dot(n, fillDirection));
+  float rim = smoothstep(-.055, .5, dot(outward,keyDirection.xz))
+            * opening * (.05 + .95 * upper) * (.29 + .71 * tint.w);
+  float low = 1. - smoothstep(8., 50., p.y);
+  vec3 back = mix(vec3(.31,.77,1.43),vec3(1.,.76,.39),daylight);
+  vec3 skyLight = mix(vec3(.125,.232,.58),vec3(.315,.439,.735),daylight);
+  vec3 lit = skyLight * exposure + back * (key + .36 * rim)
+           + vec3(.56,.42,.29) * fill * (.39 + .61 * opening)
+           + vec3(.04,.08,.23) * low * (1. - upper);
+  float light = max(.045, reach * reach * .83 + above * .76 + .11);
+  lightColor = tint.rgb * light * lit + shade;
   // A graft catches the ends of the sprays. Leave the underside, trunk,
   // glass contact and the snow layer intact.
   if (tipColor.w > 0.) {
     float tuft = smoothstep(.73,1.,reach) * smoothstep(-.26,.34,above+.06);
-    lightColor = mix(lightColor,tipColor.rgb * (.38 + .62 * sun * sky),tipColor.w * tuft);
+    lightColor = mix(lightColor,tipColor.rgb * (.38 + .62 * lit),tipColor.w * tuft);
   }
-  surface = vec3(above * .75 + .38 * reach + .34 * tint.w, sun * sky, 0.);
-  texcoord = uv;
-  contactPoint = vec3(0.);
+  // Translucent tips catch the sun/moon from behind. The opposite lower
+  // edge takes a softer, warm reflection from the lamps in the clearing.
+  vec3 lamps = vec3(.085,.032,.002) * fill * opening * low
+             * (1. - .6 * daylight) * (.18 + .82 * upper);
+  lightColor += back * (.42 * rim) + lamps;
+  // Snow sees the sky on the far side of the crown as well. Split the
+  // icy bounce in the creases from the warmer light on the upper edge.
+  snowLight = snow * (.17 + .24 * exposure + .09 * fill + .27 * upper)
+            + back * (.29 * key + .25 * rim) + lamps
+            + vec3(.009,.051,.157) * (1. - exposure);
+  lightColor *= 1. - .32 * shadeUnder;
+  snowLight *= 1. - .16 * shadeUnder;
+  lightColor += shine * (glint + .45 * tint.rgb);
+  snowLight += snow * (.63 * shine);
+  surface = vec2(above * .75 + .38 * reach + .34 * tint.w, 0.);
+}
+
+void poseShoot(inout vec4 p) {
+  // Keep the snow line fixed on the moving needles while the light tracks
+  // the actual movement of the shoot in a gust or on contact with a toy.
+  float r = length(p.xz);
+  float reach = clamp(r * bough.w, 0., 1.);
+  float above = (p.y - bough.x - bough.y * r) * bough.z;
+  vec3 axis = shoot[1].xyz * bough.z;
+  float shadeUnder = 0., shine = 0.;
   // Parcel lids support the tips just above their footprints. Let the
   // outer sprays droop in front of the bows instead of cutting a flat hem.
-  if (!depthSample && parcels[0].w > 0. && p.y < 24.) {
+  if (parcels[0].w > 0. && p.y < 24.) {
     vec3 world = (modelMatrix * p).xyz;
-    float lift = 0., drape = 0., shadeUnder = 0.;
+    float lift = 0., drape = 0.;
     for (int i = 0; i < 5; i++) {
       vec4 box = parcels[i];
       if (box.w <= 0.) break;
@@ -124,11 +210,7 @@ void main() {
       drape += curtain * tuck * (1. - smoothstep(14., 23., world.y));
     }
     p.y += (lift - drape) / modelMatrix[1].y;
-    lightColor *= 1. - .32 * shadeUnder;
-    surface.y *= 1. - .27 * shadeUnder;
   }
-  // The depth pass has no wave and a settled socket. Sample the same
-  // compressed tips the player sees beneath the collar.
   if (wave.y > 0. || (wave.w >= 2. && wave.z != 0.)) {
     vec3 root = shoot[3].xyz;
     vec2 offset = (modelMatrix * vec4(root,1.)).xy - touchPoint;
@@ -140,9 +222,8 @@ void main() {
     float phase = (distanceToFront - wave.x) / (wave.w > 0. ? 10. : 17.);
     float crest = 1. - smoothstep(.0, 1., abs(phase));
     float echo = 1. - smoothstep(.0, .74, abs(phase + 1.08));
-    float shine = wave.y * crest * (.24 + .76 * reach) * sky * (.35 + .65 * uv.y);
-    lightColor += shine * (glint + .45 * tint.rgb);
-    surface.y += 1.9 * shine;
+    float sky = .72 + .28 * tint.w;
+    shine = wave.y * crest * (.24 + .76 * reach) * sky * (.35 + .65 * uv.y);
     // Rotate each pair rigidly around its attachment, in the vertical
     // plane of its bough. A smaller return stroke lets the tips settle.
     float angle = wave.z * (crest - .36 * echo);
@@ -160,14 +241,35 @@ void main() {
       angle *= 1. - smoothstep(5., 35., distanceToFront);
       vec3 turn = .5 * angle * cross(normalize(shoot[1].xyz), push);
       p.xyz += 2. * cross(turn, d + cross(turn,d)) / (1. + dot(turn,turn));
+      axis += 2. * cross(turn, axis + cross(turn,axis)) / (1. + dot(turn,turn));
     } else {
       vec2 radial = root.xz / max(.001, length(root.xz));
       float along = dot(d.xz,radial);
       float c = cos(angle), s = sin(angle);
       p.xz += radial * ((c - 1.) * along - s * d.y);
       p.y += s * along + (c - 1.) * d.y;
+      along = dot(axis.xz,radial);
+      axis.xz += radial * ((c - 1.) * along - s * axis.y);
+      axis.y += s * along + (c - 1.) * axis.y;
     }
   }
+  lightShoot(p.xyz, axis, reach, above, shadeUnder, shine);
+  if (bulbLight.w > 0.) {
+    // Use the rest position so that the light travels with a moving shoot.
+    float dr = r - bulbLight.w;
+    float dy = above / bough.z;
+    vec3 local = bulbLight.rgb * (1. - .76 * daylight) / (1. + .105 * dr * dr + .09 * dy * dy);
+    lightColor += local;
+    snowLight += local * 1.3;
+  }
+}
+
+void main() {
+  vec4 p = shoot * vec4(position,1.);
+  texcoord = uv;
+  contactPoint = vec3(0.);
+  // The placement pass only needs the rest pose and socket compression.
+  if (!depthSample) poseShoot(p);
   // fitCanopy applies axis-aligned scale and lift. Reject lower tiers
   // before the full world transform and all contact calculations.
   if (socket.w > 0. && modelMatrix[1].y * p.y + modelMatrix[3].y > socket.y - 2. * socket.w) {
@@ -193,12 +295,14 @@ void main() {
       world.xyz = socket.xyz + socket.w * q;
       // Shade the packed centre, with a warm bounce on exposed tips just
       // below the gold lip. Keep the snow line fixed on the moving needles.
-      float spread = length(q.xz);
-      float occlusion = seat * smoothstep(-1.66, -.03, q.y)
-                       * (1. - smoothstep(.35, 1.3, spread));
-      surface.z = seat * (1. - smoothstep(.0, 1.15, length(vec2(spread - .66, q.y + .18))));
-      lightColor *= 1. - .51 * occlusion;
-      surface.y *= 1. - .67 * occlusion;
+      if (!depthSample) {
+        float spread = length(q.xz);
+        float occlusion = seat * smoothstep(-1.66, -.03, q.y)
+                         * (1. - smoothstep(.35, 1.3, spread));
+        surface.y = seat * (1. - smoothstep(.0, 1.15, length(vec2(spread - .66, q.y + .18))));
+        lightColor *= 1. - .51 * occlusion;
+        snowLight *= 1. - .32 * occlusion;
+      }
       if (contactRange > 0.) contactPoint = (contactProjection * world).xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
       return;
@@ -211,13 +315,13 @@ void main() {
 export const fragmentShader = `
 uniform sampler2D pineMap;
 uniform bool depthSample;
-uniform vec3 snow;
 uniform float accumulation;
 uniform highp sampler2D contactDepth;
 uniform float contactRange;
 varying vec3 contactPoint;
 varying vec3 lightColor;
-varying vec3 surface;
+varying vec3 snowLight;
+varying vec2 surface;
 varying vec2 texcoord;
 float contact(vec2 delta) {
   float caster = textureLod(contactDepth, contactPoint.xy + delta, 0.).r;
@@ -232,14 +336,21 @@ void main() {
   // Keep lighting and four depth taps inside the visible path. Discard
   // alone can leave those calculations active on software rasterizers.
   if (needle.a >= .26) {
+    // The placement camera reads only the visible surface depth in alpha.
+    // Preserve its exact cutoff and skip colour, shadows and conversion.
+    if (depthSample) {
+      float depth = clamp(0.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
+      gl_FragColor = vec4(0.,0.,0.,depth);
+      return;
+    }
     float detail = clamp(.54 + 2.45 * needle.g,.54,1.56);
     float level = surface.x + .72 * accumulation;
     float cap = smoothstep(1.14,1.46,level) * min(1., accumulation * 4.);
-    vec3 ice = snow * (.11 + .33 * surface.y + .23 * detail + .18 * cap);
-    vec3 bounce = vec3(.135,.082,.01) * surface.z;
+    vec3 ice = snowLight * (.40 + .36 * detail + .25 * cap);
+    vec3 bounce = vec3(.135,.082,.01) * surface.y;
     gl_FragColor = vec4(mix(lightColor * detail, ice, cap) + bounce,1.);
     #ifdef ORNAMENT_CONTACT
-    if (contactRange > 0. && !depthSample) {
+    if (contactRange > 0.) {
       // Four rotated taps, each with its own depth falloff. Never blur raw
       // depth against empty space or project a solid spot deep into the tree.
       vec2 texel = 1. / vec2(textureSize(contactDepth, 0));
@@ -250,9 +361,6 @@ void main() {
     }
     #endif
     #include <colorspace_fragment>
-    // Encode the frontmost visible shoot depth only for picking. Alpha zero
-    // is reserved for transparent gaps in the actual needle texture.
-    if (depthSample) gl_FragColor.a = clamp(0.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
   } else {
     discard;
   }

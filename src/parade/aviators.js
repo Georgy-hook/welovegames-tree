@@ -29,15 +29,15 @@ export function aviatorReflections(body) {
   const normal = new Vector3(),
     light = new Vector3(),
     inverse = new Quaternion()
-  return (facing) => {
+  return (facing, gleam) => {
     for (const { frame, face, center, r, highlights } of rigs) {
-      // The stage has not been mirrored yet. Match the fixed key light
-      // used by the costume shader on both sides of the square.
+      // The stage has not been mirrored yet. Keep the glints aligned to
+      // the same half vector as the enamel, even on a right-hand entrance.
       frame.getWorldQuaternion(inverse).invert()
-      light
-        .set(facing < 0 ? 0.42 : -0.42, 0.71, 1.64)
-        .normalize()
-        .applyQuaternion(inverse)
+      if (gleam) light.copy(gleam)
+      else light.set(-0.42, 0.71, 1.64).normalize()
+      if (facing < 0) light.x *= -1
+      light.applyQuaternion(inverse)
       const du = light.x * 0.18
       const dv = (light.y - 0.36) * 0.14
       for (const { part, u, v, plane } of highlights) {

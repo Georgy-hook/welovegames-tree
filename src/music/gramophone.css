@@ -173,35 +173,33 @@
 .gramophone-snow .snow-contact {
   will-change: auto;
 }
-/* The already loaded paper fallback gives the same hollow horn silhouette
-   for both renderers. Project it away from the warm window on the left. */
-.gramophone-snow::before {
+/* Only the paper fallback needs a projected alpha mask. The model
+   receives the actual shadow of its horn on a transparent snow plane. */
+.gramophone-shadow {
+  position: absolute;
+  inset: 0;
+  /* Blur the flattened silhouette, after its alpha mask has been applied. */
+  filter: blur(1.7px);
+  opacity: var(--cast-opacity);
+}
+.gramophone-shadow::before {
   content: '';
   position: absolute;
   inset: 3%;
-  background: url('/music/art/gramophone.webp') center / contain no-repeat;
-  transform-origin: 50% 95%;
-  transform: skewX(-72deg) scaleY(0.29);
-  filter: brightness(0.26) saturate(0.1) blur(8px);
-  opacity: 0.32;
-}
-.day .gramophone-snow::before {
-  transform: skewX(64deg) scaleY(0.253);
-  opacity: 0.25;
+  background: var(--cast-ink);
+  mask: url('/music/art/gramophone.webp') center / contain no-repeat;
+  transform-origin: 50% 94%;
+  transform: matrix(1, 0, calc(-1 * var(--cast-x)), calc(-1 * var(--cast-y)), 0, 0);
 }
 .gramophone-snow .snow-contact[data-support='phonograph']::before {
-  inset: 5% -5%;
-  transform: translateY(-11%) scale(1.03, 1.2);
-  opacity: 0.72;
+  inset: 7% 0;
+  transform: translateY(-9%);
+  opacity: 0.54;
   filter: brightness(0.23) saturate(1.7) blur(4px);
 }
 .gramophone-snow .snow-contact[data-support='phonograph']::after {
-  transform: translate(11%, -8%) scale(1.68, 1.38);
-  filter: brightness(0.37) saturate(1.8) blur(7px);
-  opacity: 0.26;
-}
-.day .gramophone-snow .snow-contact[data-support='phonograph']::after {
-  transform: translate(-15%, -11%) scale(1.74, 1.38);
+  transform: translate(-5%, -4%) scale(1.3, 1.07);
+  opacity: 0.17;
 }
 .gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::before,
 .gramophone-body[data-render='3d'] .snow-contact[data-support='phonograph']::after {
@@ -211,16 +209,16 @@
   opacity: 0.6;
 }
 .gramophone-snow .gramophone-bank {
-  filter: brightness(0.915);
+  filter: brightness(0.955);
 }
 .gramophone-snow .gramophone-bank::after {
   transform: translateY(-17%) scale(0.98);
   filter: brightness(0.24) saturate(1.48) blur(0.7px);
-  opacity: 0.41;
+  opacity: 0.33;
   mix-blend-mode: normal;
 }
 .gramophone-snow .snow-rim[data-support='foot'] {
-  filter: brightness(0.94);
+  filter: brightness(0.8);
 }
 .gramophone-snow .snow-rim[data-support='foot']::after {
   opacity: 0.47;
@@ -231,7 +229,10 @@
     mask-composite: intersect;
   }
   .gramophone-snow .snow-rim[data-support='foot'] {
-    mask-image: var(--relief), linear-gradient(#000 39%, transparent 71%);
+    mask-image: var(--relief), linear-gradient(transparent 47%, #000 57%, transparent 72%);
+    mask-size:
+      65% 82%,
+      100% 100%;
     mask-composite: intersect;
   }
 }

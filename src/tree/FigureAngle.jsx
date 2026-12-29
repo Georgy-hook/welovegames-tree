@@ -1,22 +1,51 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { requestFigure } from './figureSnapshots.js'
+import { fieldLight } from '../fieldLight.js'
 import './figure-angle.css'
 
-export default function FigureAngle({ id, angle, color, turning = false }) {
+// Use the very same pose for the visible ceramic and its shadow. The copy
+// keeps only the source alpha. No readback or second WebGL pass is needed.
+function cast(image, model, day) {
+  const source = model?.hasAttribute('data-figure-angle') ? model : image
+  const width = source.naturalWidth ?? source.width
+  const height = source.naturalHeight ?? source.height
+  if (!width || !height) return
+  const mask = image.parentElement.previousElementSibling.firstElementChild
+  const ctx = mask.getContext('2d')
+  if (!ctx) return
+  if (mask.height !== 126) mask.height = 126
+  const columns = Math.round((width * 126) / height)
+  if (mask.width !== columns) mask.width = columns
+  ctx.globalCompositeOperation = 'copy'
+  ctx.drawImage(source, 0, 0, mask.width, mask.height)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = fieldLight(day).shade
+  ctx.fillRect(0, 0, mask.width, mask.height)
+}
+
+export default function FigureAngle({ id, angle, color, day, image, turning = false }) {
+  const print = useRef(null)
   const canvas = useRef(null)
   // Zero is a real frame during a turn. In a static pose the WebP already
   // has that angle, so a plain drag does not need to load the collection.
   const manual = turning || (Number.isFinite(angle) && angle > 0 && angle < 360)
+  const refresh = () => cast(print.current, canvas.current, day)
   useLayoutEffect(() => {
-    if (manual) return requestFigure(canvas.current, id, angle ?? 0, color, turning)
-  }, [manual, id, angle, color, turning])
-  return manual ? (
-    <canvas
-      key={color ?? id}
-      ref={canvas}
-      className="figure-angle"
-      data-gnome-color={color}
-      aria-hidden="true"
-    />
-  ) : null
+    if (manual) return requestFigure(canvas.current, id, angle ?? 0, color, turning, { day, refresh })
+    refresh()
+  }, [manual, id, angle, color, day, turning])
+  return (
+    <>
+      <img alt="" draggable={false} src={image} ref={print} onLoad={refresh} />
+      {manual && (
+        <canvas
+          key={color ?? id}
+          ref={canvas}
+          className="figure-angle"
+          data-gnome-color={color}
+          aria-hidden="true"
+        />
+      )}
+    </>
+  )
 }

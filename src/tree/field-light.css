@@ -1,0 +1,77 @@
+/* The village uses cover around the same 1672 x 941 artwork. The 628 px
+   phone crop deliberately leaves the source outside the visible sky. */
+.village {
+  isolation: isolate;
+}
+.village > .field-rays {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  opacity: 0.36;
+  transition: opacity 540ms ease;
+  --shaft-x: 24.8%;
+  --shaft-y: -40.9%;
+  --beam: #8bc6ff;
+}
+.day .village > .field-rays {
+  --shaft-x: 26.1%;
+  --shaft-y: -37.65%;
+  --beam: #ffde9e;
+  opacity: 0.58;
+}
+@supports (mask-mode: luminance) {
+  .field-rays::before {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100cqw, 177.68cqh);
+    aspect-ratio: 1672 / 941;
+    translate: calc(var(--shaft-x) - 77.78%) calc(var(--shaft-y) - 11.1%);
+    background: var(--beam);
+    mask: url('./shafts.webp') center / 100% 100% no-repeat;
+    mask-mode: luminance;
+  }
+}
+@media (max-aspect-ratio: 2/3) {
+  .village > .field-rays::before {
+    /* Let only the far end of each shaft enter the narrow crop. The
+       moon itself is outside this panorama, beyond the right ridge. */
+    width: max(256cqw, 171cqh);
+  }
+}
+
+.village > .fir-shadow {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: 67.64706% 33.875%;
+  max-width: none;
+  filter: blur(clamp(0.65px, 0.21vmin, 2.4px));
+  transition: opacity 400ms ease;
+}
+.village > .fir-shadow:not([data-owner]) {
+  visibility: hidden;
+}
+/* Keep the dark, close contact directly under the trunk separate from
+   the soft shadows of the higher sprays. Keep the 2D fallback intact. */
+.game:has(> .village > .fir-shadow[data-owner]) .plant .ground {
+  left: 27%;
+  right: 27%;
+  /* The hollow fills the lower 65%. Its centre sits 4.55 units above
+     the edge, exactly at the tilted snow plane through the trunk. */
+  height: 14%;
+  opacity: 0.25;
+}
+@media (forced-colors: active) {
+  .village > :is(.field-rays, .fir-shadow) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .village > :is(.field-rays, .fir-shadow) {
+    transition: none;
+  }
+}

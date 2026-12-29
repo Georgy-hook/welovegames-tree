@@ -59,8 +59,8 @@ function useGround(ref, ready) {
       spot.style.top = top + 'px'
       spot.style.setProperty('--map-cx', x + 'px')
       spot.style.setProperty('--map-cy', y + 'px')
-      // The central crest runs under the full plinth. The feet displace
-      // smaller mounds either side, all sampled in unzoomed village space.
+      // The bank is behind the plinth. Only the two front crests can
+      // cover the soles, otherwise a straight seam cuts through the brass.
       const bankX = size * (ready ? 0.537 : 0.51)
       const bankY = size * (ready ? 0.923 : 0.911)
       bank.place(
@@ -69,7 +69,7 @@ function useGround(ref, ready) {
         size * (ready ? 0.738 : 0.838),
         size * 0.173,
         1,
-        2,
+        0,
         left + bankX,
         top + bankY,
         mapWidth,
@@ -85,7 +85,7 @@ function useGround(ref, ready) {
           order: support.order,
           // The hollow mask has transparent margins. Keep a visible crest
           // in front of the brass even at the 45px minimum instrument size.
-          depth: support.order === 2 ? Math.max(1.65, size * (ready ? 0.031 : 0.05)) : undefined,
+          depth: support.order === 2 ? Math.max(1.65, size * (ready ? 0.031 : 0.041)) : undefined,
           mapX: left + px,
           mapY: top + py,
           mapWidth,
@@ -226,6 +226,7 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
 
   return (
     <div className="gramophone-body" ref={display} data-render={ready ? '3d' : 'art'} aria-hidden="true">
+      {!ready && <span className="gramophone-shadow" />}
       <div className="gramophone-snow" ref={ground} />
       <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" onLoad={revealSnowArt} />
       <div ref={surface} style={{ display: 'contents' }} />

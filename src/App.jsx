@@ -36,6 +36,7 @@ import { Hourly, LocalTime, RetryButton, ShopButton } from './Clock'
 import './winter.css'
 import MusicButton from './music/MusicButton'
 import Gramophone from './music/Gramophone'
+import { fieldLightStyle } from './fieldLight.js'
 import { useMusic } from './music/useMusic'
 import { listenForEffects, playFx } from './music/effects'
 import { menuFeedback, confirmedFx } from './music/feedback'
@@ -823,6 +824,7 @@ export default function App() {
   const game = (
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
+      style={fieldLightStyle(day)}
       data-modal={!!kind || undefined}
       data-actions={showActions ? (meterAction ? 'split' : 'single') : undefined}
       data-first-steps={showGuide || undefined}

@@ -1,10 +1,15 @@
 // Regenerate the clearing prints after exporting porcelain.glb or petite.glb.
-// Only trim the transparent border and resample the real WebGL camera image.
+// The shelf images are tightly cropped. --field captures both times of day
+// using the exact camera, framing and pose the player sees while turning.
 import { createServer } from 'vite'
+import { mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import sharp from 'sharp'
 import { launchGraphics } from './graphics-browser.mjs'
 import { figureIds, gnomeColors, figureType } from '../shared/figurines.mjs'
 import { figureImage, petite } from '../src/tree/figureAssets.js'
+import { figureSizes } from '../src/tree/figureSnapshots.js'
+const field = process.argv.includes('--field')
 const jobs = figureIds
   .filter(
     (id) =>
@@ -40,33 +45,41 @@ try {
     }),
   )
   await p.goto(base + 'studio-print')
-  await p.evaluate(async (first) => {
-    const { createFigureView, printAngles, prepareFigure } = await import('/src/tree/figureView.js')
-    window.printAngles = printAngles
-    window.prepareFigure = prepareFigure
-    window.camera = await createFigureView(
-      document.querySelector('canvas'),
-      new AbortController().signal,
-      true,
-      first,
-    )
-  }, jobs[0].id)
+  await p.evaluate(
+    async (first) => {
+      const { createFigureView, printAngles, prepareFigure } = await import('/src/tree/figureView.js')
+      window.printAngles = printAngles
+      window.prepareFigure = prepareFigure
+      window.camera = await createFigureView(
+        document.querySelector('canvas'),
+        new AbortController().signal,
+        first.field ? 'field' : true,
+        first.id,
+      )
+    },
+    { field, id: jobs[0].id },
+  )
   for (const { id, color } of jobs) {
-    const data = await p.evaluate(
-      async ({ id, color }) => {
-        await window.prepareFigure(id)
-        window.camera.show(id, window.printAngles[id], color)
-        return document.querySelector('canvas').toDataURL().split(',')[1]
-      },
-      { id, color },
-    )
-    const png = Buffer.from(data, 'base64')
-    const img = await sharp(png).trim({ threshold: 1 }).png().toBuffer()
-    const file = await sharp(img)
-      .resize({ height: 288 })
-      .webp({ quality: 94, alphaQuality: 100 })
-      .toFile('public' + figureImage(id, color).split('?')[0])
-    console.log(id, color, file.width, file.height, file.size)
+    const size = figureSizes[id] ?? figureSizes.regular
+    for (const day of field ? [true, false] : [null]) {
+      const data = await p.evaluate(
+        async ({ id, color, size, day }) => {
+          await window.prepareFigure(id)
+          window.camera.show(id, day == null ? window.printAngles[id] : 0, color, size, day)
+          return document.querySelector('canvas').toDataURL().split(',')[1]
+        },
+        { id, color, size: { width: size.width * 3, height: size.height * 3 }, day },
+      )
+      const png = Buffer.from(data, 'base64')
+      const img = field ? png : await sharp(png).trim({ threshold: 1 }).png().toBuffer()
+      const path = 'public' + figureImage(id, color, day).split('?')[0]
+      await mkdir(dirname(path), { recursive: true })
+      const file = await sharp(img)
+        .resize({ height: 288 })
+        .webp({ quality: 94, alphaQuality: 100 })
+        .toFile(path)
+      console.log(path, file.width, file.height, file.size)
+    }
   }
 } finally {
   await browser.close()

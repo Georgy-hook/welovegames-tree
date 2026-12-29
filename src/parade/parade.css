@@ -58,8 +58,42 @@
   transform-origin: 50% 50%;
   will-change: transform;
 }
-.game.night .parade :is(canvas, img:not([data-glow])) {
-  filter: brightness(0.94) saturate(0.93);
+.parade .sprite-track img:not([data-actor], [data-glow]),
+.parade .snowman img {
+  filter: brightness(var(--sunlight, 1));
+}
+.game.night .parade img:not([data-glow]) {
+  filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.93);
+}
+/* Light the outside edge of the live cel before shrinking. Mirroring
+   the track must not also move the light to the opposite bank. */
+.parade .sprite-track img[data-actor] {
+  filter: brightness(var(--sunlight, 1)) drop-shadow(var(--edge-x, 1px) -1.65px 1.35px #fff0c47d);
+}
+.game.night .parade .sprite-track img[data-actor] {
+  filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.94)
+    drop-shadow(var(--edge-x, 1px) -1.65px 1.4px #bce3ff94);
+}
+.village .parade-shadows {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--cast-opacity);
+}
+.parade-shadows [data-caster] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  will-change: transform;
+}
+.parade-shadows canvas {
+  display: block;
+}
+@media (aspect-ratio > 2/3) {
+  .village .parade-shadows {
+    mask: url(/parade/clearing.webp) center center / cover no-repeat;
+  }
 }
 .parade canvas:not([data-model]) {
   visibility: hidden;
@@ -106,13 +140,13 @@
 @media (max-aspect-ratio: 2/3) and (max-width: 400px) and (min-resolution: 1.5dppx) and (max-resolution: 2dppx) {
   .parade .parade-cast .snowman img {
     --sample-radius: 0.72px;
-    filter: blur(var(--sample-radius));
+    filter: brightness(var(--sunlight, 1)) blur(var(--sample-radius));
   }
   .parade .parade-cast .snowman img:last-child {
     --sample-radius: 0.68px;
   }
   .game.night .parade .snowman img {
-    filter: brightness(0.94) saturate(0.93) blur(var(--sample-radius));
+    filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.93) blur(var(--sample-radius));
   }
 }
 .parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy'], [data-actor='flamingo']) {

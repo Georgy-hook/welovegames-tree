@@ -4,6 +4,7 @@ import { loadModel } from '../packedModel.js'
 import { figureRevision, petiteRevision, petite, gnomePaint } from './figureAssets.js'
 import { figureType, gnomeColors } from '../../shared/figurines.mjs'
 import { webglOptions } from '../webglOptions.js'
+import { fieldLight } from '../fieldLight.js'
 
 // Automatic placements use baked WebPs. The shelf, print camera and custom
 // placements share one decoded scene. Only a change of view needs a draw.
@@ -71,7 +72,8 @@ export async function createFigureView(canvas, signal, print = false, initial = 
   rim.position.set(3.2, 3.8, -3.2)
   const fill = new THREE.HemisphereLight(0xe7eeff, 0xb8b3ea, 0.84)
   scene.add(key, key.target, rim, fill, pivot)
-  // Rotating the camera leaves both sculpture and key light stationary.
+  // The cabinet orbits the sculpture. On the snow the player turns the
+  // sculpture itself, so the sun, window reflections and viewer stay put.
   renderer.shadowMap.enabled = true
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = THREE.PCFShadowMap
@@ -96,7 +98,8 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     model,
     observer,
     angle,
-    gone = false
+    gone = false,
+    sunlight
   const bounds = new THREE.Box3()
   const views = new Map()
   // Keep the decoded geometry shared. Materials carry renderer disposal
@@ -160,7 +163,12 @@ export async function createFigureView(canvas, signal, print = false, initial = 
         '--ceramic-floor',
         ((bottom + span - floor) * 100) / span + '%',
       )
-    camera.position.set(5 * Math.sin(theta), mid + (print ? 0.73 : 0.44), 5 * Math.cos(theta))
+    if (field && pivot.rotation.y !== -theta) {
+      pivot.rotation.y = -theta
+      renderer.shadowMap.needsUpdate = true
+    }
+    const orbit = field ? 0 : theta
+    camera.position.set(5 * Math.sin(orbit), mid + (print ? 0.73 : 0.44), 5 * Math.cos(orbit))
     camera.lookAt(0, mid, 0)
     renderer.render(scene, camera)
     if (canvas.dataset.figureId !== current) canvas.dataset.figureId = current
@@ -169,7 +177,7 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     } else if (canvas.dataset.gnomeColor) delete canvas.dataset.gnomeColor
     if (!canvas.dataset.figureReady) canvas.dataset.figureReady = 'true'
   }
-  function show(id, degrees, color, size) {
+  function show(id, degrees, color, size, day = false) {
     if (gone || signal.aborted) return
     const type = figureType(id)
     if (!current || figureType(current) !== type) {
@@ -205,6 +213,22 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     if (field) {
       width = size.width
       height = size.height
+      if (sunlight !== day) {
+        sunlight = day
+        const light = fieldLight(day)
+        key.position.fromArray(light.key).setLength(6.7).add(key.target.position)
+        key.color.setHex(light.keyColor)
+        key.intensity = day ? 3.45 : 3.75
+        key.shadow.intensity = day ? 0.74 : 0.68
+        rim.position.fromArray(light.fill)
+        rim.color.setHex(light.fillColor)
+        rim.intensity = day ? 1.61 : 1.49
+        fill.color.setHex(light.sky)
+        fill.groundColor.setHex(light.bounce)
+        fill.intensity = day ? 0.9 : 0.76
+        scene.environmentIntensity = day ? 0.215 : 0.16
+        renderer.shadowMap.needsUpdate = true
+      }
     }
     if (coat && (!tint || tint !== color)) {
       tint = gnomeColors.includes(color) ? color : 'red'

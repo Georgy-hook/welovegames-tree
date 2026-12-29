@@ -93,15 +93,17 @@ export function watchFigureMotion(node, parts) {
     previous,
     windEnd = 0
 
-  function reset(button) {
-    button.style.removeProperty('--figure-lean')
-    button.style.removeProperty('--figure-nod')
+  function reset({ button, shadow }) {
+    for (const piece of [button, shadow]) {
+      piece?.style.removeProperty('--figure-lean')
+      piece?.style.removeProperty('--figure-nod')
+    }
   }
   function stop() {
     if (raf !== undefined) cancelAnimationFrame(raf)
     raf = previous = undefined
     windEnd = 0
-    for (const id of bodies.keys()) reset(parts.get(id).button)
+    for (const id of bodies.keys()) reset(parts.get(id))
     bodies.clear()
   }
   function wake() {
@@ -117,22 +119,24 @@ export function watchFigureMotion(node, parts) {
     const blowing = now < windEnd
     const wind = blowing ? windAt(now) : 0
     for (const [id, body] of bodies) {
-      const { button, room } = parts.get(id)
+      const part = parts.get(id)
+      const { button, room, shadow } = part
       const moving = rockFigure(body, room, elapsed, wind)
       if (!moving && !blowing) {
-        reset(button)
+        reset(part)
         bodies.delete(id)
       } else {
         const lean = body.angle.toFixed(5) + 'rad'
         if (body.lean !== lean) {
           button.style.setProperty('--figure-lean', lean)
+          shadow?.style.setProperty('--figure-lean', lean)
           // In tight rows the same impulse can rock into depth without
           // sweeping across a neighbour. Orthographic pitch only shortens.
-          if (body.pitch)
-            button.style.setProperty(
-              '--figure-nod',
-              'rotateX(' + Math.min(0.22, Math.abs(body.angle) * body.pitch) + 'rad)',
-            )
+          if (body.pitch) {
+            const nod = 'rotateX(' + Math.min(0.22, Math.abs(body.angle) * body.pitch) + 'rad)'
+            button.style.setProperty('--figure-nod', nod)
+            shadow?.style.setProperty('--figure-nod', nod)
+          }
         }
         body.lean = lean
       }
@@ -197,7 +201,7 @@ export function watchFigureMotion(node, parts) {
     (event) => {
       const id = event.target.closest?.('[data-figure]')?.dataset.figure
       if (!id || !event.isPrimary) return stop()
-      if (bodies.delete(id)) reset(parts.get(id).button)
+      if (bodies.delete(id)) reset(parts.get(id))
       if (!bodies.size) stop()
     },
     listen,

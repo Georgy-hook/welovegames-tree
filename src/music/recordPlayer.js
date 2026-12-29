@@ -1,14 +1,23 @@
 import { webglOptions } from '../webglOptions.js'
 import * as THREE from 'three'
 import { loadModel } from '../packedModel.js'
+import { fieldLight } from '../fieldLight.js'
+import { createReflections } from '../tree/reflections.js'
 import { createPickup, createRecordMotor } from './recordMotor.js'
+
+// Additional space to the left and below the original cabinet square.
+// Panning and zooming move this apron with the feet, never the button.
+const tilt = 0.415
+const margin = { left: 0.31, bottom: 0.15 }
+const spanX = 1 + margin.left
+const spanY = 1 + margin.bottom
 
 // Fit the actual projected silhouette. The heavy bell extends past one
 // edge of the cabinet, so centering on the platter would clip its rim.
 function frame(model) {
   const view = new THREE.Group()
   view.add(model)
-  view.rotation.set(0.415, 0.19, 0)
+  view.rotation.set(tilt, 0.19, 0)
   const bounds = new THREE.Box3().setFromObject(view, true)
   const extent = bounds.getSize(new THREE.Vector3())
   const side = Math.max(extent.x, extent.y) / 0.93
@@ -20,34 +29,48 @@ function frame(model) {
     bounds.max.z + side,
   )
   camera.updateMatrixWorld()
-  return { view, camera }
+  return { view, camera, side }
 }
 
-function stage(model) {
+export function recordStage(model, reflections) {
   const record = model.getObjectByName('Record')
   // Older cached GLBs have only the platter and horn anchors.
   const arm = model.getObjectByName('Tonearm')
   const crank = model.getObjectByName('Crank')
   const mouth = model.getObjectByName('HornMouth')
   if (!record || !mouth) throw new Error('Missing gramophone anchors')
-  const { view, camera } = frame(model)
+  const { view, camera, side } = frame(model)
   const point = mouth.getWorldPosition(new THREE.Vector3()).project(camera)
   if (!(Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1)) throw new Error('Invalid horn position')
   const horn = { x: 50 + 50 * point.x, y: 50 - 50 * point.y }
+  camera.setViewOffset(1, 1, -margin.left, 0, spanX, spanY)
   const scene = new THREE.Scene()
   // The cabinet is in the middle distance. Use a little of the same
   // coloured air as the village, leaving the foreground brass bright.
-  scene.fog = new THREE.Fog(0xadc4ff, 0, camera.right * 16)
-  const sky = new THREE.HemisphereLight(0xe4f6ff, 0x9e99c9)
+  scene.fog = new THREE.Fog(0xadc4ff, 0, side * 12)
+  const sky = new THREE.HemisphereLight()
+  // The snow is a matte receiver for the same shadow map as the cabinet.
+  // Let the panorama show through everywhere except under the silhouette.
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.34 * side, 1.15 * side),
+    new THREE.ShadowMaterial({ depthWrite: false, fog: false }),
+  )
+  const up = new THREE.Vector3(0, Math.cos(tilt), Math.sin(tilt))
+  const towards = new THREE.Vector3(0, -Math.sin(tilt), Math.cos(tilt))
+  sky.position.copy(up)
+  floor.receiveShadow = true
+  floor.rotation.x = tilt - Math.PI / 2
+  floor.position.copy(towards).multiplyScalar(0.15 * side)
+  floor.position.x = camera.position.x - (margin.left * side) / 2
   const key = new THREE.DirectionalLight()
-  key.position.set(-4, 8, 5)
-  key.target.position.y = 1.5
+  key.target.position.copy(up).multiplyScalar(1.5)
   key.castShadow = true
-  key.shadow.intensity = 0.55
-  key.shadow.radius = 1.8
+  key.shadow.intensity = 0.75
+  key.shadow.radius = 3.75
+  key.shadow.mapSize.set(256, 256)
   key.shadow.normalBias = 0.013
   key.shadow.bias = -0.0007
-  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 16 })
+  Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: 3, far: 15 })
   key.shadow.camera.updateProjectionMatrix()
   // Keep the GLB's fixed local transforms from frame().
   let snow
@@ -58,11 +81,17 @@ function stage(model) {
     const material = node.material
     switch (material.name) {
       case 'Bell • sunburst':
-        material.metalness = 0.58
-        material.roughness = 0.34
+        material.metalness = 0.56
+        material.roughness = 0.32
+        reflections.coat(material, 0.23)
         break
       case 'Gilded brass':
         material.roughness = 0.3
+        reflections.coat(material, 0.31)
+        break
+      case 'Honey brass':
+      case 'Ink-blue vinyl':
+        reflections.coat(material, 0.3)
         break
       case 'Carmine lacquer':
         material.roughness = 0.39
@@ -76,27 +105,41 @@ function stage(model) {
         break
     }
   })
-  const edge = new THREE.DirectionalLight(0xbde4ff)
-  edge.position.set(1.35, 4, -4)
-  const lantern = new THREE.DirectionalLight(0xffba70)
-  lantern.position.set(5, 1, 3)
-  scene.add(view, sky, key, key.target, edge, lantern)
+  const edge = new THREE.DirectionalLight()
+  const lantern = new THREE.PointLight()
+  scene.add(view, floor, sky, key, key.target, edge, lantern)
   function light(day) {
+    const source = fieldLight(day)
+    // The Blender rig is tilted towards the viewer. Reconstruct the
+    // world-space key so a vertical rod still casts exactly the same
+    // screen-space shadow as a rod in the rest of the clearing.
+    const height = up.y
+    key.position.copy(up).addScaledVector(towards, (-source.castY * height) / up.z)
+    key.position.x = -source.castX * height
+    key.position.setLength(9).add(key.target.position)
+    floor.material.color.set(source.shade)
+    floor.material.opacity = source.opacity / key.shadow.intensity
     if (snow) snow.color.setHex(day ? 0xe1ecfc : 0xd4e1ff)
     scene.fog.color.setHex(day ? 0xc9dfff : 0x849de8)
-    sky.color.setHex(day ? 0xe4f6ff : 0x9dbfff)
-    sky.groundColor.setHex(day ? 0xacbdde : 0x8097eb)
-    edge.color.setHex(day ? 0xbde4ff : 0x85baff)
-    key.color.setHex(day ? 0xfff0d7 : 0xffddaa)
-    key.intensity = day ? 3.08 : 2.16
-    sky.intensity = day ? 1.34 : 1.24
-    edge.intensity = day ? 1.78 : 2.23
-    lantern.intensity = day ? 0.53 : 0.8
+    sky.color.setHex(source.sky)
+    sky.groundColor.setHex(source.bounce)
+    edge.position.fromArray(source.key)
+    edge.color.setHex(source.keyColor)
+    lantern.position.fromArray(source.fill)
+    // Let the window light fall off across the fluted brass. Keep it
+    // high enough to leave the red face of the cabinet in half-light.
+    lantern.position.multiplyScalar(3.6).addScaledVector(up, 2.45)
+    lantern.color.setHex(source.fillColor)
+    key.color.setHex(source.keyColor)
+    key.intensity = day ? 2.52 : 2.4
+    sky.intensity = day ? 0.92 : 0.79
+    edge.intensity = day ? 1.22 : 1.63
+    lantern.intensity = day ? 57 : 47
   }
   return { scene, camera, record, horn, light, arm, crank }
 }
 
-function release(model) {
+function release(model, closeImages = true) {
   const resources = new Set()
   model?.traverse((node) => {
     if (node.isLight) node.dispose()
@@ -110,14 +153,14 @@ function release(model) {
   })
   for (const resource of resources) {
     resource.dispose()
-    resource.image?.close?.()
+    if (closeImages) resource.image?.close?.()
   }
 }
 
 export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   const controller = new AbortController()
   const { signal } = controller
-  let renderer, player, raf, nextFrame, timer, observer
+  let renderer, player, reflections, raf, nextFrame, timer, observer
   let pixels = 0
   let loading = false
   let ready = false
@@ -141,6 +184,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     clearTimeout(timer)
     observer?.disconnect()
     stopFrames()
+    reflections?.dispose()
     release(player?.scene)
     renderer?.dispose()
     const previous = renderer
@@ -183,8 +227,11 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     try {
       // Changing the backing store clears it. Resize and paint together,
       // including when the platter is idle or a context has just returned.
-      if (pixels && (pixels !== canvas.width || pixels !== canvas.height))
-        renderer.setSize(pixels, pixels, false)
+      const width = Math.round(pixels * spanX)
+      const height = Math.round(pixels * spanY)
+      if (pixels && (width !== canvas.width || height !== canvas.height))
+        renderer.setSize(width, height, false)
+      reflections.select(day)
       renderer.render(player.scene, player.camera)
       if (!ready && !renderer.getContext().isContextLost()) {
         ready = true
@@ -207,7 +254,10 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     reduced = next.reduced ?? reduced
     audioRef = next.audioRef
     song = next.song
-    if (changed) player?.light(day)
+    if (changed && player) {
+      player.light(day)
+      renderer.shadowMap.needsUpdate = true
+    }
     if (reduced) motor.reset()
     else if (ready && !document.hidden) motor.setPlaying(playing, performance.now())
     if (changed || changePose || (playing && !reduced)) schedule()
@@ -225,6 +275,10 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       // two resolution thresholds, with hysteresis to avoid reallocating
       // on every pinch or wheel event. Panning reuses the rendered image.
       const field = canvas.closest('.game')
+      const body = canvas.closest('.gramophone-body')
+      canvas.style.width = spanX * 100 + '%'
+      canvas.style.height = spanY * 100 + '%'
+      canvas.style.left = -margin.left * 100 + '%'
       let level = 1
       function fit() {
         const camera = field?.fieldCamera
@@ -232,7 +286,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         if (scale > 2.25) level = 4
         else if (scale < 1.08) level = 1
         else if ((level === 1 && scale > 1.2) || (level === 4 && scale < 2)) level = 2
-        const width = camera?.horn?.size ?? canvas.clientWidth
+        const width = camera?.horn?.size ?? body?.clientWidth ?? canvas.clientWidth / spanX
         const target = Math.min(384, Math.round(width * Math.max(2, window.devicePixelRatio) * level))
         if (target <= 0 || target === pixels) return
         pixels = target
@@ -253,6 +307,11 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
           lost = true
           ready = false
           stopFrames()
+          // Remove the old renderer's disposal listeners while the
+          // context is still lost. Three reuploads the same geometry,
+          // materials and panorama on the first frame after restore.
+          reflections?.contextLost()
+          release(player?.scene, false)
           onFail?.(new Error('Gramophone context lost'))
         },
         { signal },
@@ -271,7 +330,8 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       clearTimeout(timer)
       try {
         signal.throwIfAborted()
-        player = stage(scene)
+        reflections = createReflections(schedule)
+        player = recordStage(scene, reflections)
       } finally {
         if (!player) release(scene)
       }

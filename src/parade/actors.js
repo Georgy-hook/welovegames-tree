@@ -8,6 +8,7 @@ import { dressGeorgy } from './georgyLighting.js'
 import { georgyHeight, georgySoleY, prepareGeorgyBounds } from './georgyBounds.js'
 import { createFlamingoGaze } from './gaze.js'
 import { aviatorReflections } from './aviators.js'
+import { actorLight } from './actorLight.js'
 import { loadModel } from '../packedModel.js'
 import { actorPixels, compileActor, graphicsStages, prepareRider, yieldToGame } from './graphics.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -25,8 +26,8 @@ const models = new Map()
 const stages = graphicsStages(createRenderer)
 const requests = new WeakMap()
 
-// The wallpaper's actors.hlsl lighting, in view space. Preserve the original
-// linear material and vertex colours, including the denim and cabin lamps.
+// The square is backlit from the right. Keep the original material and
+// vertex colours, including the denim and the light inside the cabin.
 function costume(material, mail) {
   return new THREE.ShaderMaterial({
     vertexColors: true,
@@ -40,6 +41,8 @@ function costume(material, mail) {
     vertexShader: `
       varying vec3 direction;
       varying vec3 paint;
+      varying float shade;
+      uniform float shelter;
 
       #ifdef KEEPER_PARTS
       uniform mat4 poses[KEEPER_PARTS];
@@ -63,11 +66,15 @@ function costume(material, mail) {
         paint = pigment * color.rgb;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         #endif
+        // Orthographic scene, feet near -0.85 and hat near +0.85. The
+        // canopy shelters the boots much sooner than the lifted hand.
+        shade = shelter * (1. - .86 * smoothstep(-.86, .72, gl_Position.y));
       }
     `,
     fragmentShader: `
       varying vec3 direction;
       varying vec3 paint;
+      varying float shade;
       #ifdef KEEPER_PARTS
       flat in vec2 sheen;
       #define gloss sheen.x
@@ -77,19 +84,22 @@ function costume(material, mail) {
       uniform float metal;
       #endif
       uniform bool cabin;
+      uniform vec3 keyDir, lampDir, gleamDir;
+      uniform vec3 keyTint, lampTint, skyTint, snowTint;
       void main() {
         vec3 n = normalize(direction);
-        vec3 sun = normalize(vec3(-.42, .71, .64));
-        vec3 halfVector = normalize(sun + vec3(0., 0., 1.));
-        float wrap = clamp((dot(n, sun) + .18) / 1.18, 0., 1.);
-        vec3 sky = mix(vec3(.26, .23, .28), vec3(.47, .54, .72), n.y * .5 + .5);
+        float skyward = dot(n, keyDir);
+        float key = max(0., skyward);
+        float wrap = clamp((dot(n, lampDir) + .18) / 1.18, 0., 1.);
+        vec3 bounce = mix(snowTint, skyTint, n.y * .5 + .5);
         // Wool takes a broad, faint highlight. Keep sharp reflections
         // for varnish and glass, tinting the fittings with their metal.
-        float shine = pow(max(0., dot(n, halfVector)), mix(12., 78., gloss * gloss));
-        vec3 flash = mix(vec3(1.), paint, metal) * shine * gloss * (.21 + .57 * gloss);
-        float edge = pow(1. - clamp(n.z, 0., 1.), 3.) * clamp(n.x + .55 * n.y, 0., 1.);
-        vec3 rgb = paint * (sky + vec3(1., .92, .83) * wrap * .88)
-                   + flash + vec3(.42, .32, .21) * edge;
+        float shine = pow(max(0., dot(n, gleamDir)), mix(12., 78., gloss * gloss));
+        vec3 flash = mix(vec3(1.), paint, metal) * shine * gloss * (.28 + .66 * gloss);
+        float edge = pow(1. - clamp(n.z, 0., 1.), 2.4) * smoothstep(.02, .75, skyward);
+        vec3 direct = keyTint * (1. - .88 * shade);
+        vec3 rgb = paint * (bounce * (1. - .31 * shade) + lampTint * wrap + direct * key)
+                   + lampTint * flash + direct * (.33 + .23 * gloss) * edge;
         if (cabin) {
           float lit = 1. - smoothstep(.025, .095, distance(paint, vec3(1., .672, .181)));
           rgb += lit * vec3(.98, .52, .09) * .75;
@@ -290,11 +300,6 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     waist.add(upper)
     body.add(waist)
     riderPose = createGeorgyPose(body, side)
-    const key = new THREE.DirectionalLight(0xffead0, 3.2)
-    key.position.set(-4, 7, 5)
-    const rim = new THREE.DirectionalLight(0x9bdcff, 3.75)
-    rim.position.set(4, 4, -3)
-    scene.add(key, rim, new THREE.HemisphereLight(0xeaf5ff, 0xffd0ae, 2.1))
   }
   const camera = new THREE.OrthographicCamera(-side / 2, side / 2, side / 2, -side / 2, 0.01, side * 10)
   camera.position.z = side * 4
@@ -309,6 +314,8 @@ export async function createActor(canvas, actor, signal, progress, interval) {
   }
   stage.dispose?.()
   stage.bind(drawing)
+  const light = actorLight(drawing, !!waist)
+  light(true, 1)
   const { renderer } = stage
   const compilation = new AbortController()
   let active,
@@ -332,6 +339,8 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     bank = 0,
     focus,
     projected = 0,
+    day = true,
+    shadeAt,
   ) {
     if (disposed) return
     if (projected && pixels < 768) {
@@ -371,6 +380,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     // Measure targets after posing the camera but before reflecting the
     // stage. In particular, do not inherit a previous frame's negative X.
     scene.scale.x = 1
+    const gleam = light(day, facing < 0 ? -1 : 1, shadeAt?.(dx))
     if (waist) {
       pivot.rotation.set(framing.pitch, yaw, bank, 'ZXY')
       riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll, focus)
@@ -378,7 +388,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
       pivot.rotation.set(framing.pitch + pitch, yaw, roll + bank, 'ZXY')
       keeperGaze?.(clip, active?.time ?? timeSeconds, dx, focus)
       birdGaze?.(focus)
-      glasses?.(facing)
+      glasses?.(facing, gleam)
     }
     scene.scale.x = facing < 0 ? -1 : 1
     renderer.render(drawing, camera)

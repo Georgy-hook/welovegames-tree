@@ -1,4 +1,8 @@
 import { webglOptions } from '../webglOptions.js'
+import { fieldLight } from '../fieldLight.js'
+import { firLights } from './firLights.js'
+import { shadePass } from './shadePass.js'
+import { publishShade } from './shadeField.js'
 import { runFirWorker, connectFirWorker } from './offscreen.js'
 import { motionAllowed } from '../motion.js'
 import { stages } from './stages.js'
@@ -9,7 +13,7 @@ import { cachePineChannels, isSwiftShader } from './pineChannels.js'
 import { needlePass, usableSurface, visibleNeedles } from './needlePass'
 import { createFittings } from './fittings.js'
 import { createPresentStage, seatTrunk } from './presentStage.js'
-import { vertexShader, fragmentShader, snowAmount, snowExposure } from './needles'
+import { vertexShader, fragmentShader, snowAmount, snowExposure, lampSpill } from './needles'
 import { createTinsel } from './tinselStage.js'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
@@ -68,6 +72,8 @@ export class WinterFir extends Tree {
   baseOrigins = new Float64Array(capacity * count * 3)
   boughs = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
   colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
+
+  lamps = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4, false, count)
 
   generateChildBranches() {
     // EZ Tree has finished the trunk. Reserve the exact final buffers once
@@ -290,14 +296,15 @@ export class WinterFir extends Tree {
       mesh.geometry.setAttribute('shoot', this.shoots)
       mesh.geometry.setAttribute('bough', this.boughs)
       mesh.geometry.setAttribute('tint', this.colors)
+      mesh.geometry.setAttribute('bulbLight', this.lamps)
       mesh.frustumCulled = false
       mesh.material = new THREE.ShaderMaterial({
         uniforms: {
           // Each canvas owns a GPU texture but shares the decoded image.
           pineMap: { value: getLeafTexture()?.clone() },
           wave: { value: new THREE.Vector4(0, 0, 0, 0) },
-          socket: { value: new THREE.Vector4() },
-          parcels: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
+          socket: { value: new THREE.Vector4(0, 0, 0, 0) },
+          parcels: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0)) },
           parcelRoll: { value: new THREE.Vector3() },
           parcelSides: { value: new THREE.Vector2() },
           tipColor: { value: new THREE.Vector4() },
@@ -306,6 +313,8 @@ export class WinterFir extends Tree {
           depthSample: { value: false },
           accumulation: { value: 0 },
           daylight: { value: 0 },
+          keyDirection: { value: new THREE.Vector3() },
+          fillDirection: { value: new THREE.Vector3() },
           snow: { value: new THREE.Color() },
           shade: { value: new THREE.Color() },
         },
@@ -334,7 +343,7 @@ export class WinterFir extends Tree {
     attribute.needsUpdate = true
   }
 
-  build(seed, model, day, amount) {
+  build(seed, model, day, amount, palette) {
     const prior = this.prior
     const differentTree = this.priorSeed !== seed || !sameTree(prior, model)
     // Keep the canvas and the CPU arrays, but release the old tree's bindings
@@ -346,6 +355,11 @@ export class WinterFir extends Tree {
     } else if (prior.height !== model.height) {
       this.extend(model)
     }
+    if (prior !== model || palette !== this.palette) {
+      lampSpill(this.lamps.array, model, palette)
+      this.upload(this.lamps, model.branches.length)
+      this.palette = palette
+    }
     if (prior !== model) {
       const tint = new THREE.Color()
       const exposure = snowExposure(model.branches)
@@ -356,7 +370,11 @@ export class WinterFir extends Tree {
       this.upload(this.colors, model.branches.length)
       this.prior = model
     }
-    const { daylight, snow, shade, accumulation } = this.leavesMesh.material.uniforms
+    const { daylight, snow, shade, accumulation, keyDirection, fillDirection } =
+      this.leavesMesh.material.uniforms
+    const light = fieldLight(day)
+    keyDirection.value.fromArray(light.key).normalize()
+    fillDirection.value.fromArray(light.fill).normalize()
     const tips = {
       frost: [0.41, 0.88, 1, 0.87],
       amber: [1, 0.54, 0.035, 0.88],
@@ -364,7 +382,7 @@ export class WinterFir extends Tree {
     }
     this.leavesMesh.material.uniforms.tipColor.value.set(...(tips[model.tips] ?? [0, 0, 0, 0]))
     accumulation.value = snowAmount(amount)
-    daylight.value = day ? 0.29 : 0
+    daylight.value = day ? 1 : 0
     snow.value.set(day ? '#e8f7ff' : '#aecfff')
     shade.value.set(day ? '#03292c' : '#03162b')
   }
@@ -474,31 +492,27 @@ export function createView(
   camera.position.z = 120
   const fir = new WinterFir()
   const checkFrame = needlePass(context, fir.leavesMesh, camera)
-  const sunlight = new THREE.DirectionalLight(0xffe6cb, 3.2)
-  sunlight.position.set(-50, 60, 40)
-  // Cache a small, light-facing depth view of the gifts and the lowest
-  // sprays. Ornament swings and twinkling bulbs need no shadow refresh.
+  const lights = firLights(scene)
+  const sunlight = lights.key
+  // A single stable light-space view includes the treetop, the lowest
+  // branches and the bows. Its depth also lights the snow outside the canvas.
   sunlight.castShadow = true
   Object.assign(sunlight.shadow.camera, {
-    left: -24,
-    right: 24,
-    top: 24,
-    bottom: -18,
+    left: -57,
+    right: 57,
+    top: 54,
+    bottom: -63,
     near: 2,
-    far: 120,
+    far: 300,
   })
   sunlight.shadow.camera.updateProjectionMatrix()
-  sunlight.shadow.mapSize.set(384, 384)
+  sunlight.shadow.mapSize.setScalar(768)
   sunlight.shadow.normalBias = 0.055
-  sunlight.shadow.bias = -0.00034
-  sunlight.shadow.radius = 2.8
-  sunlight.shadow.intensity = 0.63
+  sunlight.shadow.bias = -0.00026
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
-  const rim = new THREE.DirectionalLight(0xccdbff, 3.3)
-  rim.position.set(1, 2, -3)
-  scene.add(fir, sunlight, rim, new THREE.HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
+  scene.add(fir)
   let frame,
     lastHeight,
     disposed = false
@@ -617,6 +631,8 @@ export function createView(
   // and a newer model always starts from the last committed geometry.
   const plant = host ? null : canvas.closest('.plant')
   const portrait = !host && !!canvas.closest('.fir-portrait')
+  const clearing = host?.shade || (plant?.closest('.view') && ((data) => publishShade(canvas, data)))
+  const ground = clearing && shadePass(renderer, sunlight, clearing)
   // Software sampling costs more than the draw calls saved by batching.
   const software = !portrait && isSwiftShader(renderer)
   const fittings = createFittings(
@@ -668,6 +684,9 @@ export function createView(
   }
 
   let shadowModel,
+    shadowDay,
+    shadowTop,
+    shadowPresents,
     wasRocking = false
   let lastPose = -Infinity,
     animating = false,
@@ -681,6 +700,7 @@ export function createView(
         settle()
         const previous = fir.prior
         const [seed, model, day] = pending
+        lights.set(day)
         fir.build(...pending)
         host?.glass.lights(model.bulbs)
         prepare()
@@ -690,7 +710,7 @@ export function createView(
         pending = null
         const changed = !sameTree(previous, model)
         const heightChange = changed ? 0 : model.height - previous.height
-        const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= 1760
+        const grow = !portrait && heightChange > 0 && heightChange <= 50 && model.height <= fullHeight
         if (fitting?.model !== model) {
           fitting = null
           if (
@@ -781,14 +801,27 @@ export function createView(
             (() =>
               trim.update(fir.prior, dayMode, now, animateHere(), growthFraction, fitting?.surface)),
         ) || rocking
-      if (
-        presents.group.children.length &&
-        (rocking || wasRocking || (shadowModel !== fir.prior && !effect?.grow))
-      ) {
+      const parcels = presents.group.children.length
+      const refresh =
+        (parcels || ground) &&
+        (shadowDay !== dayMode ||
+          shadowTop !== fittings.seated ||
+          shadowPresents !== parcels ||
+          rocking ||
+          wasRocking ||
+          (shadowModel !== fir.prior && !effect?.grow))
+      const resolveGround =
+        refresh && ground && (!rocking || shadowDay !== dayMode || shadowPresents !== parcels)
+      if (refresh) {
         fir.leavesMesh.customDepthMaterial = fir.leavesMesh.material
         fir.leavesMesh.castShadow = true
         renderer.shadowMap.needsUpdate = true
-        shadowModel = fir.prior
+        // A new parcel may arrive before the last whorl has fully opened.
+        // Refresh once more when the branches reach their final positions.
+        shadowModel = effect?.grow ? null : fir.prior
+        shadowPresents = parcels
+        shadowDay = dayMode
+        shadowTop = fittings.seated
       }
       wasRocking = rocking
       if (animating) schedule()
@@ -800,6 +833,7 @@ export function createView(
         )
         fitting = null
       } else redraw(true)
+      if (resolveGround) ground.update(fir.prior.treeKey, dayMode)
       if (first) {
         observer?.observe(canvas)
         onReady()
@@ -906,14 +940,15 @@ export function createView(
         prepare()
       } else busyRoom = crowded
     },
-    render(seed, model, day, amount) {
+    render(seed, model, day, amount, palette) {
       if (disposed) return
       presents.prepare(model)
-      pending = [seed, model, day, amount]
+      pending = [seed, model, day, amount, palette]
       // Input can arrive inside a frame. Waiting for the next RAF would
       // composite the previous player's glass over the new tree's buttons.
       // Keep ordinary growth, camera motion and item changes coalesced.
       if (loaded && !hidden() && fir.prior && fir.prior.treeKey !== model.treeKey) {
+        if (!host && ground) publishShade(canvas, null)
         if (fir.prior.seed === model.seed) presents.reset()
         cancelAnimationFrame(frame)
         animating = false
@@ -922,6 +957,8 @@ export function createView(
     },
     dispose() {
       cancelAnimationFrame(frame)
+      ground?.dispose()
+      if (!host && ground) publishShade(canvas, null)
       if (warm) {
         if (globalThis.requestIdleCallback) cancelIdleCallback(warm)
         else clearTimeout(warm)

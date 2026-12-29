@@ -1,4 +1,5 @@
 import { motionAllowed } from '../motion.js'
+import { publishShade } from './shadeField.js'
 import { webglOptions } from '../webglOptions.js'
 import { shapes } from '../../shared/baubles.mjs'
 import { growth } from './growth.js'
@@ -166,6 +167,7 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
     stopImages()
     worker.terminate()
     delete canvas.dataset.worker
+    if (shared && canvas.dispatchEvent) publishShade(canvas, null)
   }
   function fallback() {
     if (disposed) return
@@ -240,6 +242,9 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
           break
         case 'presents':
           presents(data.value)
+          break
+        case 'shadow':
+          if (shared && data.revision === revision) publishShade(canvas, data.shade)
           break
         case 'still':
           gifts.get(data.index)?.removeAttribute('data-rocking')
@@ -323,12 +328,14 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   }
   return {
     dispose,
-    render(seed, next, day, snow, color, secondary, items) {
+    render(seed, next, day, snow, color, secondary, items, palette) {
       if ((next !== model || copies !== items) && !pendingLayout) {
         pendingLayout = true
         guardLayout()
       }
       if (next !== model) {
+        if (shared && model && model.treeKey !== next.treeKey && canvas.dispatchEvent)
+          publishShade(canvas, null)
         model = next
         const { height, species, treeKey, crown, tips } = model
         input = { height, seed, species, color, secondary, treeKey, crown, tips }
@@ -344,7 +351,7 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
         anchors = hanging.map(({ x, y, placedHeight }) => ({ x, y, placedHeight }))
         batch++
       }
-      send({ type: 'render', revision, input, day, snow, batch, anchors })
+      send({ type: 'render', revision, input, day, snow, batch, anchors, palette })
     },
     turn(rows) {
       send({ type: 'turn', rows })
@@ -387,6 +394,9 @@ export function runFirWorker(createView, scope = self) {
     loaded: (library) =>
       send({ type: 'loaded', shapes: shapes.filter((s) => library.getObjectByName('Orb_' + s)) }),
     releaseGift: (index) => send({ type: 'still', index }),
+    shade: (shade) => {
+      if (!failed) scope.postMessage({ type: 'shadow', revision, shade }, [shade.pixels.buffer])
+    },
   }
   function fail() {
     // Render and decorate can already be in the queue when context creation
@@ -396,7 +406,7 @@ export function runFirWorker(createView, scope = self) {
     scope.postMessage({ type: 'error' })
     scope.close()
   }
-  let view, model, revision, surface, previous, cue, anchors, batch, daylight, snow, measured
+  let view, model, revision, surface, previous, cue, anchors, batch, daylight, snow, measured, palette
   let fittings = []
   function settings(data) {
     const previous = host.hidden
@@ -468,10 +478,11 @@ export function runFirWorker(createView, scope = self) {
           revision = data.revision
           model = { ...growth(data.input), treeKey: data.input.treeKey }
         } else if (data.anchors && measured === revision) placement()
-        if (changed || daylight !== data.day || snow !== data.snow) {
+        if (changed || daylight !== data.day || snow !== data.snow || palette !== data.palette) {
+          palette = data.palette
           daylight = data.day
           snow = data.snow
-          view.render(model.seed, model, daylight, snow)
+          view.render(model.seed, model, daylight, snow, palette)
         }
         break
       case 'decorate':

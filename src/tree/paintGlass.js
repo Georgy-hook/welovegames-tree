@@ -1,13 +1,4 @@
-import {
-  Color,
-  DirectionalLight,
-  Group,
-  HemisphereLight,
-  Mesh,
-  OrthographicCamera,
-  Scene,
-  WebGLRenderer,
-} from 'three'
+import { Color, Group, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three'
 import { motionAllowed } from '../motion.js'
 import { glassPicker } from '../paint/glassPicker.js'
 import { webglOptions } from '../webglOptions.js'
@@ -15,6 +6,7 @@ import { printMaterial, projectPrint, surfaceMaterial } from './decal.js'
 import { surfaceGeometry } from './surfaceGeometry.js'
 import { loadDetail, localCopy, release } from './fittings.js'
 import { createReflections } from './reflections.js'
+import { firLights } from './firLights.js'
 
 // A single, resizable viewport for the whole editing session. Glass, UVs,
 // shader, reflections and lighting match the ornament hanging on the tree.
@@ -28,14 +20,11 @@ export async function preparePreview(host, signal, onFailure) {
   const scene = new Scene()
   const camera = new OrthographicCamera(-0.545, 0.545, 0.042, -1.048, 0.1, 10)
   camera.position.z = 4
-  const sun = new DirectionalLight(0xffe6cb, 3.2)
-  sun.position.set(-5, 6, 4)
-  const rim = new DirectionalLight(0xccdbff, 3.3)
-  rim.position.set(1, 2, -3)
+  const lights = firLights(scene)
   const holder = new Group()
   const ink = new Group()
   holder.add(ink)
-  scene.add(holder, sun, rim, new HemisphereLight(0xe4f8ff, 0xd7b5ee, 1.58))
+  scene.add(holder)
 
   const glassParts = []
   let pick,
@@ -164,6 +153,7 @@ export async function preparePreview(host, signal, onFailure) {
           !props.surface && texture?.naturalHeight ? texture.naturalWidth / texture.naturalHeight : 1
         if (shape !== props.shape || surface !== !!props.surface || ratio !== aspect)
           changeShape(props.shape, ratio)
+        lights.set(props.day)
         reflection.select(props.day)
         // Keep the last complete upload while the next dab is decoding.
         // A cleared drawing immediately returns to unprinted glass.

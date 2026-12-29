@@ -1086,6 +1086,7 @@ function Scene({ ctx }) {
         />
       </div>
       <FigureField
+        day={day}
         scope={key}
         visiting={!own && !ctx.screening}
         ids={figures}

@@ -132,6 +132,7 @@ function batchFor(parent, template, capacity, reflections) {
     // Glass and wire have identical slots and are always disposed together.
     // Share their matrix buffer across both the depth and colour passes.
     const mesh = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : capacity)
+    mesh.receiveShadow = !wire
     if (parts.length) mesh.instanceMatrix = parts[0].instanceMatrix
     else mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     mesh.frustumCulled = false
@@ -309,6 +310,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   const group = new THREE.Group()
   const solids = new THREE.Group()
   const contact = createContact(renderer, scene, fir)
+  let contactDay
   const network = host?.connection ?? globalThis
   const reflections = createReflections(schedule, host?.portrait, network)
   // The attachment map must use the final fit, even while the selected
@@ -511,7 +513,12 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       top = template && (tops.get(template.name) ?? localCopy(template))
       pendant = top?.getObjectByName('MoonPendant')
       if (pendant) pendulum.start()
-      if (top) tops.set(top.name, top)
+      if (top && !tops.has(top.name)) {
+        top.traverse((part) => {
+          if (part.isMesh) part.castShadow = true
+        })
+        tops.set(top.name, top)
+      }
       if (top) group.add(top)
       seated = now
     }
@@ -655,6 +662,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   }
 
   const moved = new Set()
+  let settledTop = null
   const sliding = new Set()
   let wasPulsing = false,
     wasCrossing = false,
@@ -667,8 +675,10 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     const wave = uniforms.wave.value
     const origin = uniforms.touchPoint.value
     let moving = false
+    if (!top) settledTop = null
     if (top) {
       const pose = insertion(motion ? now - seated : Infinity, config.topper)
+      if (!pose.moving) settledTop = top
       const progress = motion ? Math.min(1, Math.max(0, (now - highlight) / 680)) : 1
       const glint = Math.sin(progress * Math.PI) ** 2
       const reach = wave.w ? Math.hypot(origin.x, seatY - origin.y) : seatY
@@ -819,11 +829,12 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     if (
       (snapshot && !carrying && ((changed && castersChanged) || !uniforms.contactDepth)) ||
       (bodies && castersChanged && !rotating && !transient && !refit) ||
-      (shadowDue && toys.size) ||
+      ((shadowDue || contactDay !== day) && toys.size) ||
       (settling && !refit) ||
       (transientShadow && !transient)
     ) {
-      contact.update(toys.size ? solids : null)
+      contact.update(toys.size ? solids : null, day)
+      contactDay = day
       transientShadow = transient && toys.size > 0
     }
     if (transient && (bodies || carrying) && castersChanged) transientShadow = true
@@ -832,6 +843,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   }
   return {
     group,
+    get seated() {
+      return settledTop
+    },
     restingSocket,
     pendants,
     hasGlass(shape) {

@@ -9,7 +9,7 @@ const cache = new Map()
 const capacity = figureIds.length
 const failedUntil = new Map()
 // Physical pixels, independent of page layout and device scale factor.
-const sizes = {
+export const figureSizes = {
   gnome: { width: 102, height: 252 },
   frog: { width: 210, height: 252 },
   regular: { width: 184, height: 252 },
@@ -60,6 +60,7 @@ async function prepareType(job, { id, type }) {
       if (request.type !== type) continue
       pending.delete(target)
       delete target.dataset.figureAngle
+      request.refresh?.()
     }
   } finally {
     job.loading.delete(type)
@@ -84,13 +85,13 @@ function copy(source, target) {
   ctx.drawImage(source, 0, 0)
 }
 
-function snapshot({ id, type, angle, color, key }) {
+function snapshot({ id, type, angle, color, day, key }) {
   let saved = key && cache.get(key)
   if (saved) cache.delete(key)
   else {
     const { canvas, view } = surface
     delete canvas.dataset.figureReady
-    view.show(id, angle, color, sizes[type] ?? sizes.regular)
+    view.show(id, angle, color, figureSizes[type] ?? figureSizes.regular, day)
     if (
       canvas.dataset.figureId !== id ||
       (color && canvas.dataset.gnomeColor !== color) ||
@@ -122,6 +123,7 @@ function flush() {
       if (performance.now() < retryAt) {
         pending.delete(target)
         delete target.dataset.figureAngle
+        request.refresh?.()
         continue
       }
       if (!surface) {
@@ -135,6 +137,7 @@ function flush() {
       if (performance.now() < (failedUntil.get(request.type) ?? 0)) {
         pending.delete(target)
         delete target.dataset.figureAngle
+        request.refresh?.()
       } else if (!surface.loading.has(request.type)) prepareType(surface, request)
       continue
     }
@@ -145,6 +148,7 @@ function flush() {
     } catch {
       delete target.dataset.figureAngle
     }
+    request.refresh?.()
   }
   if (surface?.view) {
     clearTimeout(idle)
@@ -170,11 +174,19 @@ export function endFigureTurn(button) {
   liveAngles.delete(button)
 }
 
-export function requestFigure(target, id, angle, color, live = false) {
+export function requestFigure(target, id, angle, color, live = false, { day = false, refresh } = {}) {
   users++
   const button = target.parentElement
   const type = figureType(id)
-  const request = { id, type, color, angle, key: live ? null : [type, color, angle].join(':') }
+  const request = {
+    id,
+    type,
+    color,
+    angle,
+    day,
+    refresh,
+    key: live ? null : [type, color, angle, day].join(':'),
+  }
   function queue() {
     pending.set(target, request)
     schedule()
@@ -186,6 +198,7 @@ export function requestFigure(target, id, angle, color, live = false) {
   }
   function lost() {
     delete target.dataset.figureAngle
+    refresh?.()
   }
   target.addEventListener('contextlost', lost)
   target.addEventListener('contextrestored', queue)
