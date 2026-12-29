@@ -34,6 +34,7 @@ export function useGrowthFrame(ref, key, height, size, detail) {
       from += (1 - t) * (old.from - old.size)
       old.zoom.cancel()
       old.cast?.cancel()
+      old.pool?.cancel()
       if (shade) delete shade.growth
       delete node.dataset.growing
     }
@@ -46,13 +47,15 @@ export function useGrowthFrame(ref, key, height, size, detail) {
       easing: 'ease',
     }
     const zoom = node.animate([{ scale: (base * from) / size }, { scale: base }], timing)
-    next.cast = shade?.animate([{ scale: from / size }, { scale: 1 }], timing)
+    const pulse = [{ scale: from / size }, { scale: 1 }]
+    next.cast = shade?.animate(pulse, timing)
+    next.pool = shade?.parentElement?.querySelector('.fir-pool')?.animate(pulse, timing)
     if (shade) shade.growth = { motion: next.cast, from: from / size }
     next.zoom = zoom
     zoom.oncancel = zoom.onfinish = () => {
       if (prior.current !== next) return
       next.zoom = null
-      next.cast = null
+      next.cast = next.pool = null
       if (shade) delete shade.growth
       delete node.dataset.growing
     }

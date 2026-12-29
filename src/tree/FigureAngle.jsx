@@ -1,11 +1,13 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { requestFigure } from './figureSnapshots.js'
 import { fieldLight } from '../fieldLight.js'
+import { reflectPose } from './figureLustre.js'
 import './figure-angle.css'
 
 // Use the very same pose for the visible ceramic and its shadow. The copy
 // keeps only the source alpha. No readback or second WebGL pass is needed.
 function cast(image, model, day) {
+  if (!image?.isConnected) return
   const source = model?.hasAttribute('data-figure-angle') ? model : image
   const width = source.naturalWidth ?? source.width
   const height = source.naturalHeight ?? source.height
@@ -21,6 +23,7 @@ function cast(image, model, day) {
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = fieldLight(day).shade
   ctx.fillRect(0, 0, mask.width, mask.height)
+  reflectPose(mask, image.parentElement.nextElementSibling)
 }
 
 export default function FigureAngle({ id, angle, color, day, image, turning = false }) {
@@ -30,6 +33,19 @@ export default function FigureAngle({ id, angle, color, day, image, turning = fa
   // has that angle, so a plain drag does not need to load the collection.
   const manual = turning || (Number.isFinite(angle) && angle > 0 && angle < 360)
   const refresh = () => cast(print.current, canvas.current, day)
+  useLayoutEffect(() => {
+    // Both 2D layers can be discarded by the browser while this tab is
+    // backgrounded. Restore even a stationary piece from its current pose.
+    const button = print.current.parentElement
+    const shadow = button.previousElementSibling.firstElementChild
+    const lustre = button.nextElementSibling
+    shadow.addEventListener('contextrestored', refresh)
+    lustre.addEventListener('contextrestored', refresh)
+    return () => {
+      shadow.removeEventListener('contextrestored', refresh)
+      lustre.removeEventListener('contextrestored', refresh)
+    }
+  }, [day])
   useLayoutEffect(() => {
     if (manual) return requestFigure(canvas.current, id, angle ?? 0, color, turning, { day, refresh })
     refresh()

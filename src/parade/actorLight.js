@@ -16,9 +16,9 @@ function rig(day) {
     lampDir: { value: fill },
     gleamDir: { value: half },
     keyTint: { value: new Color(light.keyColor).multiplyScalar(day ? 1.06 : 1.36) },
-    lampTint: { value: new Color(light.fillColor).multiplyScalar(day ? 0.85 : 0.89) },
-    skyTint: { value: new Color(light.sky).multiplyScalar(day ? 0.62 : 0.78) },
-    snowTint: { value: new Color(light.bounce).multiplyScalar(day ? 0.57 : 0.71) },
+    lampTint: { value: new Color(light.fillColor).multiplyScalar(day ? 0.81 : 0.51) },
+    skyTint: { value: new Color(light.sky).multiplyScalar(day ? 0.6 : 0.68) },
+    snowTint: { value: new Color(light.bounce).multiplyScalar(day ? 0.55 : 0.63) },
   }
   return { light, uniforms }
 }
@@ -37,8 +37,14 @@ export function actorLight(scene, rider) {
     scene.add(sky, key, fill)
   }
   const shade = { value: 0 }
-  let previous, sign
-  return (day, facing, shelter = 0) => {
+  const lamp = new Vector3()
+  const color = new Color(0)
+  const half = new Vector3()
+  const eye = new Vector3(0, 0, 1)
+  const glint = new Vector3()
+  const spill = { spillTint: { value: color }, spillDir: { value: lamp }, spillHalf: { value: half } }
+  let previous
+  return (day, facing, shelter = 0, incident) => {
     const current = day ? sun : moon
     const { uniforms, light } = current
     if (previous !== current) {
@@ -48,25 +54,41 @@ export function actorLight(scene, rider) {
         sky.intensity = day ? 1.74 : 2.12
         key.color.set(light.keyColor)
         key.intensity = day ? 3.9 : 4.5
-        fill.color.set(light.fillColor)
-        fill.intensity = day ? 3.2 : 3.05
+        fill.intensity = day ? 3.2 : 2.66
       } else {
         scene.traverse((part) => {
-          if (part.isMesh) Object.assign(part.material.uniforms, uniforms, { shelter: shade })
+          if (part.isMesh) Object.assign(part.material.uniforms, uniforms, spill, { shelter: shade })
         })
       }
     }
-    // The clips mirror the whole scene. Cancel that mirror for the physical
-    // lights. The costume normals are already in camera space.
-    if (rider && (previous !== current || sign !== facing)) {
+    const energy = !day && incident ? Math.max(incident.r, incident.g, incident.b) : 0
+    if (energy) {
+      // The window, tree and lamps have already been summed in world space.
+      // Keep just the dominant direction and the combined linear irradiance.
+      lamp.set(incident.side, 0.34, 0.57).normalize()
+      half.copy(lamp).add(eye).normalize()
+      color.setRGB(incident.r, incident.g, incident.b)
+    } else color.setRGB(0, 0, 0)
+
+    if (rider) {
+      // Reuse the rider's existing softbox for the cloud and skinned
+      // clothes. Avoid compiling a second PBR variant at the first light.
       key.position.copy(uniforms.keyDir.value)
       fill.position.copy(uniforms.lampDir.value)
+      fill.color.set(light.fillColor)
+      if (!day) {
+        fill.color.multiplyScalar(0.79).add(color)
+        fill.position.lerp(lamp, (1.35 * energy) / (0.65 + energy)).normalize()
+      }
+      // The physical lights live in the mirrored rig. The costume shader
+      // works directly in camera space and doesn't need this reversal.
       key.position.x *= facing
       fill.position.x *= facing
-      sign = facing
     }
     previous = current
     shade.value = shelter
-    return uniforms.gleamDir.value
+    return energy
+      ? glint.copy(uniforms.gleamDir.value).lerp(half, energy).normalize()
+      : uniforms.gleamDir.value
   }
 }

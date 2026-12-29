@@ -37,6 +37,9 @@ export function frameLoader(limit) {
         return cached.image
       }
       const image = new Image()
+      // CSS alpha masks fetch in anonymous CORS mode. Use the same cache
+      // key for preload, sprite and light so changing a pose never refetches it.
+      image.crossOrigin = 'anonymous'
       pending.add(image)
       image.decoding = 'async'
       if (interval) image.fetchPriority = 'low'

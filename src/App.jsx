@@ -826,6 +826,7 @@ export default function App() {
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
       style={fieldLightStyle(day)}
       data-modal={!!kind || undefined}
+      data-arcade={kind === 'games' || undefined}
       data-actions={showActions ? (meterAction ? 'split' : 'single') : undefined}
       data-first-steps={showGuide || undefined}
       data-decorating={valid || undefined}

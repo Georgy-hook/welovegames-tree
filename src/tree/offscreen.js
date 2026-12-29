@@ -243,6 +243,9 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
         case 'presents':
           presents(data.value)
           break
+        case 'gift-light':
+          if (shared) root.dispatchEvent(new CustomEvent('gift-light', { detail: data.detail }))
+          break
         case 'shadow':
           if (shared && data.revision === revision) publishShade(canvas, data.shade)
           break
@@ -394,6 +397,9 @@ export function runFirWorker(createView, scope = self) {
     loaded: (library) =>
       send({ type: 'loaded', shapes: shapes.filter((s) => library.getObjectByName('Orb_' + s)) }),
     releaseGift: (index) => send({ type: 'still', index }),
+    giftLight(detail) {
+      if (!failed) scope.postMessage({ type: 'gift-light', detail }, [detail.pixels.buffer])
+    },
     shade: (shade) => {
       if (!failed) scope.postMessage({ type: 'shadow', revision, shade }, [shade.pixels.buffer])
     },

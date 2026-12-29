@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { Group, Mesh, Vector4 } from 'three'
+import { Color, Group, Mesh, Vector4 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { starColor } from '../src/nightLight.js'
 import { seatY, topperHeight } from '../src/tree/mounts.js'
 
 async function harness(t) {
@@ -56,11 +57,14 @@ async function harness(t) {
       wave: { value: new Vector4() },
       touchPoint: { value: new Vector4() },
       socket: { value: new Vector4() },
+      crownLight: { value: new Color(0) },
     }
     function draw() {
       fittings.update(0, uniforms, false)
       const meshes = fittings.group.children.filter((node) => node.isMesh)
       const name = button.dataset.solid
+      if (name) assert.equal(uniforms.crownLight.value.getHex(), starColor(name))
+      else assert.equal(uniforms.crownLight.value.getHex(), 0)
       assert.deepEqual(
         meshes.map((node) => node.name),
         name ? ['Top_' + name] : [],

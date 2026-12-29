@@ -111,6 +111,7 @@ uniform vec3 shade;
 uniform vec3 snow;
 uniform vec3 keyDirection;
 uniform vec3 fillDirection;
+uniform vec3 crownLight;
 uniform vec4 tipColor;
 // Front position, light strength, flex angle and radius mode. All work
 // happens per vertex, before the overlapping transparent needle fragments.
@@ -150,10 +151,10 @@ void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, f
   float rim = smoothstep(-.055, .5, dot(outward,keyDirection.xz))
             * opening * (.05 + .95 * upper) * (.29 + .71 * tint.w);
   float low = 1. - smoothstep(8., 50., p.y);
-  vec3 back = mix(vec3(.31,.77,1.43),vec3(1.,.76,.39),daylight);
-  vec3 skyLight = mix(vec3(.125,.232,.58),vec3(.315,.439,.735),daylight);
+  vec3 back = mix(vec3(.24,.57,1.23),vec3(1.,.76,.39),daylight);
+  vec3 skyLight = mix(vec3(.088,.17,.42),vec3(.315,.439,.735),daylight);
   vec3 lit = skyLight * exposure + back * (key + .36 * rim)
-           + vec3(.56,.42,.29) * fill * (.39 + .61 * opening)
+           + vec3(.56,.42,.29) * fill * (.39 + .61 * opening) * (.82 + .18 * daylight)
            + vec3(.04,.08,.23) * low * (1. - upper);
   float light = max(.045, reach * reach * .83 + above * .76 + .11);
   lightColor = tint.rgb * light * lit + shade;
@@ -254,6 +255,15 @@ void poseShoot(inout vec4 p) {
     }
   }
   lightShoot(p.xyz, axis, reach, above, shadeUnder, shine);
+  // Radiance on the upward-facing tips, in the same world units as the
+  // socket. As the ferrule descends, its colour reaches the next whorl.
+  if (p.y > 62. && daylight < .5 && socket.w > 0.) {
+    vec3 v = (modelMatrix * p).xyz - socket.xyz - vec3(0., 1.65 * socket.w, 0.);
+    float incidence = .18 + .82 * smoothstep(-.4,.34,above);
+    vec3 reflected = crownLight * (smoothstep(62.,82.,p.y) * incidence / (1. + .018 * dot(v,v)));
+    lightColor += .55 * reflected;
+    snowLight += .86 * reflected;
+  }
   if (bulbLight.w > 0.) {
     // Use the rest position so that the light travels with a moving shoot.
     float dr = r - bulbLight.w;

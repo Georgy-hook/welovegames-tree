@@ -1,6 +1,7 @@
 import { Group, PointLight } from 'three'
 import { motionAllowed } from '../motion.js'
 import {
+  glintKey,
   pitch,
   packages,
   presentCount,
@@ -10,16 +11,19 @@ import {
 } from './presentLayout.js'
 import { loadPresents, posePresent, presentLight, wrapPresent } from './presentModels.js'
 import { createRock } from './presentMotion.js'
+import { giftLayer, giftPass, lightPaper, wrappingLight } from './presentSpill.js'
 
 // Keep the lowest few millimetres in contact shade as the lid rocks.
 // The distance is measured perpendicular to the ground, in world space.
-function seatShade(mesh) {
+function seatShade(mesh, lighting) {
+  mesh.layers.enable(giftLayer)
   const mat = mesh.material
   const compile = mat.onBeforeCompile
   const cacheKey = mat.customProgramCacheKey()
   mat.customProgramCacheKey = () => 'under-fir-' + cacheKey
   mat.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
+    lightPaper(shader, lighting)
     shader.vertexShader =
       'varying float clearance;\n' +
       shader.vertexShader.replace(
@@ -53,7 +57,13 @@ export function seatTrunk(tree) {
   }
 }
 
-export function createPresentStage(scene, plant, schedule, onReady, host) {
+export function createPresentStage(scene, plant, schedule, onReady, host, renderer) {
+  const lighting = wrappingLight()
+  const send =
+    host?.giftLight ??
+    (plant && ((detail) => plant.dispatchEvent(new CustomEvent('gift-light', { detail }))))
+  const glint = renderer && send ? giftPass(renderer, scene, lighting, send) : null
+  let depth, key, strand, leader, rocking
   const animateHere = host?.animate ?? motionAllowed
   const group = new Group()
   group.rotation.x = pitch
@@ -132,7 +142,11 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
     uniforms.parcelSides.value.setScalar(0)
   }
 
-  function update(now, model, day, uniforms) {
+  function reflect() {
+    glint?.update(!daylight && !rocking && row.length && depth?.model === current ? key : null, depth)
+  }
+
+  function update(now, model, day, uniforms, palette, topper) {
     const { seed, height, treeKey } = model
     const count = presentCount(height)
     // A Three.js Vector4 starts with w=1. Clear the unused sockets even
@@ -144,6 +158,7 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
         clearSupports(uniforms)
       }
       glow.intensity = 0
+      glint?.update(null)
       current = model
       report(!count)
       return false
@@ -152,6 +167,12 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
       if (!loading) request()
       report(undefined)
       return false
+    }
+    if (model !== current || daylight !== day || strand !== palette || leader !== topper) {
+      lighting.set(model, day, palette, topper)
+      strand = palette
+      leader = topper
+      key = glintKey(model)
     }
     const animate = animateHere()
     const supports = uniforms.parcels.value
@@ -171,7 +192,7 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
               continue
             }
             const gift = wrapPresent(template, spec, day)
-            gift.children.forEach(seatShade)
+            gift.children.forEach((mesh) => seatShade(mesh, lighting))
             gift.scale.setScalar(spec.width)
             const bow = gift.getObjectByName(spec.shape + '_Bow')
             const rock = createRock()
@@ -220,8 +241,10 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
       if (i < 3) uniforms.parcelRoll.value.setComponent(i, tilt)
       else uniforms.parcelSides.value.setComponent(i - 3, tilt)
     }
-    glow.intensity = (day ? 96 : 122) + energy * 405
+    glow.intensity = (day ? 96 : 88) + energy * 405
     daylight = day
+    rocking = moving
+    reflect()
     return moving
   }
   return {
@@ -230,10 +253,15 @@ export function createPresentStage(scene, plant, schedule, onReady, host) {
       if (!row.length && !failed && presentCount(model.height)) report(undefined)
     },
     update,
+    surface(sample) {
+      depth = sample
+      reflect()
+    },
     reset,
     tap,
     dispose() {
       disposed = true
+      glint?.dispose()
       plant?.removeEventListener('fir-present', rock)
       release()
       glow.removeFromParent()

@@ -93,8 +93,8 @@ export function watchFigureMotion(node, parts) {
     previous,
     windEnd = 0
 
-  function reset({ button, shadow }) {
-    for (const piece of [button, shadow]) {
+  function reset({ button, shadow, lustre }) {
+    for (const piece of [button, shadow, lustre]) {
       piece?.style.removeProperty('--figure-lean')
       piece?.style.removeProperty('--figure-nod')
     }
@@ -120,7 +120,7 @@ export function watchFigureMotion(node, parts) {
     const wind = blowing ? windAt(now) : 0
     for (const [id, body] of bodies) {
       const part = parts.get(id)
-      const { button, room, shadow } = part
+      const { button, room, shadow, lustre } = part
       const moving = rockFigure(body, room, elapsed, wind)
       if (!moving && !blowing) {
         reset(part)
@@ -130,12 +130,14 @@ export function watchFigureMotion(node, parts) {
         if (body.lean !== lean) {
           button.style.setProperty('--figure-lean', lean)
           shadow?.style.setProperty('--figure-lean', lean)
+          lustre?.style.setProperty('--figure-lean', lean)
           // In tight rows the same impulse can rock into depth without
           // sweeping across a neighbour. Orthographic pitch only shortens.
           if (body.pitch) {
             const nod = 'rotateX(' + Math.min(0.22, Math.abs(body.angle) * body.pitch) + 'rad)'
             button.style.setProperty('--figure-nod', nod)
             shadow?.style.setProperty('--figure-nod', nod)
+            lustre?.style.setProperty('--figure-nod', nod)
           }
         }
         body.lean = lean

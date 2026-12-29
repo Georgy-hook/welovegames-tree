@@ -108,7 +108,7 @@ export function recordStage(model, reflections) {
   const edge = new THREE.DirectionalLight()
   const lantern = new THREE.PointLight()
   scene.add(view, floor, sky, key, key.target, edge, lantern)
-  function light(day) {
+  function light(day, nearby) {
     const source = fieldLight(day)
     // The Blender rig is tilted towards the viewer. Reconstruct the
     // world-space key so a vertical rod still casts exactly the same
@@ -135,6 +135,17 @@ export function recordStage(model, reflections) {
     sky.intensity = day ? 0.92 : 0.79
     edge.intensity = day ? 1.22 : 1.63
     lantern.intensity = day ? 57 : 47
+    if (!day && nearby) {
+      // The horn can sit either side of the street lamp. Reuse the
+      // existing fill light and move its reflection across the brass.
+      const { r, g, b, side } = nearby
+      const energy = Math.max(r, g, b)
+      const reach = Math.min(1, energy * 1.85)
+      lantern.position.x += (4.4 * side - lantern.position.x) * reach
+      lantern.position.z += 0.85 * energy
+      lantern.color.lerp(new THREE.Color(r / energy, g / energy, b / energy), reach * 0.8)
+      lantern.intensity += 17 * energy
+    }
   }
   return { scene, camera, record, horn, light, arm, crank }
 }
@@ -168,6 +179,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   let playing = false
   let reduced = false
   let day = false
+  let spill
   const motor = createRecordMotor()
   const pickup = createPickup()
   let audioRef, song
@@ -255,7 +267,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     audioRef = next.audioRef
     song = next.song
     if (changed && player) {
-      player.light(day)
+      player.light(day, spill)
       renderer.shadowMap.needsUpdate = true
     }
     if (reduced) motor.reset()
@@ -275,6 +287,26 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       // two resolution thresholds, with hysteresis to avoid reallocating
       // on every pinch or wheel event. Panning reuses the rendered image.
       const field = canvas.closest('.game')
+      // Only resample when the light rig or the map changes. A paused
+      // turntable needs no render loop to stay in the pool of the lamp.
+      function relight() {
+        const horn = field?.fieldCamera?.horn
+        const next = horn && field.nightLight?.(horn.x, horn.y + horn.size * 0.431, horn.size)
+        if (!next && !spill) return
+        if (
+          next &&
+          spill &&
+          ['r', 'g', 'b', 'side'].every((key) => Math.abs(next[key] - spill[key]) < 0.005)
+        )
+          return
+        spill = next
+        if (player && !day) {
+          player.light(false, spill)
+          schedule()
+        }
+      }
+      relight()
+      field?.addEventListener('night-lights', relight, { signal })
       const body = canvas.closest('.gramophone-body')
       canvas.style.width = spanX * 100 + '%'
       canvas.style.height = spanY * 100 + '%'
@@ -335,7 +367,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       } finally {
         if (!player) release(scene)
       }
-      player.light(day)
+      player.light(day, spill)
       schedule()
     } catch (error) {
       fail(error)

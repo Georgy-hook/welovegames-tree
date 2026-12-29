@@ -75,3 +75,106 @@
     transition: none;
   }
 }
+
+/* The floor is a separate receiver. Screen blending preserves the painted
+   relief and the shadow from the key light. Only opacity is animated. */
+.game.night .village::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: linear-gradient(
+    transparent 46%,
+    rgb(13 17 74 / 0.06) 58%,
+    rgb(16 19 75 / 0.2) 85%,
+    rgb(28 19 77 / 0.15)
+  );
+  mix-blend-mode: multiply;
+}
+.snow-spill {
+  position: absolute;
+  pointer-events: none;
+  background: var(--light-color, #ffb051);
+  mask-image: radial-gradient(
+    ellipse closest-side,
+    #000 0%,
+    #000b 26%,
+    #0005 53%,
+    #0001 77%,
+    transparent
+  );
+  mix-blend-mode: screen;
+}
+.village > .fir-pool {
+  position: absolute;
+  pointer-events: none;
+  translate: -50% -50%;
+  transform-origin: center;
+  mix-blend-mode: screen;
+}
+.fir-pool .snow-spill {
+  translate: -50% -50%;
+  height: 82%;
+  opacity: 0.52;
+}
+.fir-pool .snow-spill[data-glow='2'] {
+  height: 125%;
+  opacity: 0.2;
+}
+.star-spill {
+  display: none;
+}
+.game.night .view .winter-star[data-solid] {
+  mix-blend-mode: screen;
+}
+.game.night .view .star-spill {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  top: 41%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 235%;
+  height: 240%;
+  opacity: 0.6;
+  background: var(--light-color);
+  mask-image: radial-gradient(
+    ellipse closest-side,
+    transparent 10%,
+    #0002 26%,
+    #0008 40%,
+    #0002 64%,
+    transparent
+  );
+  mix-blend-mode: screen;
+}
+.village > .porch-light {
+  position: absolute;
+  pointer-events: none;
+}
+.porch-light .snow-spill {
+  left: -148%;
+  top: -34%;
+  width: 250%;
+  height: 77%;
+  opacity: 0.22;
+}
+.porch-light::before {
+  content: '';
+  position: absolute;
+  top: -100%;
+  left: 0;
+  width: 95%;
+  height: 130%;
+  translate: -50% -50%;
+  background: #ffb552;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse closest-side, #000, transparent);
+  opacity: 0.27;
+}
+@media (forced-colors: active) {
+  .game.night .view .star-spill,
+  .village > :is(.fir-pool, .porch-light) {
+    display: none;
+  }
+}

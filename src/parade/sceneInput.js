@@ -319,6 +319,7 @@ let banks, preparing
 function prepareBanks() {
   if (banks || preparing || typeof Image === 'undefined') return
   const mask = new Image()
+  mask.crossOrigin = 'anonymous'
   mask.src = '/parade/clearing.webp'
   preparing = mask
     .decode()

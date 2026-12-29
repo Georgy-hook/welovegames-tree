@@ -33,18 +33,31 @@
 }
 /* Keep the warm spill below the contact and the loose snow above the
    plinth. Each lamp owns a separate stacking context with a depth order. */
+.clearing-post,
+.clearing-reflections > span {
+  --glow: #ff5b0d;
+  --spark: #ffcd73;
+  --lens: 53.5% 60.7%;
+}
+.clearing-post[data-lantern='ice'],
+.clearing-reflections > [data-kind='ice'] {
+  --glow: #009fff;
+  --spark: #83faff;
+  --lens: 49.8% 58.8%;
+}
+.clearing-post[data-lantern='aurora'],
+.clearing-reflections > [data-kind='aurora'] {
+  --glow: #b334ff;
+  --spark: #ff9aee;
+  --lens: 49.2% 60.2%;
+}
 .clearing-post {
   isolation: isolate;
   z-index: 1;
-  --glow: #ff9947;
   --brass-light: brightness(1) saturate(1);
 }
 .clearing-post[data-lantern='ice'] {
-  --glow: #54deff;
   z-index: 0;
-}
-.clearing-post[data-lantern='aurora'] {
-  --glow: #df82ff;
 }
 .clearing-post:not(:has(> img[data-snow-ready])) .lamp-snow {
   visibility: hidden;
@@ -62,31 +75,60 @@
     radial-gradient(ellipse 52% 49.5% at 50% 40%, black 97%, transparent),
     linear-gradient(black 75%, transparent 81%);
 }
-.clearing-post[data-lit] > img {
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--glow) 28%, transparent));
-}
-.lamp-snow::before,
-.lamp-snow::after {
-  content: '';
+.clearing-reflections {
   position: absolute;
   pointer-events: none;
   inset: 0;
 }
-.lamp-snow::before {
+.clearing-reflections > span {
+  position: absolute;
+  aspect-ratio: 1;
+}
+.clearing-reflections > span::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: var(--brass) center / contain no-repeat;
-  transform-origin: 50% 88%;
-  transform: skewX(61deg) scaleY(0.26);
-  opacity: 0.33;
-  filter: brightness(0.23) saturate(0.76) blur(6px);
+  transform-origin: var(--foot-x) var(--foot-y);
+  transform: matrix(1, 0, calc(-1 * var(--cast-x)), calc(-1 * var(--cast-y)), 0, 0);
+  opacity: var(--cast-opacity);
+  filter: brightness(0.23) saturate(0.76) blur(5px);
 }
-.day .lamp-snow::before {
-  opacity: 0.26;
+.clearing-reflections > [data-lit]::before {
+  opacity: calc(0.46 * var(--cast-opacity));
 }
-.clearing-post[data-lit] .lamp-snow::after {
-  z-index: -1;
-  inset: 70% -18% -13%;
-  background: radial-gradient(ellipse, var(--glow), transparent 69%);
-  opacity: 0.48;
+/* One narrow highlight in front of the metal, then a soft falloff
+   over a much wider part of the snow. The original texture stays visible. */
+.clearing-reflections > [data-lit] .lamp-spill {
+  position: absolute;
+  left: var(--foot-x);
+  top: var(--foot-y);
+  translate: -50% -43%;
+  width: 202%;
+  height: 77%;
+  background:
+    radial-gradient(ellipse 20% 27% at 50% 53%, var(--spark), transparent),
+    radial-gradient(
+      ellipse closest-side,
+      var(--glow) 7%,
+      color-mix(in srgb, var(--glow) 48%, transparent) 43%,
+      transparent
+    );
+  opacity: 0.62;
+  mix-blend-mode: screen;
+}
+.day .clearing-reflections .lamp-spill {
+  opacity: 0.14;
+}
+/* The glass and the snow pulse together. Only opacity is animated,
+   never the filter, mask, dimensions or original lamp texture. */
+.night .clearing-post[data-lit] > img[data-snow-ready] + .lamp-lens {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  mask: var(--brass) center / contain no-repeat;
+  background: radial-gradient(ellipse 32% 26% at var(--lens), var(--spark), transparent);
+  opacity: 0.34;
   mix-blend-mode: screen;
 }
 .lamp-snow .snow-contact {
@@ -133,7 +175,10 @@
   filter: drop-shadow(0 0 4px #fff);
 }
 @media (hover: hover) {
-  .clearing-lamps:has(.clearing-open:hover) .clearing-post img {
+  .clearing-lamps:has(.clearing-open:hover) .clearing-post:not([data-lit]) img {
+    filter: brightness(1.08);
+  }
+  .clearing-lamps:has(.clearing-open:hover) .clearing-post[data-lit] img {
     filter: brightness(1.1) drop-shadow(0 0 4px color-mix(in srgb, var(--glow) 48%, transparent));
   }
 }
@@ -574,7 +619,7 @@
   html:not([data-motion='off']) .lamp-counter {
     animation: invite-lamp 2.6s ease-in-out 2;
   }
-  html:not([data-motion='off']) .clearing-post[data-lit] img {
+  html:not([data-motion='off']) .clearing-post[data-lit] > img[data-snow-ready] {
     animation: light-lamp 0.92s ease-out;
   }
 }
@@ -618,6 +663,6 @@
 }
 @keyframes light-lamp {
   24% {
-    filter: drop-shadow(0 0 12px #ffef98) brightness(1.45);
+    filter: drop-shadow(0 0 5px var(--spark)) brightness(1.14);
   }
 }

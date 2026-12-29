@@ -3,6 +3,7 @@ import { webglOptions } from '../webglOptions.js'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { preload } from 'react-dom'
 import { defaultLights } from '../../shared/clearing.mjs'
+import { bindBulbs } from './nightField.js'
 import pine from './pine.webp'
 import { growth, sameTree } from './growth'
 import { detailLibrary, motif } from './mounts'
@@ -81,7 +82,12 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
 })
 
 const Garland = React.memo(function Garland({ bulbs, branches, threaded }) {
+  // Light the same three low bulbs per side that project onto the ground.
+  // Further up, stagger the pulse across all three tints.
+  const sides = [0, 0]
   return bulbs.map(({ x, y, size, branch, fraction }, i) => {
+    const bank = Number(x >= 50)
+    const flicker = sides[bank]++ < 3 || i % 4 === 0
     // At the outer contour we see the light through the ends of the boughs.
     // Use the same branch as the hook, including in the canvas fallback.
     const { yaw, pitch } = branches[branch]
@@ -91,6 +97,7 @@ const Garland = React.memo(function Garland({ bulbs, branches, threaded }) {
       <i
         className="winter-bulb"
         data-tint={i % 3}
+        data-glow={flicker ? bank : undefined}
         key={branch ?? i}
         data-x={x}
         data-y={y}
@@ -320,6 +327,10 @@ function TreeView({
     else view?.render(model.seed ?? seed, model, day, snow, lights)
   }, [seed, model, day, view, snow, color, secondary, copies, threaded, lights])
   const revealed = ready || (view === null && fallbackReady)
+  const strung = ready || delayed || view === null
+  useLayoutEffect(() => {
+    if (!day && strung && model.treeKey) return bindBulbs(canvas.current.parentElement)
+  }, [strung, day, model.bulbs, model.treeKey])
   useEffect(() => {
     // Let the garland follow the same wave, after React has mounted its bulbs.
     if (revealed) canvas.current.dispatchEvent(new CustomEvent('fir-ready', { bubbles: true }))
@@ -348,7 +359,7 @@ function TreeView({
           onPaint={() => setFallbackReady(true)}
         />
       )}
-      {(ready || delayed || view === null) && (
+      {strung && (
         <Garland key={model.treeKey} bulbs={model.bulbs} branches={model.branches} threaded={threaded} />
       )}
     </div>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Mesh, Scene, ShaderMaterial, Vector3 } from 'three'
 import { canopyShade, fieldLight } from '../src/fieldLight.js'
 import { actorLight } from '../src/parade/actorLight.js'
+import { foxLamp, rimLight, shineSprite } from '../src/parade/visitorLight.js'
 import { paradeShadows, projectShadow } from '../src/parade/paradeShadows.js'
 
 test('one twig does not darken the entire visitor as they cross the fir footprint', () => {
@@ -69,6 +70,97 @@ test('a mirrored PBR rider and a rigid actor share the same world direction and 
       assert.equal(uniforms.shelter.value, 0)
     }
   }
+})
+
+test('a changing lantern lights the correct side of the rig and resets on exit or sunrise', () => {
+  const cast = new Scene()
+  const coat = new Mesh(undefined, new ShaderMaterial())
+  cast.add(coat)
+  const costume = actorLight(cast, false)
+  const scene = new Scene()
+  const rider = actorLight(scene, true)
+  const source = { r: 0.79, g: 0.4, b: 0.11, side: 1 }
+  const uniforms = coat.material.uniforms
+  for (const facing of [-1, 1]) {
+    scene.scale.x = facing
+    for (const sign of [-1, 1]) {
+      source.side = sign
+      costume(false, facing, 0.05, source)
+      rider(false, facing, 0.05, source)
+      const light = scene.children[2]
+      assert.equal(scene.children.length, 3)
+      assert.equal(Math.sign(light.getWorldPosition(new Vector3()).x), sign)
+      assert.equal(Math.sign(uniforms.spillDir.value.x), sign)
+      assert.equal(Math.sign(uniforms.spillHalf.value.x), sign)
+      source.side = -sign
+      assert.equal(Math.sign(uniforms.spillDir.value.x), sign)
+      assert.equal(uniforms.spillTint.value.r, source.r)
+    }
+    costume(false, facing)
+    assert.equal(uniforms.spillTint.value.r, 0)
+    costume(true, facing, 0, source)
+    assert.equal(uniforms.spillTint.value.r, 0)
+  }
+})
+
+test('a roll does not rotate the rim from the sun or the moon', () => {
+  const vars = {}
+  const body = { el: { style: { setProperty: (name, value) => (vars[name] = parseFloat(value)) } } }
+  for (const day of [true, false]) {
+    for (const facing of [1, -1]) {
+      for (const spin of [0, 90, 180, 270, 360]) {
+        Object.assign(body, { spin, facing })
+        rimLight(body, day)
+        const a = (spin * Math.PI) / 180
+        const x = vars['--edge-x'] * facing
+        const y = vars['--edge-y']
+        const worldX = x * Math.cos(a) - y * Math.sin(a)
+        const worldY = x * Math.sin(a) + y * Math.cos(a)
+        assert.ok(Math.abs(worldX / 1.65 + fieldLight(day).castX) < 0.01)
+        assert.ok(Math.abs(worldY + 1.65) < 0.01)
+      }
+    }
+  }
+})
+
+test('the same light follows mirrored, rolling fallback art and is removed with its last cel', () => {
+  const properties = new Map()
+  const track = {
+    style: { setProperty: (name, value) => properties.set(name, value) },
+    setAttribute: (name, value) => properties.set(name, value),
+    removeAttribute: (name) => properties.delete(name),
+  }
+  const body = {
+    track,
+    el: {
+      src: 'frame.webp',
+      style: { width: '160px', height: '192px', objectPosition: '-160px -384px' },
+    },
+    sheet: true,
+    cell: 9,
+    facing: 1,
+    spin: 0,
+    opacity: 1,
+  }
+  const lamp = { r: 0.8, g: 0.38, b: 0.12, side: -1 }
+  shineSprite(body, lamp)
+  const west = parseFloat(properties.get('--spill-angle'))
+  assert.ok(west < 0)
+  assert.equal(properties.get('--spill-cell'), body.el.style.objectPosition)
+  body.facing = -1
+  body.cell++
+  body.el.style.objectPosition = '-320px -384px'
+  shineSprite(body, lamp)
+  assert.equal(parseFloat(properties.get('--spill-angle')), -west)
+  assert.equal(properties.get('--spill-cell'), body.el.style.objectPosition)
+  body.spin = 48
+  shineSprite(body, lamp)
+  assert.equal(parseFloat(properties.get('--spill-angle')), 48 - west)
+  assert.ok(properties.has('data-spill'))
+  shineSprite(body)
+  assert.ok(!properties.has('data-spill'))
+  assert.equal(foxLamp('fox-hide', { p: 0.5, time: 1 }), 0)
+  assert.equal(foxLamp('fox-star', { p: 0.7525, time: 1 }), 0)
 })
 
 test('the fallback and WebGL guest share a projection, with one silhouette per active cel', (t) => {
@@ -145,6 +237,19 @@ test('the fallback and WebGL guest share a projection, with one silhouette per a
   assert.equal(plane.hidden, false)
   shadow.finish(7)
   assert.equal(plane.hidden, true)
+  Object.assign(body, { width: 320, spin: 0, facing: 1, center: 500 })
+  shadow.lantern(body, 440, 0.42, 8)
+  shadow.finish(8)
+  const pool = layer.children[1]
+  assert.ok(pool.style.opacity > 0.37 && pool.style.opacity < 0.45)
+  assert.ok(plane.style.opacity <= 0.3)
+  assert.ok(pool.style.transform.includes('595px,440px'))
+  body.facing = -1
+  shadow.lantern(body, 440, 0.42, 9)
+  assert.ok(pool.style.transform.includes('405px,440px'))
+  assert.equal(layer.children.length, 2)
+  shadow.finish(10)
+  assert.equal(pool.hidden, true)
   shadow.close()
   assert.equal(layer.removed, true)
 })

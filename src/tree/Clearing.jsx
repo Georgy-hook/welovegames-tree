@@ -3,6 +3,8 @@ import { Check, ChevronRight, Eye } from 'lucide-react'
 import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
 import { reach } from './attachments'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
+import { pulseLight } from '../nightLight.js'
+import { motionAllowed } from '../motion.js'
 import { playFx } from '../music/effects'
 import './clearing.css'
 
@@ -31,17 +33,67 @@ const plinths = {
   aurora: { x: 110, y: 189, width: 122 },
 }
 
-// Place the brass feet in the same panorama as the gramophone. Project only
-// the two layers on camera motion. Snow colour and seating change on resize.
+// The village owns the projected shadows and reflected light. This lets
+// the snow texture show through screen blending, even between two lamps.
+// It already moves with the camera, so no frame loop or zoom correction.
 function useLanternGround(ref, pinned) {
   useLayoutEffect(() => {
     const spot = ref.current
     const game = spot.parentElement
     const dock = pinned && game.querySelector(':scope > .chat-dock')
-    const feet = Array.from(spot.querySelectorAll('.clearing-post'), (el) => ({
-      el,
-      seat: createSnowSeat(el.querySelector('.lamp-snow'), 'lantern'),
-    }))
+    const reflections = document.createElement('span')
+    reflections.className = 'clearing-reflections'
+    const feet = Array.from(spot.querySelectorAll('.clearing-post'), (el, channel) => {
+      const key = el.dataset.lantern
+      const projection = document.createElement('span')
+      projection.dataset.kind = key
+      projection.hidden = true
+      const pool = document.createElement('span')
+      pool.className = 'lamp-spill'
+      projection.append(pool)
+      reflections.append(projection)
+      const seat = createSnowSeat(el.querySelector('.lamp-snow'), 'lantern')
+      const glass = el.querySelector('.lamp-lens')
+      return { el, seat, projection, key, channel, pool, glass }
+    })
+    game.querySelector(':scope > .village').append(reflections)
+    function lights() {
+      const active = []
+      const animate = game.classList.contains('night') && motionAllowed()
+      for (const lamp of feet) {
+        const { el, projection, location, glass, pool, channel } = lamp
+        const lit = el.hasAttribute('data-lit')
+        projection.hidden = !location || !el.querySelector('img[data-snow-ready]')
+        const pulse = animate && lit && !projection.hidden
+        if (lamp.pulse !== pulse) {
+          lamp.pulse = pulse
+          lamp.source?.cancel()
+          lamp.bounce?.cancel()
+          if (pulse) {
+            lamp.source = pulseLight(glass, channel, 0.26, 0.42)
+            lamp.bounce = pulseLight(pool, channel, 0.48, 0.76)
+          } else {
+            glass.style.removeProperty('opacity')
+            pool.style.removeProperty('opacity')
+          }
+        }
+        projection.toggleAttribute('data-lit', lit && !projection.hidden)
+        if (projection.hidden) continue
+        projection.style.setProperty('--brass', el.style.getPropertyValue('--brass'))
+        if (lit) active.push(location)
+      }
+      const old = game.clearingLights
+      if (old?.length === active.length && active.every((p, i) => p === old[i])) return
+      game.clearingLights = active
+      game.dispatchEvent(new CustomEvent('clearing-lights', { detail: active }))
+    }
+    // On slow connections wait for each actual glass pane to decode.
+    // Switching owners or finishing a lantern can replace just one pane.
+    const watch = new MutationObserver(lights)
+    watch.observe(spot, { subtree: true, attributeFilter: ['data-lit', 'data-snow-ready'] })
+    watch.observe(game, { attributeFilter: ['class'] })
+    watch.observe(document.documentElement, { attributeFilter: ['data-motion'] })
+    document.addEventListener('visibilitychange', lights)
     let cx, cy, width, height, size
     function position(w, h) {
       width = w
@@ -79,16 +131,25 @@ function useLanternGround(ref, pinned) {
         width: size * 2 + 'px',
         height: size + 'px',
       })
-      feet.forEach(({ el, seat }, i) => {
+      feet.forEach((lamp, i) => {
+        const { el, seat, projection, key } = lamp
         const side = i === 1 ? size : size * 0.81
         const base = cy + (i === 1 ? 0.26 : i === 0 ? 0.46 : 0.41) * size
         const x = cx + (i - 1) * size * 0.6
-        const foot = plinths[el.dataset.lantern]
+        const foot = plinths[key]
         const sole = side * (foot.y / 224)
         const axle = side * (foot.x / 224)
         Object.assign(el.style, {
           left: x - cx + size - axle + 'px',
           top: base - sole - cy + size / 2 + 'px',
+          width: side + 'px',
+        })
+        lamp.location = { x, y: base, size: side, key }
+        projection.style.setProperty('--foot-x', axle + 'px')
+        projection.style.setProperty('--foot-y', sole + 'px')
+        Object.assign(projection.style, {
+          left: x - axle + 'px',
+          top: base - sole + 'px',
           width: side + 'px',
         })
         seat.update({
@@ -103,6 +164,7 @@ function useLanternGround(ref, pinned) {
           mapHeight: h,
         })
       })
+      lights()
     }
     function project(camera) {
       if (!camera) return
@@ -126,9 +188,18 @@ function useLanternGround(ref, pinned) {
     game.addEventListener('field-camera', move)
     project(game.fieldCamera)
     return () => {
+      watch.disconnect()
+      document.removeEventListener('visibilitychange', lights)
+      reflections.remove()
+      delete game.clearingLights
+      game.dispatchEvent(new CustomEvent('clearing-lights', { detail: [] }))
       game.removeEventListener('field-camera', move)
       game.style.removeProperty('--lamp-clearance')
-      for (const { seat } of feet) seat.remove()
+      for (const { seat, source, bounce } of feet) {
+        seat.remove()
+        source?.cancel()
+        bounce?.cancel()
+      }
     }
   }, [ref, pinned])
 }
@@ -145,9 +216,16 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
         {lanterns.map(({ key, goal }, i) => {
           const lit = levels[i] === goal
           return (
-            <span key={key} className="clearing-post" data-lantern={key} data-lit={lit || undefined}>
-              <span className="lamp-snow" style={{ '--brass': 'url(' + image(key, lit) + ')' }} />
+            <span
+              key={key}
+              className="clearing-post"
+              data-lantern={key}
+              data-lit={lit || undefined}
+              style={{ '--brass': 'url(' + image(key, lit) + ')' }}
+            >
+              <span className="lamp-snow" />
               <img
+                key={image(key, lit)}
                 alt=""
                 src={image(key, lit)}
                 onLoad={revealSnowArt}
@@ -155,6 +233,7 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
                 width="224"
                 height="224"
               />
+              <span className="lamp-lens" />
             </span>
           )
         })}

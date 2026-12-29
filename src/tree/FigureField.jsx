@@ -3,6 +3,7 @@ import { MapPin, X } from 'lucide-react'
 import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import { knockPorcelain } from '../music/porcelain.js'
 import { canopyShade } from '../fieldLight.js'
+import { lightCeramic, releaseLustre } from './figureLustre.js'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
@@ -132,6 +133,7 @@ export default function FigureField({
         {
           button,
           shadow: button.previousElementSibling,
+          lustre: button.nextElementSibling,
           rim: snowPatch(node, 'snow-rim', button.dataset.figure),
         },
       ]),
@@ -174,14 +176,13 @@ export default function FigureField({
         if (!part.previous) continue
         const { x, y, width } = part.previous
         const shade = Math.round(canopyShade(game, x, y, width) * 32) / 32
+        lightCeramic(game, part, shade)
         if (part.shade === shade) continue
         part.shade = shade
         // Both the photographed and rotating pose keep the same exposure.
         // Leave the contact under the feet and the selection ring alone.
-        part.button.style.setProperty(
-          '--shelter',
-          shade ? 'brightness(' + (1 - 0.14 * shade) + ')' : 'none',
-        )
+        if (shade) part.button.style.setProperty('--shelter', 'brightness(' + (1 - 0.14 * shade) + ')')
+        else part.button.style.removeProperty('--shelter')
         part.shadow.style.setProperty('--sunlight', 1 - 0.56 * shade)
       }
     }
@@ -233,6 +234,7 @@ export default function FigureField({
         }
         Object.assign(button.style, box)
         Object.assign(shadow.style, box)
+        Object.assign(part.lustre.style, box)
         shadow.style.filter = 'blur(' + Math.max(0.78, height * 0.023) + 'px)'
         const line = y - height * 0.006
         // The narrow oval feet measure 37% of the camera frame height,
@@ -244,6 +246,8 @@ export default function FigureField({
       lighting()
     }
     game.addEventListener('fir-shadow', lighting)
+    game.addEventListener('night-lights', lighting)
+    game.addEventListener('clearing-lights', lighting)
     layout.current = place
     const observer = new ResizeObserver(fit)
     observer.observe(view)
@@ -256,12 +260,17 @@ export default function FigureField({
     return () => {
       stopMotion()
       game.removeEventListener('fir-shadow', lighting)
+      game.removeEventListener('night-lights', lighting)
+      game.removeEventListener('clearing-lights', lighting)
       layout.current = frameRef.current = null
       node.figureSeats = []
       observer.disconnect()
       changes.disconnect()
       game.style.removeProperty('--figure-clearance')
-      for (const { rim } of parts.values()) rim.el.remove()
+      for (const { rim, lustre } of parts.values()) {
+        releaseLustre(lustre)
+        rim.el.remove()
+      }
     }
   }, [selection, world])
   // A feed does not resize the viewport. Reuse its last measurement and
@@ -320,6 +329,7 @@ export default function FigureField({
                     turning={active === figure.id && editor.turning}
                   />
                 </button>
+                <canvas className="figure-lustre" width="0" height="0" aria-hidden="true" />
               </React.Fragment>
             )
           })}

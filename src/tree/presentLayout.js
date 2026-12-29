@@ -1,3 +1,5 @@
+import { tiers } from './growth.js'
+
 // The camera is orthographic. Pitch the snow under the tree towards the
 // viewer, keeping the footprints and the trunk on the same plane.
 export const pitch = 0.235
@@ -39,6 +41,15 @@ export function presentSpread(model) {
   // Subpixel changes on a crowded shared tree shouldn't rebuild every
   // snow patch and its observer. One step moves an edge by <0.1 units.
   return Math.min(1, Math.max(minSpread, Math.floor((Math.min(left, right) / 28) * 100) / 100))
+}
+
+// Rotation, tint and zoom don't change the settled parcel silhouette.
+// Stop refitting the cached light after the final whorl has opened.
+export function glintKey(model) {
+  const { treeKey, seed, height, crown, species } = model
+  return [treeKey, seed, crown, species, presentCount(height), presentSpread(model), tiers(height)].join(
+    '/',
+  )
 }
 
 function seat(shape, width, x, z, yaw, pattern, palette) {

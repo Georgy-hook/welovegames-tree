@@ -25,6 +25,7 @@ import { standingSpace } from './visitorStop.js'
 import { snowTracks } from './snow.js'
 import { canopyShade } from '../fieldLight.js'
 import { paradeShadows } from './paradeShadows.js'
+import { foxLamp, rimLight, shineSprite } from './visitorLight.js'
 import { createSnowSeat, snowPatch } from '../snowSeat.js'
 
 const groups = [
@@ -421,6 +422,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   // while a flat cel uses a modest average over the full visible body.
   function shade(body, floor, lift) {
     if (body.live || !(body.width > 0)) return
+    const torch = !stage.day && body.actor === 'fox' ? foxLamp(scene.id, stage) : 0
+    const light = stage.day
+      ? undefined
+      : game.nightLight?.(body.center, floor - Math.max(lift, 0), body.height, stage.now)
+    shineSprite(body, light, torch)
+    body.lightFrame = serial
+    if (torch) shadows.lantern(body, floor, torch, serial)
     const shelter = canopyShade(game, body.center, floor, body.width) * (1 - ease(lift / body.width))
     const amount = Math.round(shelter * 32)
     body.shelter = shelter
@@ -566,7 +574,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       const projection = (body) => {
         if (body?.serial !== serial) return
         const floor = stage.top + stage.floor
-        shadows.place(body, floor, floor - body.middle - body.height * 0.38, serial, stage)
+        const lift = floor - body.middle - body.height * 0.38
+        shade(body, floor, lift)
+        shadows.place(body, floor, lift, serial, stage)
       }
       projection(player?.pose ? liveModel : pieces.get('model'))
       projection(pieces.get('sleigh'))
@@ -598,11 +608,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     body.middle = top + 105 * ratio
     body.width = width
     body.height = width * ratio
-    if (body.track && body.actor && body.facing !== facing)
-      body.el.style.setProperty('--edge-x', facing < 0 ? '-1px' : '1px')
     body.facing = facing
     if (body.actor === 'flamingo') body.wingTime = stage.time
     body.spin = sign * rotate
+    if (body.track && body.actor) rimLight(body, stage.day)
     body.opacity = opacity
     if (body.order !== order) el.style.zIndex = order
     body.order = order
@@ -616,6 +625,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       const img = document.createElement('img')
       img.alt = ''
       img.draggable = false
+      img.crossOrigin = 'anonymous'
       img.src = decoded.get(url).src
       el.append(img)
     }
@@ -631,6 +641,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       const el = document.createElement('img')
       el.alt = ''
       el.draggable = false
+      el.crossOrigin = 'anonymous'
       if (actor) el.dataset.actor = actor
       // Only transparent margins were trimmed. Preserve the centre, scale
       // and origin of the original 210px projection, including on a mirror.
@@ -759,11 +770,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     }
   }
   const groundOffset = (x) => offset(screenX(x))
-  function keeperShade(dx) {
+  function modelLight(dx) {
     const center = screenX(liveModel.origin + dx * liveModel.span)
-    const floor = stage.top + stage.floor + offset(center)
-    liveModel.shelter = canopyShade(game, center, floor, liveModel.span)
-    return liveModel.shelter
+    const floor = aerial ? liveModel.foot : stage.top + stage.floor + offset(center)
+    liveModel.shelter = aerial ? 0 : canopyShade(game, center, floor, liveModel.span)
+    const incident = stage.day ? undefined : game.nightLight?.(center, floor, liveModel.span, stage.now)
+    liveModel.illumination = incident ? Math.max(incident.r, incident.g, incident.b) : 0
+    return { shelter: liveModel.shelter, incident }
   }
   function settleKeeper(anchor, width, x) {
     if (scene.actor === 'keeper' && anchor?.contacts)
@@ -807,6 +820,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     }
     liveModel.origin = x
     liveModel.span = width
+    liveModel.foot = stage.top + y + width * 0.38
     const anchor = player.pose(
       scene.clip,
       seconds,
@@ -819,7 +833,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       focus,
       projected,
       stage.day,
-      scene.actor === 'keeper' ? keeperShade : undefined,
+      modelLight,
     )
     move(
       liveModel,
@@ -861,8 +875,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       stage.mapHeight,
     )
   }
-  function paint() {
+  function paint(now = performance.now()) {
     if (player?.interrupted?.aborted) return
+    stage.now = now
     serial++
     order = 0
     stage.day = game.classList.contains('day')
@@ -877,7 +892,19 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     }
     settle()
     for (const piece of pieces.values()) {
-      if (piece.serial !== serial && !piece.el.hidden) piece.el.hidden = true
+      if (piece.serial !== serial) {
+        if (!piece.el.hidden) piece.el.hidden = true
+        if (piece.lit) shineSprite(piece)
+      } else if (
+        piece.track &&
+        piece.lightFrame !== serial &&
+        piece.art !== 'top-gold' &&
+        !piece.el.hidden
+      ) {
+        // A held prop has no footprint. Light it at its actual altitude.
+        const foot = piece.middle + piece.height * 0.38
+        shade(piece, foot, 0)
+      }
     }
     input.refresh(stage.time)
     feedback.commit(stage.size > 0 && layer.isConnected && !document.hidden)
@@ -913,7 +940,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       if (!serial && scene.actor === 'wind') startWind(side, signal, now - ms)
       stage.p = clamp(ms / this.duration)
       stage.time = ms / 1000
-      paint()
+      paint(now)
     },
     close() {
       observer.disconnect()

@@ -13,8 +13,3 @@
 .figure-field img:has(+ .figure-angle[data-figure-angle]) {
   opacity: 0;
 }
-@media (hover: hover) {
-  .figure-field button:hover .figure-angle {
-    filter: brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
-  }
-}

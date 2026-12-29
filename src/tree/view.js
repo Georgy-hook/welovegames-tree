@@ -315,6 +315,7 @@ export class WinterFir extends Tree {
           daylight: { value: 0 },
           keyDirection: { value: new THREE.Vector3() },
           fillDirection: { value: new THREE.Vector3() },
+          crownLight: { value: new THREE.Color(0) },
           snow: { value: new THREE.Color() },
           shade: { value: new THREE.Color() },
         },
@@ -580,7 +581,10 @@ export function createView(
         const bare = visible === false || (visible == null && usable === false)
         if (!bare) {
           retried = null
-          if (usable) trim?.measure(surface)
+          if (usable) {
+            trim?.measure(surface)
+            presents.surface?.(surface)
+          }
           onSurface(usable ? surface : null)
           return
         }
@@ -645,7 +649,7 @@ export function createView(
     !software,
     host,
   )
-  const presents = createPresentStage(scene, plant, schedule, onPresents, host)
+  const presents = createPresentStage(scene, plant, schedule, onPresents, host, renderer)
   const trim = host ? null : createTinsel(scene, canvas, schedule, fittings.pendants)
   let dayMode,
     transition,
@@ -790,7 +794,7 @@ export function createView(
       turnPending = false
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
-      const rocking = presents.update(now, fir.prior, dayMode, uniforms)
+      const rocking = presents.update(now, fir.prior, dayMode, uniforms, fir.palette, fittings.topper)
       // Resolve contact against the same swinging glass the player sees this frame.
       animating =
         fittings.update(

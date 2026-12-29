@@ -4,6 +4,7 @@ import Tree from './tree/Tree'
 import { GeneticsButton, hasGenealogy } from './tree/Genealogy'
 import { LabShortcut } from './tree/LabShortcut'
 import { Presents } from './tree/Presents'
+import { useNightField } from './tree/nightField.js'
 import FigureField from './tree/FigureField'
 import { communityFigures, outerPresents } from './tree/figureSeats.js'
 import { reach } from './tree/attachments'
@@ -567,6 +568,7 @@ function Scene({ ctx }) {
     me.id,
     visibleCopies,
   ])
+  useNightField(ref, model, day, tree.lights, decorations.topper)
   useTreeMotion(ref, key, model, tree.topper)
   const previous = useRef(me)
   useEffect(() => {
@@ -973,6 +975,9 @@ function Scene({ ctx }) {
             />
             <Presents
               model={model}
+              lights={tree.lights}
+              topper={decorations.topper}
+              day={day}
               t={t}
               locked={!!selected || choosing || threading}
               reveal={reveal}

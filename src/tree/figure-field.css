@@ -43,10 +43,28 @@
   inset: var(--hit-inset, 0);
   border-radius: inherit;
 }
+.figure-field > .figure-lustre {
+  position: absolute;
+  pointer-events: none;
+  translate: -50% -100%;
+  object-position: center bottom;
+  object-fit: contain;
+  mix-blend-mode: screen;
+}
+.figure-field > .figure-lustre:not([data-channel]),
+.day .figure-field > .figure-lustre {
+  display: none;
+}
+.figure-field > button:is([data-holding], [data-rotating]) + .figure-lustre {
+  z-index: 1;
+}
+.figure-field > .figure-lustre,
 .figure-field > button :is(img, .figure-angle) {
   transform-origin: 50% 100%;
   rotate: var(--figure-lean, none);
   transform: var(--figure-nod, none);
+}
+.figure-field > button :is(img, .figure-angle) {
   filter: var(--shelter, none);
   transition: filter 180ms ease-out;
 }
@@ -70,8 +88,8 @@
   outline-offset: 1px;
 }
 @media (hover: hover) {
-  .figure-field button:hover img {
-    filter: brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
+  .figure-field button:hover :is(img, .figure-angle) {
+    filter: var(--shelter,) brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
   }
 }
 .figure-field .snow-contact {

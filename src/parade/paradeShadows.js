@@ -66,7 +66,33 @@ function silhouette(parent, key) {
 export function paradeShadows(game, id) {
   const village = game.querySelector(':scope > .village')
   const shadows = new Map()
-  let layer
+  let layer, pool, illuminated
+  function groundLayer() {
+    if (!layer) {
+      layer = document.createElement('div')
+      layer.className = 'parade-shadows'
+      layer.dataset.cast = id
+      village.append(layer)
+    }
+    return layer
+  }
+  function lantern(body, ground, power, frame) {
+    if (!village || !body.opacity) return
+    if (!pool) {
+      pool = document.createElement('div')
+      pool.className = 'snow-spill fox-pool'
+      groundLayer().append(pool)
+    }
+    illuminated = frame
+    if (pool.hidden) pool.hidden = false
+    // Same 255,216 lantern origin within the 320px cel as the flying spark.
+    const a = (body.spin * Math.PI) / 180
+    const x = body.center + (body.width * (95 * body.facing * Math.cos(a) - 56 * Math.sin(a))) / 320
+    // The handheld lamp is emissive. Only the silhouettes below should
+    // be attenuated by the opacity of the sun or moon shadow.
+    pool.style.opacity = clamp(body.opacity * power * 0.96)
+    pool.style.transform = `translate3d(${x}px,${ground}px,0) scale(${(body.width * 1.28) / side})`
+  }
   function place(body, ground, lift, frame, stage) {
     const { width, center, opacity, key, sheet, cell, image, live } = body
     if (!(width > 0) || !village || !image || opacity <= 0) return
@@ -83,13 +109,7 @@ export function paradeShadows(game, id) {
       light,
     )
     if (p.x < -width || p.x > stage.w + width || p.y > stage.mapHeight + width * 0.3) return
-    if (!layer) {
-      layer = document.createElement('div')
-      layer.className = 'parade-shadows'
-      layer.dataset.cast = id
-      village.append(layer)
-    }
-    if (!shadows.has(key)) shadows.set(key, silhouette(layer, key))
+    if (!shadows.has(key)) shadows.set(key, silhouette(groundLayer(), key))
     const mask = shadows.get(key)
     if (!mask) return
     const { plane, canvas } = mask
@@ -99,14 +119,17 @@ export function paradeShadows(game, id) {
     // Sample the receiving spot as well. A flyer may still be in full
     // sunlight while its shadow crosses the one already on the ground.
     const dim = Math.max(body.shelter || 0, canopyShade(game, p.x, p.y, width))
-    plane.style.opacity = strength * (1 - 0.72 * dim)
+    plane.style.opacity =
+      light.opacity * strength * (1 - 0.72 * dim) * (1 - 0.5 * (body.illumination || 0))
     plane.style.transform = `translate3d(${p.x}px,${p.y}px,0) scale(${width / side})`
     plane.style.filter = `blur(${1.85 + 6.2 * clamp(altitude * 0.7)}px)`
     canvas.style.transform = `matrix(${p.a},${p.b},${p.c},${p.d},0,0)`
   }
   return {
     place,
+    lantern,
     finish(frame) {
+      if (pool && illuminated !== frame && !pool.hidden) pool.hidden = true
       for (const mask of shadows.values()) {
         if (mask && mask.frame !== frame && !mask.plane.hidden) mask.plane.hidden = true
       }

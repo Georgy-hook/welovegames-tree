@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { toppers } from '../toppers.js'
 import { motionAllowed } from '../motion.js'
+import { starColor } from '../nightLight.js'
 import { createDecals, printMaterial } from './decal.js'
 import {
   createPendantMotion,
@@ -694,7 +695,8 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       )
       uniforms.socket.value.set(0, pose.y, 0, pose.height * 0.2)
       glimmer.position.set(3.2, pose.y + topperHeight(config.topper) * 0.72, 7.6)
-      glimmer.color.setHex(config.topper === 'ice' ? 0xb5eaff : 0xffe6a8)
+      glimmer.color.setHex(starColor(config.topper))
+      uniforms.crownLight?.value.copy(glimmer.color)
       glimmer.intensity = (day ? 24 : 32) + 45 * crest + Math.abs(pose.twist) * 30 + glint * 46
       moving = pose.moving || progress < 1
       if (pendant) {
@@ -704,6 +706,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
       }
     } else {
       uniforms.socket.value.setScalar(0)
+      uniforms.crownLight?.value.setScalar(0)
       glimmer.intensity = 0
     }
     moved.clear()
@@ -843,6 +846,9 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
   }
   return {
     group,
+    get topper() {
+      return config?.topper ?? 'gold'
+    },
     get seated() {
       return settledTop
     },

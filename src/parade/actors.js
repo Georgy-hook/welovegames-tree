@@ -86,6 +86,7 @@ function costume(material, mail) {
       uniform bool cabin;
       uniform vec3 keyDir, lampDir, gleamDir;
       uniform vec3 keyTint, lampTint, skyTint, snowTint;
+      uniform vec3 spillTint, spillDir, spillHalf;
       void main() {
         vec3 n = normalize(direction);
         float skyward = dot(n, keyDir);
@@ -100,6 +101,14 @@ function costume(material, mail) {
         vec3 direct = keyTint * (1. - .88 * shade);
         vec3 rgb = paint * (bounce * (1. - .31 * shade) + lampTint * wrap + direct * key)
                    + lampTint * flash + direct * (.33 + .23 * gloss) * edge;
+        // One independent local contribution. Wool takes a soft wash and
+        // enamel catches a narrow specular reflection on the lit side.
+        float local = max(0., dot(n, spillDir) * .85 + .15);
+        float glint = max(0., dot(n, spillHalf));
+        glint *= glint;
+        glint *= glint;
+        glint *= glint;
+        rgb += spillTint * (paint * local + (.058 + .5 * gloss * glint * glint) * local);
         if (cabin) {
           float lit = 1. - smoothstep(.025, .095, distance(paint, vec3(1., .672, .181)));
           rgb += lit * vec3(.98, .52, .09) * .75;
@@ -340,7 +349,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     focus,
     projected = 0,
     day = true,
-    shadeAt,
+    lightAt,
   ) {
     if (disposed) return
     if (projected && pixels < 768) {
@@ -380,7 +389,8 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     // Measure targets after posing the camera but before reflecting the
     // stage. In particular, do not inherit a previous frame's negative X.
     scene.scale.x = 1
-    const gleam = light(day, facing < 0 ? -1 : 1, shadeAt?.(dx))
+    const sample = lightAt?.(dx)
+    const gleam = light(day, facing < 0 ? -1 : 1, sample?.shelter, sample?.incident)
     if (waist) {
       pivot.rotation.set(framing.pitch, yaw, bank, 'ZXY')
       riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll, focus)

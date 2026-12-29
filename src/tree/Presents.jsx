@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { motionAllowed } from '../motion.js'
+import { lampColor, starColor, pulseLight, lightHex } from '../nightLight.js'
 import { playFx } from '../music/effects.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
 import {
   fallbackYaw,
+  glintKey,
   packages,
   pitch,
   presentCount,
@@ -21,6 +23,55 @@ function useParcels(model) {
   return useMemo(() => presentLayout(model.seed, count, spread), [model.seed, count, spread])
 }
 
+// If WebGL fails, the already loaded parcel doubles as its own alpha mask.
+// Keep both reflections inside the sprite so they follow its rocking pivot.
+function StillGlint({ sprite, pattern, yaw, x }) {
+  const ref = useRef(null)
+  const mirrored = yaw < 0
+  useLayoutEffect(() => {
+    const node = ref.current
+    const game = node.closest('.game')
+    if (!game) return
+    const side = x < 0 ? 0 : 1
+    let lamp, star, key
+    function update() {
+      const field = game.querySelector('.fir-pool')
+      const next = field && field.dataset.palette + '/' + field.dataset.top + '/' + motionAllowed()
+      if (next === key) return
+      key = next
+      lamp?.cancel()
+      star?.cancel()
+      if (!field) return
+      node.style.setProperty('--lamp', lightHex(lampColor(field.dataset.palette, side)))
+      node.style.setProperty('--star', lightHex(starColor(field.dataset.top)))
+      lamp = pulseLight(node.firstElementChild, side, 0.025, 0.22)
+      star = pulseLight(node.lastElementChild, 2, 0.02, 0.14)
+    }
+    game.addEventListener('night-lights', update)
+    update()
+    return () => {
+      game.removeEventListener('night-lights', update)
+      lamp?.cancel()
+      star?.cancel()
+    }
+  }, [x])
+  return (
+    <span
+      className="still-glint"
+      ref={ref}
+      style={{
+        '--sprite': 'url(' + sprite + ')',
+        maskPosition: (pattern * 100) / 3 + '% 0',
+        scale: mirrored ? '-1 1' : undefined,
+        '--side': x < 0 !== mirrored ? 'right' : 'left',
+      }}
+    >
+      <i />
+      <i />
+    </span>
+  )
+}
+
 // Rendered from the same GLB for browsers without a working WebGL context.
 // In the silhouette these sit between the trunk and the lower sprays.
 export function Wrapped({ model, layer }) {
@@ -28,6 +79,7 @@ export function Wrapped({ model, layer }) {
   return [0, 2, 1, 3, 4].map((index) => {
     if (!row[index] || (layer && (layer === 'front') !== row[index].z > 10)) return null
     const { shape, palette, pattern, width, x, bottom, yaw } = row[index]
+    const sprite = '/tree/presents/' + shape + '-' + palette + '.webp'
     return (
       <span
         key={shape + '-' + palette}
@@ -39,7 +91,7 @@ export function Wrapped({ model, layer }) {
         <img
           alt=""
           draggable={false}
-          src={'/tree/presents/' + shape + '-' + palette + '.webp'}
+          src={sprite}
           onLoad={revealSnowArt}
           style={{
             left: -pattern * 100 + '%',
@@ -47,6 +99,7 @@ export function Wrapped({ model, layer }) {
             scale: yaw < 0 ? '-1 1' : undefined,
           }}
         />
+        <StillGlint sprite={sprite} pattern={pattern} yaw={yaw} x={x} />
       </span>
     )
   })
@@ -138,8 +191,75 @@ function rockStill(button, image, { shape }, direction) {
   }
 }
 
-export function Presents({ model, locked, t, reveal, reduced }) {
+// Store just the three masks sampled from the GLB. The compositor blends
+// them over the material and can pulse them while the renderer sleeps.
+const settledGlints = new WeakMap()
+
+function Glint({ layout, lights, topper, day }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const node = ref.current
+    const plant = node.closest('.plant')
+    const game = node.closest('.game')
+    const layers = Array.from(node.children)
+    const animations = []
+    function animate() {
+      for (const a of animations.splice(0)) a?.cancel()
+      if (day || !node.hasAttribute('data-ready')) return
+      for (const [channel, layer] of layers.entries())
+        animations.push(pulseLight(layer, channel, 0.04, channel === 2 ? 0.32 : 0.49))
+    }
+    function tint() {
+      const snapshot = settledGlints.get(plant)
+      if (day || snapshot?.layout !== layout) return
+      const { maps } = snapshot
+      for (const [i, layer] of layers.entries()) {
+        const ctx = layer.getContext('2d')
+        if (!ctx) return
+        ctx.putImageData(maps[i], 0, 0)
+        ctx.globalCompositeOperation = 'source-in'
+        ctx.fillStyle = lightHex(i === 2 ? starColor(topper) : lampColor(lights, i))
+        ctx.fillRect(0, 0, layer.width, layer.height)
+      }
+      node.dataset.ready = ''
+      animate()
+    }
+    function receive({ detail }) {
+      if (detail.key !== layout) return
+      const { pixels, width, height } = detail
+      // Convert the three independent irradiance channels to alpha.
+      const maps = layers.map((_, c) => {
+        const mask = new ImageData(width, height)
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) mask.data[i] = pixels[i - 3 + c]
+        return mask
+      })
+      // A quick visit can remount React before the GPU sees a new layout.
+      // Keep exactly one cached set on the plant, never on a player.
+      settledGlints.set(plant, { layout, maps })
+      tint()
+    }
+    tint()
+    plant.addEventListener('gift-light', receive)
+    game.addEventListener('light-motion', animate)
+    return () => {
+      plant.removeEventListener('gift-light', receive)
+      game.removeEventListener('light-motion', animate)
+      for (const a of animations) a?.cancel()
+      delete node.dataset.ready
+    }
+  }, [layout, lights, topper, day])
+  return (
+    <div className="present-glint" ref={ref} aria-hidden="true">
+      {[0, 1, 2].map((channel) => (
+        <canvas key={channel} data-channel={channel} width="240" height="80" />
+      ))}
+    </div>
+  )
+}
+
+export function Presents({ model, locked, t, reveal, reduced, lights, topper, day }) {
   const row = useParcels(model)
+  const layout = useMemo(() => glintKey(model), [model])
   if (!row.length) return null
   const labels = reduced
     ? [
@@ -200,6 +320,7 @@ export function Presents({ model, locked, t, reveal, reduced }) {
           />
         ))}
       </div>
+      <Glint key={layout} layout={layout} lights={lights} topper={topper} day={day} />
       <Powder row={row} />
       {!locked &&
         row.map(({ x, width, top, bottom }, i) => (

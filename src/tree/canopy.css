@@ -54,7 +54,7 @@
   width: var(--socket-width);
   transition: none;
 }
-.game .winter-star[data-solid] > *,
+.game .winter-star[data-solid] > .topper-art,
 .game [data-solid] > .bauble > :is(.bauble-glass, .bauble-ring) {
   visibility: hidden;
 }

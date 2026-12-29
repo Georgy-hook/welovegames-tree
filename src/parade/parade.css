@@ -63,22 +63,58 @@
   filter: brightness(var(--sunlight, 1));
 }
 .game.night .parade img:not([data-glow]) {
-  filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.93);
+  filter: brightness(calc(0.88 * var(--sunlight, 1))) saturate(0.93);
 }
 /* Light the outside edge of the live cel before shrinking. Mirroring
    the track must not also move the light to the opposite bank. */
 .parade .sprite-track img[data-actor] {
-  filter: brightness(var(--sunlight, 1)) drop-shadow(var(--edge-x, 1px) -1.65px 1.35px #fff0c47d);
+  filter: brightness(var(--sunlight, 1))
+    drop-shadow(var(--edge-x, 1px) var(--edge-y, -1.65px) 1.35px #fff0c449);
 }
 .game.night .parade .sprite-track img[data-actor] {
-  filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.94)
-    drop-shadow(var(--edge-x, 1px) -1.65px 1.4px #bce3ff94);
+  filter: brightness(calc(0.88 * var(--sunlight, 1))) saturate(0.94)
+    drop-shadow(var(--edge-x, 1px) var(--edge-y, -1.65px) 1.4px #bce3ff66);
+}
+.parade :is(.sprite-track, .snowman)[data-spill]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  width: var(--spill-width, 100%);
+  height: var(--spill-height, 100%);
+  mask: var(--spill-mask) var(--spill-cell, center) / var(--spill-size, contain) no-repeat;
+  background-image:
+    var(--paw-light, none),
+    linear-gradient(
+      var(--spill-angle),
+      transparent 6%,
+      rgb(var(--spill-chroma) / 0.19) 52%,
+      rgb(var(--spill-chroma) / 0.75) 98%
+    );
+  mix-blend-mode: screen;
+}
+/* The lantern is fixed in the fox's cel at (255,216) of 320px. */
+.parade .sprite-track[data-spill='lantern']::after {
+  --paw-light: radial-gradient(
+    ellipse 51% 51% at 79.6875% 67.5%,
+    rgb(255 173 63 / var(--lantern-power)),
+    transparent
+  );
+}
+.parade-shadows .fox-pool {
+  --light-color: #ffcd84;
+  width: 128px;
+  height: 64px;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
 }
 .village .parade-shadows {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: var(--cast-opacity);
 }
 .parade-shadows [data-caster] {
   position: absolute;
@@ -146,7 +182,7 @@
     --sample-radius: 0.68px;
   }
   .game.night .parade .snowman img {
-    filter: brightness(calc(0.94 * var(--sunlight, 1))) saturate(0.93) blur(var(--sample-radius));
+    filter: brightness(calc(0.88 * var(--sunlight, 1))) saturate(0.93) blur(var(--sample-radius));
   }
 }
 .parade .parade-cast img:is([data-actor='keeper'], [data-actor='georgy'], [data-actor='flamingo']) {

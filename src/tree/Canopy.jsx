@@ -96,6 +96,7 @@ export function Topper({ surface, value, shared, anchor, toggle, reveal, t, expa
         {...(shared && backupImage(art('top-community')))}
         src={name === 'gold' ? hud('top-gold') : art('top-' + name)}
       />
+      {interactive !== undefined && <span className="star-spill" aria-hidden="true" />}
     </Root>
   )
 }
