@@ -178,12 +178,12 @@ export function useFestivities(balance, reduced, holdCoinFlight) {
   }
   useLayoutEffect(() => {
     const prior = previous.current
-    // The server can pay before the last cards turn over. Hold only the
-    // animation, then measure its origin on the newly mounted result panel.
-    if (holdCoinFlight && prior != null && balance > prior && !reduced) return
-    previous.current = balance
     const host = flights.current
     if (reduced) host?.replaceChildren()
+    // The server can pay before the board finishes animating. Hold only the
+    // animation, then measure its origin on the newly mounted result panel.
+    if (holdCoinFlight && prior != null && balance > prior) return
+    previous.current = balance
     if (!host || prior == null || balance == null || balance === prior || reduced || !motionAllowed())
       return
     const game = host.parentElement
@@ -200,7 +200,11 @@ export function useFestivities(balance, reduced, holdCoinFlight) {
     const prize = earn ? game.querySelector('.draw-scene[data-reveal] .draw-object') : null
     const press = action && performance.now() - action.at < 2200 ? action.point : null
     const other =
-      center(gameResult?.querySelector('[data-game="memory"] .wg-payout .wg-gold img')) ||
+      center(
+        gameResult?.querySelector(
+          ':is([data-game="memory"], [data-game="lights"]) .wg-payout .wg-gold img',
+        ),
+      ) ||
       center(gameResult) ||
       center(prize) ||
       press ||

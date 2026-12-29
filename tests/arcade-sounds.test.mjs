@@ -109,12 +109,15 @@ test('duel, matches, catch and lamps distinguish the confirmed outcome from a ne
     snow: 'hit',
   }))
     assert.deepEqual(events('catch', { wave: 5 }, { wave: 6, event }), [name])
-  const light = (action, state) => events('lights', { turn: 3 }, { turn: 4, action, ...state })
-  assert.deepEqual(light('tap', { closer: true, charged: true }), ['light', 'bonus'])
-  assert.deepEqual(light('tap', { closer: false }), ['switch'])
-  assert.deepEqual(light('clear'), ['combo'])
+  const light = (action, state) =>
+    events('lights', { turn: 3, size: 3, level: 1 }, { turn: 4, action, ...state })
+  // The local press already rang the bulbs. Only a genuinely new server
+  // event (such as charging a hint) may add another cue.
+  assert.deepEqual(light('tap', { closer: true, charged: true }), ['bonus'])
+  assert.deepEqual(light('tap', { closer: false }), [])
+  assert.deepEqual(light('clear', { lightFx: { wave: { start: 32, final: false } } }), ['combo'])
   assert.deepEqual(light('hint'), ['bonus'])
-  assert.deepEqual(light('restore'), ['switch'])
+  assert.deepEqual(light('restore', { lightFx: { changes: ['off', 'on'] } }), ['switch', 'light'])
   assert.deepEqual(light(null), [])
 })
 

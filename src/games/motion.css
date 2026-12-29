@@ -136,8 +136,7 @@
   .match-note b {
     animation: wg-gain 325ms ease-out;
   }
-  :root:not([data-motion='off']) .match-progress[data-gain],
-  :root:not([data-motion='off']) .wg-lights:not([data-clear]) [data-pending] img {
+  :root:not([data-motion='off']) .match-progress[data-gain] {
     animation: wg-gain 180ms ease-out;
   }
   :root:not([data-motion='off']) .catch-drop[data-landed] .catch-present {

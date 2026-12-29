@@ -92,7 +92,7 @@ export function lightShortcut(e) {
 
 // Keep exactly one command per authoritative turn. Re-read the current move
 // callback on every acknowledgement; it closes over the new turn token.
-export function createLightInput(notify, now = () => performance.now()) {
+export function createLightInput(notify, now = () => performance.now(), onTap) {
   const queue = []
   let state, send, timer, sent, last
   let nextTap = 0
@@ -168,26 +168,32 @@ export function createLightInput(notify, now = () => performance.now()) {
     }
   }
 
-  function press(cell) {
+  function press(cell, stamp) {
     const at = now()
     if (!state || state.blocked || state.result || at >= state.end || queue.length >= 4) return
     if (cell === HINT && rechargeAt(state) - at > HINT_BUFFER) return
-    if (
-      queue.length &&
-      state.lamps &&
-      projectLamps(
-        state,
-        queue.map(({ cell }) => cell),
-      ).every(Boolean)
-    )
+    // The main thread can be busy on release. Measure a double tap
+    // from the original contacts, keeping dispatch on the local clock.
+    const contact = Number.isFinite(stamp) && stamp >= 0 && stamp <= at ? stamp : at
+    if (cell < HINT && last?.cell === cell && contact >= last.contact && contact - last.contact < 310)
       return
-    if (cell < HINT && last?.cell === cell && at - last.at < 310) return
     // A restore or a hint changes the meaning of the next tap. Wait for it.
     if (queue.at(-1)?.cell >= HINT) return
-    last = { cell, at }
+    const before =
+      queue.length && state.lamps
+        ? projectLamps(
+            state,
+            queue.map(({ cell }) => cell),
+          )
+        : state.lamps
+    if (before?.every(Boolean)) return
+    last = { cell, at, contact }
     queue.push(last)
     notify(queue.map((item) => item.cell))
     pump()
+    // Only the accepted local cross owns its attack. An acknowledgement
+    // also notifies the view, but must never trigger the same bulbs again.
+    if (cell < HINT && before) onTap?.(state, before, cell, at)
   }
   return { press, sync, reset, suspend }
 }

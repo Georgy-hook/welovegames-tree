@@ -6,6 +6,7 @@ import { playDuelHit } from '../src/games/arcadeCues.js'
 import { createArcadeSounds } from '../src/games/arcadeSounds.js'
 import { listenForEffects } from '../src/music/effects.js'
 import { clips } from '../src/music/fxClips.js'
+import { lightFeedback, playLampChanges } from '../src/games/lightsFeedback.js'
 import { effectsBus } from '../src/music/mix.js'
 
 // Keep the real mixer, activation gestures and HTTP cancellation. The
@@ -130,7 +131,7 @@ test('only an audible duel loads its four clips, cancels transfers and retries f
   assert.equal(requests.length, 4)
   sound.stop()
   assert.ok(requests.every(({ signal }) => signal.aborted))
-  sound.prepare('lights')
+  sound.prepare('match')
   for (const key of ['giftSound', 'arcade-sounds']) {
     mute(key, true)
     sound.prepare('snow')
@@ -289,6 +290,89 @@ test('switching from snow to the sled uses the shown gift, one voice per catch a
   assert.equal(voices.at(-1).buffer.path, '/sounds/catch-pizza.mp3')
   sound.stop()
   assert.ok(voices.every((voice) => voice.stopped))
+})
+
+test('lights group a cross, separate close taps, and release the running spark on mute or exit', async (t) => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path !== '/sounds/winter.mp3') paths.push(path)
+    return new Response(path)
+  })
+  const { sound, voices, step, mute, unlock } = player(t)
+  unlock()
+  mute('arcade-sounds', true)
+  sound.prepare('lights')
+  assert.deepEqual(paths, [])
+  mute('arcade-sounds', false)
+  sound.prepare('lights')
+  await setImmediate()
+  assert.equal(paths.length, 4)
+  const state = { kind: 'lights', id: 'a', level: 3, size: 4, turn: 7 }
+  const cross = ['off', 'off', 'on', 'on']
+  playLampChanges(sound.play, cross, state)
+  await setImmediate()
+  const [off, on] = voices
+  assert.equal(voices.length, 2)
+  assert.equal(off.buffer.path, '/sounds/lights-off.mp3')
+  assert.equal(on.buffer.path, '/sounds/lights-on.mp3')
+  assert(off.pan < 0 && on.pan > 0)
+  assert.equal(on.at - off.at, 44)
+  assert.equal(on.bus, effectsBus(on.context, 'arcade'))
+  step(15)
+  playLampChanges(sound.play, cross, state)
+  await setImmediate()
+  assert.equal(voices.length, 2)
+  step(70)
+  playLampChanges(sound.play, ['on'], state)
+  await setImmediate()
+  assert.equal(voices.length, 3, 'a new gesture 85 ms later is distinct, even after a delayed attack')
+  assert(voices[1].stopped && !voices[0].stopped)
+  step(50)
+  const win = {
+    ...state,
+    turn: 8,
+    lamps: Array(16).fill(true),
+    action: 'clear',
+    result: 'win',
+    end: 0,
+    received: performance.now(),
+  }
+  const lightFx = lightFeedback(state, win)
+  sound.update(state, { ...win, lightFx, result: undefined, finishing: true })
+  await setImmediate()
+  const finale = voices.at(-1)
+  assert.equal(finale.buffer.path, '/sounds/lights-finale.mp3')
+  assert.equal(finale.at, performance.now() + lightFx.wave.start - 24)
+  mute('arcade-sounds', true)
+  assert(voices.every((v) => v.stopped))
+  sound.stop()
+  mute('arcade-sounds', false)
+  sound.prepare('lights')
+  assert.equal(paths.length, 4)
+  step(500)
+  const next = { ...win, result: undefined, blocked: true, received: performance.now() }
+  sound.update(state, { ...next, lightFx: lightFeedback(state, next) })
+  await setImmediate()
+  assert.equal(voices.at(-1).buffer.path, '/sounds/lights-wave.mp3')
+  sound.stop()
+  assert(voices.at(-1).stopped)
+})
+
+test('a missing bulb sample falls back without replacing the other attack', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path) => new Response(path, { status: path.endsWith('lights-off.mp3') ? 404 : 200 }),
+  )
+  const { sound, voices, unlock } = player(t)
+  unlock()
+  sound.prepare('lights')
+  await setImmediate()
+  playLampChanges(sound.play, ['off', 'on'], { level: 1, size: 3 })
+  await setImmediate()
+  assert.equal(voices.length, 2)
+  assert.deepEqual(voices[0].clip, clips.switch)
+  assert.equal(voices[1].buffer.path, '/sounds/lights-on.mp3')
 })
 
 test('memory staggers paper flips without silencing the last pair, holds the device and respects mute', async (t) => {

@@ -9,12 +9,12 @@
 }
 .lights-stats .lights-forecast,
 .lights-stats [data-streak],
-.lights-actions strong {
+.lights-actions strong:not(.lights-success) {
   color: var(--gold);
 }
 .day .lights-stats .lights-forecast,
 .day .lights-stats [data-streak],
-.day .lights-actions strong {
+.day .lights-actions strong:not(.lights-success) {
   color: #853d00;
 }
 
@@ -27,6 +27,8 @@
   --link-width: clamp(2px, min(0.9cqw, 0.9cqh), 5px);
   grid-template: repeat(var(--columns), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr));
   gap: var(--lamp-gap);
+  contain: layout style;
+  isolation: isolate;
 }
 .wg-lights[data-glass='aqua'] {
   --lamp-aura: #adfffe;
@@ -40,12 +42,32 @@
 }
 .wg-grid.wg-lights button {
   position: relative;
+  /* The glass and light layer do the fading. A theme transition on
+     sixteen bevels would keep repainting the entire playfield. */
+  transition: none;
   background: #193958;
   border: var(--lamp-rim) solid #345476;
   box-shadow: inset 0 3px 6px #051c3a70;
 }
 .wg-grid.wg-lights button:active {
   transform: none;
+}
+.wg-grid.wg-lights button[aria-disabled='true'] {
+  cursor: default;
+}
+.wg-grid.wg-lights:is([data-checking], [data-clear]) button {
+  pointer-events: none;
+}
+/* Keep the board in place while the last tap settles and the lights run.
+   The pad, cursor and next-move advice are only useful during play. */
+.wg-round[data-game='lights']
+  .wg-stage:has(.wg-lights:is([data-checking], [data-clear]))
+  > :is(.wg-pad, small) {
+  visibility: hidden;
+}
+.wg-games .wg-grid.wg-lights:is([data-checking], [data-clear]) button:is(:focus, [data-cursor]) {
+  outline: none;
+  box-shadow: inset 0 -4px 5px #f49b404d;
 }
 /* Each connection belongs to just one cell. The gaps stay transparent to
    pointer events, so the existing touch tolerance still wins there. */
@@ -95,7 +117,8 @@
   scale: 0.82;
 }
 .wg-lights [aria-pressed='true'] img {
-  filter: drop-shadow(0 2px 3px #bb500f66) drop-shadow(0 0 5px var(--lamp-aura));
+  --lit-glass: drop-shadow(0 2px 3px #bb500f66) drop-shadow(0 0 5px var(--lamp-aura));
+  filter: var(--lit-glass);
 }
 .wg-grid.wg-lights [aria-pressed='true'] {
   background: #ffebac;
@@ -190,6 +213,19 @@
   text-shadow: none;
   box-shadow: 0 1px 3px #0715299e;
 }
+/* A moving preview changes the marker, never the button's child list. */
+.wg-grid.wg-lights button:not([data-effect]) .lights-effect {
+  display: none;
+}
+.wg-lights [data-effect='on'] .lights-effect::before {
+  content: '+';
+}
+.wg-lights [data-effect='off'] .lights-effect::before {
+  content: '−';
+}
+.wg-lights [data-effect='same'] .lights-effect::before {
+  content: '=';
+}
 .wg-grid.wg-lights [data-effect='off'] .lights-effect {
   color: white;
   background-color: #123457;
@@ -220,6 +256,21 @@
   height: var(--action-size);
   margin-top: 6px;
   line-height: 1.1;
+}
+/* The fold occupies the top two thirds of the same slot as Hint/Undo.
+   The remaining fabric hangs below the text, without moving the board. */
+.lights-actions .lights-success {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  width: min(100%, 12.5em);
+  padding-bottom: calc(var(--action-size) * 0.34);
+  background: var(--fair-ribbon) center / 100% 100% no-repeat;
+  color: #fffce9;
+  font-size: clamp(12px, min(var(--action-size) * 0.35, 3cqw), 20px);
+  text-shadow:
+    0 1px 2px #451421,
+    0 0 3px #451421;
 }
 /* The labels, keyboard focus and the 44px touch target never move when the
    enamel cap sinks in. Keep both controls at full size in a narrow rail. */
@@ -402,52 +453,6 @@
     to {
       transform: scale(1);
     }
-  }
-  :root:not([data-motion='off']) .wg-lights:not([data-clear]) [aria-pressed='true'] img {
-    animation: wg-lamp-ignite 230ms ease-out;
-  }
-  @keyframes wg-lamp-ignite {
-    40% {
-      transform: translateY(-4%) rotate(-4deg);
-    }
-    75% {
-      transform: rotate(2deg);
-    }
-  }
-  :root:not([data-motion='off']) .wg-lights img {
-    transition:
-      scale 145ms ease-out,
-      opacity 130ms;
-  }
-  :root:not([data-motion='off']) .wg-lights button:active img {
-    scale: 0.7;
-  }
-  /* Even the last lamp of the 4x4 grid finishes inside the 390 ms final
-     hold. The previous boards stay for 520 ms, leaving time to breathe. */
-  :root:not([data-motion='off']) .wg-lights[data-clear] img {
-    animation: wg-light-up 238ms calc(var(--wave) * 24ms) ease-out;
-  }
-  @keyframes wg-light-up {
-    0% {
-      transform: scale(0.94) rotate(-4deg);
-    }
-    42% {
-      transform: scale(1.09) translateY(-4%) rotate(5deg);
-    }
-    75% {
-      transform: scale(0.99) rotate(-3deg);
-    }
-  }
-  :root:not([data-motion='off']) .wg-lights .lights-glint {
-    position: absolute;
-    pointer-events: none;
-    height: 43%;
-    width: 35%;
-    left: 3%;
-    top: 5%;
-    background: var(--fair-star) center / contain no-repeat;
-    opacity: 0;
-    animation: fair-board-glint 238ms calc(var(--wave) * 24ms) ease-out;
   }
   :root:not([data-motion='off']) .lights-stats [data-streak] b,
   :root:not([data-motion='off']) .lights-actions strong,

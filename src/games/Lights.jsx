@@ -3,18 +3,18 @@ import { Lightbulb, RotateCcw } from 'lucide-react'
 import { Board } from './Board'
 import { MenuArt } from './MenuArt'
 import { RoundIcon, useRoundArt } from './RoundArt'
+import { useLightEffects } from './useLightEffects'
 import {
   forecastLamps,
   trackLightMiss,
-  createLightInput,
   lightShortcut,
-  projectLamps,
   rechargeAt,
   HINT,
   HINT_BUFFER,
   RESTORE,
 } from '../../shared/lights.mjs'
 import './lights.css'
+import './lights-motion.css'
 
 function useRecharge(at) {
   const [, tick] = useState(0)
@@ -60,13 +60,14 @@ export default function Lights({ g, move, t, pad }) {
   const [focus, setFocus] = useState(null)
   const [plan, setPlan] = useState(null)
   const press = useRef(null)
+  const previewTimer = useRef()
   const skipClick = useRef(false)
   const suggested = useRef(null)
   const actions = useRef(null)
   const [pending, setPending] = useState([])
   const [misses, setMisses] = useState(null)
   const previous = useRef(g)
-  const [input] = useState(() => createLightInput(setPending))
+  const { lamps, input, pulses, wave } = useLightEffects(g, pending, setPending)
   useLayoutEffect(() => {
     const before = previous.current
     previous.current = g
@@ -76,6 +77,7 @@ export default function Lights({ g, move, t, pad }) {
   useLayoutEffect(() => {
     function hide() {
       if (document.hidden) {
+        clearTimeout(previewTimer.current)
         setHover(null)
         input.suspend()
       }
@@ -86,7 +88,6 @@ export default function Lights({ g, move, t, pad }) {
       input.reset(true)
     }
   }, [input])
-  const lamps = g.blocked ? g.lamps : projectLamps(g, pending)
   const checking = !g.blocked && lamps.every(Boolean)
   const waiting = g.blocked || pending.at(-1) >= HINT || checking
   // Neighbors stay put across taps, so a reply between pointerdown and click
@@ -109,12 +110,13 @@ export default function Lights({ g, move, t, pad }) {
     press.current = null
     setPlan(null)
     setHover(null)
+    return () => clearTimeout(previewTimer.current)
   }, [waiting, phase])
   // The button accepts input slightly early. Dispatch still waits for recharge.
   const seconds = useRecharge(rechargeAt(g))
   // Keep the ref attached on the acknowledgement render so focus can move
   // before the layout effect clears the in-flight hint from the queue.
-  const hinted = g.hint !== null && (!pending.length || pending[0] === HINT)
+  const hinted = !g.blocked && !checking && g.hint !== null && (!pending.length || pending[0] === HINT)
   const ready = !waiting && (g.medal ? g.hintsLeft > 0 : !seconds)
   const canRestore = !waiting && (g.canRestore || pending.some((cell) => cell < HINT))
   const restore = t('Вернуть лучший расклад', 'Restore the best position')
@@ -218,7 +220,10 @@ export default function Lights({ g, move, t, pad }) {
     if (waiting || e.isPrimary === false || plan?.keyboard) return
     skipClick.current = false
     press.current = { id: e.pointerId, first, x: e.clientX, y: e.clientY }
-    if (e.pointerType === 'touch') setHover(first)
+    // A quick tap needs just the resulting cross. Reserve the preview
+    // for a held finger, without delaying a tap or a two-cell drag.
+    clearTimeout(previewTimer.current)
+    if (e.pointerType === 'touch') previewTimer.current = setTimeout(() => setHover(first), 90)
   }
 
   function drag(e) {
@@ -233,6 +238,7 @@ export default function Lights({ g, move, t, pad }) {
     if (!over || !e.currentTarget.contains(over)) return
     const next = Number(over.dataset.lamp)
     if ((p.second ?? p.first) === next) return
+    clearTimeout(previewTimer.current)
     p.second = next
     setPlan({ phase, first: p.first, second: next })
   }
@@ -240,6 +246,7 @@ export default function Lights({ g, move, t, pad }) {
   function release(e) {
     const p = press.current
     if (!p || e.pointerId !== p.id) return
+    clearTimeout(previewTimer.current)
     press.current = null
     if (e.pointerType === 'touch') setHover(null)
     if (p.second == null) return
@@ -249,6 +256,7 @@ export default function Lights({ g, move, t, pad }) {
   }
 
   function cancelPreview() {
+    clearTimeout(previewTimer.current)
     press.current = null
     setHover(null)
     setPlan(null)
@@ -313,8 +321,15 @@ export default function Lights({ g, move, t, pad }) {
         className="wg-grid wg-lights"
         data-glass={glass}
         data-clear={g.blocked || undefined}
+        data-checking={checking || undefined}
+        data-wave={wave ? (wave.final ? 'final' : 'clear') : undefined}
         data-planning={planning || undefined}
-        style={{ '--columns': g.size }}
+        style={{
+          '--columns': g.size,
+          '--wave-start': wave && wave.start + 'ms',
+          '--wave-step': wave && wave.step + 'ms',
+          '--wave-tail': wave && wave.tail + 'ms',
+        }}
         aria-label={t('Зажгите все лампы', 'Light up all lamps') + ' ' + g.size + '×' + g.size}
         aria-busy={!!pending.length}
         aria-description={t(
@@ -336,6 +351,7 @@ export default function Lights({ g, move, t, pad }) {
           const target = isTarget(i)
           const row = Math.floor(i / g.size) + 1
           const col = (i % g.size) + 1
+          const step = wave?.route[i]
           return (
             <button
               type="button"
@@ -364,7 +380,10 @@ export default function Lights({ g, move, t, pad }) {
               data-west={col > 1 ? link(i, i - 1) : undefined}
               data-north={row > 1 ? link(i, i - g.size) : undefined}
               data-hint={suggestedHere || undefined}
-              style={{ '--wave': row + col - 2 }}
+              style={{ '--wave': step }}
+              data-pulse={pulses[i]}
+              data-reverse={(wave && row % 2 === 0) || undefined}
+              data-bend={(wave && row > 1 && step % g.size === 0) || undefined}
               data-pending={pending.includes(i) || undefined}
               data-neighbor={(!target && !!effect) || undefined}
               data-target={target || undefined}
@@ -385,21 +404,18 @@ export default function Lights({ g, move, t, pad }) {
                   (e.detail && skipClick.current)
                 )
                   return
-                input.press(i)
+                input.press(i, e.timeStamp)
               }}
             >
               <RoundIcon key={g.level} src={extra?.[glass]} fallback={g.pictures['arc-lamp']} />
-              {g.blocked && <i className="lights-glint" aria-hidden="true" />}
+              {wave && <i className="lights-glint" aria-hidden="true" />}
+              {step > 0 && <i className="lights-current" aria-hidden="true" />}
               {tried && (
                 <i aria-hidden="true" className="lights-miss">
                   ×
                 </i>
               )}
-              {effect && (
-                <i key={effect} aria-hidden="true" className="lights-effect">
-                  {effect === 'on' ? '+' : effect === 'off' ? '−' : '='}
-                </i>
-              )}
+              <i className="lights-effect" aria-hidden="true" />
               {suggestedHere && (
                 <b className="lights-hint-tag" aria-hidden="true">
                   <span className="lights-here">{t('Сюда!', 'Here!')}</span>
@@ -414,7 +430,9 @@ export default function Lights({ g, move, t, pad }) {
         {checking ? (
           <strong role="status">{t('Проверяем…', 'Checking…')}</strong>
         ) : g.blocked ? (
-          <strong role="status">{t('Все горят!', 'All lit!')}</strong>
+          <strong className="lights-success" role="status">
+            {t('Все горят!', 'All lit!')}
+          </strong>
         ) : (
           <>
             <button

@@ -13,6 +13,7 @@ import { targetTheme } from '../shared/duel.mjs'
 import { HINT } from '../shared/lights.mjs'
 import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
 import { clips } from '../src/music/fxClips.js'
+import { lightSamples } from '../src/games/lightsFeedback.js'
 import { choose, detours, toggle } from './arcade-strategy.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
@@ -127,7 +128,12 @@ async function setup() {
       )
     })
   } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
-  const samples = [...flavors.map((f) => 'catch-' + f), ...snakeClips, ...memoryClips].map((name) => {
+  const samples = [
+    ...flavors.map((f) => 'catch-' + f),
+    ...snakeClips,
+    ...memoryClips,
+    ...lightSamples,
+  ].map((name) => {
     const bytes = readFileSync('dist/sounds/' + name + '.mp3')
     return [name, bytes.length, bytes.toString('base64')]
   })
@@ -252,7 +258,11 @@ async function rapidLights() {
   assert.equal(g.turn, 3)
   assert(g.canRestore)
   const duringMute = await page.evaluate((from) => window.cues.slice(from), muted)
-  assert(!duringMute.some((name) => ['switch', 'light', 'bonus', 'pad'].includes(name)))
+  assert(
+    !duringMute.some((name) =>
+      ['switch', 'light', 'combo', 'bonus', 'pad', ...lightSamples].includes(name),
+    ),
+  )
   await press('m')
   await expect(get('.wg-sound')).toHaveAttribute('aria-pressed', 'true')
   if (!desktop) {
@@ -700,7 +710,7 @@ async function play(kind) {
     catch: ['land', 'catch'],
     snake: ['turn'],
     snow: ['snowball', 'hit'],
-    lights: ['light', 'combo'],
+    lights: ['lights-on', 'lights-wave', 'lights-finale'],
     match: [heard.includes('combo') ? 'combo' : 'pop'],
   }
   for (const name of required[kind]) assert(heard.includes(name), kind + ' missing ' + name)

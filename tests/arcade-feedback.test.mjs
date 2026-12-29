@@ -4,6 +4,7 @@ import { kinds, rulesFor } from '../shared/arcade.mjs'
 import { roundProgress, finishTime } from '../src/games/arcadeProgress.js'
 import { howTo, retryTip } from '../src/games/arcadeCopy.js'
 import { arcadeCues } from '../src/games/arcadeCues.js'
+import { lightWave } from '../src/games/lightsFeedback.js'
 
 const ru = (s) => s
 const en = (_, s) => s
@@ -68,7 +69,7 @@ test('Final actions have time to land before victory, without an extra gift hold
     [{ kind: 'match', turn: 1, multiplier: 2 }, 'combo'],
     [{ kind: 'snake', grew: true, count: 1, tick: 1, dir: 1 }, 'eat'],
     [{ kind: 'memory', pairs: 1, turn: 1, cards: [3, 3], streak: 1 }, 'pair'],
-    [{ kind: 'lights', turn: 1, action: 'clear' }, 'combo'],
+    [{ kind: 'lights', turn: 1, action: 'clear', lightFx: { wave: lightWave(4, true) } }, 'combo'],
     [{ kind: 'snow', turn: 12, mine: 8, hit: true }, 'hit'],
   ]
   for (const [g, cue] of cases) {

@@ -62,13 +62,18 @@ function formatTime(seconds) {
 
 export function Clock({ g, t }) {
   const duration = rulesFor(g.kind, g.medal).seconds
-  const seconds = Math.min(duration, useTime(g.end - (g.kind === 'snake' ? commitDelay : 0)))
+  // The result is already settled while the last action plays. Do not
+  // count down to zero or start an urgency warning during the celebration.
+  const end = g.end - (g.kind === 'snake' ? commitDelay : 0)
+  const live = useTime(g.finishing ? 0 : end)
+  const frozen = Math.max(0, Math.ceil((end - g.received) / 1000))
+  const seconds = Math.min(duration, g.finishing ? frozen : live)
   return (
     <span
       className="wg-clock"
       role="timer"
       aria-label={t('Осталось времени', 'Time left')}
-      data-urgent={seconds <= 10 || undefined}
+      data-urgent={(!g.finishing && seconds <= 10) || undefined}
       style={{ '--remaining': seconds / duration }}
     >
       {formatTime(seconds)}

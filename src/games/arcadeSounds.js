@@ -2,14 +2,40 @@ import { createContext } from 'react'
 import { playFx, prepareLocalFx, stopFx } from '../music/effects.js'
 import { arcadeCues } from './arcadeCues.js'
 import { memorySamples } from './memoryFeedback.js'
+import { lightSamples } from './lightsFeedback.js'
 
 export const ArcadeFeedback = createContext(null)
 
 const samples = {
   memory: memorySamples,
+  lights: lightSamples,
   snow: ['duel-bets', 'duel-casino', 'duel-gust', 'duel-syberia'],
   catch: ['catch-twitch', 'catch-pizza', 'catch-gg', 'catch-dodo'],
   snake: ['snake-eat', 'snake-gold', 'snake-shield', 'snake-snow', 'snake-leaf', 'snake-save'],
+}
+
+// Never let a burst of taps drown out the path of light. A cross has
+// two possible directions. Fade their old tails independently.
+function lampMix(emit, decoded) {
+  const voices = new Map()
+  return (fallback, options) => {
+    const { bulb, cue, volume = 1, pressedAt = cue.at } = options
+    const sample = 'lights-' + bulb
+    const wave = bulb === 'wave' || bulb === 'finale'
+    const key = wave ? 'wave' : bulb
+    const prev = voices.get(key)
+    // Compare the gestures, not the staggered attack of a mixed cross.
+    if (prev && pressedAt - prev.at < 48) return
+    const voice = new AbortController()
+    prev?.voice.abort()
+    voices.set(key, { voice, at: pressedAt })
+    const rapid = !wave && prev && pressedAt - prev.at < 140
+    return emit(decoded.has(sample) ? sample : fallback, {
+      ...options,
+      volume: volume * (rapid ? 0.78 : 1),
+      signal: voice.signal,
+    })
+  }
 }
 
 // Two quick pairs can be in flight. Separate paper from glass, so opening
@@ -75,7 +101,7 @@ function sledMix(emit) {
 // and the short gap between a move and its animation's point of contact.
 export function createArcadeSounds(output = playFx, silence = stopFx) {
   let active = false
-  let loading, warm, sled, bite, session, cards
+  let loading, warm, sled, bite, session, cards, lamps
   const pending = new Set()
   // Keep successful decodes across replays while the arcade is open.
   // Retry a failed effect on a new round or unmute, never per pickup.
@@ -94,6 +120,7 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
     warm = null
     sled = null
     cards = null
+    lamps = null
     bite?.abort()
     bite = null
     cancelPending()
@@ -110,14 +137,15 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
     active = true
     if (kind === 'catch') sled = sledMix(emit)
     if (kind === 'memory') cards = cardMix(emit, decoded)
+    if (kind === 'lights') lamps = lampMix(emit, decoded)
     const bank = samples[kind]
     if (!bank) return
     loading = new AbortController()
     const { signal } = loading
-    // Unlike the snake there are no ticks between turns to wake the
-    // speaker. Keep it ready only for the visible, unmuted round.
-    const holdDeck = () => {
-      if (cards && !session && !signal.aborted) session = decoded.get('memory-flip')?.()
+    // Neither puzzle has regular ticks to wake the speaker. Keep it ready
+    // only for the visible, unmuted round.
+    const holdPuzzle = () => {
+      if ((cards || lamps) && !session && !signal.aborted) session = decoded.get(bank[0])?.()
     }
     // Another tab can unmute the game before this tab gets a trusted
     // gesture. In that case the first local input can still warm the bank.
@@ -129,11 +157,11 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
         ready.then((open) => {
           if (open && !signal.aborted) {
             decoded.set(name, open)
-            if (name === 'memory-flip') holdDeck()
+            if (name === bank[0]) holdPuzzle()
           }
         })
       }
-      holdDeck()
+      holdPuzzle()
       warm = null
     }
     warm()
@@ -148,6 +176,7 @@ export function createArcadeSounds(output = playFx, silence = stopFx) {
     if (globalThis.document?.hidden) return stop()
     warm?.()
     if (cards && options?.memory) return cards(name, options)
+    if (lamps && options?.bulb) return lamps(name, options)
     if (delay > 0) {
       // Separate replies can arrive together on a slow link. A second pair
       // shouldn't cancel the first one's bounce.

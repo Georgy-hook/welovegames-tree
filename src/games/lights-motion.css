@@ -1,0 +1,166 @@
+/* Only state changes from play own a pulse. A preview, fresh board or
+   server echo keeps the same images and cannot light them a second time. */
+@media (prefers-reduced-motion: no-preference) {
+  .wg-lights button:nth-child(odd) {
+    --swing: -1;
+  }
+  .wg-lights img {
+    transition: scale 135ms ease-out;
+    animation: var(--pulse, none);
+  }
+  .wg-lights [data-pulse='on'] img {
+    --pulse: lights-on 310ms ease-out;
+  }
+  .wg-lights [data-pulse='off'] img {
+    --pulse: lights-off 250ms ease-out;
+  }
+  @keyframes lights-on {
+    from {
+      transform: scale(0.86);
+      opacity: 0.64;
+    }
+    31% {
+      transform: translateY(-4%) rotate(calc(8deg * var(--swing, 1))) scale(1.08);
+      filter: var(--lit-glass) brightness(1.28);
+    }
+    61% {
+      transform: rotate(calc(-4deg * var(--swing, 1))) scale(0.98);
+      filter: var(--lit-glass);
+    }
+    84% {
+      transform: rotate(calc(1.5deg * var(--swing, 1)));
+    }
+  }
+  @keyframes lights-off {
+    from {
+      opacity: 1;
+      filter: grayscale(0) brightness(1.15);
+    }
+    40% {
+      opacity: 0.45;
+      filter: grayscale(0.8) brightness(0.72);
+      transform: translateY(3%) rotate(calc(-7deg * var(--swing, 1))) scale(0.9);
+    }
+    74% {
+      transform: rotate(calc(3deg * var(--swing, 1)));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .wg-lights[data-wave] button {
+    --arrival: calc(var(--wave-start) + var(--wave) * var(--wave-step));
+    --stride: calc(100% + var(--lamp-rim) * 2 + var(--lamp-gap));
+  }
+  /* The final tap may still be swinging. Preserve that animation while
+     nudging each bulb in the running spark's direction, on its own axis. */
+  .wg-lights[data-wave] img {
+    animation:
+      var(--pulse, none),
+      lights-sway var(--wave-tail) var(--arrival) ease-out;
+  }
+  .wg-lights [data-reverse] {
+    --direction: -1;
+  }
+  @keyframes lights-sway {
+    26% {
+      translate: 0 -2%;
+      rotate: calc(-4deg * var(--direction, 1));
+      scale: 1.04;
+    }
+    67% {
+      rotate: calc(2deg * var(--direction, 1));
+    }
+  }
+  /* The western wire belongs to the right-hand cell, even on the return
+     trip. Only one north wire per row carries the light down to the turn. */
+  .wg-lights[data-wave] [data-west]::before,
+  .wg-lights[data-wave] [data-bend]::after {
+    animation: lights-wire var(--wave-tail) calc(var(--arrival) - 0.5 * var(--wave-step)) ease-out;
+  }
+  .wg-lights[data-wave] [data-west][data-reverse]::before {
+    animation-delay: calc(var(--arrival) + 0.5 * var(--wave-step));
+  }
+  .wg-lights[data-wave] [data-bend]::after {
+    --wire-x: 1.9;
+    --wire-y: 1;
+  }
+  @keyframes lights-wire {
+    18% {
+      transform: scale(var(--wire-x, 1), var(--wire-y, 1.9));
+    }
+  }
+
+  /* Each spark arrives at this bulb from the previous one. Travel uses
+     the real pitch of the grid, so rotation and resizing keep it on wire. */
+  .wg-lights .lights-current,
+  .wg-lights .lights-glint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .wg-lights .lights-current {
+    z-index: 1;
+    background: var(--fair-star) center / auto 55% no-repeat;
+    filter: brightness(1.22) drop-shadow(0 0 4px var(--wire-glow));
+    animation: lights-current var(--wave-step) calc(var(--arrival) - var(--wave-step)) linear;
+    --from-x: calc(-1 * var(--stride));
+  }
+  .wg-lights [data-reverse] .lights-current {
+    --from-x: var(--stride);
+  }
+  .wg-lights [data-bend] .lights-current {
+    --from-x: 0px;
+    --from-y: calc(-1 * var(--stride));
+  }
+  @keyframes lights-current {
+    from {
+      opacity: 1;
+      transform: translate(var(--from-x), var(--from-y, 0px));
+    }
+    to {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+  }
+  .wg-lights .lights-glint {
+    border-radius: inherit;
+    background: var(--fair-star) 5% 6% / 38% auto no-repeat #fffce73b;
+    box-shadow:
+      inset 0 0 0 2px white,
+      inset 0 0 12px 3px var(--lamp-aura),
+      0 0 8px 2px var(--wire-glow);
+    animation: lights-wave var(--wave-tail) var(--arrival) ease-out;
+  }
+  /* Both glints share a surface. Only opacity and transform change as
+     the flare runs, with no second set of animations per bulb. */
+  .wg-lights[data-wave='final'] .lights-glint {
+    background-image: var(--fair-star), var(--fair-flake);
+    background-position:
+      5% 6%,
+      93% 93%;
+    background-size:
+      38% auto,
+      28% auto;
+  }
+  @keyframes lights-wave {
+    from {
+      transform: scale(0.9);
+    }
+    16% {
+      opacity: 1;
+      transform: scale(1.03);
+    }
+    55% {
+      opacity: 0.48;
+    }
+  }
+}
+/* A change of display settings can reach CSS before the React listener.
+   The effect layers must never create implicit rows in the button grid. */
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .wg-lights :is(.lights-current, .lights-glint) {
+    display: none;
+  }
+}

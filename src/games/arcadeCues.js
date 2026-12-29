@@ -3,6 +3,7 @@ import { rulesFor } from '../../shared/arcade.mjs'
 import { col, size } from '../../shared/snake.mjs'
 import { motionAllowed } from '../motion.js'
 import { memoryFeedback, playMemory } from './memoryFeedback.js'
+import { playLampChanges } from './lightsFeedback.js'
 
 // Reserve the target's voice first. Keep the snow impact underneath it,
 // or at full level if that particular sample isn't ready at confirmation.
@@ -36,7 +37,7 @@ export function playDuelHit(
 // packets often carry the previous score, pickup or target a second time.
 export function arcadeCues(prev, g, play, contactDelay = 0) {
   if (prev && (prev.id !== g.id || prev.kind !== g.kind || prev.result)) return
-  if (g.kind === 'memory' && g.silent) return
+  if ((g.kind === 'memory' || g.kind === 'lights') && g.silent) return
   if (g.result) {
     if (g.result === 'win') play('win')
     else if (g.result === 'draw') play('bonus', { rate: 0.9 })
@@ -112,14 +113,18 @@ export function arcadeCues(prev, g, play, contactDelay = 0) {
       else if (g.event === 'miss') play('miss', { pan, cue, volume: 0.55 })
       break
     }
-    case 'lights':
-      if (g.turn <= prev.turn) return
-      if (g.action === 'clear') play('combo')
+    case 'lights': {
+      if (g.turn !== prev.turn + 1 || g.level !== prev.level) return
+      const { wave, changes } = g.lightFx ?? {}
+      if (wave) {
+        play('combo', {
+          bulb: wave.final ? 'finale' : 'wave',
+          cue: { at: (g.received ?? performance.now()) + wave.start },
+        })
+      } else if (changes) playLampChanges(play, changes, g, g.received)
       else if (g.action === 'hint') play('bonus', { volume: 0.7 })
-      else if (g.action === 'restore') play('switch', { rate: 0.86 })
-      else if (g.action === 'tap') {
-        play(g.closer ? 'light' : 'switch')
-        if (g.charged) play('bonus', { volume: 0.75 }, 90)
-      }
+      else if (g.action === 'tap' && g.charged) play('bonus', { volume: 0.58 })
+      break
+    }
   }
 }

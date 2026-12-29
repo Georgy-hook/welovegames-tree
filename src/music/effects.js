@@ -15,6 +15,9 @@ const delays = {
   // A hint or the next pair can legitimately arrive within 85 ms.
   'memory-flip': 0,
   'memory-frost': 0,
+  // The garland groups an entire cross into at most one attack per direction.
+  'lights-on': 0,
+  'lights-off': 0,
   turn: 57,
   step: 130,
   meow: 1800,
@@ -56,7 +59,15 @@ const levels = {
   step: 0.84,
   meow: 0.69,
 }
-const accents = { win: 1000, jackpot: 1300, coins: 680, growth: 540, hang: 330, fly: 600 }
+const accents = {
+  win: 1000,
+  jackpot: 1300,
+  coins: 680,
+  growth: 540,
+  hang: 330,
+  fly: 600,
+  'lights-finale': 1050,
+}
 let unlocked = false
 let localUnlocked = false
 let warmed = false
@@ -211,9 +222,10 @@ export function playFx(
       const bus = effectsBus(context, scope)
       // Set future attacks on the device clock before a busy frame can
       // block the JS thread. Never queue a new effect on a paused tab.
-      const delay = scheduled
-        ? Math.max(0, (cue.at - performance.now()) / 1000 - Math.min(0.06, context.outputLatency || 0))
-        : 0
+      // Relative accents follow an immediate sound on the very same output.
+      // Compensating only the second attack would collapse the pair on Bluetooth.
+      const latency = scheduled && !cue.relative ? Math.min(0.06, context.outputLatency || 0) : 0
+      const delay = scheduled ? Math.max(0, (cue.at - performance.now()) / 1000 - latency) : 0
       const start = context.currentTime + delay
       const end = start + length / node.playbackRate.value
       gain.gain.value = (levels[name] ?? 0.69) * Math.min(volume, 1.3)

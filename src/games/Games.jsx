@@ -11,6 +11,7 @@ import { menuGallery, roundImages } from './roundImages'
 import { warmDuelArt } from './RoundArt'
 import { title, firstMove } from './arcadeCopy'
 import { ArcadeFeedback, createArcadeSounds } from './arcadeSounds'
+import { lightFeedback } from './lightsFeedback'
 import { ArcadeMusicButton, useArcadeMusic } from './ArcadeMusic'
 import {
   BackButton,
@@ -110,12 +111,12 @@ export default function Games({
   const inputRef = useRef(null)
   const playing = !!g && !g.ranks && !g.guide && !g.records && !g.result && !g.starting && !g.searching
   const online = status === 'online' && !!socket?.connected
-  const showingCards = playing && g.kind === 'memory'
+  const holdRewards = playing && (g.kind === 'memory' || g.kind === 'lights')
   useLayoutEffect(() => {
-    if (!showingCards) return
+    if (!holdRewards) return
     setHoldCoinFlight(true)
     return () => setHoldCoinFlight(false)
-  }, [showingCards, setHoldCoinFlight])
+  }, [holdRewards, setHoldCoinFlight])
 
   const syncAudio = useEffectEvent(() => {
     if (!sound) audio.stop()
@@ -241,6 +242,10 @@ export default function Games({
       // Only a live move can finish its animation. Recovered results go
       // straight to the summary, and a delayed tab never replays effects.
       const live = !!prev && !run.checking && !document.hidden
+      if (state.kind === 'lights') {
+        snapshot.silent = !live
+        snapshot.lightFx = lightFeedback(prev, snapshot)
+      }
       if (state.kind === 'memory') {
         snapshot.silent = !live
         snapshot.memoryFx = memoryFeedback(prev, snapshot)
@@ -667,7 +672,7 @@ export default function Games({
         ) : (
           <>
             <div className="wg-bar">
-              <BackButton {...{ t, playing, leave }} />
+              <BackButton t={t} playing={playing && !g.finishing} leave={leave} />
               <strong>{title(g.kind, t)}</strong>
               {g.end != null && !g.result && g.kind !== 'snow' && <Clock g={g} t={t} />}
               <ArcadeMusicButton music={music} t={t} lightKeys={lightKeys} />
