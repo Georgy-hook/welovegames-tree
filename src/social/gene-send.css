@@ -10,6 +10,7 @@
 }
 .gene-send {
   container-type: inline-size;
+  scroll-margin-block: var(--gap-xs);
 }
 .gene-lab .soc-link,
 .lab-picker .soc-link {
@@ -170,9 +171,11 @@
   }
 }
 @media (max-height: 460px) {
-  .gene-lab .lab-tabs button {
-    flex-direction: row;
-    gap: 4px;
+  @container (width > 335px) {
+    .gene-lab .lab-tabs button {
+      flex-direction: row;
+      gap: 4px;
+    }
   }
   .gene-lab .lab-tabs .soc-art {
     width: 21px;

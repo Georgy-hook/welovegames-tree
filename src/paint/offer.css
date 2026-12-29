@@ -51,7 +51,7 @@
     transform: rotate(-9deg) scale(1.09);
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 480px), (max-height: 350px) {
   .modal-shop .paint-offer,
   .modal-shop .paint-offer[data-small] {
     --icon: clamp(50px, 16vw, 68px);

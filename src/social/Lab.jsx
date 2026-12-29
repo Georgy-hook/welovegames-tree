@@ -177,8 +177,8 @@ export default function Lab({
       if (origin.current) {
         const target = node.querySelector(origin.current)
         const control = target?.disabled ? node.querySelector('[data-gene-search]') : target
-        control?.focus({ preventScroll: true })
-        control?.scrollIntoView({ block: 'nearest' })
+        control?.closest('.gene-send')?.scrollIntoView({ block: 'nearest' })
+        control?.focus()
         origin.current = null
       }
       return

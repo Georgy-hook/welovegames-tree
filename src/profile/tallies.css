@@ -165,3 +165,10 @@
     gap: 9px;
   }
 }
+
+@media (max-height: 420px) {
+  .profile-tallies .profile-help {
+    top: calc(var(--hit) - var(--gap-sm));
+    max-height: calc(var(--available-height) - var(--header-height) - 88px);
+  }
+}

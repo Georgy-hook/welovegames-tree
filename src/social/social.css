@@ -545,10 +545,9 @@ section.social {
   --scene-height: clamp(128px, 38cqw, 208px);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr);
   position: relative;
-  height: var(--scene-height);
-  padding-inline: 5%;
+  min-height: var(--scene-height);
+  padding: var(--gap-xs) 5%;
   background: #264c64 url(/art/lab-scene.webp) center 62% / cover;
   border-radius: 18px;
   border: 2px solid var(--soc-rim);

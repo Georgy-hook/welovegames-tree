@@ -245,7 +245,7 @@
     font-size: 14px;
   }
 }
-@media (max-width: 680px) and (min-height: 481px), (max-width: 519px) {
+@media (max-width: 680px) and (min-height: 481px), (width < 390px) {
   .game .modal-paint .dialog:has([data-medium='glass'][data-mode='edit']) {
     width: min(100%, 452px);
   }
@@ -305,7 +305,7 @@
   }
 }
 @media (max-width: 680px) and (max-height: 685px) and (min-height: 481px),
-  (max-height: 685px) and (max-width: 519px) {
+  (max-height: 685px) and (width < 390px) {
   .paint-shop[data-mode='edit'][data-medium='glass'] {
     row-gap: 5px;
   }
@@ -340,7 +340,7 @@
     --p-size: min(100%, 100dvh - 439px);
   }
 }
-@media (max-height: 540px) and (max-width: 519px),
+@media (max-height: 540px) and (width < 390px),
   (min-height: 481px) and (max-height: 540px) and (max-width: 680px) {
   .paint-shop[data-mode='edit'][data-medium] {
     row-gap: 4px;
@@ -370,13 +370,13 @@
     display: none;
   }
 }
-@media (max-height: 480px) and (min-width: 520px) {
+@media (max-height: 480px) and (min-width: 390px) {
   .paint-shop[data-medium='glass'][data-mode='edit'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     gap: 4px 12px;
   }
   .paint-shop[data-medium='glass'] .paint-stage {
-    height: clamp(200px, 100dvh - 84px, 360px);
+    height: clamp(190px, var(--studio-height) - 84px, 360px);
   }
   .paint-shop[data-medium='glass'] .paint-forms {
     gap: 0;
@@ -392,6 +392,7 @@
     gap: 4px;
   }
   .paint-shop[data-medium='paper'][data-mode='edit'] {
+    grid-template-rows: auto minmax(64px, 1fr) max-content max-content;
     gap: 3px 14px;
   }
   .paint-modes {
@@ -414,5 +415,15 @@
   .paint-shop[data-medium='glass'] .paint-stage > [data-surface-editor] {
     width: min(100%, 100cqh - 40px);
     top: calc(50% - 5px);
+  }
+}
+@media (min-width: 390px) and (max-height: 310px) {
+  .paint-shop[data-medium='glass'][data-mode='edit'] {
+    grid-template-areas: 'room modes' 'room sheet' 'forms summary';
+    grid-template-rows: auto auto auto;
+  }
+  .paint-shop[data-medium='glass'] .paint-stage {
+    height: auto;
+    align-self: stretch;
   }
 }

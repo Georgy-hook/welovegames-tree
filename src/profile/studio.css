@@ -1057,6 +1057,52 @@
     display: none;
   }
 }
+@media (max-width: 479px) and (max-height: 420px) {
+  .game .modal-studio .dialog:has(.studio) {
+    padding-bottom: 8px;
+  }
+  .studio:not(.is-review) {
+    grid-template-areas: 'head head' 'preview tabs' 'rack rack' 'footer footer';
+    grid-template-columns: minmax(0, 1fr) max(9rem, 54%);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .studio-preview {
+    position: static;
+  }
+  .look-tools {
+    top: 0;
+    bottom: auto;
+  }
+  .studio .studio-tabs {
+    grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr));
+    align-items: stretch;
+    min-height: 72px;
+    padding: 0;
+    border: none;
+    gap: var(--gap-xs);
+  }
+  .studio-tabs button {
+    min-height: 28px;
+    padding: 0 2px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+  .studio-tabs img {
+    display: none;
+  }
+  .studio:not(.is-review) .look-card {
+    height: 100%;
+    padding: var(--gap-xs);
+    gap: var(--gap-xs);
+  }
+  .studio:not(.is-review) .look-sign {
+    padding: 3px;
+  }
+  .studio .studio-footer {
+    min-height: var(--hit);
+    padding-top: 0;
+  }
+}
 @media (min-width: 480px) and (max-width: 554px) and (max-height: 540px) {
   .studio .look-tools button svg {
     display: none;

@@ -28,6 +28,15 @@ export function Profile({ ctx, draft }) {
   useEffect(() => {
     if (!file && wasCropping.current) upload.current?.focus()
     wasCropping.current = !!file
+    const node = form.current
+    if (!node) return
+    const resize = new ResizeObserver(() => {
+      const target =
+        node.querySelector('.profile-help:not([hidden])') ?? node.querySelector(':focus-visible')
+      target?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    resize.observe(node.closest('.dialog'))
+    return () => resize.disconnect()
   }, [file])
   const changed = avatar !== undefined && avatar !== me.avatar
   const photoOnly = changed && !me.registered && !name.trim()

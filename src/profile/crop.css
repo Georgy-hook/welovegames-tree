@@ -125,7 +125,7 @@
     margin-top: 9px;
   }
 }
-@media (min-width: 490px) and (max-height: 510px) {
+@media (min-width: 420px) and (max-height: 510px) {
   .photo-crop {
     grid-template-columns: minmax(0, 0.85fr) minmax(214px, 1.15fr);
     gap: clamp(9px, 2.2vw, 20px);

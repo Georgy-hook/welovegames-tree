@@ -209,8 +209,14 @@ export default function Studio({ ctx: { me, act, notify, t, open, clockOffset },
       }
     }
 
+    const shelf = rack.current
+    const resize = new ResizeObserver(() => {
+      shelf.querySelector(':focus-visible')?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    })
+    resize.observe(shelf)
     dialog.addEventListener('cancel', cancelReview)
     return () => {
+      resize.disconnect()
       dialog.removeEventListener('cancel', cancelReview)
     }
   }, [slot, confirm, file])
