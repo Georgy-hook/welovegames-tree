@@ -13,10 +13,10 @@ const smooth = (fraction) => {
 }
 const fixed = (value) => value.toFixed(2)
 
-export function snowCount(intensity, width, height) {
+export function snowCount(intensity, width, height, blizzard = false) {
   if (!(intensity > 0) || !width || !height) return 0
   const limit = Math.min(40, Math.max(12, Math.sqrt(width * height) / 30))
-  return Math.round(limit * (0.16 + 0.84 * Math.min(intensity, 1)))
+  return Math.round(limit * (0.16 + 0.84 * Math.min(intensity, 1)) * (blizzard ? 1.25 : 1))
 }
 
 // Plan once per flight, not once per frame. Nearby crystals share a gust,
@@ -73,6 +73,66 @@ export function snowFlight(index, now, progress, random = Math.random, skipPast 
   }
 }
 
+// The integral of two overlapping fronts. Its slope stays positive, so
+// a lull slows the crystals down without making them retrace their path.
+const sweep = (t) => t + 0.25 * Math.sin(1.32 * t) + 0.09 * Math.sin(2.4 * t + 0.6)
+
+// In a crosswind many flakes enter through the upwind edge instead of the
+// top. Trim offscreen flight time, especially on narrow portrait screens.
+export function blizzardFlight(index, now, progress, aspect, random = Math.random, skipPast = false) {
+  const depth = depthOf(index)
+  const size = 5 + depth * 3.5 + random() * (2 + depth)
+  const ground = 57 + 10 * depth + random() * 9
+  const travel = Math.min(158, ((ground + 4) * (0.82 + 0.19 * depth)) / aspect)
+  const track = (0.37 + index * laneStep + now * 0.037 + 0.13 * random()) % 1
+  const margin = Math.min(13, travel * 0.24)
+  const release = -2 - travel + margin + (104 + travel - 2 * margin) * track
+  const enter = Math.max(0, (-2 - release) / travel)
+  const exit = Math.min(1, (102 - release) / travel)
+  const lane = (release + travel * (enter + exit) * 0.5) / 100
+  const span = travel * (exit - enter)
+  const flight = Math.max(1.65, (8.5 - depth * 1.95 + random() * 1.5) * (exit - enter))
+  const land = Math.ceil(flight * 3.8)
+  const steps = exit === 1 ? land + 2 : land
+  const duration = (flight * steps * 1000) / land
+  const start = now - (progress * duration) / 1000
+  const front = start - lane * 0.45
+  const initial = sweep(front)
+  const distance = sweep(front + flight) - initial
+  const phase = turn * random()
+  const spin = (random() - 0.5) * 158
+  const frames = []
+  const first = skipPast ? Math.min(steps - 1, Math.floor(progress * steps)) : 0
+  for (let i = first; i <= steps; i++) {
+    const p = Math.min(1, i / land)
+    const s = flight * p
+    const melt = Math.max(0, (i - land) / 2)
+    const drift = (sweep(front + s) - initial) / distance
+    const flutter = Math.sin(phase + 3.1 * s)
+    const dx = span * (drift - 0.5)
+    const fall = enter + (exit - enter) * p
+    const dy = (ground + 4) * fall - 4 + (0.5 + depth * 0.45) * flutter * Math.sin(Math.PI * p)
+    const pitch = (28 + 26 * flutter) * (1 - melt) + 81 * melt
+    const roll = spin * s + 18 * flutter + phase * 57.3
+    const light = (0.5 + depth * 0.13) * (0.92 + 0.08 * Math.cos(phase + 3.2 * s))
+    frames.push({
+      transform:
+        `translate3d(${fixed(dx)}vw,${fixed(dy)}dvh,0) translate(-50%,-50%) ` +
+        `rotateX(${fixed(pitch)}deg) rotateZ(${fixed(roll)}deg) scale(${fixed(1 - 0.78 * melt)})`,
+      opacity: light * smooth(s / 0.32) * (exit === 1 ? 1 - melt * melt : smooth((flight - s) / 0.3)),
+    })
+  }
+  return {
+    frames,
+    start,
+    duration,
+    delay: (first / steps) * duration,
+    size,
+    lane,
+    landAt: flight * 1000,
+  }
+}
+
 // Integrate the shared wind as a velocity. Each flake settles in a new
 // lane, rather than flying backwards when the branches spring upright.
 // The crosswind is a helix in the vertical/depth plane, seen through the
@@ -110,11 +170,12 @@ export function snowDrift(flake, storm, now) {
   return { duration, drift, translate }
 }
 
-export function fallingSnow(host) {
+export function fallingSnow(host, { blizzard = false } = {}) {
   if (!host.animate) return
   const game = host.parentElement
   const flakes = []
   const startTime = Math.random() * 600
+  let aspect = 1
   let gustSignal
   let storm
   let intensity = 0
@@ -129,17 +190,13 @@ export function fallingSnow(host) {
     // tab is hidden or a dialog is open, including several pauses in a row.
     const first = flakes[0]
     const now = first?.animation ? first.start + first.animation.currentTime / 1000 : startTime
-    const { frames, start, duration, delay, size, lane, landAt } = snowFlight(
-      flake.index,
-      now,
-      progress,
-      Math.random,
-      true,
-    )
+    const { frames, start, duration, delay, size, lane, landAt } = blizzard
+      ? blizzardFlight(flake.index, now, progress, aspect, Math.random, true)
+      : snowFlight(flake.index, now, progress, Math.random, true)
     const { node } = flake
     // Keep the exact CSS values handy so a gust doesn't have to read
     // styles back from the DOM for every active crystal.
-    flake.left = Number(fixed(96 * lane + 2))
+    flake.left = Number(fixed(blizzard ? 100 * lane : 96 * lane + 2))
     flake.size = Number(fixed(size))
     node.style.left = flake.left + '%'
     node.style.width = flake.size + 'px'
@@ -170,7 +227,9 @@ export function fallingSnow(host) {
   }
 
   function resize() {
-    const count = snowCount(intensity, window.innerWidth, window.innerHeight)
+    const { innerWidth, innerHeight } = window
+    aspect = innerWidth / innerHeight
+    const count = snowCount(intensity, innerWidth, innerHeight, blizzard)
     while (flakes.length > count) remove()
     while (flakes.length < count) {
       const index = flakes.length
@@ -263,12 +322,15 @@ export function fallingSnow(host) {
       if (animation.currentTime > flake.duration * 0.72) continue
       const reach = flake.size * power
       const delay = 360 * Math.abs(x - flake.left / 100)
+      // Short side-entry flights can otherwise keep bouncing after landing.
+      const duration = blizzard ? Math.min(1340, flake.landAt - animation.currentTime - delay) : 1340
+      if (duration < 350) continue
       flake.gust = node.animate(
         {
           translate: ['0px 0px', `${side * reach * 1.6}px ${-reach * 0.66}px`, '0px 0px'],
           offset: [0, 0.39, 1],
         },
-        { duration: 1340, delay, easing: 'ease-in-out' },
+        { duration, delay, easing: 'ease-in-out' },
       )
     }
     signal?.addEventListener('abort', stopGust, { once: true })

@@ -213,20 +213,22 @@ export async function createFigureView(canvas, signal, print = false, initial = 
     if (field) {
       width = size.width
       height = size.height
-      if (sunlight !== day) {
-        sunlight = day
-        const light = fieldLight(day)
+      const light = fieldLight(day)
+      if (sunlight !== light) {
+        sunlight = light
+        const { daylight = day ? 1 : 0, keyScale = 1 } = light
         key.position.fromArray(light.key).setLength(6.7).add(key.target.position)
         key.color.setHex(light.keyColor)
-        key.intensity = day ? 3.45 : 3.75
-        key.shadow.intensity = day ? 0.74 : 0.68
+        key.intensity = (3.75 - 0.3 * daylight) * keyScale
+        key.shadow.intensity = (0.68 + 0.06 * daylight) * keyScale
+        key.shadow.radius = 1 + 1.4 * (1 - keyScale)
         rim.position.fromArray(light.fill)
         rim.color.setHex(light.fillColor)
-        rim.intensity = day ? 1.61 : 1.49
+        rim.intensity = 1.49 + 0.12 * daylight
         fill.color.setHex(light.sky)
         fill.groundColor.setHex(light.bounce)
-        fill.intensity = day ? 0.9 : 0.76
-        scene.environmentIntensity = day ? 0.215 : 0.16
+        fill.intensity = 0.76 + 0.14 * daylight + 0.4 * (1 - keyScale)
+        scene.environmentIntensity = 0.16 + 0.055 * daylight + 0.04 * (1 - keyScale)
         renderer.shadowMap.needsUpdate = true
       }
     }

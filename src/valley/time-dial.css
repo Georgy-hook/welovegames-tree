@@ -1,0 +1,352 @@
+.game > .time-dial {
+  --dial-trim: #eab257;
+  --dial-gold: #ffe4a0;
+  --dial-width: clamp(214px, 20vw, 270px);
+  --dial-height: clamp(76px, 6.7vw, 92px);
+  position: absolute;
+  z-index: 3;
+  left: calc(var(--left-edge) + var(--dial-width) * 0.32);
+  bottom: calc(var(--bottom) + var(--dial-height) * 0.79);
+  width: calc(var(--dial-width) * 0.68);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  color: #fff;
+  text-shadow: 0 1px 3px #06183b;
+}
+.game:is([data-decorating], [data-threading]) > .time-dial {
+  display: none;
+}
+.game > .time-dial:is([data-expanded], [data-panel]) {
+  z-index: 7;
+}
+.time-dial .time-open {
+  display: none;
+}
+.time-case {
+  position: relative;
+  border-radius: 18px 18px 22px 22px;
+  padding: 0 3px;
+  background: linear-gradient(180deg, #31508d 0%, #142f5f 35%, #0b214c 87%, #112c59 100%);
+  border: 1.5px solid var(--dial-trim);
+  box-shadow:
+    inset 0 2px 2px #c0e8ff88,
+    inset 0 -2px 3px #00094f99,
+    0 1px 0 1px #602f24,
+    0 4px 8px #08163377;
+}
+.time-caption {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--dial-gold);
+  width: 100%;
+  justify-content: center;
+  height: 29px;
+  padding: 3px 6px 0 9px;
+  border-radius: 14px;
+  font-size: clamp(12px, 1vw, 14px);
+}
+.time-caption span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  color: #fff;
+  font-weight: var(--weight-title);
+}
+.time-caption[aria-expanded='true'] > svg {
+  rotate: 180deg;
+}
+.time-dial [data-time-track] {
+  display: grid;
+  align-items: center;
+  height: 39px;
+  margin-top: -1px;
+  cursor: pointer;
+  padding: 0 17px 4px;
+  touch-action: none;
+  border-radius: 18px;
+}
+.time-dial [data-time-track]:focus-visible,
+.time-dial button:focus-visible {
+  outline: 2px solid #fff4aa;
+  outline-offset: 1px;
+}
+.time-rail {
+  position: relative;
+  background: linear-gradient(
+    90deg,
+    #343a93,
+    #6455bd 18%,
+    #ffae79 27%,
+    #ffeea1 31%,
+    #8deaff 39%,
+    #42b3ff,
+    #8deaff 61%,
+    #ffeea1 69%,
+    #ff9471 73%,
+    #6455bd 82%,
+    #343a93
+  );
+  height: 11px;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #081938,
+    0 1px 0 2px #9acbfd77,
+    inset 0 2px 2px #0e1b4e88,
+    inset 0 -1px 1px #d2e9ff99;
+}
+.time-rail::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0 4px;
+  background: repeating-linear-gradient(90deg, #093572bf 0 1px, transparent 1px 12.5%);
+  background-position-x: 50%;
+}
+.time-thumb,
+.time-dial .time-open {
+  cursor: grab;
+  color: #e6f4ff;
+  background:
+    linear-gradient(165deg, #5285c8, #103071 70%) padding-box,
+    linear-gradient(#fffcc5, #d88e37 70%, #ffe898) border-box;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 3px 1px #98dcff88,
+    0 1px 1px 1px #24133d,
+    0 2px 5px #090e3899;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+}
+.time-thumb {
+  position: absolute;
+  display: grid;
+  top: 50%;
+  translate: -50% -50%;
+}
+.time-thumb::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.time-thumb > *,
+.time-open > * {
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #06164c);
+}
+.time-thumb:hover {
+  filter: brightness(1.13);
+}
+.time-dial [data-time-track]:active .time-thumb {
+  cursor: grabbing;
+  scale: 0.94;
+}
+.time-skies {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: -3px;
+  width: 240px;
+  border: 1.5px solid var(--dial-trim);
+  border-radius: 20px;
+  padding: 7px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  background: linear-gradient(165deg, #2c4b83, #0d234b 75%);
+  box-shadow:
+    inset 0 2px 3px #accfff77,
+    0 3px 10px #08163377;
+}
+.time-skies button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-shadow: inherit;
+  background: #0b1c4680;
+  border: 1px solid #9ed5ff54;
+  border-radius: 13px;
+  min-height: 47px;
+  padding: 4px 7px;
+  font-size: 13px;
+}
+.time-skies button[aria-pressed='true'] {
+  border-color: #ffe38e;
+  background: #315583;
+  color: #fff1b1;
+  box-shadow: inset 0 1px 5px #a0deff33;
+}
+.time-skies .lucide-check {
+  margin-left: auto;
+}
+.time-skies button[data-local-time] {
+  grid-column: 1/-1;
+  justify-content: center;
+  min-height: 42px;
+}
+.time-skies [data-local-time] .lucide-check {
+  margin-left: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off']) .time-thumb {
+    transition:
+      scale 120ms,
+      filter 120ms;
+  }
+  :root:not([data-motion='off']) .time-skies {
+    animation: dial-in 150ms ease-out;
+  }
+}
+@keyframes dial-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* The small launcher sits in the end of the left lane. No extra row or
+   change to the camera's play area on portrait or landscape phones. */
+@media (max-width: 999px), (max-height: 455px) {
+  .game > .time-dial {
+    left: var(--left-edge);
+    bottom: var(--bottom);
+    width: 44px;
+  }
+  .time-dial .time-open {
+    display: grid;
+    position: relative;
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
+  }
+  .time-open .lucide-clock-3 {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    background: #183566;
+    color: var(--dial-gold);
+    border-radius: 50%;
+    width: 19px;
+    height: 19px;
+  }
+  .time-dial:not([data-panel]) .time-case {
+    display: none;
+  }
+  .time-case {
+    position: absolute;
+    left: 0;
+    bottom: 51px;
+    width: min(248px, calc(100vw - var(--left-edge) - var(--right-edge)));
+    padding-inline: 6px;
+  }
+  .time-skies {
+    width: calc(100% + 2px);
+    left: -1px;
+  }
+  .time-caption {
+    font-size: 14px;
+    height: 36px;
+  }
+  .time-dial [data-time-track] {
+    height: 44px;
+    margin: 0;
+  }
+  .time-thumb {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 540px) and (min-height: 456px) {
+  .game > .time-dial {
+    bottom: calc(var(--bottom) + var(--action-h) + 6px);
+  }
+  .game > .growth:is(.has-visit, .has-lab) {
+    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 53px);
+    translate: calc(-50% + 23px) 0;
+  }
+  .game[data-parade-remote] > .time-dial,
+  .game:has(> .lab-preview) > .time-dial {
+    display: none;
+  }
+}
+@media (max-height: 455px) {
+  .game > .time-dial {
+    top: calc(var(--sky) + clamp(53px, 14dvh, 68px) + var(--gift-gap, 0px));
+    left: auto;
+    right: calc(var(--right-edge) + 13px);
+    bottom: auto;
+  }
+  .time-case {
+    position: fixed;
+    left: auto;
+    top: calc(var(--safe-top, 0px) + 8px);
+    right: var(--right-edge);
+    bottom: auto;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 12px);
+    overflow: auto;
+  }
+  .time-skies {
+    position: static;
+    box-shadow: none;
+    border: none;
+    background: none;
+    padding: 4px;
+    width: 100%;
+  }
+  .time-case > * {
+    flex: none;
+  }
+}
+@container compact-hud (width < 410px) {
+  .game > .time-dial {
+    top: auto;
+    bottom: calc(var(--bottom) + var(--action-h) + 4px);
+  }
+}
+
+@media (min-width: 1000px) and (456px <= height < 540px) {
+  .game > .time-dial {
+    --dial-height: 74px;
+    --dial-width: 214px;
+  }
+  .game > .date {
+    width: 214px;
+    height: 74px;
+    font-size: 13px;
+  }
+}
+
+@container compact-hud (width < 325px) {
+  main.game > button.growth {
+    max-width: calc(100% - var(--left-edge) - var(--right-edge) - 2 * var(--lane));
+  }
+}
+@container compact-hud (width < 540px) and (height < 310px) {
+  .game > .time-dial {
+    top: var(--sky);
+    right: calc(var(--right-edge) + var(--lane) + 4px);
+    bottom: auto;
+  }
+}
+.time-caption .local-dial-readout {
+  display: none;
+}
+@media (max-width: 999px), (max-height: 455px) {
+  .time-caption .local-dial-readout {
+    display: inline;
+    margin-right: 0;
+  }
+}
+
+@container compact-hud (width < 410px) and (height < 280px) {
+  .time-dial .time-open {
+    width: 36px;
+    height: 36px;
+  }
+  .time-dial .time-open > :first-child {
+    width: 20px;
+    height: 20px;
+  }
+}

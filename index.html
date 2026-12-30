@@ -112,7 +112,12 @@
       const root = document.documentElement
       let theme = 'night'
       try {
-        if (localStorage.getItem('theme') === 'day') theme = 'day'
+        const hour = new Date().getHours()
+        const previous = localStorage.getItem('theme')
+        const time = localStorage.getItem('valley-time')
+        if (time === 'auto' || (time == null && !previous)) {
+          if (hour >= 7 && hour < 17) theme = 'day'
+        } else if (previous === 'day') theme = 'day'
         if (localStorage.getItem('lang') === 'en') root.lang = 'en'
         if (localStorage.getItem('motion') === 'off') root.dataset.motion = 'off'
       } catch {

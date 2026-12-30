@@ -16,6 +16,7 @@ function watch({ id, actor, kind, full }) {
   const cast = stage.querySelector('[data-act]')
   const sky = document.querySelector('.game > .village')
   const view = document.querySelector('.view')
+  const valley = sky.querySelector('canvas.valley')
   const horn = document.querySelector('.gramophone-body')
   const lanterns = document.querySelectorAll('.clearing-post')
   const fixed = document.querySelectorAll(
@@ -49,9 +50,23 @@ function watch({ id, actor, kind, full }) {
     if (moved) result.moving++
     if (['width', 'height', 'x', 'y'].some((k) => Math.abs(box[k] - field[k]) > 0.1))
       problems.add('stage detached from village')
-    if (style.visibility !== 'visible' || village.backgroundImage === 'none')
-      problems.add('hidden scene')
+    const live = valley.hasAttribute('data-ready')
     if (
+      style.visibility !== 'visible' ||
+      (live
+        ? getComputedStyle(valley).opacity !== '1' || !valley.width || !valley.height
+        : village.backgroundImage === 'none')
+    )
+      problems.add('hidden scene')
+    if (live) {
+      const cutout = sky.parentElement.style.getPropertyValue('--valley-cutout')
+      if (
+        cutout
+          ? !style.maskImage.includes('blob:') || style.maskSize !== '100% 100%'
+          : style.maskImage !== 'none'
+      )
+        problems.add('foreground geometry')
+    } else if (
       portrait
         ? style.maskImage !== 'none'
         : !style.maskImage.includes('/parade/clearing.webp') ||
@@ -300,6 +315,7 @@ try {
     }
     await page.goto(url)
     await page.locator('.view .winter-fir[data-presents=solid]').waitFor()
+    await page.waitForFunction(() => document.querySelector('.game')?.valleyVisible != null)
     if (collection) await expect(page.locator('.figure-field button')).toHaveCount(figureIds.length)
     if (figurines) {
       await page.locator('.tree-tabs button').nth(1).click()

@@ -344,7 +344,9 @@ function prepareBanks() {
     })
 }
 
-function clearOfBushes(point, { mapWidth, mapHeight }) {
+function clearOfBushes(point, { mapWidth, mapHeight }, game) {
+  if (game.valleyVisible) return game.valleyVisible(point.x / mapWidth, point.y / mapHeight)
+  if (game.valleySources) return true
   if (mapWidth * 3 <= mapHeight * 2) return true
   const scale = Math.max(mapWidth / 1672, mapHeight / 941)
   const y = (point.y - mapHeight / 2) / scale + 470.5
@@ -409,7 +411,7 @@ export function sceneInput(layer, view, signal) {
     const padding = (touch ? 10 : 3) / point.scale
     const minRadius = touch ? fingerRadius / point.scale : 0
     const found = targetAt(acts, point, padding, background, minRadius, checkMargin)
-    if (!found || !clearOfBushes(point, found.stage)) return
+    if (!found || !clearOfBushes(point, found.stage, game)) return
     // A touch margin just outside the toolbar or screen edge must not
     // activate a guest hidden behind it. Check the nearest painted point.
     if (checkMargin && found.gap > 0) {
@@ -419,7 +421,7 @@ export function sceneInput(layer, view, signal) {
         contact.x > stage.w ||
         contact.y < 0 ||
         contact.y > stage.mapHeight ||
-        !clearOfBushes(contact, stage) ||
+        !clearOfBushes(contact, stage, game) ||
         !visiblePoint(contact)
       )
         return

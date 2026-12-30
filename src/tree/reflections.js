@@ -1,8 +1,8 @@
 import { inTreeWorker, treeImage, reflectionOptions } from './treeImages.js'
 import { SRGBColorSpace, Texture } from 'three'
 
-// A planar view of the same village already in the CSS backdrop. Keep only a
-// small bitmap per WebGL view, never an extra full-sized skybox or a live camera.
+// Reuse a single small view of the valley. During loading and in browsers
+// without a 3D landscape the postcard doubles as a fallback reflection.
 export function createReflections(
   schedule,
   portrait = globalThis.matchMedia?.('(max-aspect-ratio: 2/3)'),
@@ -10,7 +10,7 @@ export function createReflections(
 ) {
   const village = { value: null }
   const amount = { value: 0 }
-  let source, active, displayed
+  let source, active, displayed, selectedDay
   // A static tree can keep its canvas size during rotation. Follow the
   // backdrop's media query even when the LOD and day/night mode stay put.
   function reframe() {
@@ -25,14 +25,46 @@ export function createReflections(
     schedule()
   }
   network.addEventListener?.('online', reconnect)
+  function panorama() {
+    if (selectedDay == null) return
+    select(selectedDay)
+    schedule()
+  }
+  network.addEventListener?.('valley-panorama', panorama)
   function release() {
-    displayed = undefined
     amount.value = 0
-    village.value?.image.close()
+    // The village owns live previews. Only the fallback decoder hands over
+    // ownership of its image to this particular WebGL context.
+    if (!displayed?.image) village.value?.image.close()
     village.value?.dispose()
     village.value = null
+    displayed = undefined
   }
   function select(day) {
+    selectedDay = !!day
+    const preview = globalThis.valleyPreview
+    if (preview) {
+      const strength = 1 - 0.1 * (globalThis.valleyLight?.daylight ?? Number(selectedDay))
+      if (source === preview) {
+        amount.value = strength
+        return
+      }
+      active?.cancel?.()
+      active = undefined
+      source = preview
+      const image = preview.image
+      if (!displayed?.image || village.value.image.width !== image.width) {
+        release()
+        village.value = new Texture(image)
+        village.value.colorSpace = SRGBColorSpace
+        village.value.flipY = false
+      } else village.value.image = image
+      amount.value = strength
+      displayed = preview
+      village.value.needsUpdate = true
+      return
+    }
+    if (displayed?.image) release()
     if (!inTreeWorker() && (!globalThis.createImageBitmap || !globalThis.Image)) return
     const narrow = portrait?.matches
     const path = '/hud/' + (day ? 'day' : 'night') + (narrow ? '' : '-wide') + '.webp'
@@ -113,6 +145,7 @@ export function createReflections(
     dispose() {
       portrait?.removeEventListener?.('change', reframe)
       network.removeEventListener?.('online', reconnect)
+      network.removeEventListener?.('valley-panorama', panorama)
       active?.cancel?.()
       source = active = undefined
       release()

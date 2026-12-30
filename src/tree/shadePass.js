@@ -90,10 +90,11 @@ export function shadePass(renderer, light, send) {
         target ??= new WebGLRenderTarget(width, height, { depthBuffer: false })
         quad ??= receiver(light)
         const { day } = request
+        const { daylight = day ? 1 : 0, shade, keyScale = 1 } = fieldLight(day)
         const uniforms = quad.material.uniforms
         uniforms.depthMap.value = light.shadow.map.depthTexture
-        uniforms.ink.value.set(fieldLight(day).shade).convertLinearToSRGB()
-        uniforms.softness.value = day ? 1 : 1.26
+        uniforms.ink.value.set(shade).convertLinearToSRGB()
+        uniforms.softness.value = 1.26 - 0.26 * daylight + 0.75 * (1 - keyScale)
         renderer.setRenderTarget(target)
         quad.render(renderer)
         transfer = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, pixels)

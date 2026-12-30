@@ -108,10 +108,12 @@ export default defineConfig(({ mode }) => {
           const { exportIconPoses } = await import('./scripts/icon-poses.mjs')
           await Promise.all([
             packParade(join(dir, 'parade')),
+            // All valley loaders know the game's exact vector codec.
+            packParade(join(dir, 'valley'), { useVectors: true }),
             packFile(join(dir, 'music'), 'gramophone.glb'),
             exportIconPoses(join(dir, 'hud')),
           ])
-          for (const folder of ['parade', 'tree']) {
+          for (const folder of ['parade', 'tree', 'valley']) {
             for (const name of await readdir(join(dir, folder))) {
               if (/^[\w.-]+\.glb$/.test(name)) files.push(join(folder, name))
             }

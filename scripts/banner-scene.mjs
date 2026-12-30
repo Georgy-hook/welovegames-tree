@@ -129,12 +129,13 @@ try {
   // Let the landing and branch response finish before separating the planes.
   await page.waitForTimeout(2200)
   const hide = await page.addStyleTag({
-    content: 'html,body,#root,.game,.game>.village{background:transparent!important}',
+    content:
+      'html,body,#root,.game,.game>.village{background:transparent!important}.valley{visibility:hidden!important}',
   })
   const photo = () => page.screenshot({ scale: 'device', omitBackground: true })
   const fir = await photo()
   await hide.evaluate((style) => (style.textContent = '.view{visibility:hidden!important}'))
-  await expect(page.locator('.game > .village')).toHaveCSS('background-image', /night-wide\.webp/)
+  await expect(page.locator('.village > .valley[data-ready]')).toHaveCSS('opacity', '1')
   const village = await photo()
   for (const layer of [fir, village]) {
     const info = await sharp(layer).metadata()

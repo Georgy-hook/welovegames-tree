@@ -1,0 +1,31 @@
+.village > canvas.valley {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.game > .village:has(> canvas.valley[data-ready]) {
+  background-image: none;
+}
+.village > canvas.valley[data-ready] {
+  opacity: 1;
+}
+/* Old shafts and porch light belong to the recovery image. The mountain
+   sky and village have their own light directions and 3D snow receivers. */
+.game .village > .valley[data-ready] ~ .field-rays,
+.game .village > .valley[data-ready] ~ .porch-light {
+  opacity: 0;
+  transition: none;
+}
+.game:has(> .village > .valley[data-ready]) :is(.snow-light, .snow-rim, .snow-print, .snow-spray) {
+  background-image: none;
+  background-color: var(--snow-seat, #c3d6ff);
+}
+/* Characters pass behind the near bank only. Keep the old image mask
+   exclusive to the fallback panorama and apply the same cutout to shadows. */
+.game:has(> .village > .valley[data-ready]) > .parade[data-scene],
+.game > .village:has(> .valley[data-ready]) .parade-shadows {
+  mask: var(--valley-cutout, none) center / 100% 100% no-repeat;
+}

@@ -8,7 +8,8 @@ import { createPickup, createRecordMotor } from './recordMotor.js'
 // Additional space to the left and below the original cabinet square.
 // Panning and zooming move this apron with the feet, never the button.
 const tilt = 0.415
-const margin = { left: 0.31, bottom: 0.15 }
+// The longest cast is shortly after 16:00. Leave room for its soft rim.
+const margin = { left: 0.325, bottom: 0.15 }
 const spanX = 1 + margin.left
 const spanY = 1 + margin.bottom
 
@@ -107,9 +108,13 @@ export function recordStage(model, reflections) {
   })
   const edge = new THREE.DirectionalLight()
   const lantern = new THREE.PointLight()
+  const daySnow = new THREE.Color(0xe1ecfc)
+  const dayFog = new THREE.Color(0xc9dfff)
+  const twilight = new THREE.Color(0xffc7ba)
   scene.add(view, floor, sky, key, key.target, edge, lantern)
   function light(day, nearby) {
     const source = fieldLight(day)
+    const { daylight = day ? 1 : 0, dusk = 0, keyScale = 1 } = source
     // The Blender rig is tilted towards the viewer. Reconstruct the
     // world-space key so a vertical rod still casts exactly the same
     // screen-space shadow as a rod in the rest of the clearing.
@@ -119,8 +124,15 @@ export function recordStage(model, reflections) {
     key.position.setLength(9).add(key.target.position)
     floor.material.color.set(source.shade)
     floor.material.opacity = source.opacity / key.shadow.intensity
-    if (snow) snow.color.setHex(day ? 0xe1ecfc : 0xd4e1ff)
-    scene.fog.color.setHex(day ? 0xc9dfff : 0x849de8)
+    if (snow)
+      snow.color
+        .setHex(0xd4e1ff)
+        .lerp(daySnow, daylight)
+        .lerp(twilight, dusk * 0.22)
+    scene.fog.color
+      .setHex(0x849de8)
+      .lerp(dayFog, daylight)
+      .lerp(twilight, dusk * 0.64)
     sky.color.setHex(source.sky)
     sky.groundColor.setHex(source.bounce)
     edge.position.fromArray(source.key)
@@ -131,15 +143,17 @@ export function recordStage(model, reflections) {
     lantern.position.multiplyScalar(3.6).addScaledVector(up, 2.45)
     lantern.color.setHex(source.fillColor)
     key.color.setHex(source.keyColor)
-    key.intensity = day ? 2.52 : 2.4
-    sky.intensity = day ? 0.92 : 0.79
-    edge.intensity = day ? 1.22 : 1.63
-    lantern.intensity = day ? 57 : 47
+    key.intensity = (2.4 + 0.12 * daylight) * keyScale
+    key.shadow.radius = 3.75 + 2.25 * (1 - keyScale)
+    sky.intensity = 0.79 + 0.13 * daylight + 0.4 * (1 - keyScale)
+    edge.intensity = (1.63 - 0.41 * daylight) * keyScale
+    lantern.intensity = 47 + 10 * daylight
     if (!day && nearby) {
       // The horn can sit either side of the street lamp. Reuse the
       // existing fill light and move its reflection across the brass.
       const { r, g, b, side } = nearby
       const energy = Math.max(r, g, b)
+      if (!(energy > 0)) return
       const reach = Math.min(1, energy * 1.85)
       lantern.position.x += (4.4 * side - lantern.position.x) * reach
       lantern.position.z += 0.85 * energy
@@ -179,7 +193,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   let playing = false
   let reduced = false
   let day = false
-  let spill
+  let spill, appliedSpill, appliedLight
   const motor = createRecordMotor()
   const pickup = createPickup()
   let audioRef, song
@@ -243,6 +257,16 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       const height = Math.round(pixels * spanY)
       if (pixels && (width !== canvas.width || height !== canvas.height))
         renderer.setSize(width, height, false)
+      // Coalesce the sky, lamp and theme signals with the next platter frame.
+      // Only a new ray direction changes the geometry of the shadow.
+      const source = fieldLight(day)
+      if (appliedLight !== source || appliedSpill !== spill) {
+        if (appliedLight?.castX !== source.castX || appliedLight?.castY !== source.castY)
+          renderer.shadowMap.needsUpdate = true
+        player.light(day, spill)
+        appliedLight = source
+        appliedSpill = spill
+      }
       reflections.select(day)
       renderer.render(player.scene, player.camera)
       if (!ready && !renderer.getContext().isContextLost()) {
@@ -266,10 +290,6 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     reduced = next.reduced ?? reduced
     audioRef = next.audioRef
     song = next.song
-    if (changed && player) {
-      player.light(day, spill)
-      renderer.shadowMap.needsUpdate = true
-    }
     if (reduced) motor.reset()
     else if (ready && !document.hidden) motor.setPlaying(playing, performance.now())
     if (changed || changePose || (playing && !reduced)) schedule()
@@ -300,13 +320,25 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         )
           return
         spill = next
-        if (player && !day) {
-          player.light(false, spill)
-          schedule()
-        }
+        if (!day) schedule()
       }
       relight()
       field?.addEventListener('night-lights', relight, { signal })
+      window.addEventListener(
+        'valley-light',
+        () => {
+          const light = fieldLight(day)
+          if (
+            !appliedLight ||
+            appliedLight.castX !== light.castX ||
+            appliedLight.castY !== light.castY ||
+            appliedLight.keyScale !== light.keyScale ||
+            appliedLight.sky !== light.sky
+          )
+            schedule()
+        },
+        { signal },
+      )
       const body = canvas.closest('.gramophone-body')
       canvas.style.width = spanX * 100 + '%'
       canvas.style.height = spanY * 100 + '%'
@@ -367,7 +399,6 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       } finally {
         if (!player) release(scene)
       }
-      player.light(day, spill)
       schedule()
     } catch (error) {
       fail(error)

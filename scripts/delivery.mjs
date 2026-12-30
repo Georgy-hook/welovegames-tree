@@ -46,6 +46,7 @@ try {
   const files = (await readdir('dist/assets')).filter((name) => /\.(js|css)$/.test(name))
   assert.ok(files.some((name) => name.endsWith('.js')) && files.some((name) => name.endsWith('.css')))
   const models = (await readdir('dist/parade')).filter((name) => name.endsWith('.glb'))
+  const valley = ['valley/hamlet', 'valley/laneway', 'valley/range', 'valley/woodland', 'valley/snow']
   // A missing packed file silently falls back to the original in the browser.
   // Check that both deployed encodings actually save bytes on the wire.
   for (const model of [
@@ -55,6 +56,7 @@ try {
     'parade/keeper',
     'parade/cloud',
     'music/gramophone',
+    ...valley,
   ]) {
     for (const suffix of ['.glb', '.glb.br', '.glb.gz']) {
       const original = await stat('dist/' + model + suffix)
@@ -71,6 +73,7 @@ try {
   }
   const modelPaths = [
     ...models.map((name) => 'parade/' + name),
+    ...valley.flatMap((path) => [path + '.glb', path + '.meshopt.glb']),
     'music/gramophone.glb',
     'music/gramophone.meshopt.glb',
     'tree/baubles.glb',

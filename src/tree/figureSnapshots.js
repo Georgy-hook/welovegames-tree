@@ -3,6 +3,7 @@ import { figureType, figureIds } from '../../shared/figurines.mjs'
 // One WebGL work surface per page. The visible canvases retain 2D copies
 // independently of the renderer, including after the GPU has been released.
 const pending = new Map()
+const resting = new Map()
 const turning = new WeakMap()
 const liveAngles = new WeakMap()
 const cache = new Map()
@@ -16,10 +17,39 @@ export const figureSizes = {
 }
 let surface,
   frame,
+  lightTimer,
   idle,
   users = 0,
   spins = 0,
   retryAt = 0
+
+// Keep nearby minutes in the same bucket. A clock tick should not rebuild
+// the WebGL studio for a subpixel change to a reflection.
+function poseKey({ type, color, angle, day }) {
+  const light = globalThis.valleyLight
+  const key = [type, color, angle, day]
+  if (light?.day === day)
+    key.push(
+      Math.round(light.daylight * 20),
+      Math.round(light.dusk * 10),
+      Math.round(light.keyScale * 12),
+      Math.round(light.castX * 25),
+    )
+  return key.join(':')
+}
+
+function settleLight() {
+  clearTimeout(lightTimer)
+  if (document.hidden) return
+  lightTimer = setTimeout(() => {
+    if (document.hidden) return
+    for (const [target, request] of resting) {
+      if (request.key === poseKey(request)) continue
+      pending.set(target, request)
+    }
+    if (pending.size) schedule()
+  }, 260)
+}
 
 function release() {
   clearTimeout(idle)
@@ -119,6 +149,8 @@ function snapshot({ id, type, angle, color, day, key }) {
 function flush() {
   frame = null
   for (const [target, request] of pending) {
+    // The light can change while an archive is being fetched.
+    if (request.key) request.key = poseKey(request)
     if (!cache.has(request.key) && !surface?.view) {
       if (performance.now() < retryAt) {
         pending.delete(target)
@@ -185,7 +217,7 @@ export function requestFigure(target, id, angle, color, live = false, { day = fa
     angle,
     day,
     refresh,
-    key: live ? null : [type, color, angle, day].join(':'),
+    key: null,
   }
   function queue() {
     pending.set(target, request)
@@ -208,7 +240,15 @@ export function requestFigure(target, id, angle, color, live = false, { day = fa
     turning.set(button, update)
     request.angle = liveAngles.get(button) ?? angle
     button.dataset.angle = String(request.angle)
-  } else endFigureTurn(button)
+  } else {
+    endFigureTurn(button)
+    request.key = poseKey(request)
+    if (!resting.size) {
+      globalThis.addEventListener?.('valley-light', settleLight)
+      document.addEventListener?.('visibilitychange', settleLight)
+    }
+    resting.set(target, request)
+  }
   queue()
   return () => {
     target.removeEventListener('contextlost', lost)
@@ -216,6 +256,13 @@ export function requestFigure(target, id, angle, color, live = false, { day = fa
     if (live) {
       spins--
       turning.delete(button)
+    } else if (resting.get(target) === request) {
+      resting.delete(target)
+      if (!resting.size) {
+        clearTimeout(lightTimer)
+        globalThis.removeEventListener?.('valley-light', settleLight)
+        document.removeEventListener?.('visibilitychange', settleLight)
+      }
     }
     if (pending.get(target) === request) pending.delete(target)
     // A changed pose immediately resubscribes the same canvas. Leave its

@@ -104,9 +104,20 @@ function spot({ actor, prop, margin = 0 }) {
     if (x < 22 || x > innerWidth - 22 || y < 12 || y > innerHeight - 12 || !allowed(x, y)) continue
     if (!allowed(x + 9, y) || !allowed(x - 9, y)) continue
     if (x < margin * innerWidth || x > (1 - margin) * innerWidth) continue
-    // elementFromPoint sees straight through the CSS mask. On wide maps
-    // wait until the centre has emerged from the actual foreground bush.
-    if (innerWidth * 3 > innerHeight * 2) {
+    // elementFromPoint sees through the CSS mask. Wait until the actor
+    // has emerged from the branches under the current camera.
+    const visible = document.querySelector('.game').valleyVisible
+    if (visible) {
+      const field = document.querySelector('.village').getBoundingClientRect()
+      if (
+        ![-4, 0, 4].every((dx) =>
+          [-4, 0, 4].every((dy) =>
+            visible((x + dx - field.x) / field.width, (y + dy - field.y) / field.height),
+          ),
+        )
+      )
+        continue
+    } else if (innerWidth * 3 > innerHeight * 2) {
       const field = document.querySelector('.village').getBoundingClientRect()
       const unit = Math.max(field.width / 1672, field.height / 941)
       const u = Math.floor(836 + (x - field.x - field.width / 2) / unit)
@@ -307,20 +318,38 @@ async function exercise(page, touch) {
     // The rabbit enters behind these two banks. A tap on an opaque bush
     // should not call through to a passing actor or the ambient wind.
     const n = await count()
-    const { width, height } = page.viewportSize()
-    const unit = Math.max(width / 1672, height / 941)
-    for (const [u, v] of [
-      [182, 752],
-      [1602, 655],
-    ]) {
-      const x = Math.round(width / 2 + (u - 836) * unit)
-      const y = Math.round(height / 2 + (v - 470.5) * unit)
-      expect(
-        await page.evaluate(
-          ({ x, y }) => document.elementFromPoint(x, y)?.matches('.village,.game,.view'),
-          { x, y },
-        ),
-      ).toBe(true)
+    // Read the real rendered silhouette independently of the hit buffer.
+    // Avoid HUD controls, which can move after a locale or layout change.
+    const corners = await stage.evaluate(async (stage) => {
+      const url = getComputedStyle(stage).maskImage.match(/^url\(["']?(blob:[^"')]+)["']?\)$/)?.[1]
+      if (!url) throw Error('Missing 3D foreground')
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const box = stage.getBoundingClientRect()
+      const w = Math.round(box.width),
+        h = Math.round(box.height)
+      const context = new OffscreenCanvas(w, h).getContext('2d')
+      context.drawImage(image, 0, 0, w, h)
+      const { data } = context.getImageData(0, 0, w, h)
+      return [false, true].map((right) => {
+        for (let v = Math.floor(h * 0.55); v < h - 9; v += 2)
+          for (let k = 9; k < w * 0.3; k += 2) {
+            const u = right ? w - k : k
+            if (
+              ![-3, 0, 3].every((dx) =>
+                [-3, 0, 3].every((dy) => data[((v + dy) * w + u + dx) * 4 + 3] < 8),
+              )
+            )
+              continue
+            const x = Math.round(box.left + u),
+              y = Math.round(box.top + v)
+            if (document.elementFromPoint(x, y)?.matches('.village,.game,.view')) return [x, y]
+          }
+        throw Error('No visible branch on the ' + (right ? 'right' : 'left') + ' bank')
+      })
+    })
+    for (const [x, y] of corners) {
       await tap(x, y)
       expect(await count()).toBe(n)
     }

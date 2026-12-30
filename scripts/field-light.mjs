@@ -47,7 +47,8 @@ async function exercise(page, touch) {
     await expect(shadow).toHaveAttribute('data-light', theme)
     await expect(shadow).toHaveCSS('pointer-events', 'none')
     await expect(rays).toHaveCSS('pointer-events', 'none')
-    await expect(q('.old-sky')).toHaveCSS('background-image', 'none')
+    await expect(q('.village > canvas.valley[data-ready]')).toHaveCSS('opacity', '1')
+    await expect(rays).toHaveCSS('opacity', '0')
     await expect(fir).toBeVisible()
     await expect(q('.gramophone-body[data-render="3d"] canvas')).toHaveCount(1)
     await expect(q('.gramophone-shadow')).toHaveCount(0)
@@ -67,6 +68,7 @@ async function exercise(page, touch) {
     await press(page.getByRole('button', { name: name === 'day' ? 'День' : 'Ночь', exact: true }))
     await press(q('.modal-menu .close'))
     await expect(q('.game.' + name)).toBeVisible()
+    await expect(view).not.toHaveAttribute('inert')
     await ready('world', name)
   }
   // Sample a small, dense patch after the growth/theme wave has left the tree.
@@ -213,6 +215,7 @@ try {
     )
     await page.addInitScript(() => {
       localStorage.setItem('lang', 'ru')
+      localStorage.setItem('theme', 'night')
       localStorage.setItem('paradeMode', 'off')
     })
     await page.goto(url)

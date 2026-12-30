@@ -5,73 +5,74 @@ import { bindShade, footprint } from './tree/shadeField.js'
 import './tree/field-light.css'
 import { hud } from './session'
 
-// Crossfade the previous, already decoded panorama only after the new one
-// is ready. Keep the input targets and the live 3D canvas in place.
-export function Scenery({ day }) {
+import './valley/valley.css'
+
+export function Scenery({ scene }) {
   const sky = useRef(null)
   const shadow = useRef(null)
+  const state = useRef(scene)
+  const refresh = useRef(null)
   useLayoutEffect(() => bindShade(shadow.current), [])
-  const last = useRef(day)
   useLayoutEffect(() => {
-    const prior = last.current
-    last.current = day
+    state.current = scene
+    refresh.current?.()
+  }, [scene])
+  useEffect(() => {
+    // This small backup also supplies a texture to the account banners.
+    window.wlgVillage?.(scene.day)
+  }, [scene.day])
+  useEffect(() => {
+    let controller
+    let retry
+    let attempts = 0
     const node = sky.current
-    const loaded = window.wlgVillage(day)
-    if (prior === day || !motionAllowed() || !node.animate) return
-    const narrow = matchMedia('(max-aspect-ratio: 2/3)')
-    const previous = '--village-' + (prior ? 'day' : 'night') + (narrow.matches ? '' : '-wide')
-    const background = document.documentElement.style.getPropertyValue(previous)
-    if (!background) return
-    node.style.backgroundImage = background
-    let active = true,
-      animation
-    function clear() {
-      active = false
-      animation?.cancel()
-      node.style.removeProperty('background-image')
-      narrow.removeEventListener('change', clear)
-      clearTimeout(limit)
+    async function boot() {
+      clearTimeout(retry)
+      controller?.abort()
+      const current = (controller = new AbortController())
+      const { signal } = current
+      try {
+        const { makeValley } = await import('./valley/world.js')
+        if (signal.aborted) return
+        const update = await makeValley(node, signal, () => state.current)
+        if (signal.aborted) return
+        refresh.current = update
+        window.removeEventListener('online', boot)
+      } catch (error) {
+        if (signal.aborted) return
+        current.abort()
+        console.warn('Winter valley unavailable', error)
+        if (++attempts < 2 && navigator.onLine) retry = setTimeout(boot, 4000)
+        window.addEventListener('online', boot, { once: true })
+      }
     }
-    const limit = setTimeout(clear, 2000)
-    narrow.addEventListener('change', clear)
-    loaded.then(
-      (ready) => {
-        if (!active) return
-        if (!ready || !motionAllowed()) return clear()
-        animation = node.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 560,
-          easing: 'ease-in-out',
-          fill: 'forwards',
-        })
-        animation.finished.then(clear, () => {
-          if (active) clear()
-        })
-      },
-      () => {
-        if (active) clear()
-      },
-    )
-    return clear
-  }, [day])
+    boot()
+    return () => {
+      clearTimeout(retry)
+      controller?.abort()
+      refresh.current = null
+      window.removeEventListener('online', boot)
+    }
+  }, [])
   return (
     <div className="village" aria-hidden="true">
-      <div ref={sky} className="old-sky" />
+      <canvas ref={sky} className="valley" />
       <div className="field-rays" />
       <canvas className="fir-shadow" width={footprint.width} height={footprint.height} ref={shadow} />
     </div>
   )
 }
 
-export const Snowfall = React.memo(function Snowfall({ intensity, paused }) {
+export const Snowfall = React.memo(function Snowfall({ intensity, paused, blizzard }) {
   const layer = useRef(null)
   const weather = useRef(null)
   useEffect(() => {
-    weather.current = fallingSnow(layer.current)
+    weather.current = fallingSnow(layer.current, { blizzard })
     return () => weather.current?.stop()
-  }, [])
+  }, [blizzard])
   useEffect(() => {
     weather.current?.update(intensity)
-  }, [intensity, paused])
+  }, [intensity, paused, blizzard])
   return <div ref={layer} className="falling-snow" data-still={paused || undefined} aria-hidden="true" />
 })
 

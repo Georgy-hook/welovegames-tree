@@ -65,6 +65,13 @@ test('the gramophone keeps every part and its precise pivot in the production va
   await compare(original, await packModel(original))
 })
 
+test('the valley keeps every vertex and material, including padded quantized normals', async () => {
+  for (const name of ['hamlet', 'laneway', 'range', 'woodland']) {
+    const original = await readFile(new URL('../public/valley/' + name + '.glb', import.meta.url))
+    await compare(original, await packModel(original, true))
+  }
+})
+
 test('watch rebuilds replace variants without repacking generated files', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'weloveyolki-pack-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

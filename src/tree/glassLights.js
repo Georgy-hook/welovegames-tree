@@ -1,5 +1,6 @@
 import { DynamicDrawUsage, InstancedInterleavedBuffer, InterleavedBufferAttribute, Vector3 } from 'three'
 import { pulseAt } from '../nightLight.js'
+import { fieldLight } from '../fieldLight.js'
 import { lampTints, reflectedBulbs, writeBulbs } from './reflectedBulbs.js'
 
 // Both GLBs are exported in hook space. The orthographic tree camera faces
@@ -53,6 +54,7 @@ vec3 glassGlints(vec3 n) {
 // Shared by the two glass programs and all shapes in one view. The wire,
 // studio and gramophone continue to use their original programs.
 export function glassLighting() {
+  const noon = new Vector3().setScalar(0.29)
   const bulbTint = { value: [new Vector3(), new Vector3(), new Vector3()] }
   const bulbLevel = { value: new Vector3() }
   let palette
@@ -65,9 +67,13 @@ export function glassLighting() {
       }
       // Only sample during existing tree renders. There is deliberately
       // no animation loop, readback or per-bulb shadow map for glass.
-      if (day) bulbLevel.value.setScalar(0.29)
-      else if (now == null) bulbLevel.value.set(1, 0.79, 0.79)
-      else bulbLevel.value.set(1, 0.58 + 0.42 * pulseAt(0, now), 0.58 + 0.42 * pulseAt(1, now))
+      const { daylight = day ? 1 : 0 } = fieldLight(day)
+      if (daylight === 1) bulbLevel.value.copy(noon)
+      else {
+        if (now == null) bulbLevel.value.set(1, 0.79, 0.79)
+        else bulbLevel.value.set(1, 0.58 + 0.42 * pulseAt(0, now), 0.58 + 0.42 * pulseAt(1, now))
+        if (daylight > 0) bulbLevel.value.lerp(noon, daylight)
+      }
     },
     coat(material) {
       const compile = material.onBeforeCompile

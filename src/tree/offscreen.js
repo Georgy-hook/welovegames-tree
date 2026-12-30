@@ -8,6 +8,40 @@ import { seatOnNeedles, leader } from './support.js'
 import { receiveGlass, recordGlass } from './glassLayer.js'
 import { serveTreeImages, startTreeImages } from './treeImages.js'
 
+// Between changes of direction or tint, a clock tick needn't wake the tree.
+export function sameValleyLight(a, b) {
+  return (
+    a === b ||
+    !!(
+      a &&
+      b &&
+      a.day === b.day &&
+      a.daylight === b.daylight &&
+      a.dusk === b.dusk &&
+      a.keyScale === b.keyScale &&
+      a.castX === b.castX &&
+      a.castY === b.castY &&
+      a.keyColor === b.keyColor &&
+      a.fillColor === b.fillColor &&
+      a.bounce === b.bounce &&
+      a.sky === b.sky &&
+      a.opacity === b.opacity &&
+      a.shade === b.shade
+    )
+  )
+}
+
+export function watchValleyLight(changed, options) {
+  let previous = window.valleyLight
+  const receive = ({ detail: light }) => {
+    if (sameValleyLight(previous, light)) return
+    previous = light
+    changed(light)
+  }
+  window.addEventListener('valley-light', receive, options)
+  return () => window.removeEventListener('valley-light', receive)
+}
+
 // The same branch layout can change dozens of times during a rush. Keep
 // immutable copy metadata on the renderer. Only the changed suffix and
 // current hook coordinates cross the boundary. Never rely on array length
@@ -308,6 +342,20 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   guard()
   narrow.addEventListener('change', prefer, listen)
   window.addEventListener('resize', prefer, listen)
+  // A changing sky has no bearing on the placement revision or hook count.
+  // Only the light rig crosses this boundary, even with 150 ornaments.
+  if (shared) watchValleyLight((light) => send({ type: 'valley-light', light }), listen)
+  async function panorama() {
+    const snapshot = window.valleyPreview
+    let image
+    try {
+      if (snapshot) image = await createImageBitmap(snapshot.image)
+      if (disposed || snapshot !== window.valleyPreview) return image?.close()
+      send({ type: 'valley-panorama', image }, image ? [image] : [])
+    } catch {
+      image?.close()
+    }
+  }
   // Images and models are fetched by the window. Its connection events
   // must also wake failed print requests in a dedicated rendering thread.
   for (const type of ['offline', 'online']) {
@@ -316,7 +364,13 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
   media.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
   size.observe(canvas)
   try {
-    const setup = { type: 'init', ...options(), graphics: webglOptions, pageOrigin: started }
+    const setup = {
+      type: 'init',
+      ...options(),
+      graphics: webglOptions,
+      pageOrigin: started,
+      light: shared ? window.valleyLight : undefined,
+    }
     const offscreen = canvas.transferControlToOffscreen()
     canvas.dataset.worker = ''
     if (shared) {
@@ -325,6 +379,10 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
         game.dispatchEvent(new CustomEvent('field-camera', { detail: game.fieldCamera }))
     }
     worker.postMessage({ ...setup, canvas: offscreen }, [offscreen])
+    if (shared) {
+      window.addEventListener('valley-panorama', panorama, listen)
+      if (window.valleyPreview) panorama()
+    }
   } catch (error) {
     dispose()
     throw error
@@ -447,6 +505,7 @@ export function runFirWorker(createView, scope = self) {
     switch (data.type) {
       case 'init': {
         if (typeof scope.requestAnimationFrame !== 'function') return fail()
+        scope.valleyLight = data.light
         settings(data)
         // The bulbs use the document timeline. Worker RAF starts later.
         host.timeOffset = data.pageOrigin ? performance.timeOrigin - data.pageOrigin : 0
@@ -467,6 +526,17 @@ export function runFirWorker(createView, scope = self) {
         } catch {
           fail()
         }
+        break
+      }
+      case 'valley-light':
+        scope.valleyLight = data.light
+        view.schedule()
+        break
+      case 'valley-panorama': {
+        const old = scope.valleyPreview
+        scope.valleyPreview = data.image ? { image: data.image } : undefined
+        host.connection.dispatchEvent(new Event('valley-panorama'))
+        old?.image.close()
         break
       }
       case 'online':

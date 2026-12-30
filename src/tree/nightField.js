@@ -108,7 +108,17 @@ function mount(plant) {
       const progress = growth.motion.effect?.getComputedTiming().progress ?? 1
       scale += (growth.from - 1) * (1 - progress)
     }
-    return incidentLight(map, strands, fixed, lamps, x, y, height, moving ? now : undefined, scale)
+    return incidentLight(
+      map,
+      strands,
+      game.valleySources ?? fixed,
+      lamps,
+      x,
+      y,
+      height,
+      moving ? now : undefined,
+      scale,
+    )
   }
   function motion() {
     moving = motionAllowed()
@@ -161,6 +171,7 @@ function mount(plant) {
   game.nightLight = sample
   game.addEventListener('field-camera', project)
   game.addEventListener('clearing-lights', lanterns)
+  game.addEventListener('valley-sources', notify)
   document.addEventListener('visibilitychange', motion)
   project()
   return {
@@ -169,6 +180,7 @@ function mount(plant) {
       observer.disconnect()
       game.removeEventListener('field-camera', project)
       game.removeEventListener('clearing-lights', lanterns)
+      game.removeEventListener('valley-sources', notify)
       document.removeEventListener('visibilitychange', motion)
       if (game.nightLight === sample) delete game.nightLight
       for (const pulse of ceiling ?? []) pulse?.cancel()

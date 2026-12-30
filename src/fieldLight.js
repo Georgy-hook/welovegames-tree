@@ -1,4 +1,4 @@
-// The two panoramas share a snow plane. +X points right, +Y up, +Z
+// The alpine village and the tree share a snow plane. +X points right, +Y up, +Z
 // towards the player. The distant source is behind the right shoulder
 // of the fir. Window light comes in low across the left bank.
 const sunlight = {
@@ -28,6 +28,11 @@ const moonlight = {
 }
 
 export function fieldLight(day) {
+  const live = globalThis.valleyLight
+  return live?.day === day ? live : baseLight(day)
+}
+
+export function baseLight(day) {
   return day ? sunlight : moonlight
 }
 
@@ -40,7 +45,13 @@ export function canopyShade(game, x, y, width) {
   return (sample(x - spread, y) + 2 * sample(x, y) + sample(x + spread, y)) * 0.25
 }
 
-export function fieldLightStyle(day) {
-  const { castX, castY, shade, opacity } = fieldLight(day)
-  return { '--cast-x': castX, '--cast-y': castY, '--cast-ink': shade, '--cast-opacity': opacity }
+export function fieldLightStyle(day, light = fieldLight(day)) {
+  const { castX, castY, shade, opacity } = light
+  return {
+    '--snow-seat': light.snowSeat,
+    '--cast-x': castX,
+    '--cast-y': castY,
+    '--cast-ink': shade,
+    '--cast-opacity': opacity,
+  }
 }

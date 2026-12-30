@@ -70,7 +70,11 @@ export async function packModel(source, useVectors = false) {
     doc.buffers[0].uri ||
     !doc.accessors ||
     !doc.bufferViews ||
-    doc.extensionsUsed?.some((name) => !name.startsWith('KHR_materials_')) ||
+    // The village stores some normals as normalized bytes. Compression
+    // preserves their representation, padding and accessor metadata.
+    doc.extensionsUsed?.some(
+      (name) => name !== 'KHR_mesh_quantization' && !name.startsWith('KHR_materials_'),
+    ) ||
     doc.bufferViews.some((view) => view.extensions || view.buffer !== 0)
   )
     return source
@@ -103,8 +107,13 @@ export async function packModel(source, useVectors = false) {
     const raw = bin.subarray(offset, offset + view.byteLength)
     if (raw.length !== view.byteLength) return source
     const id = single.get(i)
-    let packed = id != null && !view.byteStride ? encode(raw, doc.accessors[id], indices.has(id)) : null
     const attr = doc.accessors[id]
+    // A single strided attribute (e.g. padded BYTE VEC3) is safe to
+    // pack when the view comprises exactly count complete records.
+    let packed =
+      attr && (!view.byteStride || view.byteStride * attr.count === raw.length)
+        ? encode(raw, attr, indices.has(id))
+        : null
     if (
       id != null &&
       (positions.has(id) || normals.has(id)) &&
@@ -164,20 +173,20 @@ export async function packModel(source, useVectors = false) {
   return result.length < source.length ? result : source
 }
 
-export async function packFile(dir, name) {
+export async function packFile(dir, name, { useVectors = false } = {}) {
   const source = await readFile(join(dir, name))
   // Preserve the standard URL for already-open tabs with an older loader.
   if (name === 'georgy.glb' || name === 'keeper.glb') {
     const variant = await packModel(source, true)
     await writeFile(join(dir, name.replace(/\.glb$/, '.v1.meshopt.glb')), variant)
   }
-  const packed = await packModel(source)
+  const packed = await packModel(source, useVectors)
   await writeFile(join(dir, name.replace(/\.glb$/, '.meshopt.glb')), packed)
 }
 
-export async function packParade(dir) {
+export async function packParade(dir, options) {
   for (const name of await readdir(dir)) {
     if (!/^[\w-]+\.glb$/.test(name)) continue
-    await packFile(dir, name)
+    await packFile(dir, name, options)
   }
 }

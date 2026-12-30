@@ -104,7 +104,14 @@ function useLanternGround(ref, pinned) {
       size = Math.max(minSize, Math.min(126, h * 0.126, w * 0.154))
       // Leave room for a visitor to stop between the canopy and the lights.
       // Do not move the feet out to the fence or under an open chat.
-      const centre = w < h * 1.15 ? w * 0.81 : dock ? w * 0.766 : Math.min(w * 0.837, w * 0.754 + size)
+      if (portrait) size = Math.max(36, Math.min(size, w * 0.124))
+      const centre = portrait
+        ? w * 0.862
+        : w < h * 1.15
+          ? w * 0.81
+          : dock
+            ? w * 0.766
+            : Math.min(w * 0.837, w * 0.754 + size)
       // The last fence post on the wide map crosses the right-hand
       // light on large displays. Keep the whole brass base in the snow.
       const fence = w / 2 + (1418 - 836) * unit

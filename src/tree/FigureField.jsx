@@ -132,6 +132,7 @@ export default function FigureField({
         button.dataset.figure,
         {
           button,
+          print: button.querySelector('img'),
           shadow: button.previousElementSibling,
           lustre: button.nextElementSibling,
           rim: snowPatch(node, 'snow-rim', button.dataset.figure),
@@ -171,18 +172,44 @@ export default function FigureField({
       ]
       paint()
     }
+    let tone = ''
+    function sky() {
+      // The unturned poses are small cached renders. Grade the print only,
+      // since the canvas already uses the moving 3D key and sky lights.
+      const { dusk, daylight, keyScale, castX, day } = window.valleyLight ?? {}
+      const exposure =
+        1 +
+        0.14 * (daylight - Number(day)) -
+        0.14 * (1 - keyScale) -
+        0.52 * (castX + 0.46 + 0.16 * daylight)
+      const tint = (0.25 * dusk).toFixed(2)
+      const brightness = exposure.toFixed(2)
+      const contrast = (1 - 0.14 * (1 - keyScale)).toFixed(2)
+      const neutral = tint === '0.00' && brightness === '1.00' && contrast === '1.00'
+      const next =
+        Number.isFinite(exposure) && !neutral
+          ? `sepia(${tint}) brightness(${brightness}) contrast(${contrast})`
+          : ''
+      if (tone === next) return
+      tone = next
+      lighting()
+    }
     function lighting() {
       for (const part of parts.values()) {
         if (!part.previous) continue
         const { x, y, width } = part.previous
         const shade = Math.round(canopyShade(game, x, y, width) * 32) / 32
         lightCeramic(game, part, shade)
-        if (part.shade === shade) continue
+        if (part.shade === shade && part.tone === tone) continue
         part.shade = shade
+        part.tone = tone
         // Both the photographed and rotating pose keep the same exposure.
         // Leave the contact under the feet and the selection ring alone.
-        if (shade) part.button.style.setProperty('--shelter', 'brightness(' + (1 - 0.14 * shade) + ')')
+        const shelter = shade ? 'brightness(' + (1 - 0.14 * shade) + ')' : ''
+        if (shelter) part.button.style.setProperty('--shelter', shelter)
         else part.button.style.removeProperty('--shelter')
+        if (tone) part.print.style.setProperty('--shelter', shelter + ' ' + tone)
+        else part.print.style.removeProperty('--shelter')
         part.shadow.style.setProperty('--sunlight', 1 - 0.56 * shade)
       }
     }
@@ -245,6 +272,8 @@ export default function FigureField({
       }
       lighting()
     }
+    sky()
+    window.addEventListener('valley-light', sky)
     game.addEventListener('fir-shadow', lighting)
     game.addEventListener('night-lights', lighting)
     game.addEventListener('clearing-lights', lighting)
@@ -259,6 +288,7 @@ export default function FigureField({
     const stopMotion = watchFigureMotion(node, parts)
     return () => {
       stopMotion()
+      window.removeEventListener('valley-light', sky)
       game.removeEventListener('fir-shadow', lighting)
       game.removeEventListener('night-lights', lighting)
       game.removeEventListener('clearing-lights', lighting)

@@ -32,7 +32,9 @@ import { useMutationReveal } from './tree/useMutationReveal'
 import { stages, stageFor } from './tree/stages'
 import { Portrait } from './profile/Identity'
 import './profile/studio.css'
-import { Hourly, LocalTime, RetryButton, ShopButton } from './Clock'
+import { Hourly, RetryButton, ShopButton } from './Clock'
+import { TimeDial } from './valley/TimeDial.jsx'
+import { useValley } from './valley/useValley.js'
 import './winter.css'
 import MusicButton from './music/MusicButton'
 import Gramophone from './music/Gramophone'
@@ -125,8 +127,9 @@ function Figurines({ ctx, initial, color, fromBag }) {
 export default function App() {
   useEffect(watchViewport, [])
   const { pad, togglePad } = useVirtualPad()
-  const [lang, language] = usePreference('lang', ['ru', 'en']),
-    [lighting, change] = usePreference('theme', ['night', 'day'])
+  const [lang, language] = usePreference('lang', ['ru', 'en'])
+  const { scene, theme, controls } = useValley()
+  const lighting = scene.day ? 'day' : 'night'
   const t = useCallback((ru, en) => (lang === 'ru' ? ru : en), [lang])
   const day = lighting === 'day'
   const music = useMusic(t)
@@ -662,7 +665,7 @@ export default function App() {
     lang,
     language,
     day,
-    theme: (v) => change(v ? 'day' : 'night'),
+    theme,
     async act(payload) {
       if (payload.id && turns.treeId === me.id) turns.flush(payload.id)
       const result = await act(payload)
@@ -824,7 +827,8 @@ export default function App() {
   const game = (
     <main
       className={'game ' + (day ? 'day' : 'night') + (pinned ? ' with-chat' : '')}
-      style={fieldLightStyle(day)}
+      style={fieldLightStyle(day, scene.light)}
+      data-weather={scene.weather}
       data-modal={!!kind || undefined}
       data-arcade={kind === 'games' || undefined}
       data-actions={showActions ? (meterAction ? 'split' : 'single') : undefined}
@@ -838,8 +842,15 @@ export default function App() {
       }}
       onPointerDownCapture={touchIcon}
     >
-      <Scenery day={day} />
-      {!reduced && snow > 0 && <Snowfall intensity={snow} paused={!!kind} />}
+      <Scenery scene={scene} />
+      {!reduced && (scene.weather === 'blizzard' || (scene.weather === 'snow' && snow > 0)) && (
+        <Snowfall
+          key={scene.weather}
+          blizzard={scene.weather === 'blizzard'}
+          intensity={scene.weather === 'blizzard' ? 1 : snow}
+          paused={!!kind}
+        />
+      )}
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">WELOVEYOLKI</h1>
       <Scene
@@ -994,7 +1005,7 @@ export default function App() {
           notify={notify}
           t={t}
         />
-        <LocalTime lang={lang} />
+        <TimeDial lang={lang} {...controls} />
         {pinned ? (
           <aside
             onKeyDown={(e) => {

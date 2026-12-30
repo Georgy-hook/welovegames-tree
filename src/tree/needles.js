@@ -89,6 +89,8 @@ attribute vec4 bulbLight;
 uniform float daylight;
 uniform vec3 shade;
 uniform vec3 snow;
+uniform vec3 backLight;
+uniform vec3 skyLight;
 uniform vec3 keyDirection;
 uniform vec3 fillDirection;
 uniform vec3 crownLight;
@@ -131,9 +133,7 @@ void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, f
   float rim = smoothstep(-.055, .5, dot(outward,keyDirection.xz))
             * opening * (.05 + .95 * upper) * (.29 + .71 * tint.w);
   float low = 1. - smoothstep(8., 50., p.y);
-  vec3 back = mix(vec3(.24,.57,1.23),vec3(1.,.76,.39),daylight);
-  vec3 skyLight = mix(vec3(.088,.17,.42),vec3(.315,.439,.735),daylight);
-  vec3 lit = skyLight * exposure + back * (key + .36 * rim)
+  vec3 lit = skyLight * exposure + backLight * (key + .36 * rim)
            + vec3(.56,.42,.29) * fill * (.39 + .61 * opening) * (.82 + .18 * daylight)
            + vec3(.04,.08,.23) * low * (1. - upper);
   float light = max(.045, reach * reach * .83 + above * .76 + .11);
@@ -148,11 +148,11 @@ void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, f
   // edge takes a softer, warm reflection from the lamps in the clearing.
   vec3 lamps = vec3(.085,.032,.002) * fill * opening * low
              * (1. - .6 * daylight) * (.18 + .82 * upper);
-  lightColor += back * (.42 * rim) + lamps;
+  lightColor += backLight * (.42 * rim) + lamps;
   // Snow sees the sky on the far side of the crown as well. Split the
   // icy bounce in the creases from the warmer light on the upper edge.
   snowLight = snow * (.17 + .24 * exposure + .09 * fill + .27 * upper)
-            + back * (.29 * key + .25 * rim) + lamps
+            + backLight * (.29 * key + .25 * rim) + lamps
             + vec3(.009,.051,.157) * (1. - exposure);
   lightColor *= 1. - .32 * shadeUnder;
   snowLight *= 1. - .16 * shadeUnder;
@@ -237,10 +237,10 @@ void poseShoot(inout vec4 p) {
   lightShoot(p.xyz, axis, reach, above, shadeUnder, shine);
   // Radiance on the upward-facing tips, in the same world units as the
   // socket. As the ferrule descends, its colour reaches the next whorl.
-  if (p.y > 62. && daylight < .5 && socket.w > 0.) {
+  if (p.y > 62. && daylight < 1. && socket.w > 0.) {
     vec3 v = (modelMatrix * p).xyz - socket.xyz - vec3(0., 1.65 * socket.w, 0.);
     float incidence = .18 + .82 * smoothstep(-.4,.34,above);
-    vec3 reflected = crownLight * (smoothstep(62.,82.,p.y) * incidence / (1. + .018 * dot(v,v)));
+    vec3 reflected = crownLight * (smoothstep(62.,82.,p.y) * incidence * (1.-daylight) / (1. + .018 * dot(v,v)));
     lightColor += .55 * reflected;
     snowLight += .86 * reflected;
   }

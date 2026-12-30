@@ -1,9 +1,9 @@
 import { webglOptions } from '../webglOptions.js'
 import { fieldLight } from '../fieldLight.js'
-import { firLights } from './firLights.js'
+import { firLights, lightNeedles } from './firLights.js'
 import { shadePass } from './shadePass.js'
 import { publishShade } from './shadeField.js'
-import { runFirWorker, connectFirWorker } from './offscreen.js'
+import { runFirWorker, connectFirWorker, watchValleyLight, sameValleyLight } from './offscreen.js'
 import { motionAllowed } from '../motion.js'
 import { stages } from './stages.js'
 import { branchCapacity as capacity, growth, growthFrame, sameTree, wavePeriod } from './growth'
@@ -313,6 +313,8 @@ export class WinterFir extends Tree {
           depthSample: { value: false },
           accumulation: { value: 0 },
           daylight: { value: 0 },
+          backLight: { value: new THREE.Color() },
+          skyLight: { value: new THREE.Color() },
           keyDirection: { value: new THREE.Vector3() },
           fillDirection: { value: new THREE.Vector3() },
           crownLight: { value: new THREE.Color(0) },
@@ -371,21 +373,15 @@ export class WinterFir extends Tree {
       this.upload(this.colors, model.branches.length)
       this.prior = model
     }
-    const { daylight, snow, shade, accumulation, keyDirection, fillDirection } =
-      this.leavesMesh.material.uniforms
-    const light = fieldLight(day)
-    keyDirection.value.fromArray(light.key).normalize()
-    fillDirection.value.fromArray(light.fill).normalize()
+    const uniforms = this.leavesMesh.material.uniforms
     const tips = {
       frost: [0.41, 0.88, 1, 0.87],
       amber: [1, 0.54, 0.035, 0.88],
       ruby: [1, 0.042, 0.19, 0.81],
     }
-    this.leavesMesh.material.uniforms.tipColor.value.set(...(tips[model.tips] ?? [0, 0, 0, 0]))
-    accumulation.value = snowAmount(amount)
-    daylight.value = day ? 1 : 0
-    snow.value.set(day ? '#e8f7ff' : '#aecfff')
-    shade.value.set(day ? '#03292c' : '#03162b')
+    uniforms.tipColor.value.set(...(tips[model.tips] ?? [0, 0, 0, 0]))
+    uniforms.accumulation.value = snowAmount(amount)
+    lightNeedles(uniforms, day)
   }
 
   rebuild(seed, model) {
@@ -688,7 +684,8 @@ export function createView(
   }
 
   let shadowModel,
-    shadowDay,
+    shadowLight,
+    currentLight,
     shadowTop,
     shadowPresents,
     wasRocking = false
@@ -704,7 +701,6 @@ export function createView(
         settle()
         const previous = fir.prior
         const [seed, model, day] = pending
-        lights.set(day)
         fir.build(...pending)
         host?.glass.lights(model.bulbs)
         prepare()
@@ -728,7 +724,7 @@ export function createView(
           )
             prepareFit(model)
         }
-        const lightingChange = !changed && dayMode !== day
+        const lightingChange = !changed && dayMode !== day && !globalThis.valleyLight
         dayMode = day
         if (animateHere() && (changed || previous !== model || lightingChange)) {
           const collective = !changed && !lightingChange && heightChange > 0 && model.treeKey === 'world'
@@ -794,6 +790,14 @@ export function createView(
       turnPending = false
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
+      // The live clock only changes uniforms. Keep branch and ornament
+      // buffers, ongoing growth and the depth sample for the hooks intact.
+      const source = fieldLight(dayMode)
+      if (!sameValleyLight(currentLight, source)) {
+        currentLight = source
+        lights.set(dayMode, source)
+        lightNeedles(uniforms, dayMode, source)
+      }
       const rocking = presents.update(now, fir.prior, dayMode, uniforms, fir.palette, fittings.topper)
       // Resolve contact against the same swinging glass the player sees this frame.
       animating =
@@ -808,14 +812,14 @@ export function createView(
       const parcels = presents.group.children.length
       const refresh =
         (parcels || ground) &&
-        (shadowDay !== dayMode ||
+        (shadowLight !== currentLight ||
           shadowTop !== fittings.seated ||
           shadowPresents !== parcels ||
           rocking ||
           wasRocking ||
           (shadowModel !== fir.prior && !effect?.grow))
       const resolveGround =
-        refresh && ground && (!rocking || shadowDay !== dayMode || shadowPresents !== parcels)
+        refresh && ground && (!rocking || shadowLight !== currentLight || shadowPresents !== parcels)
       if (refresh) {
         fir.leavesMesh.customDepthMaterial = fir.leavesMesh.material
         fir.leavesMesh.castShadow = true
@@ -824,7 +828,7 @@ export function createView(
         // Refresh once more when the branches reach their final positions.
         shadowModel = effect?.grow ? null : fir.prior
         shadowPresents = parcels
-        shadowDay = dayMode
+        shadowLight = currentLight
         shadowTop = fittings.seated
       }
       wasRocking = rocking
@@ -896,6 +900,7 @@ export function createView(
     }
   }
   if (!host) document.addEventListener('visibilitychange', visibility)
+  const stopLighting = !host && ground ? watchValleyLight(schedule) : null
   plant?.addEventListener('fir-cue', reactToScene)
   // CSS animates the camera over multiple frames. Let the existing texture
   // scale during the transition and reallocate the GL buffer once it settles.
@@ -946,6 +951,20 @@ export function createView(
     },
     render(seed, model, day, amount, palette) {
       if (disposed) return
+      // Crossing sunrise/sunset also flips the HUD theme. Do not let that
+      // second signal cancel a gust, growth or a topper settling into place.
+      if (
+        globalThis.valleyLight &&
+        !pending &&
+        model === fir.prior &&
+        seed === fir.priorSeed &&
+        palette === fir.palette &&
+        snowAmount(amount) === fir.leavesMesh.material.uniforms.accumulation.value
+      ) {
+        dayMode = day
+        schedule()
+        return
+      }
       presents.prepare(model)
       pending = [seed, model, day, amount, palette]
       // Input can arrive inside a frame. Waiting for the next RAF would
@@ -968,6 +987,7 @@ export function createView(
         else clearTimeout(warm)
       }
       if (!host) document.removeEventListener('visibilitychange', visibility)
+      stopLighting?.()
       plant?.removeEventListener('fir-cue', reactToScene)
       presents.dispose()
       trim?.dispose()

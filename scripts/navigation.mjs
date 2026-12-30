@@ -253,6 +253,7 @@ try {
   await broken.close()
 
   const loadingSwap = await tab()
+  await loadingSwap.addInitScript(() => localStorage.setItem('theme', 'night'))
   const village = Promise.withResolvers()
   const login = Promise.withResolvers()
   await loadingSwap.route('**/hud/night.webp', async (r) => {
@@ -281,6 +282,9 @@ try {
   // The tree is interactive before its panorama arrives. A late night image
   // must not expose a half-loaded day panorama after a theme switch.
   const slowSky = await tab()
+  // Block the 3D set so this scenario genuinely exercises fallback recovery.
+  await slowSky.route('**/valley/*.glb*', (r) => r.abort())
+  await slowSky.addInitScript(() => localStorage.setItem('theme', 'night'))
   const night = Promise.withResolvers()
   const day = Promise.withResolvers()
   await slowSky.route('**/hud/night.webp', async (r) => {

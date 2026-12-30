@@ -27,7 +27,7 @@ function fixture(t) {
       documentElement: { style: { setProperty: styles.set.bind(styles) } },
       querySelector: () => ({ classList: { add() {} } }),
     },
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: (key) => (key === 'theme' ? 'night' : null) },
     window,
     Image,
     matchMedia: () => narrow,
