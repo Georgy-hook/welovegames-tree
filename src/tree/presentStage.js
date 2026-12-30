@@ -6,6 +6,7 @@ import {
   packages,
   presentCount,
   presentLayout,
+  presentSink,
   presentSpread,
   snowLine,
 } from './presentLayout.js'
@@ -36,7 +37,8 @@ function seatShade(mesh, lighting) {
       'varying float clearance;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
-        `outgoingLight *= mix(vec3(.29,.33,.41), vec3(1.), smoothstep(-.25, 1.65, clearance));
+        `if (clearance < -.07) discard;
+      outgoingLight *= mix(vec3(.29,.33,.41), vec3(1.), smoothstep(-.25, 1.65, clearance));
       #include <opaque_fragment>`,
       )
   }
@@ -228,9 +230,12 @@ export function createPresentStage(scene, plant, schedule, onReady, host, render
       moving ||= pose.active
       energy = Math.max(energy, Math.abs(pose.angle))
       posePresent(gift, bow, spec, dims, pose)
+      // Roll along the compacted floor. The front edge of the snow remains
+      // still while the opposite corner and the needles on the lid lift.
+      gift.position.y -= width * presentSink
       // Reach of the lifted lid in world space, including its forward tilt.
       const shift = width * (0.95 * pose.x - dims.lid * Math.sin(pose.angle))
-      const rise = width * (0.95 * pose.y + dims.lid * (Math.cos(pose.angle) - 1))
+      const rise = gift.position.y + width * dims.lid * (Math.cos(pose.angle) - 1)
       supports[i].set(
         x + shift,
         lid + rise * Math.cos(pitch),

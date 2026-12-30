@@ -2,6 +2,7 @@ import { reach } from '../tree/attachments.js'
 import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSnowSeat, revealSnowArt, snowPatch } from '../snowSeat'
+import { snowContact } from '../valley/snowContact.js'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
@@ -22,13 +23,13 @@ const supports = {
     ['phonograph', 0.508, 0.901, 0.777],
     ['foot', 0.24, 0.822, 0.078, 0],
     ['foot', 0.708, 0.786, 0.078, 0],
-    ['foot', 0.303, 0.957, 0.145, 2],
-    ['foot', 0.771, 0.921, 0.145, 2],
+    ['foot', 0.303, 0.965, 0.116, 2],
+    ['foot', 0.771, 0.929, 0.116, 2],
   ],
   art: [
     ['phonograph', 0.51, 0.905, 0.821],
-    ['foot', 0.228, 0.967, 0.175, 2],
-    ['foot', 0.792, 0.966, 0.175, 2],
+    ['foot', 0.228, 0.964, 0.17, 2],
+    ['foot', 0.792, 0.964, 0.17, 2],
   ],
 }
 
@@ -40,6 +41,7 @@ function useGround(ref, ready) {
     const view = game.querySelector(':scope > .view')
     const button = spot.querySelector('.gramophone')
     if (!view || !button) return
+    const snow = snowContact(game, 'cabinet')
     const bank = snowPatch(ground, 'snow-print gramophone-bank', 'cabinet')
     const seats = (ready ? supports.model : supports.art).map(([key, x, y, width, order]) => ({
       seat: createSnowSeat(ground, key),
@@ -48,7 +50,18 @@ function useGround(ref, ready) {
       width,
       order,
     }))
-    let base
+    let base, pendingArt
+    // Keep the 3D snow clear until the fallback has actually decoded. A
+    // context loss can expose the illustration again after the model loads.
+    const art = spot.querySelector('.gramophone-art')
+    if (!ready && !art.hasAttribute('data-snow-ready')) {
+      pendingArt = new MutationObserver(() => {
+        pendingArt.disconnect()
+        pendingArt = null
+        if (base) place(base)
+      })
+      pendingArt.observe(art, { attributeFilter: ['data-snow-ready'] })
+    }
     const place = (horn) => {
       base = horn
       const { x, y, size, mapWidth, mapHeight } = base
@@ -75,23 +88,42 @@ function useGround(ref, ready) {
         mapWidth,
         mapHeight,
       )
+      const contacts = []
       for (const support of seats) {
         const px = size * support.x
-        const py = size * support.y
+        const front = support.order === 2
+        const width = size * support.width
+        // The front feet sink below the undisturbed surface. Move the
+        // contact up the brass, preserving the horn pivot and hit area.
+        const py = size * (support.y - (front || (ready && support.order === 0) ? 0.018 : 0))
+        const depth = front ? Math.max(1.4, size * 0.03) : size * 0.014
+        const mapX = left + px
+        const mapY = top + py
         support.seat.update({
           x: px,
           y: py,
-          width: size * support.width,
+          width,
           order: support.order,
-          // The hollow mask has transparent margins. Keep a visible crest
-          // in front of the brass even at the 45px minimum instrument size.
-          depth: support.order === 2 ? Math.max(1.65, size * (ready ? 0.031 : 0.041)) : undefined,
-          mapX: left + px,
-          mapY: top + py,
+          depth,
+          packed: front,
+          profile: { edge: 0.05 },
+          mapX,
+          mapY,
           mapWidth,
           mapHeight,
         })
+        // The broad contact shade reaches beyond the plinth. Compress
+        // only the snow underneath it, leaving the feet distinct.
+        const plinth = support.order == null
+        contacts.push({
+          x: mapX,
+          y: mapY,
+          width: plinth ? width * 0.56 : width,
+          depth,
+          across: plinth ? 0.28 : 0.5,
+        })
       }
+      if (!pendingArt) snow.update(contacts)
     }
     // Both layers pivot about the same centre. Keep the snow patches in
     // unzoomed panorama coordinates: they already inherit the body's scale.
@@ -125,6 +157,8 @@ function useGround(ref, ready) {
     project(game.fieldCamera)
     return () => {
       game.removeEventListener('field-camera', move)
+      pendingArt?.disconnect()
+      snow.dispose()
       bank.el.remove()
       for (const { seat } of seats) seat.remove()
     }

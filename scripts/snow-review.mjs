@@ -222,7 +222,7 @@ async function sample({ scene, side, fraction, prop, recover }) {
     clip,
     model: layer.querySelector('canvas[data-model]')?.dataset.model,
     actors: actors.map((el) => el.dataset.model || el.dataset.actor),
-    bed: !!game.querySelector('.snow-bed:not([hidden])'),
+    bed: !!bed?.impressions && !!game.querySelector('.snow-bed:not([hidden])'),
     relief: bed?.impressions,
     spray: bed?.grains,
     fallback: [...layer.querySelectorAll('.snow-print,.snow-spray')].some(visible),
@@ -337,7 +337,7 @@ try {
       const pixels = await page.screenshot({ clip: report.clip, timeout: 7000 })
       await page.evaluate(async () => {
         await window.stopReview()
-        if (document.querySelector('.snow-bed:not([hidden])'))
+        if (document.querySelector('.game').snowBed.impressions)
           throw Error('Stranded snow after closing scene')
       })
       tiles.push(await sharp(pixels).resize(270, 216).png().toBuffer())

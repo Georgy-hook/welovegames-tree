@@ -3,19 +3,23 @@ import { motionAllowed } from '../motion.js'
 import { lampColor, starColor, pulseLight, lightHex } from '../nightLight.js'
 import { playFx } from '../music/effects.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
+import { snowContact } from '../valley/snowContact.js'
 import {
   fallbackYaw,
   glintKey,
   packages,
   pitch,
+  presentBase,
   presentCount,
   presentLayout,
+  presentSink,
   presentSpread,
 } from './presentLayout.js'
 import { createRock } from './presentMotion.js'
 import './presents.css'
 
 const left = (x) => 50 + x * 1.25 + '%'
+const lowered = presentSink * Math.cos(pitch)
 
 function useParcels(model) {
   const count = presentCount(model.height)
@@ -86,7 +90,11 @@ export function Wrapped({ model, layer }) {
         className="still-present"
         data-parcel={index}
         data-support={index}
-        style={{ left: left(x), bottom: bottom - 0.25 * width + '%', width: 2 * width + '%' }}
+        style={{
+          left: left(x),
+          bottom: bottom - (0.25 + lowered) * width + '%',
+          width: 2 * width + '%',
+        }}
       >
         <img
           alt=""
@@ -105,16 +113,73 @@ export function Wrapped({ model, layer }) {
   })
 }
 
-function Powder({ row }) {
+// Crop a ridge at the nearer packages in tree units. Its projected
+// length includes the incline of the panel, even on a narrow return.
+function exposedEdge(rim, line, from, to, height) {
+  const min = line && Math.max(from, line.x - line.width * 0.64)
+  const max = line && Math.min(to, line.x + line.width * 0.64)
+  if (!line || max <= min) {
+    rim.el.hidden = true
+    return
+  }
+  const x = (min + max) / 2
+  return {
+    rim,
+    x: 40 + x,
+    y: line.y + line.slope * (x - line.x),
+    width: (max - min) * Math.hypot(1, line.slope),
+    height,
+    angle: Math.atan(line.slope),
+  }
+}
+
+function Powder({ row, lights }) {
   const ref = useRef(null)
+  const contact = useRef(null)
+  useLayoutEffect(() => {
+    const snow = snowContact(ref.current.closest('.game'), 'gift')
+    contact.current = snow
+    return () => snow.dispose()
+  }, [])
   useLayoutEffect(() => {
     const host = ref.current
     const game = host.closest('.game')
     const plant = host.closest('.plant')
-    // Expose the same village snow under the front edge of each parcel.
-    // The rear pockets stop at the silhouette of the parcel in front.
-    const rims = row.map((_, index) => snowPatch(host, 'snow-rim', String(index)))
-    let last
+    const fir = plant.querySelector('.winter-fir')
+    const snow = contact.current
+    const rims = row.map(({ shape }, index) => ({
+      face: snowPatch(host, 'snow-rim', String(index)),
+      side: shape !== 'Round' && snowPatch(host, 'snow-rim parcel-side', String(index)),
+    }))
+    let bases, edges, last
+    function visible() {
+      const { presents } = fir.dataset
+      const still = presents === 'still'
+      const waiting = !presents || fir.hasAttribute('data-waiting')
+      bases = row.map((spec, i) => {
+        if (waiting || (still && !fir.querySelector('[data-parcel="' + i + '"] > img[data-snow-ready]')))
+          return null
+        return presentBase(spec, still)
+      })
+      edges = []
+      bases.forEach((base, i) => {
+        const { width, z } = row[i]
+        let from = -Infinity,
+          to = Infinity
+        for (const [j, other] of bases.entries()) {
+          if (!base || !other || row[j].z <= z) continue
+          if (other.x < base.x) from = Math.max(from, other.x + other.width * 0.5)
+          else to = Math.min(to, other.x - other.width * 0.5)
+        }
+        // The GLB is cut by the snow plane. The baked still includes the
+        // entire bevel, so keep its lower antialiased edge under the bank.
+        const { face, side } = rims[i]
+        edges.push(exposedEdge(face, base?.face, from, to, width * (still ? 0.33 : 0.275)))
+        if (side) edges.push(exposedEdge(side, base?.side, from, to, width * 0.15))
+      })
+      last = null
+      place()
+    }
     function place() {
       const field = game.fieldCamera
       if (!field) return
@@ -122,54 +187,73 @@ function Powder({ row }) {
       // local sample stays fixed during a pinch or pan. No DOM measurements.
       const k = plant.hasAttribute('data-field-scale') ? 1 / field.fit : field.scale
       const { treeLeft, treeTop, treeWidth, mapWidth, mapHeight } = field
-      const sample = [k, treeLeft, treeTop, treeWidth, mapWidth, mapHeight]
-      if (last && sample.every((n, i) => n === last[i])) return
-      last = sample
-      const unit = (treeWidth * k) / 80
-      row.forEach(({ shape, width, x, yaw, bottom, z }, i) => {
-        const halfFace = width * packages[shape].depth * 0.5
-        const reach = 0.59 * width
-        let min = x - reach,
-          max = x + reach
-        for (const other of row) {
-          if (other.z <= z) continue
-          if (other.x < x) min = Math.max(min, other.x + other.width * 0.47)
-          else max = Math.min(max, other.x - other.width * 0.47)
-        }
-        const cx = (min + max) / 2
-        const px = unit * (40 + cx)
-        const slope = shape === 'Round' ? 0 : -Math.tan(yaw) * Math.sin(pitch)
-        const py =
-          100 * unit - unit * (bottom - halfFace * Math.sin(pitch) + width * 0.018 - slope * (cx - x))
-        const rim = rims[i]
+      const sample = [treeLeft, treeTop, treeWidth, mapWidth, mapHeight]
+      const mapUnit = treeWidth / 80
+      if (!last || !sample.every((n, i) => n === last.map[i])) {
+        snow.update(
+          bases.filter(Boolean).map(({ x, y, width, depth, across }) => ({
+            x: treeLeft + (40 + x) * mapUnit,
+            y: treeTop + y * mapUnit,
+            width: width * mapUnit,
+            depth: depth * mapUnit,
+            across,
+          })),
+        )
+      } else if (k === last.k) return
+      last = { k, map: sample }
+      const unit = mapUnit * k
+      for (const edge of edges) {
+        if (!edge) continue
+        const { rim, x, y, width, height, angle } = edge
+        const px = unit * x
+        const py = unit * y
         rim.place(
           px,
           py,
-          (max - min) * unit,
-          width * unit * 0.235,
-          0.94,
+          width * unit,
+          height * unit,
+          0.97,
           0,
           treeLeft * k + px,
           treeTop * k + py,
           mapWidth * k,
           mapHeight * k,
         )
-        // Rotate around the contact patch, not around the tree's top left.
-        if (slope) rim.el.style.transform += ' rotate(' + Math.atan(slope) + 'rad)'
-      })
+        // Rotate about the contact patch, not the tree's top left.
+        if (angle) rim.el.style.transform += ' rotate(' + angle + 'rad)'
+      }
     }
-    place()
+    visible()
     game.addEventListener('field-camera', place)
     // Renderer fallback can switch the plant back to physical CSS units.
     const observer = new MutationObserver(place)
     observer.observe(plant, { attributes: true, attributeFilter: ['data-field-scale'] })
+    const state = new MutationObserver(visible)
+    state.observe(fir, {
+      subtree: true,
+      attributeFilter: ['data-presents', 'data-waiting', 'data-snow-ready'],
+    })
     return () => {
+      state.disconnect()
       observer.disconnect()
       game.removeEventListener('field-camera', place)
-      for (const rim of rims) rim.el.remove()
+      for (const { face, side } of rims) {
+        face.el.remove()
+        if (side) side.el.remove()
+      }
     }
   }, [row])
-  return <div ref={ref} className="present-powder" aria-hidden="true" />
+  return (
+    <div
+      ref={ref}
+      className="present-powder"
+      aria-hidden="true"
+      style={{
+        '--left-lamp': lightHex(lampColor(lights, 0)),
+        '--right-lamp': lightHex(lampColor(lights, 1)),
+      }}
+    />
+  )
 }
 
 // In the fallback, sample the same damped roll about the bottom edge.
@@ -321,7 +405,7 @@ export function Presents({ model, locked, t, reveal, reduced, lights, topper, da
         ))}
       </div>
       <Glint key={layout} layout={layout} lights={lights} topper={topper} day={day} />
-      <Powder row={row} />
+      <Powder row={row} lights={lights} />
       {!locked &&
         row.map(({ x, width, top, bottom }, i) => (
           <button
@@ -340,7 +424,7 @@ export function Presents({ model, locked, t, reveal, reduced, lights, topper, da
             style={{
               left: left(x),
               width: width * 1.25 + '%',
-              bottom: bottom - 0.09 * width + '%',
+              bottom: bottom - (0.09 + lowered) * width + '%',
               height: top - bottom + 0.07 * width + '%',
             }}
             aria-label={

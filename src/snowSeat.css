@@ -124,3 +124,12 @@
 .snow-print {
   filter: brightness(0.84);
 }
+.village > .snow-print.figure-groove {
+  background-image: none;
+  background-color: var(--cast-ink, #38446b);
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1040px) {
+  .game:has(> .view[data-placing]) .figure-groove {
+    visibility: hidden;
+  }
+}

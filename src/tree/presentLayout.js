@@ -16,6 +16,42 @@ export const packages = {
 
 export const fallbackYaw = { Cube: 0.3, Round: 0.29, Wide: 0.09 }
 
+// Fraction of lid width pressed into the bank, measured normal to the snow.
+export const presentSink = 0.046
+
+// The paper body is 95% of the lid width. A turned carton has a wider
+// footprint than its front panel, whose centre moves towards one corner.
+// The stills use a baked angle, mirrored to match the live pose.
+export function presentBase({ shape, width, x, bottom, yaw }, still = false) {
+  const round = shape === 'Round'
+  const angle = round ? 0 : still ? fallbackYaw[shape] * (yaw < 0 ? -1 : 1) : yaw
+  const sin = Math.sin(angle)
+  const cos = Math.cos(angle)
+  const body = width * 0.95
+  const length = width * packages[shape].depth
+  const span = body * cos + length * Math.abs(sin)
+  return {
+    x,
+    y: 100 - bottom,
+    width: span,
+    depth: width * presentSink,
+    across: (length * cos + body * Math.abs(sin)) / (2 * span),
+    face: {
+      x: x + length * sin * 0.5,
+      y: 100 - bottom + front * length * cos * 0.5,
+      width: body * cos,
+      slope: -front * Math.tan(angle),
+    },
+    // At very shallow angles the paper's bevel hides the return.
+    side: Math.abs(sin) > 0.07 && {
+      x: x - Math.sign(sin) * body * cos * 0.5,
+      y: 100 - bottom + front * body * Math.abs(sin) * 0.5,
+      width: length * Math.abs(sin),
+      slope: front / Math.tan(angle),
+    },
+  }
+}
+
 // A bare sapling has no parcel meshes, shadows or controls. The first
 // three retain their original patterns and seats as the crown opens.
 const milestones = [150, 220, 350, 540, 880]

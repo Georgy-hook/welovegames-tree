@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   Color,
   InstancedMesh,
   Object3D,
@@ -8,6 +9,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
+import { snowSources, trailLimit, trailLife, trailPressure } from './snowContact.js'
 import { webglOptions } from '../webglOptions.js'
 import { loadModel } from '../packedModel.js'
 import { ease } from '../parade/math.js'
@@ -21,18 +23,30 @@ import { depression, flight, maxGrains, maxTracks } from '../parade/snowPressure
 const vertexShader = /* glsl */ `
   attribute vec3 pressed;
   attribute vec3 pressedNormal;
+  attribute vec4 furrow;
   varying vec3 slope;
   varying float change;
   varying float weight;
+  varying float longitudinal;
+  varying float startFade;
   void main() {
     mat3 m = mat3(instanceMatrix);
     vec3 n = normal + pressedNormal;
-    slope = normalize(m * (n / vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+    vec3 pos = position + pressed;
+    weight = instanceColor.r;
+    longitudinal = instanceColor.g * position.x;
+    startFade = instanceColor.b;
     change = pressed.y;
-    // Along a glide use only the cross section, blending the two ends of
-    // adjacent stretches instead of building a row of separate toe ridges.
-    weight = instanceColor.r * (1.-instanceColor.g*smoothstep(.22,.57,abs(position.x)));
-    gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position + pressed,1.);
+    if (instanceColor.g > .5) {
+      // Slide the base along the snow instead of stamping its toes again.
+      // Neighbouring samples are 1/1.26 local units apart. The two
+      // smoothsteps in the overlap sum to one on a straight stretch.
+      pos.yz = furrow.xy;
+      change = pos.y;
+      n = vec3(0., furrow.zw);
+    }
+    slope = normalize(m * (n / vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+    gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(pos,1.);
   }`
 const fragmentShader = /* glsl */ `
   uniform vec3 lightDir, snow, shade;
@@ -40,12 +54,21 @@ const fragmentShader = /* glsl */ `
   varying vec3 slope;
   varying float change;
   varying float weight;
+  varying float longitudinal;
+  varying float startFade;
   void main() {
     float exposure = (dot(normalize(slope),lightDir)-lightDir.y)*direct;
     float cut = clamp(-change*2.,0.,1.);
     float lip = clamp(change*5.5,0.,1.);
     float contrast = .64*lip - .5*cut + exposure*.49;
     float alpha = min(.67,abs(contrast)) * weight * smoothstep(.001,.036,abs(change));
+    // Blend in optical depth. Two 50% overlaps must attenuate exactly
+    // as much light as a single pass in the centre of a segment.
+    if (abs(longitudinal) > .23) {
+      float t = 1.-smoothstep(.23,1./1.26-.23,abs(longitudinal));
+      alpha = 1.-pow(max(1.-alpha,.01),t);
+    }
+    alpha *= mix(1., smoothstep(-.49,.12,longitudinal),startFade);
     gl_FragColor = vec4(contrast < 0. ? shade : snow,alpha);
     #include <colorspace_fragment>
   }`
@@ -57,6 +80,30 @@ function snowMeshes(model, scene) {
   const { position, normal } = surface.morphAttributes
   surface.setAttribute('pressed', position[0])
   surface.setAttribute('pressedNormal', normal[0])
+  // Sweep one cross-section of the actual Press key along a slide. Its
+  // floor and both raised shoulders stay continuous between samples.
+  const rest = surface.attributes.position
+  const cut = new BufferAttribute(new Float32Array(rest.count * 4), 4)
+  // The sculpt has a 0.1 unit lattice with a small jitter in both axes.
+  // Read each row once, independent of vertex reordering by mesh packing.
+  const sections = new Map()
+  for (let i = 0; i < rest.count; i++) {
+    const row = Math.round(rest.getZ(i) * 10)
+    const old = sections.get(row)
+    if (old == null || Math.abs(rest.getX(i) - 0.2) < Math.abs(rest.getX(old) - 0.2))
+      sections.set(row, i)
+  }
+  for (let i = 0; i < rest.count; i++) {
+    const section = sections.get(Math.round(rest.getZ(i) * 10))
+    cut.setXYZW(
+      i,
+      position[0].getY(section),
+      rest.getZ(section),
+      1 + normal[0].getY(section),
+      normal[0].getZ(section),
+    )
+  }
+  surface.setAttribute('furrow', cut)
   surface.morphAttributes = {}
   patch.material.dispose()
   crumb.material.dispose()
@@ -76,7 +123,9 @@ function snowMeshes(model, scene) {
   const tracks = batch(
     surface,
     new ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false }),
-    maxTracks + 16,
+    // Actor contacts plus the 5 cabinet, 3 lantern, up to 5 parcel
+    // and 15 ceramic bases can all be visible during one slide.
+    maxTracks + 16 + 32 + trailLimit,
   )
   tracks.setColorAt(0, new Color())
   const chips = batch(
@@ -111,19 +160,24 @@ function snowMeshes(model, scene) {
 // need drawing during a scene. The village, sky and shadow map can stay idle.
 function drawBed(base, model) {
   const canvas = document.createElement('canvas')
+  const wrapper = document.createElement('div')
+  wrapper.className = 'snow-bed'
+  wrapper.ariaHidden = 'true'
+  wrapper.hidden = true
+  wrapper.append(canvas)
+  base.after(wrapper)
+  // Attach before requesting a context so the snow is sized and owned
+  // by the valley from the start, even during the player's warm-up.
   const options = { ...webglOptions, alpha: true, antialias: true }
   const context = canvas.getContext('webgl2', options)
-  if (!context) return
+  if (!context) {
+    wrapper.remove()
+    return
+  }
   const renderer = new WebGLRenderer({ ...options, context, canvas })
   const scene = new Scene()
   const camera = new PerspectiveCamera()
   const { tracks, chips, uniforms } = snowMeshes(model, scene)
-  const wrapper = document.createElement('div')
-  wrapper.className = 'snow-bed'
-  wrapper.ariaHidden = 'true'
-  wrapper.append(canvas)
-  base.after(wrapper)
-  wrapper.hidden = true
   const dummy = new Object3D()
   const color = new Color()
   const hit = new Vector3()
@@ -134,7 +188,23 @@ function drawBed(base, model) {
   const footprints = []
   const seeds = []
   const dust = {}
-  let view, unit, light, top, owner, wind, viewWidth, stationary
+  const game = base.closest('.game')
+  const sources = snowSources(game)
+  const submitted = []
+  let view, unit, light, top, actors, wind, stationary
+  let fading = false,
+    renderedAt = -1
+  let dirty = true,
+    request = 0,
+    impressions = 0,
+    trail = 0
+  // Only the tree and its gifts stay visible in the compact placement UI.
+  const compact = matchMedia('(orientation: landscape) and (max-height: 500px) and (max-width: 1040px)')
+  const tree = game.querySelector(':scope > .view')
+  const placing = new MutationObserver(invalidate)
+  if (tree) placing.observe(tree, { attributeFilter: ['data-placing'] })
+  compact.addEventListener('change', invalidate)
+  document.addEventListener('visibilitychange', invalidate)
   // Keep the last composite for a planted pose. A turn of the head or
   // a blink doesn't move the soles or require clearing a full GPU buffer.
   const prior = new Map()
@@ -178,7 +248,6 @@ function drawBed(base, model) {
     camera.copy(ground.camera)
     camera.setViewOffset(width, height, 0, top, width, span)
     view = ground
-    viewWidth = undefined
   }
   function emit(p, depth, opacity, age = 0) {
     const { x, y, width, profile } = p
@@ -202,7 +271,7 @@ function drawBed(base, model) {
       unit =
         (-2 * eye.copy(hit).applyMatrix4(view.camera.matrixWorldInverse).z) /
         (view.width * view.camera.projectionMatrix.elements[0])
-      if (p.seed) {
+      if (p.seed || p.kind) {
         p.view = view
         p.unit = unit
         p.anchor ??= new Vector3()
@@ -226,14 +295,14 @@ function drawBed(base, model) {
       dummy.position.copy(hit)
       // Compacted snow sinks below the sole, with the near lip remaining
       // visible above the toe. Limit the exposed wall under a standing foot.
-      if (!p.seed) dummy.position.addScaledVector(normal, depth * unit * 0.55)
+      if (!p.seed && !p.kind) dummy.position.addScaledVector(normal, depth * unit * 0.55)
       dummy.quaternion.setFromUnitVectors(up, normal)
       dummy.rotateY(p.length ? p.yaw : p.direction < 0 ? Math.PI : 0)
       dummy.scale.set(p.length || size, depth * unit * 2, size * profile.across)
       dummy.updateMatrix()
       tracks.setMatrixAt(tracks.count, dummy.matrix)
-      seeds[tracks.count] = p.seed
-      tracks.setColorAt(tracks.count++, color.setRGB(opacity, p.length ? 1 : 0, 0))
+      seeds[tracks.count] = p.kind ? undefined : p.seed
+      tracks.setColorAt(tracks.count++, color.setRGB(opacity, p.length ? 1 : 0, p.head ? 1 : 0))
     }
     if (!p.spray || age > 0.49) return
     for (let i = 0; i < profile.grains && chips.count < maxGrains; i++) {
@@ -250,53 +319,67 @@ function drawBed(base, model) {
       chips.setMatrixAt(chips.count++, dummy.matrix)
     }
   }
+  function schedule() {
+    if (!request && !document.hidden) request = requestAnimationFrame(advance)
+  }
+  function advance(time) {
+    request = 0
+    // An actor may have refreshed the same instanced mesh on this tick.
+    // Throttle just the settling phase, never the player's drag.
+    if (dirty || (fading && time - renderedAt >= 1000 / 45)) flush()
+    else if (fading) schedule()
+  }
+  function invalidate() {
+    dirty = true
+    schedule()
+  }
   function hide(cast) {
-    if (cast && owner !== cast) return
-    if (!wrapper.hidden) wrapper.hidden = true
-    tracks.count = chips.count = 0
-    owner = undefined
+    if (cast && actors?.cast !== cast) return
+    actors = undefined
     stationary = false
     prior.clear()
+    if (cast) {
+      // A departing scene owns only its footprints.
+      dirty = true
+      flush()
+    } else {
+      cancelAnimationFrame(request)
+      request = 0
+      wrapper.hidden = true
+      fading = false
+      submitted.length = tracks.count = chips.count = impressions = trail = 0
+    }
   }
   function reset() {
     hide()
   }
   canvas.addEventListener('webglcontextlost', reset)
+  canvas.addEventListener('webglcontextrestored', invalidate)
   function paint(cast, stage, supports, serial, marks) {
-    const ground = stage.game.snowGround
+    const ground = game.snowGround
     if (
-      !ground ||
+      !ground?.light ||
       context.isContextLost() ||
+      !stage.size ||
       Math.abs(ground.width - stage.mapWidth) > 0.5 ||
-      Math.abs(ground.height - stage.mapHeight) > 0.5 ||
-      !stage.size
+      Math.abs(ground.height - stage.mapHeight) > 0.5
     ) {
       hide(cast)
       return false
     }
-    if (owner !== cast || ground !== view || ground.light !== light) {
+    if (actors?.cast !== cast) {
       prior.clear()
       stationary = false
+      actors = { cast }
     }
-    if (ground !== view) resize(ground)
-    if (stage.w !== viewWidth) {
-      viewWidth = stage.w
-      wrapper.style.clipPath = 'inset(0px ' + Math.max(0, ground.width - viewWidth) + 'px 0px 0px)'
-    }
-    if (ground.light !== light) {
-      light = ground.light
-      uniforms.lightDir.value.fromArray(light.key).normalize()
-      uniforms.snow.value.set(light.snowSeat).multiplyScalar(1.32)
-      uniforms.shade.value.set(light.shade)
-      uniforms.direct.value = light.keyScale
-    }
-    owner = cast
-    const lifetime = 2.45 - light.haze * 1.35
-    const settled = !marks.length || stage.time - marks.at(-1).time >= lifetime
-    if (settled && unchanged(supports, serial)) return true
-    stationary = settled
-    wind = windAt(stage.now)
-    tracks.count = chips.count = 0
+    actors.stage = stage
+    actors.supports = supports
+    actors.serial = serial
+    actors.marks = marks
+    flush()
+    return true
+  }
+  function drawParade({ stage, supports, serial, marks }, lifetime) {
     for (const mark of marks) {
       const age = stage.time - mark.time
       if (age < 0 || age >= lifetime) continue
@@ -313,19 +396,86 @@ function drawBed(base, model) {
       p.packed = true
       emit(p, depth, Math.min(1, depth / reach) * 0.79)
     }
+  }
+
+  function drawProps(now) {
+    const hidden = compact.matches && tree?.hasAttribute('data-placing')
+    submitted.length = trail = 0
+    fading = false
+    for (const source of sources) {
+      if (hidden && source.kind !== 'gift') continue
+      for (const point of source.points) {
+        const before = tracks.count
+        emit(point, point.depth, 0.74)
+        if (tracks.count !== before) submitted.push(point)
+      }
+      const path = source.trail
+      while (path.length && now - path[0].time >= trailLife) path.shift()
+      if (path.length) path[0].head = true
+      for (const mark of path) {
+        if (mark.node) {
+          mark.node.remove()
+          mark.node = null
+        }
+        const age = Math.max(0, now - mark.time)
+        const pressure = trailPressure(age)
+        const before = tracks.count
+        emit(mark, mark.depth * pressure, 0.68 * pressure, age)
+        if (tracks.count !== before) ++trail
+      }
+      // A resting prop needs no frame loop. Only the sliding powder
+      // continues after release, even when the last actor has gone.
+      fading ||= path.length > 0
+    }
+    if (fading) schedule()
+  }
+  function flush() {
+    const ground = game.snowGround
+    if (!ground?.light || context.isContextLost()) {
+      hide()
+      return
+    }
+    if (view !== ground || light !== ground.light) {
+      prior.clear()
+      stationary = false
+    }
+    if (ground !== view) resize(ground)
+    if (ground.light !== light) {
+      light = ground.light
+      uniforms.lightDir.value.fromArray(light.key).normalize()
+      uniforms.snow.value.set(light.snowSeat).multiplyScalar(1.32)
+      uniforms.shade.value.set(light.shade)
+      uniforms.direct.value = light.keyScale
+    }
+    const lifetime = 2.45 - light.haze * 1.35
+    const settled = !actors?.marks.length || actors.stage.time - actors.marks.at(-1).time >= lifetime
+    if (settled && !dirty && !fading && actors && unchanged(actors.supports, actors.serial)) return
+    dirty = false
+    stationary = settled
+    const now = performance.now()
+    renderedAt = document.timeline.currentTime ?? now
+    wind = windAt(actors?.stage.now ?? now)
+    tracks.count = chips.count = 0
+    if (actors) drawParade(actors, lifetime)
+    impressions = tracks.count
+    drawProps(now / 1000)
     if (!tracks.count && !chips.count) {
-      hide(cast)
-      return true
+      wrapper.hidden = true
+      return
     }
     tracks.instanceMatrix.needsUpdate = true
     tracks.instanceColor.needsUpdate = true
     chips.instanceMatrix.needsUpdate = true
     if (wrapper.hidden) wrapper.hidden = false
     renderer.render(scene, camera)
-    return true
   }
   function dispose() {
+    cancelAnimationFrame(request)
+    placing.disconnect()
+    compact.removeEventListener('change', invalidate)
+    document.removeEventListener('visibilitychange', invalidate)
     canvas.removeEventListener('webglcontextlost', reset)
+    canvas.removeEventListener('webglcontextrestored', invalidate)
     wrapper.remove()
     for (const mesh of [tracks, chips]) {
       mesh.geometry.dispose()
@@ -346,7 +496,25 @@ function drawBed(base, model) {
     }
     return footprints
   }
-  return { paint, hide, dispose, tracks, chips, project }
+  return {
+    paint,
+    hide,
+    dispose,
+    invalidate,
+    chips,
+    project,
+    contacts: () =>
+      submitted.map(({ kind, id, x, y, width, depth }) => ({ kind, id, x, y, width, depth })),
+    get available() {
+      return !!game.snowGround?.light && !context.isContextLost()
+    },
+    get impressions() {
+      return impressions
+    },
+    get trail() {
+      return trail
+    },
+  }
 }
 
 // At most one cast uses the ground lane. A companion in the sky or a
@@ -359,7 +527,10 @@ export function snowBed(canvas, signal) {
     if (disposed || signal.aborted || pending) return pending
     return (pending = loadModel('/valley/pressure', signal)
       .then(({ scene }) => {
-        if (!disposed && !signal.aborted) bed = drawBed(canvas, scene)
+        if (!disposed && !signal.aborted) {
+          bed = drawBed(canvas, scene)
+          bed?.invalidate()
+        }
       })
       .catch((error) => {
         if (!signal.aborted) console.warn('Snow contacts use the fallback', error)
@@ -367,6 +538,10 @@ export function snowBed(canvas, signal) {
   }
   return {
     warm,
+    invalidate() {
+      if (!pending) warm()
+      bed?.invalidate()
+    },
     hide: (cast) => bed?.hide(cast),
     paint(...args) {
       // The backdrop may have finished loading after the first character.
@@ -378,8 +553,15 @@ export function snowBed(canvas, signal) {
       bed?.dispose()
     },
     project: () => bed?.project() ?? [],
+    contacts: () => bed?.contacts() ?? [],
+    get available() {
+      return bed?.available ?? false
+    },
+    get trail() {
+      return bed?.trail ?? 0
+    },
     get impressions() {
-      return bed?.tracks.count ?? 0
+      return bed?.impressions ?? 0
     },
     get grains() {
       return bed?.chips.count ?? 0

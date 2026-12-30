@@ -15,7 +15,7 @@ import {
 } from '../src/tree/figureSeats.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { figureRoom } from '../src/tree/figureMotion.js'
-import { figurePoint } from '../src/tree/useFigureInput.js'
+import { figurePoint, figureSlide } from '../src/tree/useFigureInput.js'
 import { projection } from '../src/tree/cameraMath.js'
 import { growthScale } from '../src/tree/stages.js'
 import { packages, presentCount, presentLayout } from '../src/tree/presentLayout.js'
@@ -46,6 +46,24 @@ function separate(a, b) {
     JSON.stringify([a, b]),
   )
 }
+
+test('a snow groove follows a moving pedestal but skips snaps across the tree and neighbours', () => {
+  for (const [view, map, rail] of fields) {
+    const [strip] = figureGiftBounds(view, map, 1, true)
+    const seats = figureSeats(view, map, rail, ['lamb', 'welovegames'])
+    const [left, right] = seats.sort((a, b) => a.x - b.x)
+    const obstacles = [strip, ...seats]
+    assert.equal(figureSlide(left, left, obstacles), false)
+    assert.equal(figureSlide(left, { ...left, y: left.y - 12 }, obstacles), true)
+    assert.equal(figureSlide(left, { ...right, id: left.id }, [strip]), false)
+    assert.equal(figureSlide(right, { ...left, id: right.id }, [strip]), false)
+  }
+  const neighbour = { x: 30, y: 40, width: 10, height: 20, id: 'gnome' }
+  const to = { x: 30, y: 50, id: 'lamb' }
+  assert.equal(figureSlide({ x: 30, y: 10 }, to, [neighbour]), false)
+  assert.equal(figureSlide({ x: 10, y: 10 }, { ...to, x: 50 }, [neighbour]), false)
+  assert.equal(figureSlide({ x: 10, y: 30 }, to, [neighbour]), true)
+})
 
 test('Eight cabinet entries identify fifteen distinct pieces without changing the world roster', () => {
   assert.deepEqual(communityFigures, ['juice', 'tabula', 'welovegames', 'bigrussianmum', 'dmitry_bale'])

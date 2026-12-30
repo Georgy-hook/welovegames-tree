@@ -83,17 +83,19 @@ function weights(uniforms) {
       irradiance +
       `
       varying vec3 contribution;
+      varying float clearance;
       void main() {
         vec3 p = (modelMatrix * vec4(position,1.)).xyz;
-        contribution = illumination(p, normalize(normalMatrix * normal))
-                       * smoothstep(0.,2.8,p.y - ${snowLine} + p.z * ${Math.tan(pitch)});
+        clearance = p.y - ${snowLine} + p.z * ${Math.tan(pitch)};
+        contribution = illumination(p, normalize(normalMatrix * normal));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec3 contribution;
+      varying float clearance;
       void main() {
         float depth = clamp(.5 + (119.9 - gl_FragCoord.z * 219.9) / 88., .004, 1.);
-        gl_FragColor = vec4(contribution, depth);
+        gl_FragColor = vec4(contribution * smoothstep(0., 2.8, clearance), depth);
       }`,
   })
 }

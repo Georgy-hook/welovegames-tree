@@ -37,6 +37,11 @@
   border: 0;
   padding: 0;
 }
+.figure-field > button:not([data-figure-ready]),
+.figure-field > .figure-cast:has(+ button:not([data-figure-ready])),
+.figure-field > button:not([data-figure-ready]) + .figure-lustre {
+  visibility: hidden;
+}
 .figure-field > button::after {
   content: '';
   position: absolute;
@@ -46,7 +51,7 @@
 .figure-field > .figure-lustre {
   position: absolute;
   pointer-events: none;
-  translate: -50% -100%;
+  translate: -50% calc(-100% + var(--figure-sink, 0px));
   object-position: center bottom;
   object-fit: contain;
   mix-blend-mode: screen;
@@ -60,11 +65,14 @@
 }
 .figure-field > .figure-lustre,
 .figure-field > button :is(img, .figure-angle) {
-  transform-origin: 50% 100%;
+  /* The glaze rocks with the model, around the surface of the snow. */
+  transform-origin: 50% calc(100% - var(--figure-sink, 0px));
+  clip-path: inset(-50% -50% var(--figure-sink, 0px));
   rotate: var(--figure-lean, none);
   transform: var(--figure-nod, none);
 }
 .figure-field > button :is(img, .figure-angle) {
+  translate: 0 var(--figure-sink, 0px);
   filter: var(--shelter, none);
   transition: filter 180ms ease-out;
 }
@@ -88,27 +96,38 @@
   outline-offset: 1px;
 }
 @media (hover: hover) {
+  .game > .figure-field > button:not(:disabled):hover {
+    filter: none;
+  }
   .figure-field button:hover :is(img, .figure-angle) {
     filter: var(--shelter,) brightness(1.09) drop-shadow(0 0 4px #ffe4a3ab);
   }
 }
 .figure-field .snow-contact {
-  top: 97.4%;
+  top: 97.2%;
   left: 50%;
   width: var(--figure-foot);
-  height: 15%;
+  height: 17%;
   will-change: auto;
 }
 .figure-field .snow-contact::before {
-  opacity: 0.72;
+  opacity: 0.6;
   filter: brightness(0.31) saturate(1.42) blur(1px);
 }
 .figure-field .snow-contact::after {
   filter: brightness(0.35) saturate(1.35) blur(3px);
-  opacity: 0.34;
+  opacity: 0.25;
 }
 .figure-field .snow-rim {
-  filter: brightness(0.95);
+  filter: brightness(0.87);
+}
+.game:has(> .village > .valley[data-ready]) .figure-field .snow-rim {
+  --ridge: color-mix(in srgb, var(--snow-seat, #c3d6ff) 77%, var(--cast-ink, #38446b));
+  background-color: var(--lit-ridge, var(--ridge));
+  filter: none;
+}
+.figure-field .snow-rim::after {
+  opacity: 0.3;
 }
 /* Only editing the tree needs the entire foreground clear. */
 .game > .view:is([data-dragging], [data-placing]) ~ .figure-field,
@@ -121,7 +140,7 @@
 .figure-field[data-turnable] > button {
   cursor: grab;
 }
-.figure-field > button[data-editing]:not([data-rotating]) {
+.figure-field > button[data-editing]:not([data-rotating], [data-holding]) {
   outline: 2px solid #ffdc84;
   outline-offset: 2px;
   background: #ffe39826;
@@ -133,7 +152,11 @@
 .figure-field > button[data-holding] {
   cursor: grabbing;
   z-index: 1;
-  box-shadow: 0 0 14px #ffe3989c;
+}
+/* Keep the actual foot and the start of the trail visible while moving.
+   The highlight follows the glaze. Keyboard focus keeps its own outline. */
+.figure-field > button[data-holding] :is(img, .figure-angle) {
+  filter: var(--shelter,) drop-shadow(0 0 3px #ffd689c2);
 }
 .figure-field > button:not(:disabled):active {
   transform: none;

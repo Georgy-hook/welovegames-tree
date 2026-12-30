@@ -6,9 +6,12 @@ import { Box3, Scene, Texture, TextureLoader, Vector2, Vector3, Vector4 } from '
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   packages,
+  fallbackYaw,
   pitch,
+  presentBase,
   presentCount,
   presentLayout,
+  presentSink,
   presentSpread,
   snowLine,
 } from '../src/tree/presentLayout.js'
@@ -65,6 +68,42 @@ test('Wrapping is stable per tree, varied across trees and registered to the pit
     }
   }
   assert.equal(combos.size, shapes.length * patterns.length * palettes.length)
+})
+
+test('The snow lip follows the actual front panel in 3D and mirrored stills', () => {
+  for (const spread of [0.76, 1])
+    for (let seed = 0; seed < 35; seed++) {
+      for (const p of presentLayout(seed, 5, spread)) {
+        for (const still of [false, true]) {
+          const base = presentBase(p, still)
+          const round = p.shape === 'Round'
+          const turn = round ? 0 : still ? fallbackYaw[p.shape] * Math.sign(p.yaw) : p.yaw
+          const half = (packages[p.shape].depth * p.width) / 2
+          const across = base.width * base.across
+          near(base.x, p.x)
+          near(base.y, 100 - p.bottom)
+          near(base.depth, p.width * presentSink)
+          assert.ok(base.y + across * Math.sin(pitch) + base.depth < 100)
+          for (const side of [-1, 1]) {
+            const x = side * p.width * 0.475
+            const projectedX = p.x + Math.cos(turn) * x + Math.sin(turn) * half
+            const projectedZ = Math.cos(turn) * half - Math.sin(turn) * x
+            const face = base.face
+            near(face.x + (side * face.width) / 2, projectedX)
+            near(face.y + face.slope * (projectedX - face.x), base.y + projectedZ * Math.sin(pitch))
+            if (base.side && side === -Math.sign(turn)) {
+              near(base.side.x - (side * base.side.width) / 2, projectedX)
+              near(
+                base.side.y + base.side.slope * (projectedX - base.side.x),
+                base.y + projectedZ * Math.sin(pitch),
+              )
+            }
+            assert.ok(Math.abs(projectedX - base.x) <= base.width / 2 + 0.001)
+            assert.ok(across + 0.001 >= projectedZ)
+          }
+        }
+      }
+    }
 })
 
 test('New parcels retain the original wrapping, use different colours and fit the lower whorls', () => {
@@ -150,6 +189,16 @@ test('Only visible gifts load, grow and bend the needles. Switching to a bare sa
   assert.equal(controller.group.children[0], gift)
   assert.ok(uniforms.parcelSides.value.length() > 0)
   assert.equal(update(grown, 1200), false)
+  controller.group.updateMatrixWorld()
+  for (const [i, spec] of presentLayout(grown.seed, 5, presentSpread(grown)).entries()) {
+    const box = controller.group.children[i]
+    near(box.position.y, -spec.width * presentSink)
+    const lid = box.localToWorld(new Vector3(0, packages[spec.shape].lid, 0))
+    const support = uniforms.parcels.value[i]
+    near(support.x, lid.x)
+    near(support.y, lid.y)
+    near(support.z, lid.z)
+  }
   update(tree(220))
   assert.equal(controller.group.children.length, 2)
   assert.deepEqual(

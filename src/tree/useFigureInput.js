@@ -16,6 +16,27 @@ export function figurePoint(event, area, { x = 0, y = 0, scale = 1 } = {}) {
   }
 }
 
+// resolveDrag can snap to a free patch on the far side of the tree or a
+// neighbour. Only leave a groove if the base could actually slide there.
+export function figureSlide(from, to, obstacles) {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  if (!dx && !dy) return false
+  return !obstacles.some((other) => {
+    if (other.id === to.id) return false
+    const half = other.width / 2
+    const x = other.x - from.x
+    const y = other.y - from.y
+    if ((!dx && Math.abs(x) >= half) || (!dy && (y < 0 || y > other.height))) return false
+    // Intersect the interval inside the obstacle on each moving axis.
+    const a = dx ? (x - half) / dx : 0
+    const b = dx ? (x + half) / dx : 1
+    const c = dy ? (y - other.height) / dy : 0
+    const d = dy ? y / dy : 1
+    return Math.max(0, Math.min(a, b), Math.min(c, d)) < Math.min(1, Math.max(a, b), Math.max(c, d))
+  })
+}
+
 // Touch browsers can deliver detail=1 on both taps, or a compatibility
 // click after a drag. Admit one click per short, completed pointer sequence.
 export function figureTaps() {
@@ -84,7 +105,7 @@ export function useFigureInput(host, tools, frame, props) {
     const taps = figureTaps()
     const events = new AbortController()
     const listen = { capture: true, signal: events.signal }
-    let id, pointer, timer, draft, requested, key, spinning
+    let id, pointer, timer, draft, requested, key, spinning, pointerDraft
     let moved = false,
       busy = false
     // Pending turns on my tree, private views everywhere else. A second
@@ -100,7 +121,18 @@ export function useFigureInput(host, tools, frame, props) {
     function paint() {
       render(
         id || Object.keys(views).length
-          ? { id, views, draft, moved, busy, dragging: !!pointer?.held, turning: !!spinning }
+          ? {
+              id,
+              views,
+              draft,
+              moved,
+              busy,
+              dragging: !!pointer?.held,
+              turning: !!spinning,
+              // React may batch the final move with pointerup. Retain its origin
+              // on that draft only, never on a key press, reset or rollback.
+              dragged: moved && draft === pointerDraft,
+            }
           : null,
       )
     }
@@ -180,6 +212,7 @@ export function useFigureInput(host, tools, frame, props) {
       if (!seat) return
       moved = true
       draft = { x: unit(seat.x / area.width), y: unit(seat.y / area.height), angle: current().angle }
+      if (pointer?.intent === 'move') pointerDraft = draft
       paint()
     }
     function rotate(angle) {
@@ -401,10 +434,11 @@ export function useFigureInput(host, tools, frame, props) {
         close(true)
       },
     }
-    // The second tap can open the cabinet before touchend. Without this,
-    // a synthetic mouse click may select a thumbnail underneath the finger.
+    // Own the touch from the start. Cancelling only touchend lets Chromium
+    // treat a fast drag as a fling and swallow the next tap on the HUD.
+    // Pointer events still drive taps, spins and a second finger's pinch.
     node.addEventListener(
-      'touchend',
+      'touchstart',
       (event) => {
         if (event.cancelable) event.preventDefault()
       },

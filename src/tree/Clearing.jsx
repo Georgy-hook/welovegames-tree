@@ -3,6 +3,7 @@ import { Check, ChevronRight, Eye } from 'lucide-react'
 import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
 import { reach } from './attachments'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
+import { snowContact } from '../valley/snowContact.js'
 import { pulseLight } from '../nightLight.js'
 import { motionAllowed } from '../motion.js'
 import { playFx } from '../music/effects'
@@ -40,6 +41,9 @@ function useLanternGround(ref, pinned) {
   useLayoutEffect(() => {
     const spot = ref.current
     const game = spot.parentElement
+    const view = game.querySelector(':scope > .view')
+    const snow = snowContact(game, 'lantern')
+    let seated = []
     const dock = pinned && game.querySelector(':scope > .chat-dock')
     const reflections = document.createElement('span')
     reflections.className = 'clearing-reflections'
@@ -48,9 +52,11 @@ function useLanternGround(ref, pinned) {
       const projection = document.createElement('span')
       projection.dataset.kind = key
       projection.hidden = true
+      const shade = document.createElement('span')
+      shade.className = 'lamp-shadow'
       const pool = document.createElement('span')
       pool.className = 'lamp-spill'
-      projection.append(pool)
+      projection.append(shade, pool)
       reflections.append(projection)
       const seat = createSnowSeat(el.querySelector('.lamp-snow'), 'lantern')
       const glass = el.querySelector('.lamp-lens')
@@ -59,11 +65,17 @@ function useLanternGround(ref, pinned) {
     game.querySelector(':scope > .village').append(reflections)
     function lights() {
       const active = []
+      const contacts = []
+      // On short landscape screens the placement UI hides the lamp row.
+      // Its reflections live in a different layer, behind the scene.
+      const hidden = view?.hasAttribute('data-placing') && getComputedStyle(spot).visibility === 'hidden'
       const animate = game.classList.contains('night') && motionAllowed()
       for (const lamp of feet) {
         const { el, projection, location, glass, pool, channel } = lamp
         const lit = el.hasAttribute('data-lit')
-        projection.hidden = !location || !el.querySelector('img[data-snow-ready]')
+        const ready = location && el.querySelector('img[data-snow-ready]')
+        if (ready) contacts.push(lamp.contact)
+        projection.hidden = !ready || hidden
         const pulse = animate && lit && !projection.hidden
         if (lamp.pulse !== pulse) {
           lamp.pulse = pulse
@@ -82,6 +94,12 @@ function useLanternGround(ref, pinned) {
         projection.style.setProperty('--brass', el.style.getPropertyValue('--brass'))
         if (lit) active.push(location)
       }
+      // The unlit lamps weigh just as much. Reuse their impressions during
+      // pans, zoom and changes to daylight, weather or the flicker setting.
+      if (contacts.length !== seated.length || contacts.some((p, i) => p !== seated[i])) {
+        seated = contacts
+        snow.update(contacts)
+      }
       const old = game.clearingLights
       if (old?.length === active.length && active.every((p, i) => p === old[i])) return
       game.clearingLights = active
@@ -91,6 +109,7 @@ function useLanternGround(ref, pinned) {
     // Switching owners or finishing a lantern can replace just one pane.
     const watch = new MutationObserver(lights)
     watch.observe(spot, { subtree: true, attributeFilter: ['data-lit', 'data-snow-ready'] })
+    if (view) watch.observe(view, { attributeFilter: ['data-placing'] })
     watch.observe(game, { attributeFilter: ['class'] })
     watch.observe(document.documentElement, { attributeFilter: ['data-motion'] })
     document.addEventListener('visibilitychange', lights)
@@ -146,6 +165,10 @@ function useLanternGround(ref, pinned) {
         const foot = plinths[key]
         const sole = side * (foot.y / 224)
         const axle = side * (foot.x / 224)
+        const span = side * (foot.width / 224)
+        const depth = Math.max(1.8, side * 0.055)
+        lamp.contact = { id: key, x, y: base, width: span, depth, across: 0.45 }
+        el.style.setProperty('--foot-y', sole + 'px')
         Object.assign(el.style, {
           left: x - cx + size - axle + 'px',
           top: base - sole - cy + size / 2 + 'px',
@@ -162,8 +185,10 @@ function useLanternGround(ref, pinned) {
         seat.update({
           x: axle,
           y: sole,
-          width: side * (foot.width / 224),
-          depth: Math.max(2.4, side * 0.077),
+          width: span,
+          depth,
+          packed: true,
+          profile: { edge: 0.4 },
           order: 2,
           mapX: x,
           mapY: base,
@@ -196,6 +221,7 @@ function useLanternGround(ref, pinned) {
     project(game.fieldCamera)
     return () => {
       watch.disconnect()
+      snow.dispose()
       document.removeEventListener('visibilitychange', lights)
       reflections.remove()
       delete game.clearingLights

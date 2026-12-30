@@ -61,6 +61,33 @@
 .present-powder .snow-rim {
   filter: brightness(0.81);
 }
+/* The valley shades the depression itself. Keep only the contact shadow
+   under the paper and feather the near bank into the shaded snow. */
+.game:has(> .village > .valley[data-ready]) .present-shadows .snow-contact::before {
+  opacity: 0.39;
+}
+.game:has(> .village > .valley[data-ready]) .present-shadows .snow-contact::after {
+  opacity: 0.12;
+}
+.game:has(> .village > .valley[data-ready]) .present-powder .snow-rim {
+  --bank: color-mix(in srgb, var(--snow-seat, #c3d6ff) 65%, var(--cast-ink));
+  background-color: var(--bank);
+  filter: none;
+}
+.game.night:has(> .village > .valley[data-ready]) .present-powder .snow-rim {
+  /* The raised snow receives the same garland spill as the ground. */
+  --glow: color-mix(in srgb, var(--left-lamp), var(--right-lamp));
+  background-color: color-mix(in srgb, var(--bank), var(--glow) 29%);
+}
+.present-powder .snow-rim::after {
+  opacity: 0.35;
+}
+@supports (mask-composite: intersect) {
+  .present-powder .snow-rim[data-support] {
+    mask-image: var(--relief), linear-gradient(transparent 25%, #000 39%, #000 64%, transparent 76%);
+    mask-composite: intersect;
+  }
+}
 .fir-portrait .winter-fir::before {
   content: '';
   position: absolute;

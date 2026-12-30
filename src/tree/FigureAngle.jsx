@@ -11,7 +11,11 @@ function cast(image, model, day) {
   const source = model?.hasAttribute('data-figure-angle') ? model : image
   const width = source.naturalWidth ?? source.width
   const height = source.naturalHeight ?? source.height
-  if (!width || !height) return
+  const ready = !!(width && height)
+  const button = image.parentElement
+  if (button.hasAttribute('data-figure-ready') !== ready)
+    button.toggleAttribute('data-figure-ready', ready)
+  if (!ready) return
   const mask = image.parentElement.previousElementSibling.firstElementChild
   const ctx = mask.getContext('2d')
   if (!ctx) return
@@ -52,7 +56,7 @@ export default function FigureAngle({ id, angle, color, day, image, turning = fa
   }, [manual, id, angle, color, day, turning])
   return (
     <>
-      <img alt="" draggable={false} src={image} ref={print} onLoad={refresh} />
+      <img alt="" draggable={false} src={image} ref={print} onLoad={refresh} onError={refresh} />
       {manual && (
         <canvas
           key={color ?? id}

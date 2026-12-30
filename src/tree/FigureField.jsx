@@ -7,11 +7,49 @@ import { lightCeramic, releaseLustre } from './figureLustre.js'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
-import { useFigureInput } from './useFigureInput'
+import { figureSlide, useFigureInput } from './useFigureInput'
 import { measureField } from './fieldCamera.js'
 import { figureGiftBounds, figureHornBounds, figureName, figures, figureSeats } from './figureSeats.js'
 import { snowPatch } from '../snowSeat.js'
+import { snowContact } from '../valley/snowContact.js'
 import './figure-field.css'
+
+// Measure the pedestal, not the full silhouette with hands or hat. The
+// printed and live views share a floor. Keep the snow still during a turn.
+function seatCeramic(part, seat, area) {
+  const { id, x, y, height } = seat
+  const frog = id === 'frog'
+  const width = height * (isGnome(id) ? 0.27 : frog ? 0.67 : 0.38)
+  const depth = Math.max(0.75, height * (frog ? 0.05 : 0.04))
+  const crest = width * 1.33
+  const line = y - depth * 0.2
+  const sink = depth * 0.42 + 'px'
+  part.button.style.setProperty('--figure-foot', crest + 'px')
+  part.button.style.setProperty('--figure-sink', sink)
+  part.lustre.style.setProperty('--figure-sink', sink)
+  part.rim.place(x, line, crest, depth * 4.6, 0.98, 2, x, line, area.width, area.height)
+  return { id, x, y: y - depth * 0.68, width, depth, across: frog ? 0.34 : 0.45 }
+}
+
+// Snow receives the spill at ground level, even when the head is above
+// the lamp. Use the steady component to keep the narrow rim from flashing.
+function lightSnow(game, part) {
+  const { x, y } = part.contact
+  const light = game.nightLight?.(x, y, 0)
+  let tint = ''
+  if (light) {
+    const { r, g, b } = light
+    const peak = Math.max(r, g, b)
+    if (peak > 0.002) {
+      const channel = (v) => Math.round(255 * Math.sqrt(v / peak))
+      const mix = Math.min(42, Math.round(42 * Math.sqrt(peak)))
+      tint = `color-mix(in srgb, var(--ridge), rgb(${channel(r)} ${channel(g)} ${channel(b)}) ${mix}%)`
+    }
+  }
+  if (part.tint === tint) return
+  part.tint = tint
+  part.rim.el.style.setProperty('--lit-ridge', tint)
+}
 
 function useToolsPosition(host, tools, frame, id, draft, dragging, poses, scale, outerGifts) {
   useLayoutEffect(() => {
@@ -99,6 +137,7 @@ export default function FigureField({
   const draft = editor?.draft
   const active = ids.includes(editor?.id) ? editor.id : undefined
   const preview = editor?.moved ? draft : null
+  const dragged = enabled && editor?.dragged ? active : undefined
   const angleOf = (id) =>
     active === id && draft ? draft.angle : (editor?.views[id]?.angle ?? poses?.[id]?.angle)
   const toolId = enabled && !editor?.turning ? active : null
@@ -126,6 +165,7 @@ export default function FigureField({
     const game = node.parentElement
     const view = game.querySelector(':scope > .view')
     const rail = game.querySelector(':scope > .rail')
+    const snow = snowContact(game, 'figure')
     const selected = selection.split(',')
     const parts = new Map(
       Array.from(node.querySelectorAll('button'), (button) => [
@@ -139,9 +179,31 @@ export default function FigureField({
         },
       ]),
     )
-    let frame, state, clearance
+    let frame, state, clearance, tracing
+    let contacts = []
+    // A cold start can put the valley on screen before the ceramics. Also
+    // handle a live pose appearing when its WebP failed to load.
+    function seatVisible(draggedId) {
+      const shown = contacts.filter(({ id }) => {
+        const { button, rim } = parts.get(id)
+        const ready = button.hasAttribute('data-figure-ready')
+        if (rim.el.hidden === ready) rim.el.hidden = !ready
+        return ready
+      })
+      snow.update(shown, draggedId)
+      // A final pointerup can include both a last move and the release.
+      if (draggedId && !state.dragging) snow.update(shown)
+    }
+    const ready = new MutationObserver(() => seatVisible())
+    ready.observe(node, { subtree: true, attributeFilter: ['data-figure-ready'] })
     function fit() {
+      const old = frame?.area
       frameRef.current = frame = measureField(view)
+      if (old && (old.width !== frame?.area.width || old.height !== frame?.area.height)) {
+        snow.reset()
+        contacts = []
+        tracing = false
+      }
       if (!frame) return
       if (game.classList.contains('with-chat'))
         frame.dock = game.querySelector(':scope > .chat-dock')?.offsetLeft
@@ -151,6 +213,7 @@ export default function FigureField({
       const previous = state
       state = next
       if (!frame) return
+      const sliding = previous?.draft !== next.draft ? next.dragged : undefined
       if (
         frame.base &&
         previous.scale === state.scale &&
@@ -158,7 +221,7 @@ export default function FigureField({
         previous.outerGifts === state.outerGifts
       ) {
         // A pointer preview already went through resolveDrag. Reuse its neighbours.
-        paint()
+        paint(sliding)
         return
       }
       const { viewport, area, rail } = frame
@@ -170,7 +233,7 @@ export default function FigureField({
         ...figureGiftBounds(viewport, area, state.scale, state.outerGifts),
         figureHornBounds(viewport, area, rail),
       ]
-      paint()
+      paint(sliding)
     }
     let tone = ''
     function sky() {
@@ -200,6 +263,7 @@ export default function FigureField({
         const { x, y, width } = part.previous
         const shade = Math.round(canopyShade(game, x, y, width) * 32) / 32
         lightCeramic(game, part, shade)
+        lightSnow(game, part)
         if (part.shade === shade && part.tone === tone) continue
         part.shade = shade
         part.tone = tone
@@ -213,7 +277,7 @@ export default function FigureField({
         part.shadow.style.setProperty('--sunlight', 1 - 0.56 * shade)
       }
     }
-    function paint() {
+    function paint(sliding) {
       const { draft, active } = state
       const { area } = frame
       let seats = frame.base
@@ -234,6 +298,8 @@ export default function FigureField({
         clearance = next
       }
       const obstacles = seats.concat(frame.obstacles)
+      let changed = seats.length !== contacts.length,
+        draggedId
       for (const seat of seats) {
         const { id, x, y, width, height } = seat
         const part = parts.get(id)
@@ -248,11 +314,12 @@ export default function FigureField({
           y === prev.y &&
           width === prev.width &&
           height === prev.height &&
-          area === prev.area
+          area.width === prev.area.width &&
+          area.height === prev.area.height
         )
           continue
         part.previous = { x, y, width, height, area }
-        const { button, shadow, rim } = part
+        const { button, shadow } = part
         const box = {
           left: x + 'px',
           top: y + 'px',
@@ -263,12 +330,16 @@ export default function FigureField({
         Object.assign(shadow.style, box)
         Object.assign(part.lustre.style, box)
         shadow.style.filter = 'blur(' + Math.max(0.78, height * 0.023) + 'px)'
-        const line = y - height * 0.006
-        // The narrow oval feet measure 37% of the camera frame height,
-        // a gnome's 27%. Leave room only for the feather of the snow mask.
-        const baseWidth = height * (isGnome(id) ? 0.34 : id === 'frog' ? 0.78 : 0.47)
-        button.style.setProperty('--figure-foot', baseWidth + 'px')
-        rim.place(x, line, baseWidth, height * 0.086, 0.9, 1, x, line, area.width, area.height)
+        const contact = seatCeramic(part, seat, area)
+        if (sliding === id && part.contact && figureSlide(part.contact, contact, obstacles))
+          draggedId = id
+        part.contact = contact
+        changed = true
+      }
+      if (changed) contacts = seats.map(({ id }) => parts.get(id).contact)
+      if (changed || (tracing && !state.dragging)) {
+        seatVisible(draggedId)
+        tracing = draggedId && state.dragging
       }
       lighting()
     }
@@ -288,6 +359,8 @@ export default function FigureField({
     const stopMotion = watchFigureMotion(node, parts)
     return () => {
       stopMotion()
+      ready.disconnect()
+      snow.dispose()
       window.removeEventListener('valley-light', sky)
       game.removeEventListener('fir-shadow', lighting)
       game.removeEventListener('night-lights', lighting)
@@ -302,12 +375,32 @@ export default function FigureField({
         rim.el.remove()
       }
     }
-  }, [selection, world])
+  }, [selection, world, scope])
   // A feed does not resize the viewport. Reuse its last measurement and
   // snow patches, including when a whole room feeds in the same frame.
   useLayoutEffect(() => {
-    layout.current?.({ scale, poses, draft: preview, active, outerGifts })
-  }, [selection, world, scale, poses, preview?.x, preview?.y, active, outerGifts])
+    layout.current?.({
+      scale,
+      poses,
+      draft: preview,
+      active,
+      outerGifts,
+      dragged,
+      dragging: editor?.dragging,
+    })
+  }, [
+    selection,
+    world,
+    scope,
+    scale,
+    poses,
+    preview?.x,
+    preview?.y,
+    active,
+    outerGifts,
+    dragged,
+    editor?.dragging,
+  ])
   useToolsPosition(host, tools, frameRef, toolId, preview, editor?.dragging, poses, scale, outerGifts)
   return (
     <>

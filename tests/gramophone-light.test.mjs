@@ -26,6 +26,38 @@ test('A wider snow pass keeps music notes at the mouth, with the old cabinet squ
   assert.ok(floor.receiveShadow && !floor.castShadow)
 })
 
+test('The snow line covers only the ends of the feet on the tilted cabinet', () => {
+  scene.updateMatrixWorld(true)
+  const up = new Vector3(0, 0, 1).transformDirection(floor.matrixWorld)
+  let sunk = 0,
+    upper = 0,
+    piles = 0
+  const p = new Vector3()
+  model.traverse((part) => {
+    if (!part.isMesh || !part.material.clippingPlanes) return
+    const [plane] = part.material.clippingPlanes
+    assert.ok(plane.normal.dot(up) > 0.99999)
+    const v = part.geometry.attributes.position
+    for (let i = 0; i < v.count; i++) {
+      p.fromBufferAttribute(v, i).applyMatrix4(part.matrixWorld)
+      if (part.material.name === 'Fresh snowfall') {
+        if (plane.distanceToPoint(p) >= 0) {
+          assert.ok(p.dot(up) > 0.9)
+          upper++
+        } else {
+          assert.ok(p.dot(up) < 0.45)
+          piles++
+        }
+        continue
+      }
+      if (plane.distanceToPoint(p) >= 0) continue
+      assert.ok(p.dot(up) < 0.13)
+      sunk++
+    }
+  })
+  assert.ok(sunk > 0 && upper > 0 && piles > 0)
+})
+
 test('Brass and vinyl share the village without changing the glass on the tree', () => {
   function amount(material) {
     const shader = { uniforms: {}, fragmentShader: '#include <opaque_fragment>' }

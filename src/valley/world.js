@@ -153,6 +153,7 @@ export async function makeValley(canvas, signal, read) {
     sky.update(state, camera.aspect)
     light.update(state)
     game.snowGround.light = state.light
+    bed.invalidate()
     if (resized || lastAngle !== state.light.castX || lastElevation !== state.light.castY)
       renderer.shadowMap.needsUpdate = true
     lastElevation = state.light.castY

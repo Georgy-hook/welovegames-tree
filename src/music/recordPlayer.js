@@ -87,6 +87,10 @@ export function recordStage(model, reflections) {
         reflections.coat(material, 0.23)
         break
       case 'Gilded brass':
+        // The underside of each foot is below the uncompressed snow.
+        // Cut along the cabinet's tilted floor, including the rear feet.
+        // Keep the receiver at the compacted floor for a grounded shadow.
+        material.clippingPlanes = [new THREE.Plane(up, (-0.018 * side) / up.y)]
         material.roughness = 0.3
         reflections.coat(material, 0.31)
         break
@@ -98,6 +102,10 @@ export function recordStage(model, reflections) {
         material.roughness = 0.39
         break
       case 'Fresh snowfall':
+        // The GLB includes two fixed snow piles above the front feet.
+        // The live bank replaces those. Keep the snow on the upper trim.
+        material.clippingPlanes = [new THREE.Plane(up, -0.5)]
+        material.clipShadows = true
         snow = material
         break
       case 'Sapphire flash':
@@ -303,6 +311,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       const context = canvas.getContext('webgl2', webglOptions)
       if (!context || context.isContextLost()) throw new Error('WebGL2 unavailable')
       renderer = new THREE.WebGLRenderer({ canvas, context, ...webglOptions })
+      renderer.localClippingEnabled = true
       // A CSS camera transform never triggers ResizeObserver. Cross only
       // two resolution thresholds, with hysteresis to avoid reallocating
       // on every pinch or wheel event. Panning reuses the rendered image.
