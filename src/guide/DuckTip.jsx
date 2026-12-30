@@ -114,6 +114,7 @@ function position(tip, button) {
   const obstacles = []
   const avoid = [
     ['.chat-dock, .hourly, .parade-remote, .growth, .rail .shortcut', 500],
+    ['.time-open, .time-case, .time-skies', 500],
     ['.toast:not(.sr-only), .stage-banner', 24],
     ['.gramophone', 12],
     ['.clearing-open', 12],
@@ -121,10 +122,7 @@ function position(tip, button) {
     ['.winter-star', 500],
   ]
   if (branch) {
-    avoid.push(
-      ['.chat-button, .date', 500],
-      ['.shape-picker, .hanging.preview, .duck-perch-arrow', 3000],
-    )
+    avoid.push(['.chat-button', 500], ['.shape-picker, .hanging.preview, .duck-perch-arrow', 3000])
   }
   if (tip.dataset.duckCheer)
     avoid.push(['[data-ornament="' + CSS.escape(tip.dataset.duckCheer) + '"]', 3000])
@@ -140,9 +138,7 @@ function position(tip, button) {
   // Inside the picker the arrow belongs to the moving ornament itself.
   let arrow
   if (!branch) {
-    const controls = host.querySelectorAll(
-      '.top button, .top .brand, .actions button, .date, .chat-button',
-    )
+    const controls = host.querySelectorAll('.top button, .top .brand, .actions button, .chat-button')
     const guards = [...obstacles]
     for (const el of controls) {
       const r = el.getBoundingClientRect()

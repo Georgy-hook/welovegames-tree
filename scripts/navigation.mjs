@@ -87,7 +87,7 @@ try {
   const firstPaint = await tab()
   await firstPaint.addInitScript(() => {
     localStorage.setItem('lang', 'en')
-    localStorage.setItem('theme', 'day')
+    localStorage.setItem('valley-time', 'manual:720')
     localStorage.setItem('motion', 'off')
     const timer = window.setTimeout
     window.setTimeout = (fn, delay, ...args) => timer(fn, delay === 12000 ? 800 : delay, ...args)
@@ -123,11 +123,10 @@ try {
   ]) {
     const slowCSS = await tab()
     await slowCSS.setViewportSize({ width, height })
-    if (day)
-      await slowCSS.addInitScript(() => {
-        localStorage.setItem('lang', 'en')
-        localStorage.setItem('theme', 'day')
-      })
+    await slowCSS.addInitScript((day) => {
+      if (day) localStorage.setItem('lang', 'en')
+      localStorage.setItem('valley-time', day ? 'manual:720' : 'manual:0')
+    }, day)
     let requests = 0
     const styles = Promise.withResolvers()
     await slowCSS.route('**/assets/index-*.css', async (route) => {
@@ -253,7 +252,7 @@ try {
   await broken.close()
 
   const loadingSwap = await tab()
-  await loadingSwap.addInitScript(() => localStorage.setItem('theme', 'night'))
+  await loadingSwap.addInitScript(() => localStorage.setItem('valley-time', 'manual:0'))
   const village = Promise.withResolvers()
   const login = Promise.withResolvers()
   await loadingSwap.route('**/hud/night.webp', async (r) => {
@@ -284,7 +283,7 @@ try {
   const slowSky = await tab()
   // Block the 3D set so this scenario genuinely exercises fallback recovery.
   await slowSky.route('**/valley/*.glb*', (r) => r.abort())
-  await slowSky.addInitScript(() => localStorage.setItem('theme', 'night'))
+  await slowSky.addInitScript(() => localStorage.setItem('valley-time', 'manual:0'))
   const night = Promise.withResolvers()
   const day = Promise.withResolvers()
   await slowSky.route('**/hud/night.webp', async (r) => {

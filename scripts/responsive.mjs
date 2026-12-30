@@ -60,7 +60,7 @@ async function exercise(url, index, width, height, lang, theme) {
   await p.addInitScript(
     ({ lang, theme }) => {
       localStorage.setItem('lang', lang)
-      localStorage.setItem('theme', theme)
+      localStorage.setItem('valley-time', theme === 'day' ? 'manual:720' : 'manual:0')
     },
     { lang, theme },
   )

@@ -123,7 +123,7 @@ async function playerPage(origin, token, mobile) {
   await page.addInitScript((mobile) => {
     if (window !== top) return
     localStorage.setItem('lang', mobile ? 'en' : 'ru')
-    localStorage.setItem('theme', mobile ? 'day' : 'night')
+    localStorage.setItem('valley-time', mobile ? 'manual:720' : 'manual:0')
     localStorage.setItem('paradeMode', 'off')
   }, mobile)
   return page

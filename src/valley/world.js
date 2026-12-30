@@ -254,7 +254,11 @@ export async function makeValley(canvas, signal, read) {
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (!document.hidden && (dirty || !frame || width !== canvas.clientWidth)) refresh()
+        if (
+          !document.hidden &&
+          (dirty || !frame || width !== canvas.clientWidth || height !== canvas.clientHeight)
+        )
+          refresh()
       },
       { signal },
     )

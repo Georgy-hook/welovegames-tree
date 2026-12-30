@@ -154,7 +154,7 @@ try {
       await p.addInitScript(
         ({ lang, theme, pad }) => {
           localStorage.setItem('lang', lang)
-          localStorage.setItem('theme', theme)
+          localStorage.setItem('valley-time', theme === 'day' ? 'manual:720' : 'manual:0')
           localStorage.setItem('virtualPad', pad)
           localStorage.setItem('paradeMode', 'off')
         },

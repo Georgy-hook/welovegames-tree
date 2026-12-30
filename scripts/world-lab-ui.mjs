@@ -34,7 +34,7 @@ async function openPlayer(url, { id, token }, lang, width, height) {
     ({ id, lang }) => {
       localStorage.setItem('lang', lang)
       localStorage.setItem('guide-' + id, '1')
-      localStorage.setItem('theme', lang === 'en' ? 'day' : 'night')
+      localStorage.setItem('valley-time', lang === 'en' ? 'manual:720' : 'manual:0')
       localStorage.setItem('paradeMode', 'off')
       localStorage.setItem('motion', 'on')
     },

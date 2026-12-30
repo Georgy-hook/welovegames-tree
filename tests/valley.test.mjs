@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { InstancedMesh, Matrix4, Vector3 } from 'three'
-import { readMinute, localMinute, skyState, weathers } from '../src/valley/solar.js'
+import { readMinute, manualMinute, localMinute, skyState, weathers } from '../src/valley/solar.js'
 import { setClock } from '../src/valley/clockHands.js'
 import { street } from '../src/valley/street.js'
 
 test('Only explicit civil minutes override the local clock, including midnight', () => {
+  for (const val of [null, '', 'auto', '0', '720', 'manual:012', 'manual:NaN', 'manual:1440', 'manual:'])
+    assert.equal(manualMinute(val), null)
+  for (const n of [0, 1, 721, 1439]) assert.equal(manualMinute('manual:' + n), n)
   assert.equal(localMinute(new Date(2026, 11, 30, 7, 5, 45)), 425)
   for (const val of ['', '-1', '012', '1440', '3.5', '0x11', 'auto', null, undefined])
     assert.equal(readMinute(val), null)

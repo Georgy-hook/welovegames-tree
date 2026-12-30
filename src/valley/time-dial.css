@@ -1,71 +1,148 @@
+/* One HUD anchor for the clock, scale and weather. It never inherits
+   --field-view or reserves a different footprint for a manual reading. */
 .game > .time-dial {
-  --dial-trim: #eab257;
-  --dial-gold: #ffe4a0;
-  --dial-width: clamp(214px, 20vw, 270px);
-  --dial-height: clamp(76px, 6.7vw, 92px);
+  /* Leave room for the centered action and growth rows inside the safe area. */
+  --dial-width: min(
+    clamp(254px, 23.5vw, 340px),
+    max(228px, (100vw - var(--left-edge) - var(--right-edge)) / 2 - 214px)
+  );
+  --brass: #ffdb85;
+  --case-height: clamp(100px, 7.9vw, 114px);
   position: absolute;
   z-index: 3;
-  left: calc(var(--left-edge) + var(--dial-width) * 0.32);
-  bottom: calc(var(--bottom) + var(--dial-height) * 0.79);
-  width: calc(var(--dial-width) * 0.68);
+  left: var(--left-edge);
+  bottom: var(--bottom);
+  width: var(--dial-width);
   font-variant-numeric: tabular-nums;
   user-select: none;
   color: #fff;
-  text-shadow: 0 1px 3px #06183b;
+  text-shadow: 0 1px 3px #041332;
 }
 .game:is([data-decorating], [data-threading]) > .time-dial {
   display: none;
 }
-.game > .time-dial:is([data-expanded], [data-panel]) {
+.game > .time-dial:is([data-panel], [data-expanded]) {
   z-index: 7;
 }
 .time-dial .time-open {
   display: none;
 }
+.time-dial button {
+  text-shadow: inherit;
+  font-weight: var(--weight-ui);
+}
+.time-dial button:not(:disabled):active {
+  transform: none;
+}
 .time-case {
   position: relative;
-  border-radius: 18px 18px 22px 22px;
-  padding: 0 3px;
-  background: linear-gradient(180deg, #31508d 0%, #142f5f 35%, #0b214c 87%, #112c59 100%);
-  border: 1.5px solid var(--dial-trim);
-  box-shadow:
-    inset 0 2px 2px #c0e8ff88,
-    inset 0 -2px 3px #00094f99,
-    0 1px 0 1px #602f24,
-    0 4px 8px #08163377;
-}
-.time-caption {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--dial-gold);
   width: 100%;
-  justify-content: center;
-  height: 29px;
-  padding: 3px 6px 0 9px;
-  border-radius: 14px;
-  font-size: clamp(12px, 1vw, 14px);
+  height: var(--case-height);
+  container-type: inline-size;
+  background: url('/hud/alpine-clock.webp') center / 100% 100% no-repeat;
+  filter: drop-shadow(0 3px 3px #06183e59);
 }
-.time-caption span {
-  display: flex;
+.time-face {
+  position: absolute;
+  inset: 21% 3.35% 6.5% 28%;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
   align-items: center;
-  gap: 4px;
-  margin-right: auto;
+  min-width: 0;
+}
+.time-readout {
+  display: grid;
+  grid-template-columns: minmax(70px, 1.29fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  height: 100%;
+}
+.time-value,
+.time-dial .date {
+  display: grid;
+  text-align: center;
+  color: #d5eaff;
+  white-space: nowrap;
+  line-height: 1.04;
+  font-size: clamp(10.5px, 0.83vw, 12px);
+  font-weight: var(--weight-ui);
+}
+.time-value strong,
+.time-dial .date b {
+  font-size: clamp(18px, 1.47vw, 22px);
+  line-height: 1.12;
   color: #fff;
+  letter-spacing: 0.015em;
   font-weight: var(--weight-title);
 }
-.time-caption[aria-expanded='true'] > svg {
+.time-dial .time-value[data-manual] .date {
+  display: block;
+}
+.time-dial .time-value[data-manual] .date b {
+  font: inherit;
+  color: inherit;
+  letter-spacing: normal;
+}
+.time-value[data-manual] strong {
+  color: var(--brass);
+}
+.time-sync,
+.time-caption {
+  min-height: 34px;
+  font-size: clamp(12px, 0.93vw, 14px);
+  line-height: 1;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+.time-sync {
+  color: #c2d1ed;
+  position: relative;
+  padding-inline: 4px;
+  isolation: isolate;
+}
+.time-sync::before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+  background: #193366;
+  border: 1px solid #6384b7;
+  border-radius: 12px;
+  z-index: -1;
+}
+.time-sync img {
+  width: 15px;
+  height: 15px;
+}
+.time-sync[aria-pressed='true'] {
+  color: #e3fff4;
+}
+.time-sync[aria-pressed='true']::before {
+  background: linear-gradient(#11705f, #08524f);
+  border-color: #64ddb9;
+  box-shadow: inset 0 1px #98e3e648;
+}
+.time-caption {
+  color: #ffe19c;
+  justify-self: stretch;
+}
+.time-caption[aria-expanded='true'] svg {
   rotate: 180deg;
 }
 .time-dial [data-time-track] {
   display: grid;
   align-items: center;
-  height: 39px;
-  margin-top: -1px;
-  cursor: pointer;
-  padding: 0 17px 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 36px;
+  padding: 0 18px;
   touch-action: none;
-  border-radius: 18px;
+  cursor: pointer;
+  border-radius: 16px;
 }
 .time-dial [data-time-track]:focus-visible,
 .time-dial button:focus-visible {
@@ -74,192 +151,241 @@
 }
 .time-rail {
   position: relative;
+  height: 12px;
+  border-radius: 9px;
   background: linear-gradient(
     90deg,
-    #343a93,
-    #6455bd 18%,
-    #ffae79 27%,
-    #ffeea1 31%,
-    #8deaff 39%,
-    #42b3ff,
-    #8deaff 61%,
-    #ffeea1 69%,
-    #ff9471 73%,
-    #6455bd 82%,
-    #343a93
+    #26336e,
+    #5e65b6 15%,
+    #f69491 26%,
+    #ffce87 31%,
+    #84d8ff 38%,
+    #539ae9 50%,
+    #84d8ff 62%,
+    #ffce87 69%,
+    #f69491 74%,
+    #5e65b6 85%,
+    #26336e
   );
-  height: 11px;
-  border-radius: 6px;
   box-shadow:
-    0 0 0 2px #081938,
-    0 1px 0 2px #9acbfd77,
-    inset 0 2px 2px #0e1b4e88,
-    inset 0 -1px 1px #d2e9ff99;
+    inset 0 2px 3px #0e22448f,
+    inset 0 -2px 2px #c5f6ff69,
+    0 0 0 1px #080f32,
+    0 0 0 2px #5474a0,
+    0 1px 0 2px #fff3be7d;
 }
 .time-rail::before {
   content: '';
   position: absolute;
-  inset: 2px 0 4px;
-  background: repeating-linear-gradient(90deg, #093572bf 0 1px, transparent 1px 12.5%);
-  background-position-x: 50%;
+  inset: 0 0 7px;
+  background: repeating-linear-gradient(90deg, #0d225397 0 1px, transparent 1px 12.5%);
+  border-radius: inherit;
+}
+.time-mark,
+.time-thumb {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+}
+.time-mark {
+  pointer-events: none;
+  left: 0;
+}
+.time-mark:nth-child(2) {
+  left: 50%;
+}
+.time-mark:nth-child(3) {
+  left: 100%;
+}
+.time-mark img {
+  width: 17px;
+  height: 17px;
+  filter: drop-shadow(0 1px 1px #080f37);
+}
+.time-mark:nth-child(2) img {
+  width: 21px;
+  height: 21px;
+}
+.time-mark[data-covered] {
+  opacity: 0;
 }
 .time-thumb,
 .time-dial .time-open {
-  cursor: grab;
-  color: #e6f4ff;
+  width: 34px;
+  height: 34px;
+  place-items: center;
   background:
-    linear-gradient(165deg, #5285c8, #103071 70%) padding-box,
-    linear-gradient(#fffcc5, #d88e37 70%, #ffe898) border-box;
+    linear-gradient(155deg, #518bc8, #123170 66%, #295491) padding-box,
+    linear-gradient(155deg, #fffed9, #ffca5b 42%, #9f4d0c 74%, #ffd777) border-box;
   border: 2px solid transparent;
   border-radius: 50%;
   box-shadow:
-    inset 0 0 3px 1px #98dcff88,
-    0 1px 1px 1px #24133d,
+    inset 0 2px 3px #90e2ff88,
+    inset 0 -2px 3px #05153588,
+    0 1px 1px 1px #231236,
     0 2px 5px #090e3899;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-}
-.time-thumb {
-  position: absolute;
-  display: grid;
-  top: 50%;
-  translate: -50% -50%;
+  cursor: grab;
 }
 .time-thumb::after {
   content: '';
   position: absolute;
-  inset: -5px;
+  inset: -4px;
 }
-.time-thumb > *,
-.time-open > * {
+.time-thumb img,
+.time-open img,
+.time-skies img,
+.time-sync img {
   pointer-events: none;
   filter: drop-shadow(0 1px 1px #06164c);
+  flex: none;
 }
-.time-thumb:hover {
-  filter: brightness(1.13);
+.time-thumb img {
+  width: 26px;
+  height: 26px;
 }
 .time-dial [data-time-track]:active .time-thumb {
   cursor: grabbing;
-  scale: 0.94;
 }
 .time-skies {
   position: absolute;
-  bottom: calc(100% + 7px);
-  left: -3px;
-  width: 240px;
-  border: 1.5px solid var(--dial-trim);
-  border-radius: 20px;
-  padding: 7px;
+  bottom: calc(100% + 2px);
+  left: 0;
+  width: 100%;
+  padding: 6px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  background: linear-gradient(165deg, #2c4b83, #0d234b 75%);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  background:
+    linear-gradient(175deg, #233e72, #0a1a46 75%) padding-box,
+    linear-gradient(160deg, #ffe4a3, #cb8136 55%, #fff5b8) border-box;
+  border: 2px solid transparent;
+  border-radius: 19px;
   box-shadow:
-    inset 0 2px 3px #accfff77,
-    0 3px 10px #08163377;
+    inset 0 2px 4px #a5deff55,
+    0 3px 10px #08163338;
 }
 .time-skies button {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  text-shadow: inherit;
-  background: #0b1c4680;
-  border: 1px solid #9ed5ff54;
-  border-radius: 13px;
-  min-height: 47px;
-  padding: 4px 7px;
-  font-size: 13px;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  background: #102857;
+  border: 1px solid #a6d9ff4f;
+  border-radius: 12px;
+  min-height: 64px;
+  line-height: 1.13;
 }
 .time-skies button[aria-pressed='true'] {
-  border-color: #ffe38e;
-  background: #315583;
-  color: #fff1b1;
-  box-shadow: inset 0 1px 5px #a0deff33;
+  color: #ffeaaf;
+  box-shadow: inset 0 1px 6px #84ddff52;
+  border-color: #f8cc6f;
+  background: #2b5087;
 }
-.time-skies .lucide-check {
-  margin-left: auto;
+.time-skies img {
+  width: 32px;
+  height: 32px;
+}
+.time-skies [data-weather-choice] .lucide-check {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: #ffdf8d;
+  color: #11255a;
+  border-radius: 50%;
+  padding: 1px;
 }
 .time-skies button[data-local-time] {
   grid-column: 1/-1;
-  justify-content: center;
-  min-height: 42px;
+  flex-direction: row;
+  min-height: 40px;
+  gap: 7px;
+  font-size: 13px;
 }
-.time-skies [data-local-time] .lucide-check {
-  margin-left: 3px;
+.time-skies [data-local-time] img {
+  width: 22px;
+  height: 22px;
+}
+@media (hover: hover) {
+  .time-dial .time-skies button:hover img {
+    transform: translateY(-2px) scale(1.09);
+  }
+  .time-thumb:hover {
+    filter: brightness(1.12);
+  }
+  .time-caption:hover {
+    color: #fff;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='off']) .time-thumb {
+  :root:not([data-motion='off'])
+    .time-dial
+    :is(.time-skies img, .time-thumb img, .time-mark, .time-caption svg) {
     transition:
-      scale 120ms,
-      filter 120ms;
+      transform 0.16s ease,
+      rotate 0.16s ease,
+      opacity 0.12s;
   }
   :root:not([data-motion='off']) .time-skies {
-    animation: dial-in 150ms ease-out;
+    animation: weather-in 0.15s ease-out;
+  }
+  :root:not([data-motion='off']) [data-time-track]:active .time-thumb img {
+    transform: scale(0.91);
   }
 }
-@keyframes dial-in {
+@keyframes weather-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
-/* The small launcher sits in the end of the left lane. No extra row or
-   change to the camera's play area on portrait or landscape phones. */
 @media (max-width: 999px), (max-height: 455px) {
   .game > .time-dial {
-    left: var(--left-edge);
-    bottom: var(--bottom);
+    --dial-width: min(294px, 100vw - var(--left-edge) - var(--right-edge));
+    --case-height: 104px;
     width: 44px;
+    height: 44px;
+    bottom: calc(var(--bottom) + var(--action-h) + 5px);
   }
   .time-dial .time-open {
     display: grid;
-    position: relative;
     width: 44px;
     height: 44px;
+    position: relative;
     cursor: pointer;
   }
-  .time-open .lucide-clock-3 {
+  .time-open img:first-child {
+    width: 33px;
+    height: 33px;
+  }
+  .time-open img:last-child {
+    width: 20px;
+    height: 20px;
     position: absolute;
     bottom: 0;
     right: 0;
-    background: #183566;
-    color: var(--dial-gold);
-    border-radius: 50%;
-    width: 19px;
-    height: 19px;
   }
   .time-dial:not([data-panel]) .time-case {
     display: none;
   }
   .time-case {
     position: absolute;
+    width: var(--dial-width);
+    bottom: calc(100% + 4px);
     left: 0;
-    bottom: 51px;
-    width: min(248px, calc(100vw - var(--left-edge) - var(--right-edge)));
-    padding-inline: 6px;
   }
-  .time-skies {
-    width: calc(100% + 2px);
-    left: -1px;
-  }
+  .time-sync,
   .time-caption {
-    font-size: 14px;
-    height: 36px;
+    font-size: 12px;
   }
-  .time-dial [data-time-track] {
-    height: 44px;
-    margin: 0;
-  }
-  .time-thumb {
-    width: 36px;
-    height: 36px;
+  .time-skies button[data-local-time] {
+    min-height: 44px;
   }
 }
 @media (max-width: 540px) and (min-height: 456px) {
-  .game > .time-dial {
-    bottom: calc(var(--bottom) + var(--action-h) + 6px);
-  }
   .game > .growth:is(.has-visit, .has-lab) {
     max-width: calc(100% - var(--left-edge) - var(--right-edge) - 53px);
     translate: calc(-50% + 23px) 0;
@@ -269,84 +395,166 @@
     display: none;
   }
 }
-@media (max-height: 455px) {
-  .game > .time-dial {
-    top: calc(var(--sky) + clamp(53px, 14dvh, 68px) + var(--gift-gap, 0px));
-    left: auto;
-    right: calc(var(--right-edge) + 13px);
-    bottom: auto;
+/* Keep the label, the hands and the timeline inside the wood frame. */
+@container (width < 287px) {
+  .time-sync img {
+    display: none;
   }
-  .time-case {
-    position: fixed;
-    left: auto;
-    top: calc(var(--safe-top, 0px) + 8px);
-    right: var(--right-edge);
-    bottom: auto;
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 12px);
-    overflow: auto;
+  .time-sync {
+    padding-inline: 6px;
   }
-  .time-skies {
-    position: static;
-    box-shadow: none;
-    border: none;
-    background: none;
-    padding: 4px;
-    width: 100%;
+  .time-caption,
+  .time-sync {
+    font-size: 12px;
   }
-  .time-case > * {
-    flex: none;
+  .time-caption {
+    gap: 0;
+  }
+  .time-value,
+  .time-dial .date {
+    font-size: 10.5px;
   }
 }
-@container compact-hud (width < 410px) {
-  .game > .time-dial {
-    top: auto;
-    bottom: calc(var(--bottom) + var(--action-h) + 4px);
+@container (width < 251px) {
+  .time-caption svg {
+    display: none;
   }
 }
-
-@media (min-width: 1000px) and (456px <= height < 540px) {
-  .game > .time-dial {
-    --dial-height: 74px;
-    --dial-width: 214px;
+@container (width < 240px) {
+  .time-sync {
+    padding-inline: 4px;
   }
-  .game > .date {
-    width: 214px;
-    height: 74px;
-    font-size: 13px;
+  .time-caption,
+  .time-sync {
+    font-size: 11px;
+  }
+  .time-skies button {
+    font-size: 11px;
+  }
+  .time-skies img {
+    width: 27px;
+    height: 27px;
   }
 }
-
+@media (min-width: 1000px) and (max-width: 1120px) {
+  .game .growth.has-lab,
+  .game .growth.has-visit {
+    gap: 4px;
+    font-size: 14px;
+  }
+}
+@container compact-hud (height >= 342px) {
+  main.game[data-actions] > .rail {
+    bottom: calc(var(--bottom) + var(--action-h) + 50px);
+  }
+}
 @container compact-hud (width < 325px) {
   main.game > button.growth {
     max-width: calc(100% - var(--left-edge) - var(--right-edge) - 2 * var(--lane));
   }
 }
-@container compact-hud (width < 540px) and (height < 310px) {
+@media (max-height: 350px), (max-width: 365px) and (max-height: 455px) {
+  .time-dial .time-case {
+    --case-height: 86px;
+    background:
+      linear-gradient(#203c73, #091838) padding-box,
+      linear-gradient(155deg, #ffe398, #b87226, #fbe28a) border-box;
+    border: 2px solid transparent;
+    border-radius: 17px;
+  }
+  .time-face {
+    inset: 2px 8px;
+  }
+  .time-skies {
+    bottom: calc(100% + 6px);
+    left: -2px;
+    width: calc(100% + 4px);
+  }
+  .time-skies button {
+    min-height: 51px;
+    font-size: 11px;
+    gap: 2px;
+  }
+  .time-skies img {
+    width: 26px;
+    height: 26px;
+  }
+  .time-skies button[data-local-time] {
+    min-height: 36px;
+  }
+}
+/* Leave the close button reachable even with no room below the backpack. */
+@media (min-width: 1041px) and (max-height: 341px) {
   .game > .time-dial {
-    top: var(--sky);
-    right: calc(var(--right-edge) + var(--lane) + 4px);
-    bottom: auto;
+    left: calc(var(--left-edge) + var(--lane) + 10px);
+    bottom: var(--bottom);
+  }
+  .time-dial .time-case {
+    position: fixed;
+    left: calc(var(--left-edge) + var(--lane) + 60px);
+    bottom: var(--bottom);
   }
 }
-.time-caption .local-dial-readout {
-  display: none;
-}
-@media (max-width: 999px), (max-height: 455px) {
-  .time-caption .local-dial-readout {
-    display: inline;
-    margin-right: 0;
+@container compact-hud (height < 342px) {
+  .game > .time-dial {
+    bottom: calc(var(--bottom) + var(--action-h) + 5px);
+    left: auto;
+    right: calc(var(--right-edge) + 9px);
+  }
+  .time-dial .time-case {
+    position: fixed;
+    --panel-gap: calc(var(--right-edge) + 61px);
+    width: min(294px, 100vw - var(--panel-gap) - var(--left-edge));
+    bottom: max(var(--bottom), min(var(--action-h) + var(--bottom), 100dvh - var(--safe-top) - 203px));
+    left: auto;
+    right: var(--panel-gap);
   }
 }
-
-@container compact-hud (width < 410px) and (height < 280px) {
+@container compact-hud (height < 206px) {
+  .time-skies {
+    padding: 3px;
+    gap: 2px;
+  }
+  .time-skies button {
+    min-height: 45px;
+  }
+  .time-skies button[data-local-time] {
+    min-height: 32px;
+  }
+}
+@container compact-hud (width < 410px) and (height < 206px) {
+  main.game > .shortcut.hourly {
+    right: calc(var(--right-edge) + 41px);
+    width: 24px;
+  }
+  main.game > .shortcut.hourly .badge {
+    right: auto;
+    left: -5px;
+  }
+  .game[data-actions] > .time-dial {
+    right: var(--right-edge);
+  }
+}
+@container compact-hud (width < 410px) and (height < 251px) {
+  .game .shortcut.hourly span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .game .shortcut.hourly img {
+    width: clamp(20px, 100cqh - 193px, 29px);
+  }
+  .game > .time-dial {
+    right: calc(var(--right-edge) + 14px);
+    width: 36px;
+    height: 36px;
+    bottom: calc(var(--bottom) + var(--action-h) + 2px);
+  }
   .time-dial .time-open {
     width: 36px;
     height: 36px;
   }
-  .time-dial .time-open > :first-child {
-    width: 20px;
-    height: 20px;
+  .time-open img:first-child {
+    width: 26px;
+    height: 26px;
   }
 }

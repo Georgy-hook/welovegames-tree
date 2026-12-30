@@ -69,7 +69,7 @@ async function exercise(page, url, account, touch) {
   await page.addInitScript((id) => {
     localStorage.setItem('lang', 'ru')
     localStorage.setItem('guide-' + id, '1')
-    localStorage.setItem('theme', 'night')
+    localStorage.setItem('valley-time', 'manual:0')
     localStorage.setItem('paradeMode', 'off')
   }, account.id)
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === url ? r.continue() : r.abort()))

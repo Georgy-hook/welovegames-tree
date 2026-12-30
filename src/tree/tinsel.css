@@ -35,7 +35,8 @@
 }
 /* Editing lives on the same camera as the tree. Other controls yield their
    slots to the tools. No extra tree, dimmer or separate WebGL context. */
-.game[data-threading] > :is(.rail, .chat-button, .hourly, .chat-dock, .date, .top, .growth, .actions) {
+.game[data-threading]
+  > :is(.rail, .chat-button, .hourly, .chat-dock, .time-dial, .top, .growth, .actions) {
   visibility: hidden;
   pointer-events: none;
 }

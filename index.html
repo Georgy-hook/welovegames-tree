@@ -110,14 +110,13 @@
     />
     <script>
       const root = document.documentElement
-      let theme = 'night'
+      // Match the dial before React starts, even when storage is disabled.
+      const hour = new Date().getHours()
+      let theme = hour >= 7 && hour < 17 ? 'day' : 'night'
       try {
-        const hour = new Date().getHours()
-        const previous = localStorage.getItem('theme')
-        const time = localStorage.getItem('valley-time')
-        if (time === 'auto' || (time == null && !previous)) {
-          if (hour >= 7 && hour < 17) theme = 'day'
-        } else if (previous === 'day') theme = 'day'
+        const manual = /^manual:(0|[1-9]\d{0,3})$/.exec(localStorage.getItem('valley-time'))
+        if (manual && Number(manual[1]) < 1440)
+          theme = Number(manual[1]) >= 420 && Number(manual[1]) < 1020 ? 'day' : 'night'
         if (localStorage.getItem('lang') === 'en') root.lang = 'en'
         if (localStorage.getItem('motion') === 'off') root.dataset.motion = 'off'
       } catch {

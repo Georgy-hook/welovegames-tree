@@ -153,7 +153,7 @@ async function run(lang, viewer, challenger) {
     ({ lang, id }) => {
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('lang', lang)
-      localStorage.setItem('theme', lang === 'ru' ? 'night' : 'day')
+      localStorage.setItem('valley-time', lang === 'ru' ? 'manual:0' : 'manual:720')
       localStorage.setItem('paradeMode', 'off')
     },
     { lang, id: viewer.id },

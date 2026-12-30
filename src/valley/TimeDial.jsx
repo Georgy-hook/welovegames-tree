@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useId } from 'react'
-import { Check, ChevronDown, Clock3, CloudFog, CloudSnow } from 'lucide-react'
+import { Check, ChevronUp, X } from 'lucide-react'
 import { LocalTime } from '../Clock.jsx'
 import './time-dial.css'
 
@@ -19,54 +19,76 @@ const format = (n) =>
 const limit = (n) => Math.max(0, Math.min(1439, Math.round(n)))
 
 function Emblem({ mode, night }) {
-  if (mode === 'fog') return <CloudFog aria-hidden size={23} />
-  if (mode === 'blizzard') return <CloudSnow aria-hidden size={23} />
-  return (
-    <img
-      alt=""
-      width="24"
-      height="24"
-      src={'/hud/' + (mode === 'clear' ? (night ? 'moon' : 'sun') : 'snow') + '.webp'}
-    />
-  )
+  const name = mode === 'clear' ? (night ? 'moon' : 'sun') : mode
+  return <img alt="" draggable={false} src={'/hud/weather/' + name + '.webp'} width="28" height="28" />
 }
 
-// Capturing the whole track lets a thumb continue beyond either edge, even
-// as its own target moves. Remember every crossing of the drag threshold.
-function Track({ minute, onTime, preview, t, label, onToggle, expanded, popup }) {
+const compactScreen = '(max-width:999px), (max-height:455px)'
+
+// Only convert the pointer to minutes once per animation frame and at release.
+// The HUD can resize or rotate while a finger is still on the same thumb.
+function Track({ minute, onTime, onCancel, preview, t, label, onToggle, expanded, popup }) {
   const drag = useRef(null)
   const pending = useRef(0)
   const track = useRef(null)
+
   function stop(e) {
-    if (e && drag.current?.id !== e.pointerId) return
-    if (drag.current) preview(null)
+    if (!drag.current || (e && drag.current.id !== e.pointerId)) return
+    const rollback = drag.current.sent !== undefined
     drag.current = null
     cancelAnimationFrame(pending.current)
     pending.current = 0
+    preview(null)
+    if (rollback) onCancel()
   }
   useEffect(() => {
-    const cancel = () => stop()
-    window.addEventListener('blur', cancel)
-    return () => {
-      window.removeEventListener('blur', cancel)
+    function cancel() {
       stop()
     }
-  }, [])
+    function interrupt(e) {
+      if (e.type === 'storage' ? e.key === null || e.key === 'valley-time' : document.hidden) cancel()
+    }
+    function escape(e) {
+      if (e.key === 'Escape' && drag.current) {
+        e.preventDefault()
+        cancel()
+      }
+    }
+    window.addEventListener('blur', cancel)
+    window.addEventListener('storage', interrupt)
+    window.addEventListener('keydown', escape, true)
+    document.addEventListener('visibilitychange', interrupt)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('storage', interrupt)
+      window.removeEventListener('keydown', escape, true)
+      document.removeEventListener('visibilitychange', interrupt)
+      cancelAnimationFrame(pending.current)
+    }
+  }, [onCancel])
+  function position(p) {
+    const { left, width } = track.current.getBoundingClientRect()
+    if (!width) return null
+    return limit((1439 * (p.clientX - left - p.offset)) / width)
+  }
   function send() {
     pending.current = 0
     const p = drag.current
-    if (p && p.next !== p.sent) {
-      p.sent = p.next
-      preview(p.next)
-      onTime(p.next)
+    if (!p) return
+    const next = position(p)
+    if (next === null) return stop()
+    if (next !== p.sent) {
+      p.sent = next
+      preview(next)
+      onTime(next)
     }
   }
   function advance(e) {
     const p = drag.current
-    if (!p || p.id !== e.pointerId) return
-    if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) p.moved = true
+    if (!p || e.pointerId !== p.id) return
+    p.clientX = e.clientX
+    if (!p.moved && Math.abs(e.clientX - p.x) > 4) p.moved = true
     if (p.thumb && !p.moved) return
-    p.next = limit((1439 * (e.clientX - p.left - p.offset)) / p.width)
     if (!pending.current) pending.current = requestAnimationFrame(send)
   }
   function down(e) {
@@ -74,28 +96,24 @@ function Track({ minute, onTime, preview, t, label, onToggle, expanded, popup })
     const target = e.currentTarget
     const { left, width } = track.current.getBoundingClientRect()
     const offset = e.clientX - left - (minute / 1439) * width
-    const thumb = Math.abs(offset) <= 20
+    const thumb = Math.abs(offset) <= (e.pointerType === 'touch' ? 22 : 17)
     target.setPointerCapture(e.pointerId)
     target.focus({ preventScroll: true })
-    drag.current = {
-      id: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      thumb,
-      width,
-      left,
-      offset: thumb ? offset : 0,
-    }
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, thumb, offset: thumb ? offset : 0 }
     advance(e)
   }
   function up(e) {
     const p = drag.current
     if (!p || p.id !== e.pointerId) return
     advance(e)
-    if (p.thumb && !p.moved) onToggle()
-    else {
-      // Commit the exact final value even if lighting was frame-limited.
-      onTime(p.next, true)
+    if (p.thumb && !p.moved) {
+      if (Math.abs(e.clientY - p.y) < 9) onToggle()
+    } else {
+      const next = position(p)
+      if (next !== null) {
+        onTime(next, true)
+        p.sent = undefined
+      }
     }
     stop()
   }
@@ -148,6 +166,16 @@ function Track({ minute, onTime, preview, t, label, onToggle, expanded, popup })
       }}
     >
       <span className="time-rail" ref={track}>
+        {[0, 720, 1439].map((n) => (
+          <span
+            key={n}
+            className="time-mark"
+            aria-hidden="true"
+            data-covered={Math.abs(minute - n) < 270 || undefined}
+          >
+            <Emblem mode={n === 720 ? 'sun' : 'moon'} />
+          </span>
+        ))}
         <span className="time-thumb" style={{ left: (minute / 1439) * 100 + '%' }}>
           {label}
         </span>
@@ -156,45 +184,65 @@ function Track({ minute, onTime, preview, t, label, onToggle, expanded, popup })
   )
 }
 
-export function TimeDial({ lang, minute, automatic, weather = 'snow', onTime, onWeather, onAuto }) {
+export function TimeDial({
+  lang,
+  now,
+  minute,
+  automatic,
+  weather = 'snow',
+  onTime,
+  onWeather,
+  onAuto,
+  onCancel,
+}) {
   const root = useRef(null)
   const popup = useId()
+  const panel = useId()
   const [compact, show] = useState(false)
   const [open, expand] = useState(false)
-  // Move at pointer cadence while the valley limits expensive lighting updates.
   const [scrub, preview] = useState(null)
   const display = scrub ?? minute
+  const auto = automatic && scrub === null
   const t = (ru, en) => (lang === 'ru' ? ru : en)
   const night = display < 420 || display >= 1020
   const emblem = <Emblem mode={weather} night={night} />
   const title = t('Время и погода на поляне', 'Clearing time and weather')
+  const sync = t('По местному времени', 'Use local time')
   function close(focus = false) {
     if (focus)
       root.current
-        .querySelector(compact ? '.time-open' : '[data-time-track]')
+        .querySelector(matchMedia(compactScreen).matches ? '.time-open' : '[data-time-track]')
         ?.focus({ preventScroll: true })
     show(false)
     expand(false)
   }
+  useEffect(() => {
+    const screen = matchMedia(compactScreen)
+    // Keep the focused rail visible during a drag across the breakpoint.
+    // In the other direction the launcher disappears, so focus the rail.
+    function resize() {
+      const inside = root.current.contains(document.activeElement)
+      if (screen.matches && inside) show(true)
+      else close(inside)
+    }
+    screen.addEventListener('change', resize)
+    return () => screen.removeEventListener('change', resize)
+  }, [])
   useEffect(() => {
     if (!open && !compact) return
     function leave(e) {
       if (!root.current?.contains(e.target)) close()
     }
     function escape(e) {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault()
         close(true)
       }
     }
-    const screen = matchMedia('(max-width:999px), (max-height:455px)')
-    const resize = () => close()
-    screen.addEventListener('change', resize)
     document.addEventListener('pointerdown', leave, true)
     document.addEventListener('focusin', leave, true)
     document.addEventListener('keydown', escape, true)
     return () => {
-      screen.removeEventListener('change', resize)
       document.removeEventListener('pointerdown', leave, true)
       document.removeEventListener('focusin', leave, true)
       document.removeEventListener('keydown', escape, true)
@@ -202,98 +250,105 @@ export function TimeDial({ lang, minute, automatic, weather = 'snow', onTime, on
   }, [open, compact])
   const toggle = () => expand((v) => !v)
   return (
-    <>
-      <LocalTime lang={lang} />
-      <div
-        ref={root}
-        className="time-dial"
-        data-panel={compact || undefined}
-        data-expanded={open || undefined}
-        data-auto={automatic || undefined}
-        role="group"
-        aria-label={title}
+    <div
+      ref={root}
+      className="time-dial"
+      data-panel={compact || undefined}
+      data-expanded={open || undefined}
+      data-auto={auto || undefined}
+      role="group"
+      aria-label={title}
+    >
+      <button
+        type="button"
+        className="time-open"
+        aria-label={compact ? t('Закрыть панель погоды', 'Close weather panel') : title}
+        aria-expanded={compact}
+        aria-controls={panel}
+        title={title}
+        onClick={() => (compact ? close() : show(true))}
       >
-        <button
-          type="button"
-          className="time-open"
-          aria-label={title}
-          aria-expanded={compact}
-          title={title}
-          onClick={() => (compact ? close() : show(true))}
-        >
-          {emblem}
-          <Clock3 size={15} aria-hidden />
-        </button>
-        <div className="time-case">
-          <button
-            className="time-caption"
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? popup : undefined}
-            aria-label={t('Выбрать погоду', 'Choose weather') + ' · ' + t(...modes[weather])}
-            onClick={toggle}
-          >
-            <span
-              title={
-                automatic
-                  ? t('По местному времени', 'Local time')
-                  : t('Время на поляне', 'Clearing time')
-              }
+        {compact ? (
+          <X size={25} aria-hidden />
+        ) : (
+          <>
+            {emblem}
+            <Emblem mode="clock" />
+          </>
+        )}
+      </button>
+      <div className="time-case" id={panel}>
+        <div className="time-face">
+          <div className="time-readout">
+            <LocalTime lang={lang} now={now} selected={auto ? null : format(display)} />
+            <button
+              type="button"
+              className="time-sync"
+              title={auto ? t('Остановить время на поляне', 'Freeze clearing time') : sync}
+              aria-label={t('Синхронизация времени', 'Time sync')}
+              aria-pressed={auto}
+              onClick={() => {
+                if (!auto) onAuto()
+                else onTime(minute, true)
+              }}
             >
-              {automatic && scrub === null ? (
-                <>
-                  <Clock3 size={13} aria-hidden />
-                  {t('Авто', 'Auto')} <span className="local-dial-readout">{format(minute)}</span>
-                </>
-              ) : (
-                format(display)
-              )}
-            </span>
-            {t(...modes[weather])}
-            <ChevronDown size={14} aria-hidden />
-          </button>
+              <Emblem mode="clock" />
+              {t('Авто', 'Auto')}
+            </button>
+            <button
+              type="button"
+              className="time-caption"
+              aria-expanded={open}
+              aria-controls={open ? popup : undefined}
+              aria-label={t('Выбрать погоду', 'Choose weather') + ' · ' + t(...modes[weather])}
+              onClick={toggle}
+            >
+              {t(...modes[weather])}
+              <ChevronUp size={13} strokeWidth={3} aria-hidden />
+            </button>
+          </div>
           <Track
-            {...{ onTime, t, popup, preview }}
+            {...{ onTime, onCancel, t, popup, preview }}
             minute={display}
             expanded={open}
             onToggle={toggle}
             label={emblem}
           />
-          {open && (
-            <div className="time-skies" id={popup} role="group" aria-label={t('Погода', 'Weather')}>
-              {Object.keys(modes).map((mode) => (
-                <button
-                  type="button"
-                  key={mode}
-                  data-weather-choice={mode}
-                  aria-pressed={mode === weather}
-                  onClick={() => {
-                    onWeather(mode)
-                    close(true)
-                  }}
-                >
-                  <Emblem mode={mode} night={night} />
-                  {t(...modes[mode])}
-                  {mode === weather && <Check size={14} aria-hidden />}
-                </button>
-              ))}
+        </div>
+        {open && (
+          <div className="time-skies" id={popup} role="group" aria-label={t('Погода', 'Weather')}>
+            {Object.keys(modes).map((mode) => (
               <button
                 type="button"
-                data-local-time=""
-                aria-pressed={automatic}
+                key={mode}
+                data-weather-choice={mode}
+                aria-pressed={mode === weather}
                 onClick={() => {
-                  onAuto()
+                  onWeather(mode)
                   close(true)
                 }}
               >
-                <Clock3 size={17} aria-hidden />
-                {t('По местному времени', 'Use local time')}
-                {automatic && <Check size={15} aria-hidden />}
+                <Emblem mode={mode} night={night} />
+                {t(...modes[mode])}
+                {mode === weather && <Check size={12} strokeWidth={4} aria-hidden />}
               </button>
-            </div>
-          )}
-        </div>
+            ))}
+            <button
+              type="button"
+              data-local-time=""
+              aria-pressed={automatic}
+              onClick={() => {
+                onAuto()
+                close(true)
+              }}
+            >
+              <Emblem mode="clock" />
+              <span>{sync}</span>
+              {automatic && <Check size={14} strokeWidth={3} aria-hidden />}
+            </button>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   )
 }

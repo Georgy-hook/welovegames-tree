@@ -143,7 +143,7 @@ async function setup() {
     ({ id, desktop, clips, samples }) => {
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('lang', 'ru')
-      localStorage.setItem('theme', 'night')
+      localStorage.setItem('valley-time', 'manual:0')
       localStorage.setItem('virtualPad', desktop ? 'off' : 'on')
       localStorage.setItem('paradeMode', 'off')
       const start = AudioBufferSourceNode.prototype.start

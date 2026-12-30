@@ -323,7 +323,16 @@
   }
   .game
     > .view[data-placing]
-    ~ :is(.top, .rail, .hourly, .chat-button, .date, .clearing-lamps, .gramophone-place, .figure-field) {
+    ~ :is(
+      .top,
+      .rail,
+      .hourly,
+      .chat-button,
+      .time-dial,
+      .clearing-lamps,
+      .gramophone-place,
+      .figure-field
+    ) {
     visibility: hidden;
   }
   .game > .place-help,

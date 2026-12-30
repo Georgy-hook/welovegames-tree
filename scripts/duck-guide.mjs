@@ -205,7 +205,7 @@ async function guest([width, height, lang, theme], route = '', expectedView = 'm
     ({ lang, theme }) => {
       if (window !== top) return
       localStorage.setItem('lang', lang)
-      localStorage.setItem('theme', theme)
+      localStorage.setItem('valley-time', theme === 'day' ? 'manual:720' : 'manual:0')
       localStorage.setItem('paradeMode', 'off')
       // Catch a one-frame welcome that disappears as a friend's tree loads.
       window.welcomeSeen = false

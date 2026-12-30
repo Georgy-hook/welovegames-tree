@@ -52,7 +52,7 @@ try {
       ([l, t]) => {
         if (window === top) {
           localStorage.setItem('lang', l)
-          localStorage.setItem('theme', t)
+          localStorage.setItem('valley-time', t === 'day' ? 'manual:720' : 'manual:0')
         }
       },
       [lang, theme],
@@ -117,7 +117,8 @@ try {
     if (!phone) {
       await expect(clock).toBeVisible()
       await expect(clock.locator('b')).toHaveText(/^\d\d:\d\d$/)
-      await expect(clock).toHaveCSS('background-image', /chalet\.webp/)
+      await expect(get('.time-case')).toHaveCSS('background-image', /alpine-clock\.webp/)
+      await expect(get('[data-time-track]')).toBeInViewport({ ratio: 1 })
     }
     await click('.chat-button')
     await expect(get(phone ? '.modal-chat' : '.chat-dock')).toBeVisible()

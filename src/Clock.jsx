@@ -135,17 +135,27 @@ export function Hourly({ due, gift, waiting, notify, t }) {
   )
 }
 
-export const LocalTime = React.memo(function LocalTime({ lang }) {
-  const date = new Date(useClock())
-  const time = date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  const today = date.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'long' })
-  const label = date.toLocaleDateString(lang, { dateStyle: 'full' }) + ', ' + time
+export const LocalTime = React.memo(function LocalTime({ lang, now, selected }) {
+  const { time, today, label, stamp } = React.useMemo(() => {
+    const date = new Date(now)
+    const time = date.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const today = date.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short' })
+    const label = date.toLocaleDateString(lang, { dateStyle: 'full' }) + ', ' + time
+    return {
+      time,
+      today: today[0].toLocaleUpperCase(lang) + today.slice(1),
+      label,
+      stamp: date.toISOString(),
+    }
+  }, [lang, now])
   return (
-    <time className="date" dateTime={date.toISOString()} title={label} aria-label={label}>
-      <span>
+    <div className="time-value" data-manual={selected !== null || undefined}>
+      {selected !== null && <strong>{selected}</strong>}
+      <time className="date" dateTime={stamp} title={label} aria-label={label}>
+        {selected !== null && (lang === 'ru' ? 'Сейчас ' : 'Now ')}
         <b>{time}</b>
-        {today[0].toLocaleUpperCase(lang) + today.slice(1)}
-      </span>
-    </time>
+        {selected === null && <span>{today}</span>}
+      </time>
+    </div>
   )
 })

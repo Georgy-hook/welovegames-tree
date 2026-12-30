@@ -215,7 +215,7 @@ try {
     )
     await page.addInitScript(() => {
       localStorage.setItem('lang', 'ru')
-      localStorage.setItem('theme', 'night')
+      localStorage.setItem('valley-time', 'manual:0')
       localStorage.setItem('paradeMode', 'off')
     })
     await page.goto(url)

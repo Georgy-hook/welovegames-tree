@@ -146,7 +146,7 @@ async function exercise(browser, url, width, height) {
       if (window !== top) return
       localStorage.setItem('lang', lang)
       localStorage.setItem('paradeMode', 'off')
-      localStorage.setItem('theme', mobile ? 'day' : 'night')
+      localStorage.setItem('valley-time', mobile ? 'manual:720' : 'manual:0')
     },
     { lang, mobile },
   )

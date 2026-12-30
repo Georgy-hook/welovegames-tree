@@ -83,7 +83,7 @@ async function client(profile, touch = false) {
   await page.addInitScript(
     ({ id, touch, english }) => {
       localStorage.setItem('lang', english ? 'en' : 'ru')
-      localStorage.setItem('theme', touch ? 'day' : 'night')
+      localStorage.setItem('valley-time', touch ? 'manual:720' : 'manual:0')
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('paradeMode', 'off')
     },

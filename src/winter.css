@@ -54,7 +54,6 @@ button.replace-star:hover {
   width: 20px;
   height: 20px;
 }
-.game .date,
 .game .chat-button,
 .actions .gamebtn,
 .square img,
@@ -62,31 +61,6 @@ button.replace-star:hover {
   background-size: 100% 100%;
   background-repeat: no-repeat;
   filter: drop-shadow(0 3px 2px #0f235666);
-}
-.game .date {
-  background-image: url(/hud/chalet.webp);
-  width: clamp(214px, 20vw, 270px);
-  height: clamp(76px, 6.7vw, 92px);
-  color: #ffe4a3;
-  font-size: clamp(13px, 1.12vw, 15px);
-  line-height: 1.05;
-  text-align: center;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-/* The chalet occupies the left third. Centre both lines on the blue enamel. */
-.date span {
-  position: absolute;
-  top: 63.5%;
-  left: 65.5%;
-  translate: -50% -50%;
-}
-.date b {
-  display: block;
-  color: #fff;
-  font-size: 1.6em;
-  font-weight: var(--weight-title);
-  letter-spacing: 0.035em;
 }
 .game .chat-button {
   background-image: url(/hud/bubble.webp);

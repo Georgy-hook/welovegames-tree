@@ -97,8 +97,7 @@ html[data-motion='off'] .game *::after {
   .top .identity .brand img,
   .top .tree-tabs,
   .top .market img,
-  .top .userbar .portrait,
-  .game > .date {
+  .top .userbar .portrait {
     animation: unpack 410ms ease-out 55ms backwards;
   }
   .top .tree-tabs {

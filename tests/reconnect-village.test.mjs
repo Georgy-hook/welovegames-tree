@@ -8,7 +8,7 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8')
 const startup = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, source]) => source)
 const script = startup[0] + '\n' + startup.find((source) => source.includes('window.wlgVillage'))
 
-function fixture(t) {
+function fixture(t, saved = 'manual:0', hour = 13) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const narrow = Object.assign(new EventTarget(), { matches: true })
   const window = new EventTarget()
@@ -27,7 +27,17 @@ function fixture(t) {
       documentElement: { style: { setProperty: styles.set.bind(styles) } },
       querySelector: () => ({ classList: { add() {} } }),
     },
-    localStorage: { getItem: (key) => (key === 'theme' ? 'night' : null) },
+    Date: class extends Date {
+      getHours() {
+        return hour
+      }
+    },
+    localStorage: {
+      getItem(key) {
+        if (saved === 'blocked') throw new Error('Storage disabled')
+        return key === 'valley-time' ? saved : key === 'theme' ? 'night' : null
+      },
+    },
     window,
     Image,
     matchMedia: () => narrow,
@@ -46,6 +56,25 @@ function fixture(t) {
     },
   }
 }
+
+test('The first paint follows local time unless the player explicitly set the dial', (t) => {
+  for (const [saved, hour, theme] of [
+    [null, 13, 'day'],
+    ['0', 12, 'day'],
+    ['720', 23, 'night'],
+    ['auto', 7, 'day'],
+    ['auto', 17, 'night'],
+    ['manual:719', 1, 'day'],
+    ['manual:0', 13, 'night'],
+    ['manual:1439', 11, 'night'],
+    ['manual:1500', 8, 'day'],
+    ['blocked', 10, 'day'],
+  ]) {
+    const { photos } = fixture(t, saved, hour)
+    assert.equal(photos[0].src, '/hud/' + theme + '.webp', String(saved))
+    t.mock.timers.reset()
+  }
+})
 
 test('React, rotation and theme switches reuse each pending or decoded panorama', async (t) => {
   const { show, photos, styles, rotate } = fixture(t)

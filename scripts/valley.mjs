@@ -9,6 +9,7 @@ import { launchGraphics } from './graphics-browser.mjs'
 
 const sky = '.game > .village > canvas.valley'
 const local = 13 * 60 + 42
+const afternoon = new Date('2026-12-24T10:42:00Z')
 const weather = (name) => '[data-weather-choice="' + name + '"]'
 
 // Compare the composited 3D layer, even when WebGL has already discarded its
@@ -49,10 +50,70 @@ async function drag(page, phone, thumb, track, fraction) {
   }
 }
 
+// Headless tabs stay foregrounded even after bringToFront() on another tab.
+// Exercise the same visibility notifications as a suspended mobile browser.
+async function hidden(page, value) {
+  await page.evaluate((hide) => {
+    if (hide)
+      Object.defineProperties(document, {
+        hidden: { configurable: true, value: true },
+        visibilityState: { configurable: true, value: 'hidden' },
+      })
+    else {
+      delete document.hidden
+      delete document.visibilityState
+    }
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+}
+
+// Check the actual hit targets. A thumb can fit in the viewport but be
+// covered by the rail of shortcuts, the date or a transparent camera layer.
+async function reachable(scope) {
+  await expect
+    .poll(
+      () =>
+        scope.evaluate((root) => {
+          const missed = []
+          for (const node of root.querySelectorAll(
+            '.time-caption, .time-sync, .time-thumb, .time-skies button, .time-rail',
+          )) {
+            const r = node.getBoundingClientRect()
+            const name = node.getAttribute('data-weather-choice') || node.className || node.textContent
+            if (
+              !r.width ||
+              !r.height ||
+              r.left < -0.5 ||
+              r.top < -0.5 ||
+              r.right > innerWidth + 0.5 ||
+              r.bottom > innerHeight + 0.5
+            )
+              missed.push('clipped ' + name)
+            const target = node.closest('[role=slider]') || node
+            const points = node.matches('.time-rail') ? [0.01, 0.5, 0.99] : [0.5]
+            for (const x of points) {
+              const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)
+              if (!target.contains(hit)) missed.push(name + ' covered by ' + hit?.className)
+            }
+          }
+          return missed
+        }),
+      { message: 'Dial must be visible and clickable' },
+    )
+    .toEqual([])
+}
+
+function stationary(a, b) {
+  for (const key of ['x', 'y', 'width', 'height'])
+    expect(Math.abs(a[key] - b[key]), 'Time rail moved on ' + key).toBeLessThan(1)
+}
+
 async function exercise(page, url, account, phone) {
   const q = (s) => page.locator(s)
   const press = async (control) => (phone ? control.tap() : control.click())
   const canvas = q(sky)
+  const dial = q('.time-dial')
+  const anchor = phone ? q('.time-open') : q('.time-rail')
   const control = q('.time-dial [role=slider]')
   const thumb = q('.time-dial .time-thumb')
   const track = q('.time-rail')
@@ -64,25 +125,39 @@ async function exercise(page, url, account, phone) {
     await expect(canvas).toHaveAttribute('data-weather', preset)
     await expect(q('.game')).toHaveClass(minute >= 420 && minute < 1020 ? /\bday\b/ : /\bnight\b/)
     await expect(canvas).toBeVisible()
+    await expect(control).toHaveAttribute('aria-valuenow', String(minute))
   }
   const open = async () => {
     if (phone && !(await control.isVisible())) await press(q('.time-open'))
     await expect(control).toBeVisible()
     await expect(control).toHaveAccessibleName(phone ? /time/i : /время/i)
   }
-  const choose = async (option) => {
+  const weatherPanel = async () => {
     await open()
+    const rail = await track.boundingBox()
     await press(thumb)
     await expect(auto).toBeVisible()
+    await reachable(dial)
+    stationary(rail, await track.boundingBox())
     await expect(q('[data-weather-choice]')).toHaveCount(4)
     await expect(q('[data-weather-choice][aria-pressed=true]')).toHaveCount(1)
+  }
+  const choose = async (option) => {
+    await weatherPanel()
     await press(option === 'auto' ? auto : q(weather(option)))
     await expect(auto).toBeHidden()
   }
   await page.context().addCookies([{ url, name: 'wlgtree', value: account.token }])
-  await page.clock.setFixedTime(new Date('2026-12-24T10:42:00Z'))
+  await page.clock.setFixedTime(afternoon)
   await page.addInitScript(
     ({ id, lang }) => {
+      // Only the first navigation has the old theme preference. A reload
+      // must exercise the scene's own persistence without resetting it.
+      if (!sessionStorage.getItem('seeded')) {
+        sessionStorage.setItem('seeded', '1')
+        localStorage.setItem('theme', 'night')
+        localStorage.removeItem('valley-time')
+      }
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('lang', lang)
       localStorage.setItem('paradeMode', 'off')
@@ -91,6 +166,30 @@ async function exercise(page, url, account, phone) {
   )
   await page.route('**/*', (r) => (new URL(r.request().url()).origin === url ? r.continue() : r.abort()))
   await page.goto(url)
+  await frame(local, 'snow')
+  await expect(dial).toHaveAttribute('data-auto')
+  await expect(q('.date b')).toHaveText('13:42')
+  // An older version converted the binary theme to 00:00 or 12:00 on its
+  // own. Neither of those migrations was a deliberate slider adjustment.
+  await page.evaluate((phone) => {
+    localStorage.setItem('valley-time', phone ? '0' : '720')
+  }, phone)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await frame(local, 'snow')
+  await expect(dial).toHaveAttribute('data-auto')
+
+  // Skip hours in a hidden tab, wake just before midnight and let real
+  // setTimeout callbacks turn both clocks over. No second wake-up event.
+  await hidden(page, true)
+  await page.clock.setSystemTime(new Date('2026-12-24T20:59:58Z'))
+  await hidden(page, false)
+  await frame(1439, 'snow')
+  await expect(q('.date b')).toHaveText('23:59')
+  await frame(0, 'snow')
+  await expect(q('.date b')).toHaveText('00:00')
+  await expect(dial).toHaveAttribute('data-auto')
+  await page.clock.setFixedTime(afternoon)
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
   await frame(local, 'snow')
   const foreground = async () => {
     await page.waitForFunction(() => !!document.querySelector('.game').valleyVisible)
@@ -136,9 +235,11 @@ async function exercise(page, url, account, phone) {
   await expect(q('.time-dial')).not.toHaveAttribute('data-auto')
   await expect.poll(() => flakes.count()).toBeGreaterThan(snowCount)
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(q('html')).toHaveAttribute('data-motion', 'off')
   await expect(flakes).toHaveCount(0)
   await frame(minute, 'blizzard')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(q('html')).toHaveAttribute('data-motion', 'on')
   await expect.poll(() => flakes.count()).toBeGreaterThan(snowCount)
   await choose('clear')
   await frame(minute, 'clear')
@@ -155,6 +256,25 @@ async function exercise(page, url, account, phone) {
   await choose('snow')
   await frame(local, 'snow')
   if (!phone) {
+    await control.press('Home')
+    await frame(0, 'snow')
+    await reachable(dial)
+    // Keep hold of the thumb across a resize in the same HUD mode. Map
+    // release to the new rail, not the coordinates from pointerdown.
+    const original = page.viewportSize()
+    const box = await thumb.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.setViewportSize({ width: 1100, height: 680 })
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    const resized = await track.boundingBox()
+    await page.mouse.move(resized.x + resized.width * 0.75, resized.y + resized.height / 2, { steps: 6 })
+    await page.mouse.up()
+    await expect(auto).toBeHidden()
+    const position = Number(await control.getAttribute('aria-valuenow'))
+    expect(Math.abs(position - 0.75 * 1439), 'Stale rail after resizing').toBeLessThan(20)
+    await frame(position, 'snow')
+    await page.setViewportSize(original)
     await control.press('Home')
     await frame(0, 'snow')
     await control.press('ArrowRight')
@@ -184,6 +304,7 @@ async function exercise(page, url, account, phone) {
   const restored = await sample(page)
   expect(difference(restored, clear), 'Stale night sky after recovery').toBeGreaterThan(10)
 
+  const beforeZoom = await anchor.boundingBox()
   const start = await canvas.boundingBox()
   const view = q('.view')
   if (phone) await pinchTree(page)
@@ -198,6 +319,13 @@ async function exercise(page, url, account, phone) {
     expect(Math.abs(zoom[key] - expected), 'Valley slipped on ' + key).toBeLessThan(1)
   }
 
+  stationary(beforeZoom, await anchor.boundingBox())
+  await weatherPanel()
+  await press(q(weather('clear')))
+  await frame(local, 'clear')
+  await expect(view).toHaveAttribute('data-detail')
+  stationary(beforeZoom, await anchor.boundingBox())
+  expect(await q('.game').evaluate((el) => el.fieldCamera.scale)).toBeCloseTo(scale, 3)
   const count = async () => Number(await canvas.getAttribute('data-frame'))
   expect(await count()).toBeGreaterThan(0)
   await expect
@@ -218,6 +346,13 @@ async function exercise(page, url, account, phone) {
   await control.press('End')
   await frame(1439, 'clear')
   await choose('fog')
+  // Manual time stays put through a real clock change and a focus event.
+  await hidden(page, true)
+  await page.clock.setFixedTime(new Date('2026-12-24T12:15:00Z'))
+  await hidden(page, false)
+  await expect(q('.date b')).toHaveText('15:15')
+  await frame(1439, 'fog')
+  await page.clock.setFixedTime(afternoon)
   await page.reload()
   await frame(1439, 'fog')
   await expect(q('.time-dial')).not.toHaveAttribute('data-auto')
@@ -232,23 +367,84 @@ async function exercise(page, url, account, phone) {
         const url = document.querySelector('.game').style.getPropertyValue('--valley-cutout')
         return !!url && url !== old
       }, old)
-      await open()
-      await press(thumb)
-      for (const button of await q('.time-skies button').all()) {
-        await expect(button).toBeInViewport({ ratio: 0.99 })
-        expect(
-          await button.evaluate((el) => {
-            const r = el.getBoundingClientRect()
-            return el.contains(document.elementFromPoint(r.x + r.width * 0.5, r.y + r.height * 0.5))
-          }),
-        ).toBe(true)
-      }
-      await press(q(weather('clear')))
+      await choose('clear')
       await frame(1439, 'clear')
     }
   }
   await choose('auto')
   await frame(local, phone ? 'clear' : 'fog')
+  await expect(dial).toHaveAttribute('data-auto')
+  // Persist an explicit choice of midnight, distinct from legacy "night".
+  await open()
+  await control.press('Home')
+  const lastWeather = phone ? 'clear' : 'fog'
+  await frame(0, lastWeather)
+  await choose('snow')
+  await frame(0, 'snow')
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await frame(0, 'snow')
+  await expect(dial).not.toHaveAttribute('data-auto')
+  await choose('auto')
+  await frame(local, 'snow')
+  await expect(dial).toHaveAttribute('data-auto')
+  // Auto is available without opening the weather menu. Stopping the
+  // clock or resuming it must not change the position of the rail.
+  await open()
+  const sync = q('.time-sync')
+  const rail = await track.boundingBox()
+  const saved = () => page.evaluate(() => localStorage.getItem('valley-time'))
+  await press(sync)
+  await expect(sync).toHaveAttribute('aria-pressed', 'false')
+  expect(await saved()).toBe('manual:' + local)
+  stationary(rail, await track.boundingBox())
+  await press(sync)
+  await expect(sync).toHaveAttribute('aria-pressed', 'true')
+  expect(await saved()).toBe('auto')
+  stationary(rail, await track.boundingBox())
+  if (phone) {
+    // Keep a finger down while the phone rotates. The new rail has a
+    // different origin, and cancelling must restore local time.
+    const input = await page.context().newCDPSession(page)
+    const touch = (type, x, y) =>
+      input.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x == null ? [] : [{ id: 1, x, y }],
+      })
+    try {
+      const box = await thumb.boundingBox()
+      await touch('touchStart', box.x + box.width / 2, box.y + box.height / 2)
+      await touch('touchMove', rail.x + rail.width * 0.1, rail.y + 6)
+      await expect(q('.game.night')).toBeVisible()
+      await page.setViewportSize({ width: 844, height: 390 })
+      await reachable(dial)
+      const rotated = await track.boundingBox()
+      await touch('touchMove', rotated.x + rotated.width * 0.75, rotated.y + 6)
+      await expect
+        .poll(async () => Math.abs(Number(await control.getAttribute('aria-valuenow')) - 1079))
+        .toBeLessThan(12)
+      expect(await saved()).toBe('auto')
+      await touch('touchCancel')
+      await frame(local, 'snow')
+      expect(await saved()).toBe('auto')
+      await expect(sync).toHaveAttribute('aria-pressed', 'true')
+    } finally {
+      await input.detach()
+    }
+  } else {
+    // Esc cancels an active preview. Neither the temporary time nor
+    // the trailing pointerup should leak into the next session.
+    const box = await thumb.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rail.x + rail.width * 0.1, box.y + box.height / 2, { steps: 5 })
+    await expect(q('.game.night')).toBeVisible()
+    expect(await saved()).toBe('auto')
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await frame(local, 'snow')
+    await expect(sync).toHaveAttribute('aria-pressed', 'true')
+    expect(await saved()).toBe('auto')
+  }
   console.log(phone ? 'Phone EN' : 'Desktop RU', {
     minute,
     dayNight: difference(noon, night),

@@ -117,7 +117,7 @@ async function run(url, token, phone) {
     if (window !== window.top) return
     localStorage.setItem('motion', 'on')
     localStorage.setItem('paradeMode', 'off')
-    localStorage.setItem('theme', 'night')
+    localStorage.setItem('valley-time', 'manual:0')
     localStorage.setItem('snow-cover', '100')
   })
   const meters = new Map()

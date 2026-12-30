@@ -25,7 +25,7 @@ const browser = await launchGraphics({ args: ['--mute-audio'] })
 function watch({ id, mobile, sounds, clips }) {
   localStorage.setItem('guide-' + id, '1')
   localStorage.setItem('lang', mobile ? 'ru' : 'en')
-  localStorage.setItem('theme', mobile ? 'day' : 'night')
+  localStorage.setItem('valley-time', mobile ? 'manual:720' : 'manual:0')
   localStorage.setItem('virtualPad', mobile ? 'on' : 'off')
   localStorage.setItem('paradeMode', 'off')
   const trace = (window.trace = { ready: [], audio: [], flights: [], drops: [], points: [], landed: [] })

@@ -98,7 +98,7 @@ try {
     localStorage.setItem('guide-' + player, '1')
     localStorage.setItem('paradeMode', 'off')
     localStorage.setItem('motion', 'off')
-    localStorage.setItem('theme', 'night')
+    localStorage.setItem('valley-time', 'manual:0')
     localStorage.setItem('snow-cover', '18')
   }, id)
   await page.goto(url + '/?stream=1')

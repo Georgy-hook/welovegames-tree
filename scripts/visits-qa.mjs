@@ -137,7 +137,7 @@ try {
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
 
-  await page.addInitScript(() => localStorage.setItem('theme', 'night'))
+  await page.addInitScript(() => localStorage.setItem('valley-time', 'manual:0'))
   await page.goto(origin)
   await q('[data-duck-skip]').click()
   await social.click()

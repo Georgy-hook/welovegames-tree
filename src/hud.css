@@ -132,10 +132,6 @@
 .game .growth .tree-votes {
   flex: none;
 }
-.game .date {
-  left: var(--left-edge);
-  bottom: var(--bottom);
-}
 .game .chat-button {
   right: var(--right-edge);
   bottom: var(--bottom);
@@ -212,11 +208,6 @@
 .game .place-help button {
   height: 44px;
   width: 44px;
-}
-@media (max-width: 999px), (max-height: 455px) {
-  .game .date {
-    display: none;
-  }
 }
 @media (max-width: 1180px) {
   .game .userbar,

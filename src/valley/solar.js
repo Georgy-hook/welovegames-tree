@@ -8,6 +8,11 @@ export function localMinute(date = new Date()) {
 export function readMinute(value) {
   return /^(0|[1-9]\d{0,3})$/.test(value) && Number(value) < 1440 ? Number(value) : null
 }
+// Previous builds also wrote plain minutes when importing the old theme.
+// Only the explicit manual setting opts a player out of local time.
+export function manualMinute(saved) {
+  return saved?.startsWith('manual:') ? readMinute(saved.slice(7)) : null
+}
 const blend = (a, b, t) => a + (b - a) * t
 const clamp = (x) => Math.min(1, Math.max(0, x))
 function smooth(x) {

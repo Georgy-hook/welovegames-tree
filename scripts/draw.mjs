@@ -58,7 +58,7 @@ async function tab(mobile, session = token, simulateTime = false) {
   if (mobile)
     await page.addInitScript(() => {
       localStorage.setItem('lang', 'en')
-      localStorage.setItem('theme', 'day')
+      localStorage.setItem('valley-time', 'manual:720')
     })
   await page.goto(url)
   return page

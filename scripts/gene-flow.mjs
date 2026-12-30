@@ -50,7 +50,7 @@ async function player(url, profile, touch) {
   await page.addInitScript(
     ({ id, touch }) => {
       localStorage.setItem('lang', 'ru')
-      localStorage.setItem('theme', touch ? 'day' : 'night')
+      localStorage.setItem('valley-time', touch ? 'manual:720' : 'manual:0')
       localStorage.setItem('guide-' + id, '1')
       localStorage.setItem('paradeMode', 'off')
     },

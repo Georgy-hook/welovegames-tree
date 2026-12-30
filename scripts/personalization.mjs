@@ -69,7 +69,7 @@ async function register(mobile) {
   )
   await page.addInitScript((lang) => {
     localStorage.setItem('lang', lang)
-    localStorage.setItem('theme', lang === 'en' ? 'day' : 'night')
+    localStorage.setItem('valley-time', lang === 'en' ? 'manual:720' : 'manual:0')
   }, lang)
   const { me } = await (await page.request.post(url + '/api/session')).json()
   const balance = total - Number(mobile)
