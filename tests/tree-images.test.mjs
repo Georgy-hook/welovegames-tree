@@ -142,11 +142,13 @@ test('only tree models pass through the bridge and simultaneous parses receive i
   const model = () => treeModel(loader, '/tree/baubles-small.glb')
   const both = await Promise.all([model(), model()])
   assert.equal(mock.mock.callCount(), 1)
+  assert.equal(mock.mock.calls[0].arguments[0], '/tree/baubles-small.glb?v=round1')
   assert.deepEqual(both, [
     [42, '/tree/'],
     [42, '/tree/'],
   ])
   send(worker, { type: 'tree-image', id: 103, kind: 'model', url: '/tree/presents.glb' })
+  assert.equal(mock.mock.calls.at(-1).arguments[0], '/tree/presents.glb')
   dispose()
   assert.equal(mock.mock.calls.at(-1).arguments[1].signal.aborted, true)
 })

@@ -368,6 +368,7 @@ test(
       listenState(s, ({ me }) => (viewer.me = me))
       s.connect()
       await once(s, 'state')
+      assert.equal(viewer.raw.twitchEnabled, false)
       assert.deepEqual(viewer.me, wire(game.store.me(account.id)))
       return viewer
     }

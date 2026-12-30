@@ -64,7 +64,7 @@
   z-index: 1;
 }
 .figure-field > .figure-lustre,
-.figure-field > button :is(img, .figure-angle) {
+.figure-field > button :is(img, .figure-angle, .figure-snow) {
   /* The glaze rocks with the model, around the surface of the snow. */
   transform-origin: 50% calc(100% - var(--figure-sink, 0px));
   clip-path: inset(-50% -50% var(--figure-sink, 0px));

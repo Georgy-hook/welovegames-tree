@@ -115,7 +115,7 @@ try {
       const sum = (list) =>
         Math.round(list.reduce((s, r) => s + (r.transferSize ? r.encodedBodySize : 0), 0) / 1000)
       const code = assets.filter((r) => /\.(js|css)$/.test(r.name))
-      const models = assets.filter((r) => /\.glb$/.test(r.name))
+      const models = assets.filter((r) => /\.glb$/.test(new URL(r.name).pathname))
       const bytes = sum(assets)
       const complete = Math.max(
         window.controls,

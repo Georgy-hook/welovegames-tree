@@ -36,7 +36,7 @@ async function fixture(t) {
     t.after(() => (saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]))
   }
   t.mock.method(GLTFLoader.prototype, 'loadAsync', async (file) => {
-    assert.equal(file, '/tree/baubles-small.glb')
+    assert.equal(file, '/tree/baubles-small.glb?v=round1')
     return library
   })
   const nodes = items.map(({ id }) => ({

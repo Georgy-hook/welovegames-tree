@@ -7,6 +7,8 @@ import { hud } from './session'
 
 import { snowFill } from './valley/snowFill.js'
 import { bindSnow } from './valley/snowContact.js'
+import { bindSnowCover } from './valley/snowCover.js'
+import './valley/snowCover.css'
 import './valley/valley.css'
 
 export function Scenery({ scene }) {
@@ -16,6 +18,7 @@ export function Scenery({ scene }) {
   const refresh = useRef(null)
   useLayoutEffect(() => bindShade(shadow.current), [])
   useLayoutEffect(() => bindSnow(sky.current.closest('.game')), [])
+  useLayoutEffect(() => bindSnowCover(sky.current.closest('.game')), [])
   useLayoutEffect(() => {
     state.current = scene
     snowFill(sky.current.closest('.game')).change(scene.weather)

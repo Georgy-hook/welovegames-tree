@@ -22,8 +22,8 @@ test('Recovery follows the current glass detail, ignores stale owners and joins 
     removeEventListener: events.removeEventListener.bind(events),
   })
   const pending = []
-  const small = '/tree/baubles-small.glb',
-    full = '/tree/baubles.glb'
+  const small = '/tree/baubles-small.glb?v=round1',
+    full = '/tree/baubles.glb?v=round1'
   t.mock.method(GLTFLoader.prototype, 'loadAsync', (file) => {
     const request = Promise.withResolvers()
     pending.push({ file, ...request })

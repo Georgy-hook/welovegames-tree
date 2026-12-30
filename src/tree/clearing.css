@@ -58,6 +58,13 @@
 }
 .clearing-post[data-lantern='ice'] {
   z-index: 0;
+  --roof-end: 40%;
+}
+.clearing-post[data-lantern='aurora'] {
+  --roof-end: 53%;
+}
+.clearing-post:not(:has(> img[data-snow-ready])) .brass-frost {
+  display: none;
 }
 .clearing-post:not(:has(> img[data-snow-ready])) .lamp-snow {
   visibility: hidden;

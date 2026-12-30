@@ -1,5 +1,6 @@
 import { seatY } from './mounts.js'
 import { lampTints } from './reflectedBulbs.js'
+import { snowTiers, snowCells } from '../valley/snowPack.js'
 
 // Estimate interception by the surrounding boughs above each shoot tip.
 // The perpendicular distance to the upper branch tests its whole span,
@@ -60,6 +61,26 @@ export function snowExposure(branches) {
 
 export const snowAmount = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.62)
 
+// The slider sets the packed base. Keep some headroom on a fully white
+// tree so a blizzard still leaves a loose, removable layer on its tips.
+export function powderDepth(base, level) {
+  return level * (1.08 - 0.6 * base)
+}
+
+// CSS fallback for the same top-down, softly blended layers as poseShoot.
+export function branchSnow(levels, y, x = 0) {
+  const band = Math.max(0, Math.min(snowTiers - 1, snowTiers * y - 0.5))
+  const i = Math.min(snowTiers - 2, Math.floor(band))
+  const t = band - i
+  const blend = t * t * (3 - 2 * t)
+  const middle = levels[i] + (levels[i + 1] - levels[i]) * blend
+  if (Math.abs(x) <= 3.2) return middle
+  const side = i + (x < 0 ? snowTiers : 2 * snowTiers)
+  const outside = levels[side] + (levels[side + 1] - levels[side]) * blend
+  const reach = Math.min(1, (Math.abs(x) - 3.2) / 17.6)
+  return middle + (outside - middle) * reach * reach * (3 - 2 * reach)
+}
+
 // lightWhorl picks at most one lamp per branch. Store its linear radiance
 // and distance along the snow-covered bough once, without a uniform loop,
 // a point light per bulb or an extra draw when the player swaps garlands.
@@ -87,6 +108,7 @@ attribute vec4 bough;
 attribute vec4 tint;
 attribute vec4 bulbLight;
 uniform float daylight;
+uniform float powder[${snowCells}];
 uniform vec3 shade;
 uniform vec3 snow;
 uniform vec3 backLight;
@@ -110,7 +132,7 @@ uniform float contactRange;
 varying vec3 contactPoint;
 varying vec3 lightColor;
 varying vec3 snowLight;
-varying vec2 surface;
+varying vec3 surface;
 varying vec2 texcoord;
 
 void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, float shine) {
@@ -158,7 +180,13 @@ void lightShoot(vec3 p, vec3 axis, float reach, float above, float shadeUnder, f
   snowLight *= 1. - .16 * shadeUnder;
   lightColor += shine * (glint + .45 * tint.rgb);
   snowLight += snow * (.63 * shine);
-  surface = vec2(above * .75 + .38 * reach + .34 * tint.w, 0.);
+  surface.xy = vec2(above * .75 + .38 * reach + .34 * tint.w, 0.);
+  // Use the rest pose and the same sky visibility as the permanent snow.
+  // Tips facing the crosswind catch powder first, sheltered twigs last.
+  // This changes colour only, never the hook depth or shadow silhouette.
+  float drift = surface.z * (.32 + .68 * upper) * exposure * (.96 - .12 * shoot[3].x * bough.w);
+  surface.x += .79 * drift;
+  snowLight *= 1. + .11 * drift;
 }
 
 void poseShoot(inout vec4 p) {
@@ -167,6 +195,16 @@ void poseShoot(inout vec4 p) {
   float r = length(p.xz);
   float reach = clamp(r * bough.w, 0., 1.);
   float above = (p.y - bough.x - bough.y * r) * bough.z;
+  // Sample the rest height in the same 0..100 projection used by tapBough.
+  float h = modelMatrix[1].y * p.y + modelMatrix[3].y;
+  float band = clamp((1. - h * .01) * ${snowTiers}. - .5, 0., ${snowTiers - 1}.);
+  int i = min(int(band), ${snowTiers - 2});
+  float colX = modelMatrix[0].x * p.x + modelMatrix[3].x;
+  int outer = i + (colX < 0. ? ${snowTiers} : ${2 * snowTiers});
+  float blend = smoothstep(0.,1.,band - float(i));
+  float midCoat = mix(powder[i],powder[i+1],blend);
+  float sideCoat = mix(powder[outer],powder[outer+1],blend);
+  surface.z = mix(midCoat, sideCoat, smoothstep(3.2,20.8,abs(colX)));
   vec3 axis = shoot[1].xyz * bough.z;
   float shadeUnder = 0., shine = 0.;
   // Parcel lids support the tips just above their footprints. Let the
@@ -311,7 +349,7 @@ uniform float contactRange;
 varying vec3 contactPoint;
 varying vec3 lightColor;
 varying vec3 snowLight;
-varying vec2 surface;
+varying vec3 surface;
 varying vec2 texcoord;
 float contact(vec2 delta) {
   float caster = textureLod(contactDepth, contactPoint.xy + delta, 0.).r;
@@ -335,7 +373,7 @@ void main() {
     }
     float detail = clamp(.54 + 2.45 * needle.g,.54,1.56);
     float level = surface.x + .72 * accumulation;
-    float cap = smoothstep(1.14,1.46,level) * min(1., accumulation * 4.);
+    float cap = smoothstep(1.14,1.46,level) * min(1., (accumulation + surface.z) * 4.);
     vec3 ice = snowLight * (.40 + .36 * detail + .25 * cap);
     vec3 bounce = vec3(.135,.082,.01) * surface.y;
     gl_FragColor = vec4(mix(lightColor * detail, ice, cap) + bounce,1.);

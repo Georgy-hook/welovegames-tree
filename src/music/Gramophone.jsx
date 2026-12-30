@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSnowSeat, revealSnowArt, snowPatch } from '../snowSeat'
 import { airPath } from '../valley/air.js'
 import { snowContact } from '../valley/snowContact.js'
+import { shedSnow, watchSnowCover } from '../valley/snowCover.js'
+import '../valley/brass-snow.css'
 import { pulseMs } from './tracks'
 import './gramophone.css'
 
@@ -69,6 +71,7 @@ function useGround(ref, ready) {
       const left = x - size / 2
       const top = y - size / 2
       spot.style.width = size + 'px'
+      spot.style.setProperty('--brass-side', size + 'px')
       spot.style.left = left + 'px'
       spot.style.top = top + 'px'
       spot.style.setProperty('--map-cx', x + 'px')
@@ -187,14 +190,33 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
   useGround(ground, ready)
   const [visible, setVisible] = useState(true)
   const settings = useRef(null)
+  const cover = useRef(0)
+  useLayoutEffect(() => {
+    const body = display.current
+    return watchSnowCover(body, (level) => {
+      const next = level('gramophone')
+      if (next === cover.current) return
+      cover.current = next
+      body.style.setProperty('--fresh', next)
+      if (settings.current?.visible) renderer.current?.cover(next)
+    })
+  }, [])
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
     observer.observe(display.current)
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
-    settings.current = { playing: playing && visible, day, reduced: reduced || !visible, audioRef, song }
+    settings.current = {
+      playing: playing && visible,
+      day,
+      reduced: reduced || !visible,
+      audioRef,
+      song,
+      visible,
+    }
     renderer.current?.update(settings.current)
+    if (visible) renderer.current?.cover(cover.current)
   }, [playing, day, reduced, visible, audioRef, song])
   useEffect(() => {
     let live = true
@@ -238,6 +260,7 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
           },
         })
         renderer.current.update(settings.current)
+        renderer.current.cover(cover.current)
       } catch {
         if (live) setReady(false)
       }
@@ -265,6 +288,7 @@ function Instrument({ playing, day, reduced, audioRef, song }) {
       {!ready && <span className="gramophone-shadow" />}
       <div className="gramophone-snow" ref={ground} />
       <img className="gramophone-art" alt="" src="/music/art/gramophone.webp" onLoad={revealSnowArt} />
+      {!ready && <span className="brass-frost" />}
       <div ref={surface} style={{ display: 'contents' }} />
       {!reduced && (
         <div
@@ -309,7 +333,11 @@ export default function Gramophone({ player, t, day, reduced }) {
         aria-pressed={on}
         aria-busy={loading}
         aria-description={track && !player.error ? t(track.ru, track.en) : undefined}
-        onClick={toggle}
+        onClick={(event) => {
+          const cabinet = event.currentTarget.parentElement.querySelector('.gramophone-body')
+          shedSnow(cabinet, 'gramophone')
+          toggle()
+        }}
       />
     </div>
   )

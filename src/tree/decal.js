@@ -20,20 +20,27 @@ import { remoteArt } from './remoteArt.js'
 // Freehand ink may reach all four corners. Sizes keep the complete square
 // inside the front glass on both Blender meshes, including the narrow tip.
 const paintSizes = {
-  classic: 0.55,
-  round: 0.54,
+  classic: 0.495,
+  round: 0.495,
   drop: 0.42,
   facet: 0.53,
   star: 0.4,
   heart: 0.45,
   violet: 0.45,
 }
-export function decalFrame(shape, painted = false) {
+export function decalFrame(shape, painted = false, src) {
   if (painted && Object.hasOwn(paintSizes, shape))
     return { y: decalFrame(shape).y, size: paintSizes[shape] }
   switch (shape) {
-    case 'classic':
-      return { y: -0.59, size: 0.64 }
+    case 'classic': {
+      // The inner gold rim is 0.354 units from the centre. Square emotes
+      // must fit corner to corner. The eight original cut-outs have known
+      // transparent corners and can occupy more of the same glass.
+      const stock = /^\/(?:art\/(?:snow|moon|bell|toy[4-7])|tree\/star)\.webp$/.test(src)
+      return { y: -0.59, size: stock ? 0.61 : 0.495 }
+    }
+    case 'round':
+      return { y: -0.59, size: 0.495 }
     case 'drop':
       return { y: -0.555, size: 0.44 }
     case 'heart':
@@ -139,8 +146,8 @@ function clipPrint(geometry, matrix, center, extent) {
   return patch
 }
 
-export function projectPrint(template, shape, aspect, painted = false) {
-  const { y, size } = decalFrame(shape, painted)
+export function projectPrint(template, shape, aspect, painted = false, src) {
+  const { y, size } = decalFrame(shape, painted, src)
   // Orthographic object-fit: contain. Only clip triangles on the +Z side,
   // otherwise a second, reversed face appears through the back during a spin.
   const extent = new Vector3(size * Math.min(1, aspect), size / Math.max(1, aspect), 0.5)
@@ -311,6 +318,7 @@ export function createDecals(invalidate) {
 
     const painted = isPaintUrl(urls[0])
     const surface = isSurfaceUrl(urls[0])
+    const printSize = decalFrame(shape, painted, urls[0]).size
     const key = JSON.stringify(urls)
     const entry = prints.get(key) ?? loadPrint(urls)
     prints.set(key, entry)
@@ -319,7 +327,7 @@ export function createDecals(invalidate) {
 
     let patch
     function patchId() {
-      const projection = surface ? 'surface' : entry.aspect + (painted ? ':paint' : '')
+      const projection = surface ? 'surface' : entry.aspect + ':' + (painted ? 'paint' : printSize)
       return template.uuid + ':' + shape + ':' + projection
     }
     function ready(notify = true) {
@@ -333,7 +341,7 @@ export function createDecals(invalidate) {
           users: 0,
           pieces: surface
             ? surfaceGeometry(template, shape)
-            : projectPrint(template, shape, aspect, painted),
+            : projectPrint(template, shape, aspect, painted, urls[0]),
         }
         patches.set(id, patch)
         patch.users++

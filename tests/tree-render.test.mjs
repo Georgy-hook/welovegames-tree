@@ -1,7 +1,33 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
-import { snowExposure, snowAmount } from '../src/tree/needles.js'
+import { branchSnow, powderDepth, snowExposure, snowAmount } from '../src/tree/needles.js'
+
+test('A tap clears one band of the fallback, blending smoothly into the snow above and below', () => {
+  const tiers = [1, 1, 0, 1, 1, 1]
+  for (const y of [-0.1, 0, 0.25, 0.7, 1, 1.1]) assert.equal(branchSnow(tiers, y), 1)
+  assert.equal(branchSnow(tiers, 2.5 / 6), 0)
+  assert.equal(branchSnow(tiers, 2 / 6), 0.5)
+  assert.equal(branchSnow(tiers, 3 / 6), 0.5)
+})
+
+test('the fallback blends each side of the tree with the middle independently', () => {
+  const levels = new Array(18).fill(1)
+  levels[6 + 2] = 0
+  assert.equal(branchSnow(levels, 2.5 / 6, -23), 0)
+  assert.equal(branchSnow(levels, 2.5 / 6, 23), 1)
+  assert.equal(branchSnow(levels, 2.5 / 6, 0), 1)
+  assert.ok(Math.abs(branchSnow(levels, 2.5 / 6, -12) - 0.5) < 1e-6)
+})
+
+test('Fresh snow remains removable even at both ends of the permanent snow slider', () => {
+  for (const base of [0, 0.62, 1]) {
+    assert.equal(powderDepth(base, 0), 0)
+    assert.ok(powderDepth(base, 0.25) > 0)
+    assert.ok(powderDepth(base, 0.5) < powderDepth(base, 1))
+    assert.ok(base + powderDepth(base, 1) > 1)
+  }
+})
 
 test('Instanced shoots and wood after same-tier growth match a fresh EZ Tree build', async (t) => {
   const vite = await createServer({

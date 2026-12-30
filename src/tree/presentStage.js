@@ -2,6 +2,7 @@ import { Group, PointLight } from 'three'
 import { motionAllowed } from '../motion.js'
 import {
   glintKey,
+  maxPresents,
   pitch,
   packages,
   presentCount,
@@ -16,7 +17,7 @@ import { giftLayer, giftPass, lightPaper, wrappingLight } from './presentSpill.j
 
 // Keep the lowest few millimetres in contact shade as the lid rocks.
 // The distance is measured perpendicular to the ground, in world space.
-function seatShade(mesh, lighting) {
+function seatShade(mesh, lighting, coat) {
   mesh.layers.enable(giftLayer)
   const mat = mesh.material
   const compile = mat.onBeforeCompile
@@ -25,22 +26,63 @@ function seatShade(mesh, lighting) {
   mat.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer)
     lightPaper(shader, lighting)
+    Object.assign(shader.uniforms, coat)
+    // The Blender meshes have split normals at the seams. Lift by height,
+    // never along a vertex normal: the braid, knot and lid stay watertight.
+    // The bow shelters the middle, so the outside lip fills a little faster.
     shader.vertexShader =
-      'varying float clearance;\n' +
-      shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+      `uniform float parcelSnow, parcelLid;
+       varying vec4 parcelSurface;
+       varying float clearance;
+      ` +
+      shader.vertexShader
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+        float rise = position.y - parcelLid;
+        float exposure = smoothstep(.03, .20, dot(position.xz, position.xz));
+        transformed.y += parcelSnow * (.019 + .021 * exposure) * smoothstep(-.045, .0, rise);
+        parcelSurface = vec4(rise, normal.y, position.xz);`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
       vec3 basePosition = (modelMatrix * vec4(transformed, 1.)).xyz;
       clearance = dot(basePosition.yz - vec2(${snowLine},0.),vec2(${Math.cos(pitch)},${Math.sin(pitch)}));`,
-      )
+        )
     shader.fragmentShader =
-      'varying float clearance;\n' +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `if (clearance < -.07) discard;
+      `uniform float parcelSnow;
+       uniform vec3 parcelIce;
+       varying vec4 parcelSurface;
+       varying float clearance;
+      ` +
+      shader.fragmentShader
+        .replace(
+          '#include <lights_physical_fragment>',
+          `if (parcelSnow > .0 && parcelSurface.x > -.10) {
+          // A shallow dusting clings to the upward folds. Once packed, it
+          // rounds over the lid bevel but leaves the printed panels clear.
+          float loop = smoothstep(.025, .12, parcelSurface.x);
+          float exposure = smoothstep(.013, .21, dot(parcelSurface.zw,parcelSurface.zw));
+          float drift = parcelSnow * (.89 + .24 * exposure - .18 * parcelSurface.z);
+          float slope = parcelSurface.y + drift * (.86 - .65 * loop);
+          float band = smoothstep(-.018 - .064 * drift, -.046 * drift, parcelSurface.x);
+          float cover = smoothstep(.41, 1.07, slope) * band * drift;
+          cover = min(cover * (.80 + .49 * exposure - .26 * loop), 1.);
+          vec3 scatter = mix(vec3(.42,.54,.69),vec3(.67,.74,.87),exposure);
+          diffuseColor.rgb = mix(diffuseColor.rgb, parcelIce * scatter, cover);
+          roughnessFactor = mix(roughnessFactor, .89, cover);
+          metalnessFactor *= 1. - cover;
+          totalEmissiveRadiance *= 1. - cover;
+        }
+        #include <lights_physical_fragment>`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `if (clearance < -.07) discard;
       outgoingLight *= mix(vec3(.29,.33,.41), vec3(1.), smoothstep(-.25, 1.65, clearance));
       #include <opaque_fragment>`,
-      )
+        )
   }
 }
 
@@ -80,6 +122,19 @@ export function createPresentStage(scene, plant, schedule, onReady, host, render
     failed = false,
     disposed = false
   const row = []
+  // Keep levels even while the mesh is loading. Changes to one parcel
+  // update a single uniform shared by its five materials, never the GLB.
+  const snow = Array.from({ length: maxPresents }, () => ({ value: 0 }))
+  function cover(levels = []) {
+    let changed = false
+    for (let i = 0; i < snow.length; ++i) {
+      const next = Number.isFinite(levels[i]) ? Math.min(1, Math.max(0, levels[i])) : 0
+      if (snow[i].value === next) continue
+      snow[i].value = next
+      if (row[i]) changed = true
+    }
+    return changed
+  }
 
   function report(value) {
     if (ready === value) return
@@ -194,7 +249,12 @@ export function createPresentStage(scene, plant, schedule, onReady, host, render
               continue
             }
             const gift = wrapPresent(template, spec, day)
-            gift.children.forEach((mesh) => seatShade(mesh, lighting))
+            const coat = {
+              parcelSnow: snow[i],
+              parcelLid: { value: packages[spec.shape].lid },
+              parcelIce: uniforms.snow,
+            }
+            gift.children.forEach((mesh) => seatShade(mesh, lighting, coat))
             gift.scale.setScalar(spec.width)
             const bow = gift.getObjectByName(spec.shape + '_Bow')
             const rock = createRock()
@@ -254,6 +314,7 @@ export function createPresentStage(scene, plant, schedule, onReady, host, render
   }
   return {
     group,
+    cover,
     prepare(model) {
       if (!row.length && !failed && presentCount(model.height)) report(undefined)
     },

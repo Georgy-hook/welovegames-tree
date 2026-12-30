@@ -4,6 +4,7 @@ import { lampColor, starColor, pulseLight, lightHex } from '../nightLight.js'
 import { playFx } from '../music/effects.js'
 import { revealSnowArt, snowPatch } from '../snowSeat.js'
 import { snowContact } from '../valley/snowContact.js'
+import { shedSnow, watchSnowCover } from '../valley/snowCover.js'
 import {
   fallbackYaw,
   glintKey,
@@ -28,10 +29,33 @@ function useParcels(model) {
 }
 
 // If WebGL fails, the already loaded parcel doubles as its own alpha mask.
-// Keep both reflections inside the sprite so they follow its rocking pivot.
-function StillGlint({ sprite, pattern, yaw, x }) {
+// Both layers share the rocking pivot, with the lamp glints above the snow.
+function StillGlint({ sprite, pattern, yaw, x, index, shape }) {
   const ref = useRef(null)
+  const frost = useRef(null)
   const mirrored = yaw < 0
+  const mask = {
+    '--sprite': 'url(' + sprite + ')',
+    maskPosition: (pattern * 100) / 3 + '% 0',
+    scale: mirrored ? '-1 1' : undefined,
+  }
+  // Same orthographic crop as scripts/present-frames.mjs. The rear and
+  // front of the lid project to different heights on the baked sprite.
+  const dims = packages[shape]
+  const lid = 1.35 - Math.cos(pitch) * dims.lid
+  const edge = Math.sin(pitch) * dims.depth * 0.5
+  useLayoutEffect(() => {
+    const node = frost.current
+    if (!node.closest('.view')) return
+    let previous
+    return watchSnowCover(node, (level) => {
+      const fill = level('gift:' + index)
+      if (fill === previous) return
+      previous = fill
+      node.toggleAttribute('data-frost', fill > 0)
+      if (fill > 0) node.style.setProperty('--load', fill)
+    })
+  }, [index])
   useLayoutEffect(() => {
     const node = ref.current
     const game = node.closest('.game')
@@ -60,19 +84,25 @@ function StillGlint({ sprite, pattern, yaw, x }) {
     }
   }, [x])
   return (
-    <span
-      className="still-glint"
-      ref={ref}
-      style={{
-        '--sprite': 'url(' + sprite + ')',
-        maskPosition: (pattern * 100) / 3 + '% 0',
-        scale: mirrored ? '-1 1' : undefined,
-        '--side': x < 0 !== mirrored ? 'right' : 'left',
-      }}
-    >
-      <i />
-      <i />
-    </span>
+    <>
+      <span
+        className="still-frost"
+        ref={frost}
+        style={{
+          ...mask,
+          '--rear': (lid - edge) * 62.5 + '%',
+          '--front': (lid + edge) * 62.5 + '%',
+        }}
+      />
+      <span
+        className="still-glint"
+        ref={ref}
+        style={{ ...mask, '--side': x < 0 !== mirrored ? 'right' : 'left' }}
+      >
+        <i />
+        <i />
+      </span>
+    </>
   )
 }
 
@@ -107,7 +137,7 @@ export function Wrapped({ model, layer }) {
             scale: yaw < 0 ? '-1 1' : undefined,
           }}
         />
-        <StillGlint sprite={sprite} pattern={pattern} yaw={yaw} x={x} />
+        <StillGlint sprite={sprite} pattern={pattern} yaw={yaw} x={x} index={index} shape={shape} />
       </span>
     )
   })
@@ -365,6 +395,7 @@ export function Presents({ model, locked, t, reveal, reduced, lights, topper, da
     const plant = button.closest('.plant')
     if (locked || plant.hasAttribute('data-panning')) return
     const { shape, x } = row[index]
+    shedSnow(button, 'gift:' + index)
     playFx('bounce', {
       scope: 'tree',
       volume: 0.8,

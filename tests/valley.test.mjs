@@ -33,7 +33,7 @@ test('All four skies have continuous sun, sky and shadow directions including mi
   assert.ok(skyState(420, 'clear').dusk > skyState(420, 'blizzard').dusk)
 })
 
-test('Hands stay on the axle on all four clock faces at quarter past three', () => {
+test('All four tower faces keep the selected minute across noon, midnight and return to local time', () => {
   const tower = new Matrix4()
     .makeTranslation(-4, -0.054, -38)
     .multiply(new Matrix4().makeRotationY(0.18))
@@ -42,24 +42,36 @@ test('Hands stay on the axle on all four clock faces at quarter past three', () 
     ['Clocktower', 'HourHand', 'MinuteHand'].map((k) => [k, new InstancedMesh(undefined, undefined, 6)]),
   )
   parts.get('Clocktower').setMatrixAt(0, tower)
-  setClock(parts, 195)
-  for (let i = 0; i < 4; i++) {
-    const frame = tower.clone().multiply(new Matrix4().makeRotationY((i * Math.PI) / 2))
-    for (const [name, degrees] of [
-      ['HourHand', 97.5],
-      ['MinuteHand', 90],
-    ]) {
-      const hand = new Matrix4()
-      parts.get(name).getMatrixAt(i, hand)
-      const relative = frame.clone().invert().multiply(hand)
-      const pivot = new Vector3(0, 4.44, 1.8)
-      assert.ok(pivot.clone().applyMatrix4(relative).distanceTo(pivot) < 0.00001)
-      const angle = (degrees * Math.PI) / 180
-      assert.ok(
-        new Vector3(0, 1, 0)
-          .transformDirection(relative)
-          .distanceTo(new Vector3(Math.sin(angle), Math.cos(angle), 0)) < 0.00001,
-      )
+  const now = new Date(2026, 11, 30, 17, 47)
+  const pivot = new Vector3(0, 4.44, 1.8)
+  for (const [saved, hourAngle, minuteAngle] of [
+    ['manual:195', 97.5, 90],
+    ['manual:720', 0, 0],
+    ['manual:1439', 359.5, 354],
+    ['manual:0', 0, 0],
+    ['manual:1', 0.5, 6],
+    ['auto', 173.5, 282],
+  ]) {
+    const state = skyState(manualMinute(saved) ?? localMinute(now))
+    setClock(parts, state.minute)
+    for (let i = 0; i < 4; i++) {
+      const frame = tower.clone().multiply(new Matrix4().makeRotationY((i * Math.PI) / 2))
+      for (const [name, degrees] of [
+        ['HourHand', hourAngle],
+        ['MinuteHand', minuteAngle],
+      ]) {
+        const hand = new Matrix4()
+        parts.get(name).getMatrixAt(i, hand)
+        const relative = frame.clone().invert().multiply(hand)
+        assert.ok(pivot.clone().applyMatrix4(relative).distanceTo(pivot) < 0.00001)
+        const angle = (degrees * Math.PI) / 180
+        assert.ok(
+          new Vector3(0, 1, 0)
+            .transformDirection(relative)
+            .distanceTo(new Vector3(Math.sin(angle), Math.cos(angle), 0)) < 0.00001,
+          saved + ' ' + name + ' on face ' + i,
+        )
+      }
     }
   }
 })

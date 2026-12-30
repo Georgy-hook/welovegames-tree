@@ -41,9 +41,8 @@ export default function PaintPreview({
     // it to the GL texture sampler or upload it at every rotation.
     const src = image?.getAttribute('src')
     if (src && /^https?:/.test(src) && !image.crossOrigin) {
-      node.dataset.render = 'art'
-      viewer.current.dispose()
-      viewer.current = null
+      // Keep the viewer available for a successful online retry.
+      viewer.current.update({ ...current.current, source: '', native: true }, null)
       return
     }
     viewer.current.update(src ? { ...current.current, source: src } : current.current, image)
@@ -128,6 +127,11 @@ export default function PaintPreview({
           />
         </span>
       </div>
+      {entry.key?.startsWith('twitch_') && (
+        <span className="emote-unavailable" role="status">
+          {t('Смайлик временно недоступен', 'Emote temporarily unavailable')}
+        </span>
+      )}
       <button
         type="button"
         className="glass-reset"

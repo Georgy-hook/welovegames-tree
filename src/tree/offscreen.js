@@ -414,6 +414,10 @@ export function connectFirWorker(url, canvas, fail, ready, capture, presents) {
       }
       send({ type: 'render', revision, input, day, snow, batch, anchors, palette })
     },
+    cover(tiers, gifts) {
+      // One small packet, independent of the hook map, placement or item count.
+      send({ type: 'snow-cover', tiers, gifts })
+    },
     turn(rows) {
       send({ type: 'turn', rows })
     },
@@ -585,6 +589,9 @@ export function runFirWorker(createView, scope = self) {
         break
       case 'gift':
         view.gift(data)
+        break
+      case 'snow-cover':
+        view.cover(data.tiers, data.gifts)
         break
       case 'cue':
         cue = new AbortController()

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { Box3, Scene, Texture, TextureLoader, Vector2, Vector3, Vector4 } from 'three'
+import { Box3, Color, Scene, ShaderLib, Texture, TextureLoader, Vector2, Vector3, Vector4 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   packages,
@@ -212,6 +212,61 @@ test('Only visible gifts load, grow and bend the needles. Switching to a bare sa
   assert.equal(controller.group.children.length, 0)
   assert.equal(loader.mock.callCount(), 1)
   assert.deepEqual(ready, [true, undefined, true])
+})
+
+test('Each parcel retains its own snow through loading and growth, then sheds it without rebuilding materials', async (t) => {
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async () => ({ scene }))
+  t.mock.method(TextureLoader.prototype, 'loadAsync', async () => new Texture())
+  const uniforms = {
+    snow: { value: new Color() },
+    parcels: { value: Array.from({ length: 5 }, () => new Vector4()) },
+    parcelRoll: { value: new Vector3() },
+    parcelSides: { value: new Vector2() },
+  }
+  const stage = createPresentStage(
+    new Scene(),
+    null,
+    () => {},
+    () => {},
+    { animate: () => false },
+  )
+  t.after(() => stage.dispose())
+  const update = (height) =>
+    stage.update(0, { seed: 77, height, treeKey: 'own', branches: [] }, false, uniforms)
+  update(150)
+  const levels = [0.75, 0.2]
+  assert.equal(stage.cover(levels), false)
+  await new Promise((resolve) => setImmediate(resolve))
+  update(150)
+  levels[1] = 0.5
+  assert.equal(stage.cover(levels), false, 'The second box is still hidden')
+  levels.fill(0)
+  update(880)
+  const materials = []
+  const snow = stage.group.children.map((box) => {
+    const coats = new Set()
+    for (const mesh of box.children) {
+      const { material } = mesh
+      materials.push([mesh, material, material.version])
+      const shader = { ...ShaderLib.standard, uniforms: {} }
+      material.onBeforeCompile(shader)
+      assert.equal(shader.uniforms.parcelIce, uniforms.snow)
+      coats.add(shader.uniforms.parcelSnow)
+    }
+    assert.equal(coats.size, 1, 'The lid and ribbons share the same deposit')
+    return [...coats][0]
+  })
+  const read = () => snow.map((coat) => coat.value)
+  assert.deepEqual(read(), [0.75, 0.5, 0, 0, 0])
+  assert.equal(stage.cover([0, 0.5, 1, 0.6, 1]), true)
+  assert.deepEqual(read(), [0, 0.5, 1, 0.6, 1])
+  assert.equal(stage.cover([0, 0.5, 1, 0.6, 1]), false)
+  assert.equal(stage.cover([]), true)
+  assert.deepEqual(read(), [0, 0, 0, 0, 0])
+  for (const [mesh, material, version] of materials) {
+    assert.equal(mesh.material, material)
+    assert.equal(material.version, version)
+  }
 })
 
 test('Day/night switches preserve the original tint and leave the shared template untouched', () => {

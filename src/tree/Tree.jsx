@@ -5,12 +5,14 @@ import { preload } from 'react-dom'
 import { defaultLights } from '../../shared/clearing.mjs'
 import { bulbChannel } from './reflectedBulbs.js'
 import { bindBulbs } from './nightField.js'
+import { watchSnowCover } from '../valley/snowCover.js'
 import pine from './pine.webp'
 import { growth, sameTree } from './growth'
 import { detailLibrary, motif } from './mounts'
 import { Wrapped } from './Presents'
-import { presentCount } from './presentLayout.js'
-import { snowAmount, snowExposure } from './needles'
+import { maxPresents, presentCount } from './presentLayout.js'
+import { branchSnow, powderDepth, snowAmount, snowExposure } from './needles'
+import { snowCells } from '../valley/snowPack.js'
 import './tree.css'
 
 // Queue the renderer ahead of the many icon requests in the first React commit.
@@ -26,12 +28,36 @@ if (
 }
 
 const filters = { green: 86, blue: 142, violet: 212, orange: 322 }
+const parcels = Array.from({ length: maxPresents }, (_, i) => 'gift:' + i)
+const layers = Array.from({ length: snowCells }, (_, i) => 'fir:' + i)
+const dry = new Array(snowCells).fill(0)
+
+function readLevels(level, keys, values) {
+  let changed = false
+  for (let i = 0; i < keys.length; i++) {
+    const next = level(keys[i])
+    if (values[i] === next) continue
+    values[i] = next
+    changed = true
+  }
+  return changed
+}
 
 export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0, onPaint, gifts }) {
   // Shared previews need only the pine asset. Reserve shadow filtering for
   // the full-size fallback when WebGL is unavailable.
-  const amount = snowAmount(snow)
-  const snowy = amount > 0
+  const trunk = useRef(null)
+  const [fresh, setFresh] = useState(dry)
+  useLayoutEffect(() => {
+    const node = trunk.current
+    if (!node.closest('.view')) return
+    const tiers = new Array(snowCells)
+    return watchSnowCover(node, (level) => {
+      if (readLevels(level, layers, tiers)) setFresh(tiers.slice())
+    })
+  }, [model.treeKey])
+  const base = snowAmount(snow)
+  const snowy = base > 0 || fresh.some(Boolean)
   const boughs = useMemo(() => {
     const exposure = snowy ? snowExposure(model.branches) : null
     return model.branches
@@ -40,7 +66,7 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
   }, [model, snowy])
   return (
     <>
-      <i className="winter-trunk" />
+      <i className="winter-trunk" ref={trunk} />
       {gifts && <Wrapped key={model.treeKey} model={model} />}
       {boughs.map(({ yaw, pitch, length, needles, origin, tint, id, exposure }) => {
         const x = Math.sin(yaw) * Math.sin(pitch),
@@ -48,6 +74,8 @@ export const Silhouette = React.memo(function Silhouette({ model, day, snow = 0,
         const width = (length + needles) * (pitch < 1 ? 1.1 : 0.72 + 0.19 * Math.abs(x))
         const h = (length + needles * 0.78) * Math.max(0.39, Math.hypot(x, up))
         const angle = Math.atan2(x, up)
+        const amount =
+          base + powderDepth(base, branchSnow(fresh, 1 - (origin + up * length) / 100, x * length))
         const depth = amount * exposure * 2
         const frost =
           depth > 0.3
@@ -321,6 +349,17 @@ function TreeView({
     turnLayer.current?.collect(held?.id === 'preview' ? held.source : undefined, held?.bagYaw)
   }, [decorations, view, turns])
   const copies = threaded ? items : null
+  useLayoutEffect(() => {
+    const node = canvas.current
+    if (!view || !node.closest('.view')) return
+    const tiers = new Array(snowCells)
+    const gifts = new Array(maxPresents)
+    return watchSnowCover(node, (level) => {
+      const firChanged = readLevels(level, layers, tiers)
+      const giftsChanged = readLevels(level, parcels, gifts)
+      if (firChanged || giftsChanged) view.cover(tiers, gifts)
+    })
+  }, [view, model.treeKey])
   useLayoutEffect(() => {
     if (threaded) view?.render(model.seed ?? seed, model, day, snow, color, secondary, copies, lights)
     else view?.render(model.seed ?? seed, model, day, snow, lights)

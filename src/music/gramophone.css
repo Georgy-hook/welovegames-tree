@@ -17,7 +17,12 @@
 }
 .gramophone-body {
   --horn-light: 1;
+  --brass: url('/music/art/gramophone.webp');
   z-index: -1;
+}
+.gramophone-body .brass-frost {
+  inset: 3%;
+  --roof-end: 47%;
 }
 .gramophone-body canvas,
 .gramophone-art,
@@ -37,7 +42,7 @@
   position: absolute;
   z-index: 1;
   inset: 3%;
-  mask: url('/music/art/gramophone.webp') center / contain no-repeat;
+  mask: var(--brass) center / contain no-repeat;
   background-color: var(--winter-air);
   opacity: calc(var(--storm-density) * var(--air-path));
 }
@@ -199,7 +204,7 @@
   position: absolute;
   inset: 3%;
   background: var(--cast-ink);
-  mask: url('/music/art/gramophone.webp') center / contain no-repeat;
+  mask: var(--brass) center / contain no-repeat;
   transform-origin: 50% 94%;
   transform: matrix(1, 0, calc(-1 * var(--cast-x)), calc(-1 * var(--cast-y)), 0, 0);
 }

@@ -3,6 +3,10 @@ import { remoteArt } from './remoteArt.js'
 
 const type = 'tree-image'
 const modelPath = /^\/tree\/[A-Za-z0-9-]+\.glb$/
+// Keep the bridge restricted to plain model paths. Both network paths
+// must skip any cached flat glass, including the workshop's close-up.
+const modelURL = (path) =>
+  /^\/tree\/baubles(?:-small|-detail)?\.glb$/.test(path) ? path + '?v=round1' : path
 let port,
   serial = 0
 const waiting = new Map()
@@ -89,7 +93,7 @@ export function treeImage(kind, url, anonymous = false) {
 }
 
 export function treeModel(loader, url) {
-  if (!port) return loader.loadAsync(url)
+  if (!port) return loader.loadAsync(modelURL(url))
   if (!modelPath.test(url)) return Promise.reject(new Error('Invalid tree model'))
   return treeImage('model', url).promise.then((buffer) => loader.parseAsync(buffer, '/tree/'))
 }
@@ -156,7 +160,7 @@ function download({ kind, url, anonymous, encoded }) {
   if (kind === 'model') {
     if (!modelPath.test(url)) throw new Error('Invalid tree model')
     const controller = new AbortController()
-    const promise = fetch(url, { signal: controller.signal }).then((response) => {
+    const promise = fetch(modelURL(url), { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error('Tree model unavailable')
       return response.arrayBuffer()
     })

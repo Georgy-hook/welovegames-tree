@@ -9,14 +9,12 @@ const savedMinute = () => manualMinute(prefs.getItem('valley-time'))
 export function useValley() {
   const [manual, setManual] = useState(savedMinute)
   const [weather, onWeather] = usePreference('valley-weather', weathers)
-  // One civil clock for the date, dial and village. It also wakes up after
-  // a suspended tab, clock adjustment or a trip through the back-forward cache.
+  // The tower, dial and sun share the selected minute. The local readout
+  // keeps ticking while the player freezes the scene at a different hour.
   const now = useClock()
   const automatic = manual === null
-  const clockMinute = localMinute(new Date(now))
-  const minute = manual ?? clockMinute
-  const sky = useMemo(() => skyState(minute, weather), [minute, weather])
-  const scene = useMemo(() => ({ ...sky, clockMinute }), [sky, clockMinute])
+  const minute = manual ?? localMinute(new Date(now))
+  const scene = useMemo(() => skyState(minute, weather), [minute, weather])
   const last = useRef(0)
   const timer = useRef()
   const restore = useCallback(() => {
@@ -53,9 +51,9 @@ export function useValley() {
     else timer.current = setTimeout(apply, delay)
   }, [])
   useLayoutEffect(() => {
-    window.valleyLight = sky.light
-    window.dispatchEvent(new CustomEvent('valley-light', { detail: sky.light }))
-  }, [sky])
+    window.valleyLight = scene.light
+    window.dispatchEvent(new CustomEvent('valley-light', { detail: scene.light }))
+  }, [scene])
   return {
     scene,
     theme: (v) => onTime(v ? 720 : 0, true),

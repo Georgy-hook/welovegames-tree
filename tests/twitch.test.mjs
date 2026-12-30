@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import express from 'express'
-import { setupTwitch, twitchCatalog } from '../server/twitch.mjs'
+import { missingTwitchSettings, setupTwitch, twitchCatalog } from '../server/twitch.mjs'
 
 const http = globalThis.fetch
 const redirect = 'https://trees.example/auth/twitch/callback'
@@ -23,6 +23,16 @@ function configure(t) {
     })
   }
 }
+
+test('setup diagnostics identify missing credentials by name without exposing values', (t) => {
+  configure(t)
+  assert.deepEqual(missingTwitchSettings(), [])
+  delete process.env.TWITCH_CLIENT_ID
+  process.env.TWITCH_CLIENT_SECRET = '   '
+  assert.deepEqual(missingTwitchSettings(), ['TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET'])
+  process.env.TWITCH_REDIRECT_URI = 'https://trees.example/'
+  assert.ok(missingTwitchSettings().includes('TWITCH_REDIRECT_URI'))
+})
 
 async function start(t, callbacks = {}, view = '') {
   configure(t)

@@ -5,6 +5,7 @@ import { airPath, stormDensity } from '../valley/air.js'
 import { fieldLight } from '../fieldLight.js'
 import { createReflections } from '../tree/reflections.js'
 import { createPickup, createRecordMotor } from './recordMotor.js'
+import { instrumentSnow } from './instrumentSnow.js'
 
 // Additional space to the left and below the original cabinet square.
 // Panning and zooming move this apron with the feet, never the button.
@@ -115,6 +116,7 @@ export function recordStage(model, reflections) {
         break
     }
   })
+  const cover = instrumentSnow(model, up, snow?.color)
   const edge = new THREE.DirectionalLight()
   const lantern = new THREE.PointLight()
   const daySnow = new THREE.Color(0xe1ecfc)
@@ -178,7 +180,7 @@ export function recordStage(model, reflections) {
       lantern.intensity += 17 * energy
     }
   }
-  return { scene, camera, record, horn, light, arm, crank }
+  return { scene, camera, record, horn, light, arm, crank, cover }
 }
 
 function release(model, closeImages = true) {
@@ -211,6 +213,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   let reduced = false
   let day = false
   let path = 1
+  let accumulation = 0
   let spill, appliedSpill, appliedLight, appliedPath
   const motor = createRecordMotor()
   const pickup = createPickup()
@@ -251,6 +254,12 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     if (raf === undefined && player && !lost && !document.hidden) raf = requestAnimationFrame(draw)
   }
 
+  function cover(level) {
+    if (level === accumulation || signal.aborted) return
+    accumulation = level
+    schedule()
+  }
+
   function draw(now) {
     raf = undefined
     if (!player || lost || document.hidden) return
@@ -287,6 +296,7 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         appliedSpill = spill
       }
       reflections.select(day)
+      player.cover(accumulation)
       renderer.render(player.scene, player.camera)
       if (!ready && !renderer.getContext().isContextLost()) {
         ready = true
@@ -445,5 +455,5 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
     { signal },
   )
   queueMicrotask(load)
-  return { update, dispose }
+  return { update, cover, dispose }
 }

@@ -2,11 +2,12 @@ import React, { useLayoutEffect, useRef } from 'react'
 import { requestFigure } from './figureSnapshots.js'
 import { fieldLight } from '../fieldLight.js'
 import { reflectPose } from './figureLustre.js'
+import { coverPose } from './figureCover.js'
 import './figure-angle.css'
 
 // Use the very same pose for the visible ceramic and its shadow. The copy
 // keeps only the source alpha. No readback or second WebGL pass is needed.
-function cast(image, model, day) {
+function cast(image, model, day, frost) {
   if (!image?.isConnected) return
   const source = model?.hasAttribute('data-figure-angle') ? model : image
   const width = source.naturalWidth ?? source.width
@@ -28,24 +29,29 @@ function cast(image, model, day) {
   ctx.fillStyle = fieldLight(day).shade
   ctx.fillRect(0, 0, mask.width, mask.height)
   reflectPose(mask, image.parentElement.nextElementSibling)
+  coverPose(mask, frost)
 }
 
 export default function FigureAngle({ id, angle, color, day, image, turning = false }) {
   const print = useRef(null)
   const canvas = useRef(null)
+  const frost = useRef(null)
   // Zero is a real frame during a turn. In a static pose the WebP already
   // has that angle, so a plain drag does not need to load the collection.
   const manual = turning || (Number.isFinite(angle) && angle > 0 && angle < 360)
-  const refresh = () => cast(print.current, canvas.current, day)
+  const refresh = () => cast(print.current, canvas.current, day, frost.current)
   useLayoutEffect(() => {
-    // Both 2D layers can be discarded by the browser while this tab is
+    // The 2D layers can be discarded by the browser while this tab is
     // backgrounded. Restore even a stationary piece from its current pose.
     const button = print.current.parentElement
     const shadow = button.previousElementSibling.firstElementChild
     const lustre = button.nextElementSibling
+    const cover = frost.current
+    cover.addEventListener('contextrestored', refresh)
     shadow.addEventListener('contextrestored', refresh)
     lustre.addEventListener('contextrestored', refresh)
     return () => {
+      cover.removeEventListener('contextrestored', refresh)
       shadow.removeEventListener('contextrestored', refresh)
       lustre.removeEventListener('contextrestored', refresh)
     }
@@ -66,6 +72,7 @@ export default function FigureAngle({ id, angle, color, day, image, turning = fa
           aria-hidden="true"
         />
       )}
+      <canvas ref={frost} className="figure-snow" width="0" height="0" aria-hidden="true" />
     </>
   )
 }

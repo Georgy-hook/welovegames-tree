@@ -216,8 +216,11 @@ test('positive yaw shows the left, the back seam, then the right on all supplied
   const rotating = project('round', 112, 192, 1)
   const count = (map) => map.reduce((n, pixel) => n + (pixel > 0), 0)
   const roundArea = count(rotating)
-  for (let angle = 1; angle < 360; angle++) assert.equal(project('classic', 112, 192, angle), rotating)
-  assert.ok(count(project('classic', 112, 192, 90)) < roundArea * 0.6)
+  for (let angle = 1; angle < 360; angle++) {
+    const side = project('classic', 112, 192, angle)
+    assert.equal(side, rotating)
+    assert.ok(Math.abs(count(side) / roundArea - 1) < 0.02, 'classic at ' + angle)
+  }
   assert.ok(count(project('round', 112, 192, 90)) > roundArea * 0.98)
   assert.equal(builds, shapes.length)
 })

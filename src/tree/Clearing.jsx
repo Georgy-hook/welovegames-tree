@@ -5,6 +5,8 @@ import { reach } from './attachments'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
 import { airPath } from '../valley/air.js'
 import { snowContact } from '../valley/snowContact.js'
+import { shedSnow, watchSnowCover } from '../valley/snowCover.js'
+import '../valley/brass-snow.css'
 import { pulseLight } from '../nightLight.js'
 import { motionAllowed } from '../motion.js'
 import { playFx } from '../music/effects'
@@ -13,8 +15,9 @@ import './clearing.css'
 const image = (key, lit) => '/clearing/' + key + (lit ? '-on.webp' : '-off.webp')
 const spark = '/hud/top-gold.webp'
 
-function startingLamp(levels, initial) {
-  const preferred = lanterns.findIndex((lamp) => lamp.key === initial)
+function startingLamp({ levels, earned, available }, lights, initial) {
+  const choice = initial ?? (earned === sparkLimit && !available ? lights : null)
+  const preferred = lanterns.findIndex((lamp) => lamp.key === choice)
   if (preferred >= 0) return preferred
   const started = levels.findIndex((level, i) => level > 0 && level < lanterns[i].goal)
   return started >= 0
@@ -64,6 +67,9 @@ function useLanternGround(ref, pinned) {
       return { el, seat, projection, key, channel, pool, glass }
     })
     game.querySelector(':scope > .village').append(reflections)
+    const stopCover = watchSnowCover(spot, (level) => {
+      for (const { el, key } of feet) el.style.setProperty('--fresh', level('lamp:' + key))
+    })
     function lights() {
       const active = []
       const contacts = []
@@ -170,6 +176,7 @@ function useLanternGround(ref, pinned) {
         const depth = Math.max(1.8, side * 0.055)
         lamp.contact = { id: key, x, y: base, width: span, depth, across: 0.45 }
         el.style.setProperty('--foot-y', sole + 'px')
+        el.style.setProperty('--brass-side', side + 'px')
         const distance = airPath(base, h)
         el.style.setProperty('--air-path', distance)
         projection.style.setProperty('--air-path', distance)
@@ -225,6 +232,7 @@ function useLanternGround(ref, pinned) {
     project(game.fieldCamera)
     return () => {
       watch.disconnect()
+      stopCover()
       snow.dispose()
       document.removeEventListener('visibilitychange', lights)
       reflections.remove()
@@ -243,10 +251,56 @@ function useLanternGround(ref, pinned) {
 
 export function Clearing({ tree, guest, t, blocked, open, pinned }) {
   const root = useRef(null)
+  const pending = useRef(null)
+  useLayoutEffect(() => () => pending.current?.(), [blocked, guest, tree?.id])
   useLanternGround(root, pinned)
-  const { levels, available } = clearingStatus(tree)
+  const status = clearingStatus(tree)
+  const { levels, available } = status
   const label =
     t('Огни поляны', 'Clearing lights') + (available ? t(' · Искр ', ' · Sparks ') + available : '')
+
+  function choose(event) {
+    pending.current?.()
+    const counter = root.current.querySelector('.lamp-counter')?.getBoundingClientRect()
+    const { clientX, clientY, detail } = event
+    if (
+      detail &&
+      counter &&
+      clientY >= counter.top &&
+      clientY <= counter.bottom &&
+      clientX >= counter.left &&
+      clientX <= counter.right
+    )
+      return open('lantern')
+    const rect = event.currentTarget.getBoundingClientRect()
+    // The transparent margins between the three cutouts straddle the
+    // thirds of the button, even when the camera moves or zooms.
+    const x = (clientX - rect.left) / rect.width
+    const i = detail ? (x < 1 / 3 ? 0 : x > 2 / 3 ? 2 : 1) : startingLamp(status, tree?.lights)
+    const key = lanterns[i].key
+    const post = root.current.querySelector('[data-lantern="' + key + '"]')
+    if (!shedSnow(post, 'lamp:' + key)) return open('lantern', key)
+
+    // On phones the panel covers the entire lamp. Leave a beat for
+    // the snow to fall. A newer gesture always takes priority.
+    const controller = new AbortController()
+    const cancel = () => {
+      clearTimeout(timer)
+      controller.abort()
+      pending.current = null
+    }
+    const timer = setTimeout(() => {
+      cancel()
+      if (post.isConnected && !document.hidden && !post.closest('[inert], .game[data-modal]')) {
+        open('lantern', key)
+      }
+    }, 205)
+    pending.current = cancel
+    for (const type of ['pointerdown', 'keydown', 'popstate', 'pagehide']) {
+      window.addEventListener(type, cancel, { capture: true, signal: controller.signal })
+    }
+  }
+
   return (
     <div ref={root} className="clearing-lamps">
       <div className="clearing-art" aria-hidden="true">
@@ -271,6 +325,7 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
                 height="224"
               />
               <span className="lamp-lens" />
+              <span className="brass-frost" />
             </span>
           )
         })}
@@ -289,14 +344,7 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
           disabled={blocked}
           aria-label={label}
           title={label}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            const p = (event.clientX - rect.left) / rect.width
-            const target = p < 0.34 ? 0 : p > 0.66 ? 2 : 1
-            const counter = root.current?.querySelector('.lamp-counter')?.getBoundingClientRect()
-            const onCounter = counter && event.clientY <= counter.bottom && event.clientX >= counter.left
-            open('lantern', event.detail && !onCounter ? lanterns[target].key : undefined)
-          }}
+          onClick={choose}
         />
       )}
     </div>
@@ -304,10 +352,9 @@ export function Clearing({ tree, guest, t, blocked, open, pinned }) {
 }
 
 export function LanternPanel({ ctx: { t, lang, me, open, act, status, notify }, initial }) {
-  const { levels, available, earned } = clearingStatus(me)
-  const [picked, pick] = useState(() =>
-    startingLamp(levels, initial ?? (earned === sparkLimit && !available ? me.lights : null)),
-  )
+  const clearing = clearingStatus(me)
+  const { levels, available, earned } = clearing
+  const [picked, pick] = useState(() => startingLamp(clearing, me.lights, initial))
   const { key, goal, [lang]: name } = lanterns[picked]
   const level = levels[picked]
   const left = goal - level

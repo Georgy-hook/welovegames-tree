@@ -20,6 +20,17 @@
 [data-paint-preview]:not([data-render='3d']) > canvas {
   visibility: hidden;
 }
+/* The shelf fills its square thumbnail. In the native fallback the hoop
+   and all four corners of a Twitch face must also fit inside the card. */
+.game [data-paint-preview] > .bauble-emote:not([data-painted]) {
+  --face: 51%;
+  --middle-y: 56%;
+}
+.game [data-paint-preview] > .bauble-emote:not([data-painted]) > .bauble-ring {
+  inset: 3%;
+  width: 94%;
+  height: 94%;
+}
 
 .paint-shop > .paint-room {
   grid-area: room;
@@ -183,6 +194,24 @@
 }
 .game .paint-room:not(:has([data-orbit][data-render='3d'])) button.glass-reset {
   display: none;
+}
+.paint-room .emote-unavailable {
+  display: none;
+}
+.paint-room:has([data-emote-unavailable]) .emote-unavailable {
+  display: block;
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 60px);
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #102446ee;
+  color: #fff9da;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.15;
+  pointer-events: none;
 }
 .game .paint-room .paint-flat.paint-wrap {
   width: min(94%, 200cqh - 106px);

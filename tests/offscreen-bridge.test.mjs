@@ -356,6 +356,47 @@ test('unavailable or lost worker WebGL retires queued updates and sends exactly 
   }
 })
 
+test('snow goes to the live worker in isolation from the current hook layout', (t) => {
+  const { sent, render, view } = room(t, new EventTarget())
+  const items = [first, second]
+  const { revision, batch } = render(items)
+  const gifts = [1, 0.9, 0.7, 0.6, 0.5]
+  const tiers = new Array(18).fill(1)
+  view.cover(tiers, gifts)
+  gifts[1] = 0
+  view.cover(tiers, gifts)
+  tiers[2] = 0
+  view.cover(tiers, gifts)
+  const packets = sent.slice(-3)
+  assert.deepEqual(packets, [
+    { type: 'snow-cover', tiers: new Array(18).fill(1), gifts: [1, 0.9, 0.7, 0.6, 0.5] },
+    { type: 'snow-cover', tiers: new Array(18).fill(1), gifts },
+    { type: 'snow-cover', tiers, gifts },
+  ])
+  const output = []
+  const scope = Object.assign(new EventTarget(), {
+    requestAnimationFrame() {},
+    postMessage: (data) => output.push(data.type),
+    close() {},
+  })
+  runFirWorker(() => ({ cover: (...args) => output.push(args) }), scope)
+  const canvas = Object.assign(new EventTarget(), { getContext: () => ({}) })
+  for (const data of [{ type: 'init', canvas }, ...packets])
+    scope.dispatchEvent(new MessageEvent('message', { data }))
+  assert.deepEqual(
+    output,
+    packets.map(({ tiers, gifts }) => [tiers, gifts]),
+  )
+  const next = render(items)
+  assert.equal(next.revision, revision)
+  assert.equal(next.batch, batch)
+  assert.equal(next.anchors, undefined)
+  view.dispose()
+  const n = sent.length
+  view.cover(tiers, gifts)
+  assert.equal(sent.length, n)
+})
+
 test('the window forwards connectivity to active tree downloads only for the current visit', (t) => {
   const { sent, view } = room(t)
   const messages = sent.length

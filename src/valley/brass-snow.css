@@ -1,0 +1,33 @@
+/* Only top-facing edges collect powder. Compare the cutout with a
+   downward-shifted copy so a changed lamp or backup horn is its own
+   mask. The coat is in map space, inside the existing atmospheric veil. */
+@supports (mask-composite: subtract) {
+  .brass-frost {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    --depth: calc(var(--fresh, 0) * var(--brass-side) * 0.061);
+    --sky: var(--snow-seat, #c3d6ff);
+    opacity: min(1, var(--fresh, 0) * 3);
+    clip-path: inset(0 0 calc(100% - var(--roof-end, 44%)));
+  }
+  .brass-frost::before,
+  .brass-frost::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    mask-image: var(--brass), var(--brass);
+    mask-size: contain;
+    mask-position:
+      center,
+      center calc(50% + var(--depth));
+    mask-repeat: no-repeat;
+    mask-composite: subtract;
+    background-color: color-mix(in srgb, var(--sky) 77%, var(--cast-ink));
+  }
+  .brass-frost::after {
+    transform: translateY(calc(var(--depth) * -0.29));
+    background-color: color-mix(in srgb, var(--sky) 49%, #fff);
+  }
+}

@@ -156,7 +156,7 @@ export async function makeValley(canvas, signal, read) {
     if (canvas.width !== px || canvas.height !== py) renderer.setSize(px, py, false)
     if (resized) bank.project(renderer, scene, camera, canvas)
     const state = read()
-    setClock(buckets, state.clockMinute)
+    if (resized || canvas.dataset.minute !== String(state.minute)) setClock(buckets, state.minute)
     sky.update(state, camera.aspect)
     smoke.update(state)
     light.update(state)

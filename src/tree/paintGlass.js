@@ -2,11 +2,12 @@ import { Color, Group, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'th
 import { motionAllowed } from '../motion.js'
 import { glassPicker } from '../paint/glassPicker.js'
 import { webglOptions } from '../webglOptions.js'
-import { printMaterial, projectPrint, surfaceMaterial } from './decal.js'
+import { decalFrame, printMaterial, projectPrint, surfaceMaterial } from './decal.js'
 import { surfaceGeometry } from './surfaceGeometry.js'
 import { loadDetail, localCopy, release } from './fittings.js'
 import { createReflections } from './reflections.js'
 import { firLights } from './firLights.js'
+import { previewPrint, animatePrint } from './previewPrint.js'
 
 // A single, resizable viewport for the whole editing session. Glass, UVs,
 // shader, reflections and lighting match the ornament hanging on the tree.
@@ -36,9 +37,9 @@ export async function preparePreview(host, signal, onFailure) {
     uploaded = false
   let disposed = false,
     frame,
-    last = 0,
     size,
     shape,
+    printSize,
     glass,
     print,
     props,
@@ -46,7 +47,8 @@ export async function preparePreview(host, signal, onFailure) {
     source
   let visible = true,
     aspect = 1,
-    animated = false,
+    pixels,
+    stopAnimation,
     dirty = false
   const cap = navigator.deviceMemory <= 4 ? 832 : 1152
   const reflection = createReflections(schedule)
@@ -72,6 +74,7 @@ export async function preparePreview(host, signal, onFailure) {
   function dispose() {
     if (disposed) return
     disposed = true
+    stopAnimation?.()
     if (frame) cancelAnimationFrame(frame)
     resize.disconnect()
     visibility?.disconnect()
@@ -90,7 +93,12 @@ export async function preparePreview(host, signal, onFailure) {
   }
   function schedule() {
     dirty = true
+    if (!visible || document.hidden) pauseAnimation()
     queue()
+  }
+  function pauseAnimation() {
+    stopAnimation?.()
+    stopAnimation = null
   }
   function changeShape(name, ratio) {
     const template = library.getObjectByName('Orb_' + name)
@@ -118,7 +126,7 @@ export async function preparePreview(host, signal, onFailure) {
     aspect = ratio
     const pieces = surface
       ? surfaceGeometry(template, name)
-      : projectPrint(template, name, aspect, !!props.painted)
+      : projectPrint(template, name, aspect, !!props.painted, props.source)
     for (const geometry of pieces) {
       const mesh = new Mesh(geometry, print)
       mesh.renderOrder = 2
@@ -127,22 +135,20 @@ export async function preparePreview(host, signal, onFailure) {
     shape = name
     poseDirty = true
   }
-  function draw(now) {
+  function draw() {
     frame = 0
     if (disposed || !visible || document.hidden || !props) return
     try {
-      // A static ornament costs no frames between input events. Only a
-      // visible animated emote needs periodic texture uploads.
-      if (dirty)
-        animated = !!texture && props.source?.includes('/animated/') && !props.reduced && motionAllowed()
-      if (animated) frame = requestAnimationFrame(draw)
-      const tick = animated && now - last >= 1000 / 20 - 1
-      if (!dirty && !moved && !tick && (!props.live || uploaded)) return
+      if (!dirty && !moved && uploaded) return
       if (dirty) {
+        if (props.native) {
+          pauseAnimation()
+          host.dataset.render = 'art'
+          return
+        }
         const edge = Math.min(cap, Math.round(host.clientWidth * Math.max(2, devicePixelRatio)))
         if (!edge) {
-          cancelAnimationFrame(frame)
-          frame = 0
+          pauseAnimation()
           return
         }
         if (size !== edge) {
@@ -151,8 +157,16 @@ export async function preparePreview(host, signal, onFailure) {
         }
         const ratio =
           !props.surface && texture?.naturalHeight ? texture.naturalWidth / texture.naturalHeight : 1
-        if (shape !== props.shape || surface !== !!props.surface || ratio !== aspect)
+        const nextSize = props.surface ? 0 : decalFrame(props.shape, props.painted, props.source).size
+        if (
+          shape !== props.shape ||
+          surface !== !!props.surface ||
+          ratio !== aspect ||
+          nextSize !== printSize
+        ) {
+          printSize = nextSize
           changeShape(props.shape, ratio)
+        }
         lights.set(props.day)
         reflection.select(props.day)
         // Keep the last complete upload while the next dab is decoding.
@@ -160,13 +174,33 @@ export async function preparePreview(host, signal, onFailure) {
         if (props.live) {
           source = texture
         } else if (!props.source) {
+          pauseAnimation()
           source = null
-          print.map.image = null
         } else if (texture && source !== props.source && texture.complete && texture.naturalWidth) {
+          pauseAnimation()
           source = props.source
-          print.map.image = texture
+          const previous = print.map.image
+          // A CDN recovery can replace the temporary ornament with an
+          // image of another size. Immutable storage cannot be resized.
+          if (
+            previous &&
+            (previous.width !== texture.naturalWidth || previous.height !== texture.naturalHeight)
+          ) {
+            print.map.dispose()
+            pixels = null
+          }
+          pixels = previewPrint(texture, pixels)
+          print.map.image = pixels.canvas
           print.map.needsUpdate = true
+          uploaded = true
         }
+        if (!props.live && source?.includes('/animated/') && !props.reduced && motionAllowed()) {
+          stopAnimation ??= animatePrint(source, pixels, () => {
+            print.map.needsUpdate = true
+            uploaded = false
+            queue()
+          })
+        } else pauseAnimation()
         ink.visible = !!source
         dirty = false
       }
@@ -176,13 +210,12 @@ export async function preparePreview(host, signal, onFailure) {
       if (props.live && !uploaded) {
         print.map.image = texture
         print.map.needsUpdate = true
-        uploaded = true
-      } else if (tick && source) print.map.needsUpdate = true
+      }
+      uploaded = true
       if (poseDirty) pose()
       renderer.render(scene, camera)
       moved = false
       if (host.dataset.render !== '3d') host.dataset.render = '3d'
-      if (tick) last = now
     } catch {
       failed()
     }
@@ -243,7 +276,7 @@ export async function preparePreview(host, signal, onFailure) {
       // in that same frame instead of showing the brush one frame late.
       if (now == null) return queue()
       if (frame) cancelAnimationFrame(frame)
-      draw(now)
+      draw()
     },
     update(next, image) {
       if (disposed) return

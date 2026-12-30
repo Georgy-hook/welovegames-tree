@@ -110,9 +110,11 @@
   height: 19%;
   background: url(/hud/hanger.webp) center top / 630% auto no-repeat;
 }
-.game :is(.hanging, .fir-sample) > .bauble-emote {
+.game :is(.view .hanging, .fir-sample) > .bauble-emote {
+  /* Keep square emotes and drawings inside the native hoop, even mid-turn. */
   --body: 0.7;
-  --middle-y: 45%;
+  --face: 65%;
+  --middle-y: 46.5%;
 }
 .game :is(.hanging, .fir-sample) > .bauble-emote::before {
   height: 15%;
@@ -133,26 +135,23 @@
   --face: 60%;
   --middle-y: 53%;
 }
-.game :is(.hanging, .fir-sample) > .bauble-classic[data-painted] {
-  --face: 65%;
-}
 /* Largest fully opaque squares shared by full and compact illustrations.
    Every corner of a drawing stays on the enamel, even without WebGL. */
-.bauble-round[data-painted],
-.bauble-facet[data-painted],
-.bauble-violet[data-painted] {
+.bauble-round:is([data-painted], [data-emote]),
+.bauble-facet:is([data-painted], [data-emote]),
+.bauble-violet:is([data-painted], [data-emote]) {
   --face: 47%;
   --middle-y: 56.5%;
 }
-.bauble-heart[data-painted] {
+.bauble-heart:is([data-painted], [data-emote]) {
   --face: 47%;
   --middle-y: 49.5%;
 }
-.bauble-drop[data-painted] {
+.bauble-drop:is([data-painted], [data-emote]) {
   --face: 39%;
   --middle-y: 52.5%;
 }
-.bauble-star[data-painted] {
+.bauble-star:is([data-painted], [data-emote]) {
   --face: 43%;
   --middle-y: 60.5%;
 }
@@ -236,8 +235,8 @@
     --turn-sin: sin(var(--glass-yaw, 0deg));
     --turn-width: hypot(var(--turn-cos), calc(var(--turn-sin) * var(--side-depth, 1)));
   }
-  :is(.hanging, .fir-sample)[data-turn] > .bauble-classic {
-    --side-depth: 0.48;
+  :is(.hanging, .fir-sample)[data-turn]:not([data-solid]) > .bauble-emote {
+    /* Only the smaller fallback hoop limits travel. Both orbs stay round. */
     --ink-travel: 15%;
   }
   :is(.hanging, .fir-sample)[data-turn] > .bauble-drop {
@@ -267,9 +266,11 @@
     > .surface-host:not(:empty) {
     mask: var(--glass-outline) center / calc(100% * var(--turn-width)) 100% no-repeat;
   }
+  /* When WebGL is unavailable the stock illustration already contains
+     its shell and cap. Turn only prints that have a separate backing. */
   .game
     :is(.hanging, .fir-sample)[data-turn]:not([data-solid], [data-projected])
-    > .bauble:not([data-surface])
+    > .bauble:is(.bauble-emote, :not(.bauble-classic)):not([data-surface])
     > img.bauble-face,
   .game
     :is(.hanging, .fir-sample)[data-turn][data-solid]:not([data-projected])
@@ -283,22 +284,5 @@
     left: calc(50% + var(--ink-travel, 24%) * var(--turn-sin));
     scale: calc(var(--front) * var(--front)) 1;
     opacity: clamp(0, calc(4 * var(--front)), 1);
-  }
-
-  /* A stock toy in its original shape has no separate shell. As the face
-   turns away, reveal the same metal hoop as other classic ornaments. */
-  .game
-    :is(.hanging, .fir-sample)[data-turn]:not([data-turn='0'], [data-solid], [data-projected])
-    > .bauble-classic:not(.bauble-emote)::after {
-    content: '';
-    position: absolute;
-    top: 12%;
-    left: 6%;
-    translate: none;
-    width: 88%;
-    height: 88%;
-    background: url(/hud/hanger.webp) center / contain no-repeat;
-    transform: scaleX(var(--turn-width));
-    opacity: clamp(0, calc(1.6 - 1.6 * var(--turn-cos)), 1);
   }
 }

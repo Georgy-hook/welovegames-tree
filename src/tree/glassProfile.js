@@ -9,7 +9,7 @@ export function contactRadius(shape, size, nx, ny, nz = 0, tilt = 0, yaw = 0) {
     if (shape === 'drop' || shape === 'violet') return 0.43 * size
     return 0.42 * size
   }
-  if (shape === 'round') return 0.42 * size
+  if (shape === 'classic' || shape === 'round') return 0.42 * size
   const c = Math.cos(tilt),
     s = Math.sin(tilt)
   const h = c * nx - s * ny,
@@ -23,10 +23,6 @@ export function contactRadius(shape, size, nx, ny, nz = 0, tilt = 0, yaw = 0) {
   // Keep the sign of Y: the heart has shoulders and the star has feet.
   let rim, depth
   switch (shape) {
-    case 'classic':
-      rim = 0.41 * Math.sqrt(x * x + y * y)
-      depth = 0.195
-      break
     case 'facet':
       rim = 0.41 * Math.max(x, Math.abs(y)) + 0.17 * Math.min(x, Math.abs(y))
       depth = 0.278
@@ -62,7 +58,7 @@ export function contactRadius(shape, size, nx, ny, nz = 0, tilt = 0, yaw = 0) {
     default:
       return 0.42 * size
   }
-  // The bevel on the flatter discs adds material at oblique angles.
-  const bevel = shape === 'classic' || shape === 'facet' ? 0.09 * rim * z : 0
+  // The emerald's bevel adds material at oblique angles.
+  const bevel = shape === 'facet' ? 0.09 * rim * z : 0
   return size * (Math.sqrt(rim * rim + (depth * z) ** 2 + bevel) + 0.008)
 }

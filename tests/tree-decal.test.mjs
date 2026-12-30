@@ -79,6 +79,34 @@ test('Each ornament projects a single readable front print onto the curved Blend
   }
 })
 
+test('Square emotes stay inside the gold rim, even when a wider stock print warmed the geometry cache', async (t) => {
+  const requests = images(t)
+  const decals = createDecals(() => {})
+  t.after(() => decals.dispose())
+  for (const shape of ['classic', 'round']) {
+    const glass = template(shape)
+    const load = (url) => {
+      const current = requests.length
+      const toy = decals.create(glass, shape, url)
+      requests[current]?.image.onload()
+      return toy.object
+    }
+    const stock = load('/art/snow.webp')
+    const emote = load('https://static-cdn.jtvnw.net/emote/static/light/3.0')
+    const other = load('https://static-cdn.jtvnw.net/emote-2/static/light/3.0')
+    await Promise.resolve()
+    const patch = emote.children[0].geometry
+    const { position } = patch.attributes
+    assert.equal(other.children[0].geometry, patch)
+    if (shape === 'classic') assert.notEqual(stock.children[0].geometry, patch)
+    let outer = 0
+    for (let i = 0; i < position.count; i++) {
+      outer = Math.max(outer, Math.hypot(position.getX(i), position.getY(i) + 0.59))
+    }
+    assert.ok(outer < 0.35377 && outer > 0.34, shape + ' ' + outer)
+  }
+})
+
 test('Decals preserve image aspect, retry once, share resources and retire safely', async (t) => {
   const requests = images(t)
   let paints = 0

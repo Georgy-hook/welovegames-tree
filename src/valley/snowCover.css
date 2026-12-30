@@ -1,0 +1,18 @@
+.game > .snow-release {
+  --field-view: inherit;
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transform: var(--field-view, none);
+  pointer-events: none;
+  z-index: 0;
+  overflow: clip;
+  contain: strict;
+}
+.snow-release > img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  user-select: none;
+}

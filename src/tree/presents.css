@@ -157,16 +157,32 @@
   max-width: none;
   height: 100%;
 }
+.still-frost,
 .still-glint {
   display: none;
 }
-.night .still-present > img[data-snow-ready] + .still-glint {
+.night .still-present > img[data-snow-ready] ~ .still-glint,
+.still-present > img[data-snow-ready] + .still-frost[data-frost] {
   display: block;
   position: absolute;
   inset: 0;
   mask-image: var(--sprite);
   mask-size: 400% 100%;
+}
+.still-glint {
   mix-blend-mode: screen;
+}
+/* Keep the blue contact shade at the front edge under the lamp glints. */
+.still-frost[data-frost] {
+  opacity: calc(var(--load) * 0.9);
+  --ice: color-mix(in srgb, var(--snow-seat, #f2f6ff) 38%, #a9c5fa);
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--ice) 26%, transparent) calc(var(--rear) - 4%),
+    var(--ice) calc(var(--rear) + 2%),
+    color-mix(in srgb, var(--ice) 82%, #29487d) calc(var(--front) - 4%),
+    transparent calc(var(--front) + var(--load) * 4%)
+  );
 }
 .still-glint > i {
   position: absolute;

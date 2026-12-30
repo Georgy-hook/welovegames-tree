@@ -13,7 +13,15 @@ import { cachePineChannels, isSwiftShader } from './pineChannels.js'
 import { needlePass, usableSurface, visibleNeedles } from './needlePass'
 import { createFittings } from './fittings.js'
 import { createPresentStage, seatTrunk } from './presentStage.js'
-import { vertexShader, fragmentShader, snowAmount, snowExposure, lampSpill } from './needles'
+import {
+  vertexShader,
+  fragmentShader,
+  snowAmount,
+  snowExposure,
+  lampSpill,
+  powderDepth,
+} from './needles'
+import { snowCells } from '../valley/snowPack.js'
 import { createTinsel } from './tinselStage.js'
 import { Tree, LeafType, TreeType, Billboard } from '@dgreenheck/ez-tree'
 
@@ -312,6 +320,7 @@ export class WinterFir extends Tree {
           touchPoint: { value: new THREE.Vector2() },
           depthSample: { value: false },
           accumulation: { value: 0 },
+          powder: { value: new Float32Array(snowCells) },
           daylight: { value: 0 },
           backLight: { value: new THREE.Color() },
           skyLight: { value: new THREE.Color() },
@@ -647,6 +656,7 @@ export function createView(
   )
   const presents = createPresentStage(scene, plant, schedule, onPresents, host, renderer)
   const trim = host ? null : createTinsel(scene, canvas, schedule, fittings.pendants)
+  const looseSnow = new Array(snowCells).fill(0)
   let dayMode,
     transition,
     lastSharedWave = -Infinity
@@ -790,6 +800,8 @@ export function createView(
       turnPending = false
       lastPose = now
       const uniforms = fir.leavesMesh.material.uniforms
+      for (let i = 0; i < snowCells; i++)
+        uniforms.powder.value[i] = powderDepth(uniforms.accumulation.value, looseSnow[i])
       // The live clock only changes uniforms. Keep branch and ornament
       // buffers, ongoing growth and the depth sample for the hooks intact.
       const source = fieldLight(dayMode)
@@ -941,6 +953,18 @@ export function createView(
       if (fittings.turn(rows)) turnPending = true
     },
     gift: presents.tap,
+    cover(tiers, gifts) {
+      if (disposed) return
+      // The first weather sample can arrive while the pine map or parcel
+      // library is still loading. Both stages retain it for the first draw.
+      let changed = presents.cover(gifts)
+      for (let i = 0; i < snowCells; i++) {
+        if (looseSnow[i] === tiers[i]) continue
+        looseSnow[i] = tiers[i]
+        changed = true
+      }
+      if (changed) schedule()
+    },
     decorate(next) {
       fittings.decorate(next)
       const crowded = !!next?.crowded

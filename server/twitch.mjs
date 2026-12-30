@@ -13,6 +13,12 @@ function credentials() {
     return { client_id: client_id.trim(), client_secret: client_secret.trim() }
 }
 
+export function missingTwitchSettings() {
+  const missing = ['TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET'].filter((key) => !process.env[key]?.trim())
+  if (!redirectUri()) missing.push('TWITCH_REDIRECT_URI')
+  return missing
+}
+
 function redirectUri() {
   try {
     const uri = new URL(process.env.TWITCH_REDIRECT_URI)

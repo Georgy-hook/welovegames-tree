@@ -1,5 +1,15 @@
 import { createGameServer } from './app.mjs'
-import { twitchCatalog } from './twitch.mjs'
+import { missingTwitchSettings, twitchCatalog } from './twitch.mjs'
+
+const missing = missingTwitchSettings()
+if (
+  missing.length &&
+  (process.env.TWITCH_CLIENT_ID ||
+    process.env.TWITCH_CLIENT_SECRET ||
+    process.env.TWITCH_REDIRECT_URI?.startsWith('https://'))
+) {
+  console.warn('Twitch sign-in disabled. Check service settings: ' + missing.join(', '))
+}
 
 const port = Number(process.env.PORT ?? 4321)
 // Retain the bundled emotes even if the network misses the startup deadline.

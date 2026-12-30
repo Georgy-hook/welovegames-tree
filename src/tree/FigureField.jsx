@@ -4,6 +4,8 @@ import { gnomeColor, isGnome } from '../../shared/figurines.mjs'
 import { knockPorcelain } from '../music/porcelain.js'
 import { canopyShade } from '../fieldLight.js'
 import { lightCeramic, releaseLustre } from './figureLustre.js'
+import { coverCeramic, coverPose } from './figureCover.js'
+import { shedSnow, watchSnowCover } from '../valley/snowCover.js'
 import FigureAngle from './FigureAngle'
 import { figureImage } from './figureAssets.js'
 import { figureRoom, watchFigureMotion } from './figureMotion.js'
@@ -131,6 +133,7 @@ export default function FigureField({
       const pan = Math.max(-1, Math.min(1, (2 * clientX) / window.innerWidth - 1))
       const offset = (clientX - box.left) / Math.max(1, box.width) - 0.5
       host.current.dispatchEvent(new CustomEvent('figure-knock', { detail: { id, pan, offset } }))
+      shedSnow(target, 'figure:' + id)
       knockPorcelain(id, pan)
     },
   })
@@ -175,6 +178,7 @@ export default function FigureField({
           print: button.querySelector('img'),
           shadow: button.previousElementSibling,
           lustre: button.nextElementSibling,
+          frost: button.querySelector('.figure-snow'),
           rim: snowPatch(node, 'snow-rim', button.dataset.figure),
         },
       ]),
@@ -235,11 +239,16 @@ export default function FigureField({
       ]
       paint(sliding)
     }
-    let tone = ''
+    let tone = '',
+      snowTint
     function sky() {
       // The unturned poses are small cached renders. Grade the print only,
       // since the canvas already uses the moving 3D key and sky lights.
-      const { dusk, daylight, keyScale, castX, day } = window.valleyLight ?? {}
+      const { dusk, daylight, keyScale, castX, day, snowSeat } = window.valleyLight ?? {}
+      if (snowTint !== snowSeat) {
+        snowTint = snowSeat
+        for (const { shadow, frost } of parts.values()) coverPose(shadow.firstElementChild, frost)
+      }
       const exposure =
         1 +
         0.14 * (daylight - Number(day)) -
@@ -357,7 +366,11 @@ export default function FigureField({
     if (rail) observer.observe(rail)
     fit()
     const stopMotion = watchFigureMotion(node, parts)
+    const stopCover = watchSnowCover(node, (level) => {
+      for (const [id, part] of parts) coverCeramic(part, level('figure:' + id))
+    })
     return () => {
+      stopCover()
       stopMotion()
       ready.disconnect()
       snow.dispose()

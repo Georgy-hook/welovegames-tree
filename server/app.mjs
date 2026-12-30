@@ -665,7 +665,9 @@ export function createGameServer({
     } else s.emit('players', players)
     const bagRows = s.handshake.auth?.bagRows
     s.data.bagRows = bagRows === bagRowsVersion || bagRows === 2 ? bagRows : 0
-    sendState(s, store.me(id), { chat: store.chat(), serverTime: now() })
+    // A restart can enable or disable OAuth. Refresh the profile with
+    // the existing handshake, including for tabs open before the restart.
+    sendState(s, store.me(id), { chat: store.chat(), serverTime: now(), twitchEnabled })
     if (s.data.bagRows)
       s.on('syncBag', () => {
         if (!allow('syncBag:' + id, 8, 10) || store.session(sid) !== id) return s.disconnect(true)

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { motionAllowed } from '../motion'
+import { shedSnow } from '../valley/snowCover.js'
 import { playFx } from '../music/effects.js'
 import { nudge } from './sway'
 import { watchBreeze } from './breeze.js'
@@ -66,6 +67,7 @@ export function tapBough(root, surface, model, x, y) {
   const now = performance.now()
   if (nextRustle.get(model) > now || !hitsNeedles(surface, model, x, y)) return
   nextRustle.set(model, now + 110)
+  shedSnow(root, 'fir', { x, y })
   playFx('rustle', { scope: 'tree', volume: 0.8, pan: x - 0.5, rate: 1.09 - 0.18 * y })
   if (!motionAllowed()) return
   root.dispatchEvent(

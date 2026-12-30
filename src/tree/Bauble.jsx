@@ -152,8 +152,9 @@ function TwitchFace({ entry, dense, readable }) {
   // image requests in different modes bypass the browser's in-flight cache.
   // Animated faces stay native. A CDN without CORS gets a plain image retry.
   const projected = !source.includes('/animated/')
-  const cors = projected ? !retry : readable
-  const url = retry && !projected ? still : source
+  const nativeRetry = !projected && readable && retry === 2
+  const cors = projected ? !retry : readable && !nativeRetry
+  const url = retry && !projected && !nativeRetry ? still : source
   useEffect(() => {
     if (!retry) return
     return printConnection.recover(revision, () => setAttempt(printConnection.attempt()))
@@ -163,8 +164,9 @@ function TwitchFace({ entry, dense, readable }) {
       setAttempt(printConnection.attempt())
       return
     }
-    setAttempt({ retry: !retry && (projected || still !== source) ? 1 : 2, revision })
-  }, [retry, revision, projected, still, source])
+    const next = !retry && (projected || still !== source) ? 1 : nativeRetry ? 3 : 2
+    setAttempt({ retry: next, revision })
+  }, [retry, revision, projected, still, source, nativeRetry])
   const assign = useCallback(
     (node) => {
       if (!node) return
@@ -185,14 +187,23 @@ function TwitchFace({ entry, dense, readable }) {
     },
     [url, fail],
   )
-  if (retry >= 2) return <img alt="" className="bauble-face" draggable={false} src={art('toy1')} />
+  if (retry >= 2 && !nativeRetry)
+    return (
+      <img
+        alt=""
+        className="bauble-face"
+        draggable={false}
+        data-emote-unavailable=""
+        src={art(readable ? 'snow' : 'toy1')}
+      />
+    )
   return (
     <img
       className="bauble-face"
       draggable={false}
       alt=""
       key={revision + '/' + retry}
-      data-animated={!projected && !retry ? '' : undefined}
+      data-animated={!projected && (!retry || nativeRetry) ? '' : undefined}
       crossOrigin={cors ? 'anonymous' : undefined}
       fetchPriority={dense ? 'low' : undefined}
       ref={dense ? assign : undefined}
@@ -227,6 +238,7 @@ export const Bauble = memo(function Bauble({
     <span
       aria-hidden="true"
       data-painted={painted || undefined}
+      data-emote={readable && twitch ? '' : undefined}
       data-surface={surface || undefined}
       className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
