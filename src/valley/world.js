@@ -229,6 +229,7 @@ export async function makeValley(canvas, signal, read) {
         try {
           const { scene: collection } = await loadModel('/valley/' + name, signal, undefined, {
             interval: start,
+            revision: name === 'snow' ? undefined : 2,
           })
           signal.throwIfAborted()
           for (const root of collection.children) {

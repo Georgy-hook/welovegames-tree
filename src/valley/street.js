@@ -30,6 +30,10 @@ export function street(aspect) {
       source(1.31, 2, 2.65, 0.3)
       source(1.47, 2, 0.75, -1.3)
     }
+    if (name === 'Bakery') {
+      source(1.28, 2.42, 2.7, 0.53)
+      source(1.4, 2.01, 0.87, -1.06)
+    }
     if (name === 'Inn') {
       source(1.51, 2.45, 2, -1.38)
       source(1.51, 2.45, 2, 1.38)
@@ -54,28 +58,28 @@ export function street(aspect) {
   put('Range', -1, 70, 1, 0, -1.4)
   // The side lanes turn toward the square. No house is pasted against a
   // side wall of its neighbour, so the end gables can catch the low sun.
-  at('Chalet', 0.077, 15.2, home * 1.12, 0.41 - 0.22 * narrow)
-  at('Workshop', 0.925, 16.3, home * 1.09, -0.38 + 0.23 * narrow)
+  at('Chalet', 0.077, 15.2, Math.min(home * 1.12, aspect * 1.17), 0.41 - 0.22 * narrow)
+  at('Bakery', 0.925, 16.3, Math.min(home * 1.09, aspect * 1.03), -0.38 + 0.23 * narrow)
   at('Inn', 0.835, 26.6, far * 1.11, -0.27)
   at('Clocktower', 0.318, 31.8, Math.min(1, far * 1.31), 0.18)
-  at('Workshop', 0.12, 28.8, far * 0.97, 0.4)
-  at('Chalet', 0.669, 35.8, far * 0.88, -0.16)
+  at('Workshop', 0.648, 34.5, far, -0.13)
   at('Inn', 0.411, 40.5, far * 0.94, 0.13)
   if (aspect > 1.3) {
-    at('Workshop', 0.537, 46, 0.76, -0.16)
+    at('Workshop', 0.14, 28.8, far * 0.97, 0.4)
+    at('Chalet', 0.528, 46, 0.66, -0.16)
     at('Chalet', 0.73, 44, 0.78, 0.26)
   }
   // Lamps mark the ends of the timber railings. The open gate faces the fir.
   at('Lamp', 0.259, 13.35, trim * 1.23, -0.19)
-  at('Lamp', 0.76, 14.52, trim * 1.12, 0.15)
+  at('Lamp', 0.7 + clamp((aspect - 1.4) * 0.15, 0, 0.06), 14.52, trim * 1.12, 0.15)
   at('Lamp', 0.358, 25.9, trim * 0.91, -0.2)
-  at('Lamp', 0.693, 24.3, trim * 0.93, 0.25)
+  at('Lamp', 0.589, 24.3, trim * 0.93, 0.25)
   at('Fence', 0.138, 10.48, trim * 1.13, -0.31)
   at('Fence', 0.87, 11.38, trim * 1.22, 0.35)
   at('Fence', 0.763, 20.36, trim, 0.04)
   at('Fence', 0.259, 19.5, trim * 0.94, -0.44)
-  at('Bench', 0.688, 19.38, trim * 1.16, -0.51)
-  at('Sleigh', 0.091, 9.17, trim * 0.93, 0.34)
+  at('Bench', 0.66, 19.38, trim * 1.16, -0.51)
+  at('Sleigh', 0.128 + 0.062 * narrow, 9.17, trim * 0.93, 0.34)
   at('Holly', 0.027, 9.2, trim * 1.2, 0.93)
   at('Rowan', 0.205, 16.36, trim * 1.02, 0.13)
   at('Juniper', 0.212, 10, trim * 1.04, -0.61)
@@ -104,7 +108,7 @@ export function street(aspect) {
   at('Spruce', 0.731, 29.3, far * 1.07, 1.14)
   at('Birch', 0.961, 20.2, far * 1.39, 1.69)
   at('Spruce', 0.982, 23.52, far * 1.71, -0.89)
-  at('Fir', 0.35, 28.45, far * 0.95, 1.83)
+  at('Fir', 0.359, 28.45, far * 0.86, 1.83)
   at('Spruce', 0.581, 32, far * 0.94, 2)
   // A few uneven groups leave visible rock faces between the firs.
   const firs = [

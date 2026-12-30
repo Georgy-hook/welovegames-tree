@@ -1,5 +1,12 @@
 import { BufferGeometry, BufferAttribute, Matrix3, Vector3 } from 'three'
 
+function gloss(name) {
+  if (name.startsWith('Metal')) return 255
+  if (name.startsWith('Berry')) return 170
+  if (name.startsWith('Glaze') || name.startsWith('Ice')) return 65
+  return 0
+}
+
 // One immutable vertex buffer for each Blender prototype, including the
 // mouldings, timbers and glass. The instance matrix places the entire kit.
 export function joinPrototype(root) {
@@ -28,11 +35,11 @@ export function joinPrototype(root) {
     cursor = 0
   for (const node of parts) {
     const { material, geometry, matrixWorld } = node
-    const { position, normal } = geometry.attributes
+    const { position, normal, color } = geometry.attributes
     normalMatrix.getNormalMatrix(matrixWorld)
     const { r, g, b } = material.color
     const radiation = material.name.startsWith('Glow') ? 255 : 0
-    const specular = material.name.startsWith('Metal') ? 255 : 0
+    const specular = gloss(material.name)
     for (let i = 0; i < position.count; i++) {
       const n = offset + i
       vector
@@ -43,9 +50,9 @@ export function joinPrototype(root) {
         .fromBufferAttribute(normal, i)
         .applyNormalMatrix(normalMatrix)
         .toArray(normals, n * 3)
-      colours[n * 3] = Math.round(255 * r)
-      colours[n * 3 + 1] = Math.round(255 * g)
-      colours[n * 3 + 2] = Math.round(255 * b)
+      colours[n * 3] = Math.round(255 * r * (color?.getX(i) ?? 1))
+      colours[n * 3 + 1] = Math.round(255 * g * (color?.getY(i) ?? 1))
+      colours[n * 3 + 2] = Math.round(255 * b * (color?.getZ(i) ?? 1))
       finish[n * 2] = radiation
       finish[n * 2 + 1] = specular
     }

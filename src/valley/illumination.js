@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, HemisphereLight, MeshLambertMaterial, Vector4 } from 'three'
+import { Color, DirectionalLight, HemisphereLight, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { linear } from './solar.js'
 
 const capacity = 24
@@ -37,13 +37,16 @@ const air = /*glsl*/ `
   varying float lamp;
   uniform vec3 aerial;
   uniform vec3 sunTint;
+  uniform vec3 keyDirection;
   uniform float warmLights;
   uniform float dayFraction;
   uniform float mist;
 
   vec3 airlight(vec3 light, vec3 base, vec3 normal){
     float depth=max(0.,-streetPosition.z);
-    float facing=clamp(normal.z,.0,1.);
+    vec3 worldNormal=(vec4(normal,0.) * viewMatrix).xyz;
+    vec3 eye=normalize(cameraPosition-streetPosition);
+    float facing=clamp(dot(worldNormal,eye),0.,1.);
     float distanceFog=smoothstep(8.,74.,depth);
     float nearFog=smoothstep(5.,30.,depth);
     float cloud = mix(.19,.97,mist*mist);
@@ -52,10 +55,14 @@ const air = /*glsl*/ `
     // Warm glass, reflected light on lintels, low fog hugging the road.
     vec3 bounced = base * vec3(1.,.458,.155) * min(1.34,lamp*.66);
     light+=warmLights*bounced;
-    light = mix(light,base*(.53+warmLights*2.17),coat.x);
+    light+=dayFraction*base*vec3(.205,.138,.073)*altitude*(1.-snow);
+    light=mix(light,base*vec3(1.28,1.09,1.)*(.82+warmLights*1.14),coat.x);
     float edge=pow(1.-facing,3.);
-    light+=coat.y*sunTint*(edge*.19+pow(facing,14.)*.27);
-    light+=sunTint*.047*snow*edge*altitude;
+    float sheen=clamp(dot(worldNormal,normalize(keyDirection+eye)),0.,1.);
+    float glint=pow(sheen,52.)+.24*pow(sheen,11.);
+    vec3 reflection=mix(vec3(.58,.72,1.),sunTint,dayFraction);
+    light+=coat.y*(reflection*(edge*.14+glint*.81)*(1.-mist*.68)+base*.15);
+    light+=altitude*snow*(reflection*(.105*edge+.116*glint)+vec3(.024,.038,.075));
     float airAmount = (distanceFog*.83+nearFog*.21)*cloud;
     airAmount+=nearFog*(1.-altitude)*(.018+.35*mist);
     airAmount+=smoothstep(8.,25.,depth)*mist*mist*.53;
@@ -66,7 +73,6 @@ const air = /*glsl*/ `
     float shadowFromBank=smoothstep(.22,.62,abs(streetPosition.x)/max(.2,depth))*(1.-smoothstep(8.,16.,depth));
     light = mix(light,light*mix(vec3(.48,.62,.94),vec3(.62,.75,1.),dayFraction),.82*valleyFloor*shadowFromBank);
     light *= mix(vec3(1.),vec3(.94,.91,1.),valleyFloor*(1.-altitude));
-    vec3 worldNormal=(vec4(normal,0.) * viewMatrix).xyz;
     float drift=clamp(dot(worldNormal.xz,vec2(.73,-.84))*1.6,-.085,.085);
     light *= 1. + valleyFloor * drift;
     light=mix(light,aerial,clamp(airAmount,0.,.97));
@@ -81,6 +87,7 @@ export function illumination(scene) {
     litWindows: { value: 0 },
     aerial: { value: new Color() },
     sunTint: { value: new Color() },
+    keyDirection: { value: new Vector3() },
     dayFraction: { value: 0 },
     warmLights: { value: 0 },
     mist: { value: 0 },
@@ -155,6 +162,7 @@ export function illumination(scene) {
       sky.intensity = 1.09 + 0.35 * daylight + 0.57 * storm
       uniforms.aerial.value.fromArray(horizon)
       uniforms.sunTint.value.fromArray(linear(light.keyColor))
+      uniforms.keyDirection.value.fromArray(light.key).normalize()
       uniforms.dayFraction.value = daylight
 
       uniforms.warmLights.value = 1 - 0.91 * daylight + dusk * 0.28
