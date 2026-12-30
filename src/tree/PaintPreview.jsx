@@ -3,6 +3,7 @@ import { LocateFixed } from 'lucide-react'
 import { glassControls } from './glassControls.js'
 import { printConnection } from './remoteArt'
 import { paintShapes } from '../../shared/paint.mjs'
+import { defaultLook } from '../../shared/baubles.mjs'
 import { motif } from './mounts.js'
 import { Bauble } from './Bauble'
 import './paint-preview.css'
@@ -12,6 +13,7 @@ import './paint-preview.css'
 export default function PaintPreview({
   entry,
   shape,
+  finish,
   day,
   reduced,
   onReady,
@@ -26,7 +28,8 @@ export default function PaintPreview({
   const angle = useRef(initialYaw)
   const form = shape === 'classic' || paintShapes.includes(shape) ? shape : 'round'
   const source = motif(entry) || ''
-  const separate = !!source && source !== entry.image
+  const separate =
+    !!source && source !== entry.image && form === 'classic' && (!finish || finish === 'original')
   const update = (event) => {
     const node = box.current
     if (!node || !viewer.current || !current.current) return
@@ -50,6 +53,7 @@ export default function PaintPreview({
   useLayoutEffect(() => {
     current.current = {
       shape: form,
+      finish,
       day: !!day,
       reduced,
       source,
@@ -60,7 +64,7 @@ export default function PaintPreview({
       painted: !!entry.painted,
     }
     update()
-  }, [form, day, reduced, source, separate, entry.key, entry.surface, entry.painted, onYaw])
+  }, [form, finish, day, reduced, source, separate, entry.key, entry.surface, entry.painted, onYaw])
 
   useLayoutEffect(() => {
     const host = box.current
@@ -105,6 +109,7 @@ export default function PaintPreview({
           <Bauble
             entry={entry}
             shape={form}
+            finish={finish}
             readable
             onPaintLoad={(e) => {
               update(e)
@@ -147,9 +152,18 @@ export default function PaintPreview({
 }
 
 // Keep the full resolution available even if 3D is unavailable.
-export function Painting({ ctx: { t, day, reduced, turns }, entry, shape, onPreview, item }) {
+export function Painting({
+  ctx: { t, day, reduced, turns },
+  entry,
+  shape,
+  finish,
+  onPreview,
+  item,
+  editing,
+}) {
   const [flat, unfold] = useState(false)
   const [failure, failed] = useState(null)
+  const look = defaultLook(item ?? entry)
   const visible = !!entry.painted && !!entry.image
   const ready = () => onPreview?.(entry.key)
   const fail = () => {
@@ -160,7 +174,7 @@ export function Painting({ ctx: { t, day, reduced, turns }, entry, shape, onPrev
   useEffect(() => {
     if (failure != null) return printConnection.recover(failure, () => failed(null))
   }, [failure])
-  const original = flat && visible
+  const original = flat && visible && !editing
   return (
     <div className="paint-room">
       {visible && failure != null ? null : original ? (
@@ -177,12 +191,15 @@ export function Painting({ ctx: { t, day, reduced, turns }, entry, shape, onPrev
         <PaintPreview
           key={entry.key}
           initialYaw={item?.bagYaw ?? (item && turns?.target(item.id))}
-          {...{ entry, shape, day, reduced, t }}
+          {...{ entry, day, reduced, t }}
+          shape={shape ?? look.shape}
+          finish={finish ?? look.finish}
           onReady={ready}
           onFailed={fail}
         />
       )}
       {visible &&
+        (!editing || failure != null) &&
         (failure != null ? (
           <button onClick={() => failed(null)}>{t('Загрузить ещё раз', 'Retry')}</button>
         ) : (

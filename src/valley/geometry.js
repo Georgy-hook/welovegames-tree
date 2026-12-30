@@ -42,7 +42,17 @@ function address(house, material, { x, y, z }, emission) {
   return emission
 }
 
+const glass = new Set([
+  'GlowPane',
+  'GlowLight',
+  'GlowCream',
+  'Glow Opal',
+  'Glow Wicker',
+  'Glow Cathedral',
+])
+
 function gloss(name) {
+  if (glass.has(name)) return 128
   if (name.startsWith('Metal')) return 255
   if (name.startsWith('Berry')) return 170
   if (name.startsWith('Glaze') || name.startsWith('Ice')) return 65

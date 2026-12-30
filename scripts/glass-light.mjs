@@ -186,13 +186,11 @@ async function check(browser, library) {
       assert(light.peak >= 40 && light.count >= 3, name + ' lost the ' + items[i].shape + ' lamp')
   }
   assert(rest[0].x > 0.08 && rest[1].x < -0.08, 'Both highlights should face the actual source')
-  assert(rest[0].x - turn[0].x > 0.06, 'Turning flattened glass should move the glint inwards')
-  assert(
-    Math.abs(rest[1].x - turn[1].x) < 0.04,
-    'A round shell should not carry the glint around with the paint',
-  )
   const travel = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
   for (const [i, light] of rest.entries()) {
+    // Both classic and round are now spheres. Their reflections face the
+    // lamp even when the print turns to the side.
+    assert(travel(light, turn[i]) < 0.04, items[i].shape + ' glint turned with the print')
     assert(travel(wind[i], reverse[i]) > 0.012, 'Sway must change reflection relative to the glass')
     assert(travel(light, zoom[i]) < 0.02, 'Reflection slipped at zoom')
   }

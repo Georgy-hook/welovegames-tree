@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isPaint, paintEntry, paintUrl } from '../shared/paint.mjs'
+import { defaultLook } from '../shared/baubles.mjs'
 import {
   bagCatalog,
   collectionIndex,
@@ -108,9 +109,27 @@ test('gift picker resolves each stack once, keeps the painted image and never gi
     { x: 0.6 },
     { shared: true },
     { shape: 'drop' },
+    { finish: 'sapphire' },
   ]) {
     assert.equal(selectedGift(giftSlots([{ ...original, ...change }], lookup), original), undefined)
   }
+})
+
+test('gift stacks and confirmation follow the visible glass, including unstyled emotes', () => {
+  const emote = { ...bell, key: 'twitch_1' }
+  const explicit = { ...emote, ...defaultLook(emote) }
+  const other = { ...explicit, finish: explicit.finish === 'ruby' ? 'ice' : 'ruby' }
+  const slots = giftSlots([emote, { ...explicit, id: 'twin' }, { ...other, id: 'new' }], lookup)
+  assert.deepEqual(
+    slots.map(({ count }) => count),
+    [2, 1],
+  )
+  assert.equal(selectedGift(slots, explicit)?.item, emote)
+  assert.equal(selectedGift(slots, other), undefined)
+  assert.equal(
+    selectedGift(giftSlots([{ ...other, x: 0.3 }], lookup), { ...explicit, x: 0.3 }),
+    undefined,
+  )
 })
 
 test('a late or failed preview never confirms another painted original', () => {

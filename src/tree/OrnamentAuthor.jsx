@@ -1,7 +1,7 @@
 import { IdentityCard } from '../profile/Identity'
 import { FlipIcon } from '../FlipIcon'
 import { hud, meter } from '../session'
-import { shapeNames } from './Bauble'
+import { lookLabel, toyTitle } from './Bauble'
 import { ArtVisibility } from './ArtVisibility'
 import { Painting } from './PaintPreview'
 import './ornament-author.css'
@@ -37,15 +37,9 @@ export default function OrnamentAuthor({ ctx, id, visit }) {
         </p>
       )}
       <div className="row ornament-story">
-        <Painting ctx={ctx} entry={entry} item={item} shape={item.shape || 'classic'} />
+        <Painting ctx={ctx} entry={entry} item={item} />
         <div className="grow">
-          <h3>
-            {entry.name}
-            {ctx.guest &&
-              item.shape !== 'classic' &&
-              shapeNames[item.shape] &&
-              ' · ' + t(...shapeNames[item.shape])}
-          </h3>
+          <h3>{[toyTitle(item, entry, t), lookLabel(item, t)].filter(Boolean).join(' · ')}</h3>
           {distance && (
             <small>
               {t(

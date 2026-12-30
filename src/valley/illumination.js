@@ -56,15 +56,21 @@ const air = /*glsl*/ `
     float distanceFog=smoothstep(8.,74.,depth);
     float nearFog=smoothstep(5.,30.,depth);
     float cloud = mix(.19,.97,mist*mist);
-    float snow=step(.49,base.b)*smoothstep(.42,.79,base.r);
+    float snow=step(.49,base.b)*smoothstep(.42,.79,base.r)*(1.-coat.x);
     float altitude=smoothstep(.03,3.,streetPosition.y);
     // Warm glass, reflected light on lintels, low fog hugging the road.
     vec3 bounced = base * vec3(1.,.458,.155) * min(1.34,lamp*.66);
     light+=warmLights*bounced;
     light+=dayFraction*base*vec3(.205,.138,.073)*altitude*(1.-snow);
     vec3 pane=base*vec3(1.28,1.09,1.)*(.82+warmLights*1.14);
-    vec3 coolGlass=mix(vec3(.025,.046,.09), aerial*.52, dayFraction*.65);
-    light=mix(light,mix(coolGlass,pane,coat.z),coat.x);
+    if(coat.x > .5) {
+      vec3 sky=mix(vec3(.038,.075,.16),aerial,dayFraction);
+      vec3 ray=reflect(-eye,worldNormal);
+      float catchlight=smoothstep(.02,.38,ray.y-.29*ray.x);
+      vec3 coolGlass=sky*(.035+.24*base.r);
+      light=mix(coolGlass,pane,coat.z);
+      light+=coat.y*sky*(.67*catchlight+.26*pow(1.-facing,2.));
+    }
     // At the doorway negative values encode distance up from the lit floor.
     float thresholdLight = max(-coat.z,0.);
     light+=vec3(.37,.131,.026)*thresholdLight*thresholdLight;
@@ -72,7 +78,7 @@ const air = /*glsl*/ `
     float sheen=clamp(dot(worldNormal,normalize(keyDirection+eye)),0.,1.);
     float glint=pow(sheen,52.)+.24*pow(sheen,11.);
     vec3 reflection=mix(vec3(.58,.72,1.),sunTint,dayFraction);
-    light+=coat.y*(reflection*(edge*.14+glint*.81)*(1.-mist*.68)+base*.15);
+    light+=coat.y*(reflection*(edge*.14+glint*.81)*(1.-mist*.68)+base*.15*(1.-coat.x));
     light+=altitude*snow*(reflection*(.105*edge+.116*glint)+vec3(.024,.038,.075));
     float airAmount = (distanceFog*.83+nearFog*.21)*cloud;
     airAmount+=nearFog*(1.-altitude)*(.018+.35*mist);
@@ -149,7 +155,6 @@ export function illumination(scene) {
     } else if (part > 0 && part < ${room.door}) {
       coat.x=1.;
       if (gl_InstanceID == 0) coat.z=rooms[part];
-      coat.y=.28*(1.-coat.z);
     }`,
         )
         .replace(

@@ -4,7 +4,15 @@ import { printConnection } from '../tree/remoteArt'
 
 // Keep a failed print distinct from a stock ornament. Opening an unavailable
 // thumbnail retries at full size, before selling, sharing or giving it away.
-export const PaintPreview = memo(function PaintPreview({ entry, shape, t, size, lazy, onPreview }) {
+export const PaintPreview = memo(function PaintPreview({
+  entry,
+  shape,
+  finish,
+  t,
+  size,
+  lazy,
+  onPreview,
+}) {
   const [failed, fail] = useState(null)
   useLayoutEffect(() => {
     if (onPreview) return () => onPreview(null)
@@ -27,6 +35,7 @@ export const PaintPreview = memo(function PaintPreview({ entry, shape, t, size, 
     <Bauble
       entry={entry}
       shape={shape}
+      finish={finish}
       size={size}
       lazy={lazy}
       onPaintLoad={() => onPreview?.(entry.key)}

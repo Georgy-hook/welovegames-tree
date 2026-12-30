@@ -64,6 +64,14 @@
   left: -6%;
   top: -11%;
 }
+.game .bauble-classic:is([data-emote], [data-finish]) > img.bauble-ring {
+  inset: 3%;
+  width: 94%;
+  height: 94%;
+}
+.bauble-classic[data-finish] > img.bauble-ring {
+  filter: url(#glass-bezel);
+}
 
 /* Only mounted ornaments have suspension hardware. Keep inventory and
    reward artwork at full size. The entire assembly pivots at the branch. */
@@ -135,6 +143,26 @@
   --face: 60%;
   --middle-y: 53%;
 }
+/* The glass insert is centred on the opening of the existing hoop.
+   On branches the hook occupies the upper part of the box. */
+.bauble-classic:is([data-finish], [data-emote]) {
+  --face: 51%;
+  --middle-y: 56%;
+}
+.game .bauble-classic > img.bauble-glass {
+  top: 16%;
+  left: 10%;
+  width: 80%;
+  height: 80%;
+}
+.game :is(.hanging, .fir-sample) > .bauble-classic > img.bauble-glass {
+  scale: 1;
+  top: 24%;
+  left: 12%;
+  width: 76%;
+  height: 76%;
+}
+
 /* Largest fully opaque squares shared by full and compact illustrations.
    Every corner of a drawing stays on the enamel, even without WebGL. */
 .bauble-round:is([data-painted], [data-emote]),
@@ -191,6 +219,9 @@
   --glass-width: 97%;
   --glass-height: 97%;
   --glass-top: -4%;
+}
+.bauble-classic[data-finish] > .surface-host {
+  --glass-top: 0%;
 }
 .bauble-drop > .surface-host {
   --glass-height: 85%;

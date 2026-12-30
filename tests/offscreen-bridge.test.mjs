@@ -452,7 +452,11 @@ test('growth transfers only hook coordinates, with exact angles, scale, identity
     point: { ...item.point, y: item.point.y + 0.00000000001 },
   }))
   check(moved, 0)
-  const hidden = structuredClone(moved)
+  const colored = structuredClone(moved)
+  colored[111].finish = 'ice'
+  check(colored, 39)
+  check(structuredClone(colored), 0)
+  const hidden = structuredClone(colored)
   hidden[73].entry.image = '/art/hidden.webp'
   check(hidden, 77)
   check(hidden.slice(0, 89), 0)

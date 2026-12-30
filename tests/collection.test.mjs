@@ -1,6 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectionIndex, inventoryIndex, inventorySlots, stacks } from '../src/collection.js'
+import { defaultLook, finishes, shapes } from '../shared/baubles.mjs'
+
+test('stack only matching glass, including automatic Twitch designs with identical saved looks', () => {
+  const item = { id: 'one', key: 'twitch_duck', shared: false, x: null }
+  const look = defaultLook(item)
+  assert.ok(shapes.slice(1).includes(look.shape))
+  assert.ok(finishes.slice(1).includes(look.finish))
+  assert.deepEqual(defaultLook({ key: item.key }), look)
+  const adjacent = Array.from({ length: 15 }, (_, i) => defaultLook({ key: 'twitch_' + (12345 + i) }))
+  assert.ok(new Set(adjacent.map((v) => v.shape)).size >= 4)
+  assert.ok(new Set(adjacent.map((v) => v.finish)).size >= 6)
+  const other = finishes.slice(1).find((key) => key !== look.finish)
+  const rows = stacks([
+    item,
+    { ...item, id: 'two', ...look },
+    { ...item, id: 'three', ...look, finish: other },
+    { ...item, id: 'four', shape: 'classic' },
+  ])
+  assert.deepEqual(
+    rows.map(({ item, count }) => [item.id, count]),
+    [
+      ['one', 2],
+      ['three', 1],
+      ['four', 1],
+    ],
+  )
+  assert.deepEqual(defaultLook(rows[2].item), { shape: 'classic', finish: 'original' })
+  assert.deepEqual(defaultLook({ key: 'toy1' }), { shape: 'classic', finish: 'original' })
+  assert.deepEqual(defaultLook({ key: 'paint_design', shape: 'star' }), {
+    shape: 'star',
+    finish: 'original',
+  })
+})
+
 const catalog = [
   { key: 'toy1', name: 'Колокольчик', price: 40 },
   { key: 'twitch_1', name: 'Kappa', price: 70 },

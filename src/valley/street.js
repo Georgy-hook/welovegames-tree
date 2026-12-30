@@ -2,6 +2,7 @@ import { room } from './hearth.js'
 import { tilt, eye, fov } from './air.js'
 
 export { tilt, eye, fov }
+export const lampHeight = 2.23
 
 // Distances in metres from the eye. Only a viewport resize changes the set.
 // Pinching and panning transform the whole clearing, including the snow.
@@ -23,7 +24,7 @@ export function street(aspect) {
         id && set.find((p) => p.name === name) === set.at(-1) ? id : 0,
       ])
     }
-    if (name === 'Lamp') source(2.23, 0, 4)
+    if (name === 'Lamp') source(lampHeight, 0, 8.6)
     if (name === 'Chalet') {
       source(1.48, 2.38, 2.1, -1.23)
       source(1.48, 2.38, 2.1, 1.23, room.chalet)
@@ -44,7 +45,10 @@ export function street(aspect) {
       source(3.33, 2.44, 1.3)
     }
     if (name === 'Clocktower') source(1.68, 1.83, 1.83)
-    if (name === 'Fence') source(0.53, 0.13, 0.55)
+    if (name === 'Fence') {
+      source(1.02, 0.31, 0.52, -0.6025)
+      source(1.02, 0.31, 0.52, 0.6025)
+    }
   }
   const narrow = clamp((1.3 - aspect) / 0.84, 0, 1)
   const far = clamp(aspect * 0.68, 0.4, 1)
@@ -62,29 +66,27 @@ export function street(aspect) {
   put('Range', -1, 70, 1, 0, -1.4)
   // The side lanes turn toward the square. No house is pasted against a
   // side wall of its neighbour, so the end gables can catch the low sun.
-  at('Chalet', 0.145, 15.2, Math.min(home * 1.12, aspect * 1.17), 0.41 - 0.22 * narrow)
+  at('Chalet', 0.134, 15.2, Math.min(home * 1.01, aspect * 1.09), 0.41 - 0.22 * narrow)
   at('Bakery', 0.852, 16.3, Math.min(home * 1.09, aspect * 1.03), -0.38 + 0.23 * narrow)
   at('Inn', 0.726, 26.6, far * 1.11, -0.27)
-  at('Clocktower', 0.318, 31.8, Math.min(1, far * 1.31), 0.18)
-  at('Workshop', 0.648, 34.5, far, -0.13)
-  at('Inn', 0.411, 40.5, far * 0.94, 0.13)
-  if (aspect > 1.3) {
-    at('Workshop', 0.14, 28.8, far * 0.97, 0.4)
-    at('Chalet', 0.528, 46, 0.66, -0.16)
-    at('Chalet', 0.73, 44, 0.78, 0.26)
-  }
+  at('Clocktower', 0.355 + 0.009 * narrow, 31.8, Math.min(1, far * 1.31), 0.18)
+  at('Workshop', 0.622, 34.5, far, -0.13)
+  at('Inn', 0.433, 40.5, far * 0.94, 0.13)
+  if (aspect > 1.3) at('Chalet', 0.528, 46, 0.66, -0.16)
   // Lamps mark the ends of the timber railings. The open gate faces the fir.
   const endPost = clamp(0.322 - (aspect - 1.42) * 0.12, 0.25, 0.322)
   at('Lamp', endPost, 11.44, trim * 0.82, -0.19)
-  at('Lamp', 0.956, 10.05, trim * 0.8, 0.15)
+  at('Lamp', 0.963, 10.05, trim * 0.8, 0.15)
   at('Lamp', 0.377, 25.9, trim * 0.91, -0.2)
   at('Lamp', 0.589, 24.3, trim * 0.93, 0.25)
-  at('Fence', 0.125, 9.91, trim * 1.03, -0.12)
+  at('Fence', 0.106, 9.91, trim * 0.81, -0.12)
   // Keep the whole staircase clear of the post on the narrowest phones.
   const rail = Math.min(trim, aspect * 1.02)
-  at('Fence', 0.948 + narrow * 0.024, 8.8, rail * 0.79, 0.21)
-  at('Fence', 0.763, 20.36, trim, 0.04)
-  at('Fence', 0.259, 19.5, trim * 0.94, -0.44)
+  at('Fence', 0.944 + narrow * 0.018, 7.72, rail * 0.53, 0.21)
+  if (aspect > 1.5) {
+    at('Fence', 0.763, 20.36, trim, 0.04)
+    at('Fence', 0.259, 19.5, trim * 0.94, -0.44)
+  }
   at('Bench', 0.66, 19.38, trim * 1.16, -0.51)
   // The gramophone moves to the outer bank in portrait. Park the sleigh
   // next to the hedge, leaving a strip of snow in front of its runners.
@@ -95,30 +97,24 @@ export function street(aspect) {
   at('Juniper', 0.222, 8.94, trim * 0.82, -0.61)
   at('Rowan', 0.986, 7.53, rail * 0.81, -0.13)
   at('Holly', 0.897 + narrow * 0.016, 7.52, rail * 0.65, 0.55)
-  at('Juniper', 0.945, 7.35, rail * 0.76, -0.43)
-  at('Holly', 0.766, 19.3, trim * 0.79, 1.32)
-  at('Juniper', 0.297, 17.92, trim * 0.79, -0.08)
-  at('Rowan', 0.325, 22.58, trim * 1.1, 0.33)
+  if (aspect > 1.5) at('Rowan', 0.325, 22.58, trim * 1.1, 0.33)
   // Just the tips of the near sprays enter frame. Their roots are below the HUD.
   const fringe = clamp(aspect * 0.82, 0.42, 1.12)
   for (const side of [-1, 1]) {
     const edge = (u) => (side === 1 ? 1 - u : u)
-    for (const [name, frac, d, scale, angle, y] of [
-      ['Juniper', 0.038, 6.66, 1.35, 0.73, -0.036],
-      ['Holly', 0.003, 7.36, 1.48, 1.12, -0.025],
-      [side > 0 ? 'Rowan' : 'Juniper', 0.111, 6.22, 1.06, 1.35, -0.014],
-      ['Rowan', -0.028, 7.97, 0.94, 0.43, -0.02],
-    ])
+    const spray = (name, frac, d, scale, angle, y) =>
       put(name, (edge(frac) - 0.5) * streetWidth(d), d, scale * fringe, side * angle, y)
+    spray('Juniper', 0.038, 6.66, 1.35, 0.73, -0.036)
+    spray('Holly', 0.003, 7.36, 1.48, 1.12, -0.025)
+    if (side > 0 || aspect > 0.7) spray(side > 0 ? 'Rowan' : 'Juniper', 0.111, 6.22, 1.06, 1.35, -0.014)
   }
-  at('Spruce', 0.178, 23.33, far * 1.37, 0.2)
+  if (aspect > 2) at('Spruce', 0.178, 23.33, far * 1.37, 0.2)
   at('Birch', 0.207, 20.4, far * 1.12, -0.34)
   at('Fir', 0.021, 22.1, far * 1.51, 0.67)
   at('Fir', 0.874, 21.92, far * 1.49, -0.41)
-  at('Spruce', 0.731, 29.3, far * 1.07, 1.14)
   at('Birch', 0.961, 20.2, far * 1.39, 1.69)
   at('Spruce', 0.982, 23.52, far * 1.71, -0.89)
-  at('Fir', 0.359, 28.45, far * 0.86, 1.83)
+  at('Fir', 0.391, 28.45, far * 0.75, 1.83)
   at('Spruce', 0.581, 32, far * 0.94, 2)
   // A few uneven groups leave visible rock faces between the firs.
   const firs = [
@@ -128,6 +124,7 @@ export function street(aspect) {
   for (let i = 0; i < firs.length; i++) {
     const f = firs[i],
       d = 58 + ((i * 7) % 8)
+    if ((f < 0.22 || f > 0.64) && (aspect >= 1 || i % 2 === 0)) continue
     put(
       i % 2 ? 'Fir' : 'Spruce',
       (f - 0.5) * streetWidth(d),

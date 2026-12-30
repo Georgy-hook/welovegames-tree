@@ -11,7 +11,7 @@ import {
   mutationFor,
   settleLab,
 } from '../shared/world-lab.mjs'
-import { shapes } from '../shared/baubles.mjs'
+import { defaultLook, finishes, shapes } from '../shared/baubles.mjs'
 import { isPaint, PAINT_PRICE, PAINT_MAX, paintShapes } from '../shared/paint.mjs'
 import { renderPaint } from './paint.mjs'
 import { discoveryBit, discoveryCount } from '../shared/discoveries.mjs'
@@ -245,6 +245,14 @@ function setGnomeColor(player, id, color) {
   }
 }
 
+const stylesOrnament = (type) => type === 'style' || type === 'place' || type === 'share'
+const styleKeys = ['type', 'id', 'shape', 'finish', 'requestId', 'includeMe']
+function checkOrnamentStyle(a) {
+  if (a.type === 'style') check(Object.keys(a).every((key) => styleKeys.includes(key)))
+  check(a.shape === undefined || shapes.includes(a.shape))
+  check(a.finish === undefined || finishes.includes(a.finish))
+}
+
 // Bind a retry to the original action, even when JSON fields arrive in a different order.
 function fingerprint(action, tinsel) {
   if (action.type === 'paint') {
@@ -265,6 +273,7 @@ function fingerprint(action, tinsel) {
   }
   const { type, id, target, key, x, y, name, text, avatar, style, purchase } = action
   const auction = auctionFields.has(type)
+  const ornament = stylesOrnament(type)
   // Keep the original alphabetical order for receipts persisted across upgrades.
   const payload = {
     added: type === 'friend' ? action.added : undefined,
@@ -272,6 +281,7 @@ function fingerprint(action, tinsel) {
     avatar,
     before: type === 'kindle' ? action.before : undefined,
     color: type === 'figurine' ? action.color : undefined,
+    finish: ornament ? action.finish : undefined,
     id,
     key,
     name,
@@ -284,7 +294,7 @@ function fingerprint(action, tinsel) {
     reset: type === 'figurePose' ? action.reset : undefined,
     round: type === 'labDonate' || type === 'labVote' ? action.round : undefined,
     sag: type === 'tinsel' ? action.sag : undefined,
-    shape: type === 'place' ? action.shape : undefined,
+    shape: ornament ? action.shape : undefined,
     style,
     target,
     text,
@@ -1047,6 +1057,7 @@ export function createStore(
       const time = now()
       const tinsel = a.type === 'tinsel' ? readTinsel(a) : undefined
       if (a.type === 'figurine' || a.type === 'figurePose') checkFigureAction(a)
+      if (stylesOrnament(a.type)) checkOrnamentStyle(a)
       const fields = geneFields.get(a.type)
       if (fields) {
         const keys = ['type', 'requestId', 'includeMe', ...fields]
@@ -1058,7 +1069,11 @@ export function createStore(
         const record = receipt(id, a.requestId, time)
         if (record !== undefined) {
           // Receipts written by the previous version have no fingerprint.
-          if (!record?.fingerprint && !paintSignature && !fields) return record
+          const newStyle =
+            a.type === 'style' ||
+            (a.type === 'place' && a.finish !== undefined) ||
+            (a.type === 'share' && (a.shape !== undefined || a.finish !== undefined))
+          if (!record?.fingerprint && !paintSignature && !fields && !newStyle) return record
           check(record?.fingerprint === (paintSignature ?? fingerprint(a, tinsel)))
           return record.result
         }
@@ -1090,6 +1105,22 @@ export function createStore(
         if (!visible) return
         owner.decorRevision = (owner.decorRevision ?? 0) + 1
         events.ornamentChanged = owner.id
+      }
+      function styleOrnament(i) {
+        if (a.shape === undefined && a.finish === undefined) return { changed: false, visible: false }
+        // A first edit opts an emote out of its automatic look. Keep the
+        // other half exactly as shown, including an explicit classic shape.
+        const before = defaultLook(i)
+        const shape = a.shape ?? (i.key.startsWith('twitch_') ? before.shape : i.shape)
+        const finish = a.finish ?? before.finish
+        const changed = i.shape !== shape || (i.finish ?? 'original') !== finish
+        if (changed) {
+          if (shape !== undefined) i.shape = shape
+          if (finish === 'original') delete i.finish
+          else i.finish = finish
+          if (a.shape !== undefined && hasCustomShape(i)) p.discoveries |= discoveryBit('shape')
+        }
+        return { changed, visible: before.shape !== (shape ?? 'classic') || before.finish !== finish }
       }
       // Keep removals, transfers and copies atomic with the inventory edit.
       // The socket layer receives one optional change only after commit.
@@ -1384,6 +1415,13 @@ export function createStore(
           p.items.splice(p.items.indexOf(i), 1)
           break
         }
+        case 'style': {
+          const i = owned()
+          const { changed, visible } = styleOrnament(i)
+          if (!changed) saveActor = false
+          else if (i.x != null) changeDecor(p, visible)
+          break
+        }
         case 'place': {
           const i = owned()
           // Block an extra ornament before checking the requested branch.
@@ -1391,7 +1429,6 @@ export function createStore(
           check(i.x != null || !treeSpace(p).full, 'TREE_FULL')
           check([a.x, a.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
           check(a.y >= 0.14 && a.y <= 0.9 && Math.abs(a.x - 0.5) <= 0.075 + 0.44 * a.y + 1e-10)
-          check(a.shape === undefined || shapes.includes(a.shape))
           const point = branchPoint(p, i, a)
           check(point, 'BRANCH_BUSY')
           if (i.x == null && i.bagYaw) {
@@ -1399,11 +1436,8 @@ export function createStore(
             events.turn = [id, i.id, i.bagYaw]
             delete i.bagYaw
           }
-          // Older clients move an ornament without specifying a new shape.
-          const shapeChanged = a.shape !== undefined && i.shape !== a.shape
-          if (!point.sameHook || shapeChanged)
-            changeDecor(p, !point.sameHook || a.shape !== (i.shape ?? 'classic'))
-          if (shapeChanged) i.shape = a.shape
+          const { changed, visible } = styleOrnament(i)
+          if (!point.sameHook || changed) changeDecor(p, !point.sameHook || visible)
           if (!point.sameHook) {
             for (const { item, point: hook } of point.repairs) {
               Object.assign(item, { x: hook.x, y: hook.y, placedHeight: p.height })
@@ -1424,8 +1458,9 @@ export function createStore(
         case 'share': {
           const i = owned()
           check(!i.shared, 'SHARED')
+          const { visible } = styleOrnament(i)
           i.shared = true
-          if (i.x != null) changeDecor(p, false)
+          if (i.x != null) changeDecor(p, visible)
           contribute(i)
           p.discoveries |= discoveryBit('together')
           break

@@ -13,13 +13,15 @@ import { art, fallback, meter } from './session'
 import {
   bagCatalog,
   collectionIndex,
-  frameShape,
+  isEmote,
   inventoryIndex,
   previewReady,
   rarityName,
   slotKey,
 } from './collection'
-import { Bauble, shapeNames } from './tree/Bauble'
+import { Bauble, lookLabel, toyTitle } from './tree/Bauble'
+import { defaultLook } from '../shared/baubles.mjs'
+import { OrnamentEditor, StyleButton } from './tree/OrnamentChoices'
 import { PaintPreview } from './social/PaintPreview'
 import { Painting } from './tree/PaintPreview'
 import { Wardrobe, Pic, Coins, EarnIcon } from './Wardrobe'
@@ -58,16 +60,17 @@ export function Toy({ entry, size = 56, eager = false }) {
   )
 }
 function OwnedToy({ item, entry, t }) {
-  const shape = frameShape(item)
-  if (!shape && !entry.painted) return <Toy entry={entry} />
+  const { shape, finish } = defaultLook(item)
+  const label = lookLabel(item, t)
+  if (!label && !entry.painted && !isEmote(entry)) return <Toy entry={entry} />
   return (
     <span className="bag-frame">
       {entry.painted ? (
-        <PaintPreview entry={entry} shape={shape || 'classic'} t={t} lazy />
+        <PaintPreview entry={entry} shape={shape} finish={finish} t={t} lazy />
       ) : (
-        <Bauble entry={entry} shape={shape} />
+        <Bauble entry={entry} shape={shape} finish={finish} lazy />
       )}
-      {shape && <span className="sr-only">{t(...shapeNames[shape])}</span>}
+      {label && <span className="sr-only">{label}</span>}
     </span>
   )
 }
@@ -87,37 +90,34 @@ function PrizeStars({ rarity }) {
   )
 }
 
-function Reward({ item, entry, t, prize = false, cover, hint = false, onPreview, ctx }) {
-  const shape = frameShape(item)
+function Reward({ item, entry, t, prize = false, cover, children, editing, onPreview, ctx }) {
+  const { shape, finish } = defaultLook(item)
+  const label = !editing && lookLabel(item, t)
   return (
     <div className={prize ? 'reward prize' : 'reward'} data-tier={entry.rarity} data-cover={cover}>
       {entry.painted || !prize ? (
         <Painting
           key={item.id}
           item={item}
+          editing={editing}
           entry={entry}
-          shape={shape || 'classic'}
+          shape={shape}
+          finish={finish}
           ctx={ctx}
           onPreview={onPreview}
         />
-      ) : shape ? (
-        <Bauble entry={entry} shape={shape} />
+      ) : label || isEmote(entry) ? (
+        <Bauble entry={entry} shape={shape} finish={finish} />
       ) : (
         <Toy entry={entry} size={prize ? 124 : 104} eager={prize} />
       )}
       {prize && !cover && <PrizeStars rarity={entry.rarity} />}
       <h3>
-        {entry.name}
-        {shape && ' · ' + t(...shapeNames[shape])}
+        {toyTitle(item, entry, t)}
+        {label && ' · ' + label}
       </h3>
       <Rarity entry={entry} t={t} />
-      {hint && (
-        <small className="shape-hint">
-          {item.x === null
-            ? t('Форму можно выбрать бесплатно.', 'Pick a shape for free when you hang it.')
-            : t('Форму можно сменить бесплатно.', 'Change the shape for free when you move it.')}
-        </small>
-      )}
+      {children}
     </div>
   )
 }
@@ -305,7 +305,7 @@ const ShopCard = React.memo(function ShopCard({ e, owned, short, disabled, t, pu
     >
       <span className="sr-only">{t('Купить', 'Buy')}</span>
       {owned && <Check className="placed" size={17} aria-hidden="true" />}
-      <Toy entry={e} />
+      {isEmote(e) ? <OwnedToy item={e} entry={e} t={t} /> : <Toy entry={e} />}
       <b>{e.name}</b>
       <Rarity entry={e} t={t} />
       <Coins value={e.price} />
@@ -339,7 +339,7 @@ const BagCard = React.memo(function BagCard({ item: i, count, entry: e, t, inspe
       {i.x !== null && <img alt={t('На ёлке', 'On tree')} className="placed" src={art('my-tree')} />}
       {i.shared && <img alt={t('Копия отправлена', 'Shared')} className="copied" src={art('forest')} />}
       <OwnedToy item={i} entry={e} t={t} />
-      <b>{e.name}</b>
+      <b>{toyTitle(i, e, t)}</b>
       <Rarity entry={e} t={t} />
     </button>
   )
@@ -760,6 +760,12 @@ export function Inventory({ ctx, initial }) {
     [busy, wait] = useState(false)
   const item = id == null ? null : me.items.find((i) => i.id === id),
     entry = item && lookup(item)
+  const [design, draft] = useState(null)
+  const editor = useRef(null)
+  const styleButton = useRef(null)
+  const editing = !!(item && design && design.id === item.id)
+  const original = defaultLook(item)
+  const dirty = editing && (design.shape !== original.shape || design.finish !== original.finish)
   const [previewed, markPreview] = useState(null)
   const ready = previewReady(entry, previewed)
   const sale = item ? Math.floor(entry.price / 2) : 0
@@ -831,18 +837,23 @@ export function Inventory({ ctx, initial }) {
   const [sold, markSold] = useState(false)
   const inspect = useCallback((id, card) => {
     markSold(false)
+    draft(null)
     // Resolve the fallback position only on selection so reordering can reuse each card.
     rowIndex.current = Array.prototype.indexOf.call(grid.current.children, card)
     ask(false)
     select(id)
   }, [])
   const sell = useRef(null)
-  const cancel = useRef(false)
+  const restoreAction = useRef(null)
   useLayoutEffect(() => {
     if (item) {
       previous.current = item
-      const next = confirm ? keep.current : cancel.current ? sell.current : detail.current
-      cancel.current = false
+      const next = editing
+        ? editor.current?.querySelector('.style-forms [aria-pressed=true]')
+        : confirm
+          ? keep.current
+          : (restoreAction.current?.current ?? detail.current)
+      restoreAction.current = null
       next?.focus({ preventScroll: true })
       if (next && next === detail.current) next.closest('.dialog')?.scrollTo(0, 0)
       else next?.scrollIntoView({ block: 'nearest' })
@@ -860,7 +871,32 @@ export function Inventory({ ctx, initial }) {
       next?.scrollIntoView({ block: 'nearest' })
       previous.current = null
     }
-  }, [item?.id, confirm])
+  }, [item?.id, confirm, editing])
+  function stopEditing() {
+    restoreAction.current = styleButton
+    draft(null)
+  }
+  useLayoutEffect(() => {
+    if (!editing) return
+    const back = (event) => {
+      event.stopPropagation()
+      if (!busy) stopEditing()
+    }
+    document.addEventListener('wlg:back', back, true)
+    return () => document.removeEventListener('wlg:back', back, true)
+  }, [editing, busy])
+  async function saveStyle() {
+    if (!dirty || busy) return
+    wait(true)
+    try {
+      await act({ type: 'style', id, shape: design.shape, finish: design.finish })
+      stopEditing()
+    } catch {
+      // The session reports the error. Keep the chosen look for retry.
+    } finally {
+      wait(false)
+    }
+  }
   async function change(type) {
     if (busy) return
     wait(true)
@@ -885,10 +921,15 @@ export function Inventory({ ctx, initial }) {
   return item ? (
     <div
       className="stack item-detail"
+      ref={editor}
+      data-editing={editing || undefined}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && confirm && !busy) {
+        if (event.key === 'Escape' && editing) {
           event.preventDefault()
-          cancel.current = true
+          if (!busy) stopEditing()
+        } else if (event.key === 'Escape' && confirm && !busy) {
+          event.preventDefault()
+          restoreAction.current = sell
           ask(false)
         }
       }}
@@ -899,28 +940,50 @@ export function Inventory({ ctx, initial }) {
         data-duck-suggest={guide && blocked ? '' : undefined}
         disabled={busy}
         onClick={() => {
+          if (editing) return stopEditing()
           select(null)
           ask(false)
         }}
       >
         <ArrowLeft size={17} />
-        {t('Все игрушки', 'All ornaments')}
+        {editing ? t('К игрушке', 'Back to ornament') : t('Все игрушки', 'All ornaments')}
       </button>
       <Reward
-        item={item}
+        item={editing ? { ...item, ...design } : item}
         entry={entry}
         t={t}
         ctx={ctx}
+        editing={editing}
         onPreview={markPreview}
-        hint={!entry.painted && !guide && !shared && !confirm && !blocked}
-      />
-      {entry.painted && !confirm && (
+      >
+        {!guide && !confirm && !editing && (
+          <StyleButton
+            t={t}
+            buttonRef={styleButton}
+            busy={busy}
+            onClick={() => draft({ id, ...original })}
+          />
+        )}
+      </Reward>
+      {entry.painted && !confirm && !editing && (
         <small className="copy-hint">
           {t('Оригинал нельзя украсть.', 'The original can’t be stolen.')}
         </small>
       )}
-      {guide && <BagTip guide={guide} t={t} item={item} full={ownSpace.full} />}
-      {confirm ? (
+      {guide && !editing && <BagTip guide={guide} t={t} item={item} full={ownSpace.full} />}
+      {editing ? (
+        <OrnamentEditor
+          entry={entry}
+          draft={design}
+          change={(patch) => draft((old) => ({ ...old, ...patch }))}
+          undo={stopEditing}
+          apply={saveStyle}
+          busy={busy}
+          dirty={dirty}
+          shared={item.shared}
+          t={t}
+        />
+      ) : confirm ? (
         <>
           <p>
             {entry.painted
@@ -940,7 +1003,7 @@ export function Inventory({ ctx, initial }) {
               disabled={busy}
               className="btn soft grow"
               onClick={() => {
-                cancel.current = true
+                restoreAction.current = sell
                 ask(false)
               }}
             >

@@ -4,6 +4,7 @@ import { tinsels, tinselByKey } from '../../shared/tinsels.mjs'
 import { lanterns, defaultLights, clearingStatus } from '../../shared/clearing.mjs'
 import { GRAFT_LIMIT, graftCount } from '../../shared/genes.mjs'
 import { treeLimit, treeSpace } from '../../shared/ornaments.mjs'
+import { defaultLook } from '../../shared/baubles.mjs'
 import { art } from '../session'
 import { LabShortcut } from './LabShortcut'
 import { GeneticsButton, hasGenealogy } from './Genealogy'
@@ -336,7 +337,7 @@ export function TreePortrait({
       turns: turns,
       items: mounted.map(({ item, point }) => ({
         id: item.id,
-        shape: item.shape || 'classic',
+        ...defaultLook(item),
         entry: lookup(item),
         point,
       })),
@@ -357,18 +358,18 @@ export function TreePortrait({
           onSurface={capture}
           decorations={decorations}
         />
-        {mounted.map(({ item, point: p }) => (
+        {decorations.items.map(({ id, entry, shape, finish, point: p }) => (
           <span
             className="fir-sample"
-            data-ornament={item.id}
-            key={item.id}
+            data-ornament={id}
+            key={id}
             style={{
               left: p.x * 100 + '%',
               top: p.y * 100 + '%',
               width: diameter * (p.scale ?? 1) + '%',
             }}
           >
-            <Bauble entry={lookup(item)} shape={item.shape} />
+            <Bauble entry={entry} shape={shape} finish={finish} />
           </span>
         ))}
         <Topper surface={surface} value={tree.topper || 'gold'} shared={shared} t={t} />

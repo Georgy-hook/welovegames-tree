@@ -1,5 +1,6 @@
 import { CROWN_IDS } from './genes.mjs'
 import { expandBurst } from './bursts.mjs'
+import { finishes } from './baubles.mjs'
 import {
   figureIds,
   figureMask,
@@ -21,14 +22,26 @@ export const worldRowsVersion = 1
 export function packWorldDelta(packet) {
   if (packet.items.length < 2) return packet
   const rows = []
+  let rowFinishes
   for (const item of packet.items) {
-    const { id, key, x, y, shared, placedHeight, authorId, authorName, shape } = item
+    const { id, key, x, y, shared, placedHeight, authorId, authorName, shape, finish } = item
     const row = [id, key, x, y, shared, placedHeight, authorId, authorName]
     if (shape !== undefined) row.push(shape)
-    if (row.length !== Object.keys(item).length || row.includes(undefined)) return packet
+    // Older v1 tabs reject a tenth column. Only add the optional list of
+    // overrides for coloured copies, addressed relative to this packet.
+    if (finish !== undefined) {
+      if (!finishes.includes(finish)) return packet
+      rowFinishes ??= []
+      rowFinishes.push([rows.length, finish])
+    }
+    if (
+      row.length + (finish === undefined ? 0 : 1) !== Object.keys(item).length ||
+      row.includes(undefined)
+    )
+      return packet
     rows.push(row)
   }
-  return { ...packet, items: rows }
+  return { ...packet, items: rows, ...(rowFinishes && { rowFinishes }) }
 }
 function unpackItem(row) {
   const [id, key, x, y, shared, placedHeight, authorId, authorName, shape] = row
@@ -81,7 +94,7 @@ export function applyWorldStats(world, stats, items = world.items) {
 // null means a missing or conflicting prefix. Wait for a fresh snapshot
 // instead of showing the new counters alongside an incomplete tree.
 export function applyWorldDelta(world, delta) {
-  const { from, after, items, ...stats } = delta
+  const { from, after, items, rowFinishes, ...stats } = delta
   const previous = world.items
   if (
     !Number.isSafeInteger(from) ||
@@ -98,9 +111,29 @@ export function applyWorldDelta(world, delta) {
   for (let i = 0; i < overlap; i++) {
     if (previous[from + i].id !== (rows ? items[i][0] : items[i].id)) return null
   }
-  if (overlap === items.length) return applyWorldStats(world, stats)
+  if (overlap === items.length && rowFinishes === undefined) return applyWorldStats(world, stats)
   const suffix = items.slice(overlap)
-  return applyWorldStats(world, stats, previous.concat(rows ? suffix.map(unpackItem) : suffix))
+  const appended = rows ? suffix.map(unpackItem) : suffix
+  if (rowFinishes !== undefined) {
+    if (!rows || !Array.isArray(rowFinishes)) return null
+    let last = -1
+    for (const entry of rowFinishes) {
+      if (!Array.isArray(entry) || entry.length !== 2) return null
+      const [index, finish] = entry
+      if (
+        !Number.isInteger(index) ||
+        index <= last ||
+        index >= items.length ||
+        !finishes.includes(finish)
+      )
+        return null
+      last = index
+      if (index >= overlap) appended[index - overlap].finish = finish
+      else if (previous[from + index].finish !== finish) return null
+    }
+  }
+  if (!appended.length) return applyWorldStats(world, stats)
+  return applyWorldStats(world, stats, previous.concat(appended))
 }
 
 // In a rush every player changes on every board. Omit repeated field names

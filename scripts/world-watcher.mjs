@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { hardwareRenderer, launchGraphics, softwareRenderer } from './graphics-browser.mjs'
+import { defaultLook } from '../shared/baubles.mjs'
 import { snowCount } from '../src/snowfall.js'
 import { installSceneMeter, fullTreeInterval } from './scene-meter.mjs'
 
@@ -337,10 +338,15 @@ export async function watchWorld(url, cookie, stats) {
         )
         const actual = await world
           .locator('.hanging')
-          .evaluateAll((nodes) => nodes.map(({ dataset: d }) => [d.ornament, d.shape, d.solid]))
+          .evaluateAll((nodes) =>
+            nodes.map(({ dataset: d }) => [d.ornament, d.shape, d.solid, d.finish]),
+          )
         assert.deepEqual(
           actual,
-          items.map(({ id, shape = 'classic' }) => [String(id), shape, shape]),
+          items.map((item) => {
+            const { shape, finish } = defaultLook(item)
+            return [String(item.id), shape, shape, finish]
+          }),
         )
         assert.deepEqual([...errors, ...(await page.evaluate(() => window.rush.errors))], [])
         expected = actual
@@ -364,7 +370,7 @@ export async function watchWorld(url, cookie, stats) {
           await prints.nth(expected.length - 1).waitFor()
           assert.deepEqual(
             await prints.evaluateAll((nodes) =>
-              nodes.map(({ dataset: d }) => [d.ornament, d.shape, d.solid]),
+              nodes.map(({ dataset: d }) => [d.ornament, d.shape, d.solid, d.finish]),
             ),
             expected,
           )

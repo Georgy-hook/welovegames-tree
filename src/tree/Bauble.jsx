@@ -1,21 +1,102 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { printConnection, remoteArt } from './remoteArt'
-import { shapes } from '../../shared/baubles.mjs'
+import { defaultLook, finishColors, finishNames } from '../../shared/baubles.mjs'
 import { isPaint, isPaintUrl, isSurface, isSurfaceUrl } from '../../shared/paint.mjs'
 import { art, hud } from '../session'
 import { backupImage, retryMaster } from './ornamentPictures'
+import { motif } from './mounts'
 import './bauble.css'
 
 export const glass = (key) => art('baubles/' + key)
 export const shapeNames = {
   classic: ['Оригинал', 'Original'],
-  round: ['Рубин', 'Ruby'],
+  round: ['Шар', 'Ball'],
   drop: ['Капля', 'Teardrop'],
-  facet: ['Изумруд', 'Emerald'],
+  facet: ['Восьмигранник', 'Octagon'],
   star: ['Звезда', 'Star'],
   heart: ['Сердце', 'Heart'],
-  violet: ['Аметист', 'Amethyst'],
+  violet: ['Рельефный шар', 'Sculpted ball'],
 }
+
+export function lookLabel(item, t) {
+  const { shape, finish } = defaultLook(item)
+  return [
+    shape !== 'classic' && t(...shapeNames[shape]),
+    finish !== 'original' && t(...finishNames[finish]),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+// Once the catalogue ball is used as a print, its original red/blue
+// name would contradict the new glass on a gift or in a guest's tree.
+export function toyTitle(item, entry, t) {
+  if ((item.shape && item.shape !== 'classic') || (item.finish && item.finish !== 'original')) {
+    if (item.key === 'toy1') return t('Снежинка', 'Snowflake')
+    if (item.key === 'toy2') return t('Золотая звезда', 'Golden star')
+  }
+  return entry.name
+}
+
+// On the original WebPs the metal and glass share one image. The first
+// row measures light on the glass. The alpha row keys out the warm gold.
+// The yellow star needs its own key and an inset from the existing alpha
+// edge because the gilding and the shaded enamel share the same orange.
+const channels = {
+  berry: ['.37 .41 .22', '2.7 -11 8.3 0 0'],
+  aqua: ['.5 .25 .25', '-8 2 6 0 .45'],
+  honey: ['.14 .41 .45', '-3 8.5 -8 0 0'],
+  orb: ['0 .6 .65', '-6 3 3 0 0'],
+}
+const family = { classic: 'orb', drop: 'aqua', facet: 'aqua', star: 'honey' }
+
+// One set of native colour filters for the entire tree and inventory.
+// The cap stays outside the correction, and "atop" retains the original
+// silhouette, including translucent edges. No face or GIF goes through it.
+export const GlassFilters = memo(function GlassFilters() {
+  return (
+    <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
+      <defs>
+        {/* The classic model has a fixed silver bezel below a gold cap. */}
+        <filter id="glass-bezel" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
+          <feColorMatrix
+            y=".15"
+            values=".42 .49 0 0 .11  .36 .62 .06 0 .15  .32 .71 .1 0 .19  0 0 0 1 0"
+          />
+          <feComposite in2="SourceGraphic" operator="atop" />
+        </filter>
+        {Object.entries(finishColors).map(([finish, hex]) => {
+          const level = (i) => '0 ' + parseInt(hex.slice(i, i + 2), 16) / 255 + ' 1'
+          return Object.entries(channels).map(([key, [light, alpha]]) => (
+            <filter
+              key={finish + key}
+              id={'glass-' + finish + '-' + key}
+              primitiveUnits="objectBoundingBox"
+              colorInterpolationFilters="sRGB"
+            >
+              <feColorMatrix
+                y={key === 'orb' ? 0 : 0.235}
+                values={(light + ' 0 0 ').repeat(3) + alpha}
+              />
+              <feComponentTransfer result="tint">
+                <feFuncR type="table" tableValues={level(1)} />
+                <feFuncG type="table" tableValues={level(3)} />
+                <feFuncB type="table" tableValues={level(5)} />
+              </feComponentTransfer>
+              {key === 'honey' && (
+                <>
+                  <feMorphology in="SourceAlpha" operator="erode" radius=".027" result="inside" />
+                  <feComposite in="tint" in2="inside" operator="in" />
+                </>
+              )}
+              <feComposite in2="SourceGraphic" operator="atop" />
+            </filter>
+          ))
+        })}
+      </defs>
+    </svg>
+  )
+})
 
 function fallback(event) {
   if (retryMaster(event)) return
@@ -42,13 +123,15 @@ function waitForBackup(image) {
   return clear
 }
 
-function PaintedFace({ entry, dense }) {
-  const src = entry?.image || art('toy1')
+function PaintedFace({ entry, dense, framed, lazy }) {
+  // Use the same cap-free snowflake, star, bell and moon as the GL decal.
+  const src = (framed ? motif(entry) : entry?.image) || art('toy1')
   return (
     <img
       className="bauble-face"
       draggable={false}
       alt=""
+      loading={lazy ? 'lazy' : undefined}
       {...(dense && backupImage(src))}
       ref={dense ? waitForBackup : undefined}
       src={src}
@@ -144,7 +227,7 @@ function DrawingFace({ entry, dense, lazy, surface, shape, onPaintError, onPaint
   )
 }
 
-function TwitchFace({ entry, dense, readable }) {
+function TwitchFace({ entry, dense, readable, lazy }) {
   const [{ retry, revision }, setAttempt] = useState(printConnection.attempt)
   const source = entry.image
   const still = entry.staticImage || source.replace('/animated/', '/static/')
@@ -204,6 +287,7 @@ function TwitchFace({ entry, dense, readable }) {
       alt=""
       key={revision + '/' + retry}
       data-animated={!projected && (!retry || nativeRetry) ? '' : undefined}
+      loading={lazy ? 'lazy' : undefined}
       crossOrigin={cors ? 'anonymous' : undefined}
       fetchPriority={dense ? 'low' : undefined}
       ref={dense ? assign : undefined}
@@ -217,7 +301,8 @@ function TwitchFace({ entry, dense, readable }) {
 // branch shouldn't reconcile the same print and glass images again.
 export const Bauble = memo(function Bauble({
   entry,
-  shape = 'classic',
+  shape,
+  finish,
   size,
   dense,
   lazy,
@@ -225,38 +310,48 @@ export const Bauble = memo(function Bauble({
   onPaintLoad,
   readable,
 }) {
-  const style = shapes.includes(shape) ? shape : 'classic'
+  const { shape: style, finish: color } = defaultLook(
+    shape == null && finish == null ? entry : { shape, finish },
+  )
+  const tinted = color !== 'original'
+  // Classic keeps its plain hoop. Only add glass inside the hoop if the
+  // player chose a colour. Older uncoloured toys retain their silhouette.
   const framed = style !== 'classic'
+  const shell = framed ? glass(style) : tinted && '/arcade/fair/orb-teal.webp'
+  const filter = tinted ? 'url(#glass-' + color + '-' + (family[style] || 'berry') + ')' : undefined
   const twitch = entry?.key?.startsWith('twitch_')
   const surface = entry?.surface || isSurface(entry?.key) || isSurfaceUrl(entry?.image)
   const painted = surface || entry?.painted || isPaint(entry?.key)
   const Face = painted ? DrawingFace : twitch && /^https?:/.test(entry.image) ? TwitchFace : PaintedFace
-  const ring = !framed && (painted || (twitch && entry.image !== art('toy1')))
+  const ring = !framed && (tinted || painted || (twitch && entry.image !== art('toy1')))
   // Gingerbread, candy cane and penguin have no eyelet in their artwork.
-  const bare = !framed && ['toy4', 'toy6', 'toy7'].includes(entry?.key)
+  const bare = !shell && ['toy4', 'toy6', 'toy7'].includes(entry?.key)
   return (
     <span
       aria-hidden="true"
       data-painted={painted || undefined}
-      data-emote={readable && twitch ? '' : undefined}
+      data-emote={twitch && (shell || ring) ? '' : undefined}
+      data-finish={tinted ? color : undefined}
       data-surface={surface || undefined}
       className={'bauble bauble-' + style + (bare ? ' bauble-bare' : ring ? ' bauble-emote' : '')}
       style={size ? { width: size, height: size } : undefined}
     >
-      {framed && (
+      {shell && (
         <img
           className="bauble-glass"
           draggable={false}
           alt=""
           loading={lazy ? 'lazy' : undefined}
-          {...(dense && backupImage(glass(style)))}
-          src={glass(style)}
+          {...(dense && backupImage(shell))}
+          src={shell}
+          style={filter ? { filter } : undefined}
         />
       )}
       <Face
         key={entry?.image}
         entry={entry}
         dense={dense}
+        framed={!!shell}
         shape={style}
         readable={readable}
         surface={surface}

@@ -6,10 +6,11 @@ import { directory, rank, matches } from './directory'
 import Lab from './Lab'
 import FriendButton from './FriendButton'
 import Visits, { visitScene } from './Visits.jsx'
-import { frameShape, previewReady } from '../collection'
+import { isEmote, previewReady } from '../collection'
+import { defaultLook } from '../../shared/baubles.mjs'
 import { giftSlots, selectedGift } from './gifts'
 import { PaintPreview } from './PaintPreview'
-import { Bauble, shapeNames } from '../tree/Bauble'
+import { Bauble, lookLabel, toyTitle } from '../tree/Bauble'
 import { fallback } from '../session'
 import { IdentityCard, StyledName } from '../profile/Identity'
 import './social.css'
@@ -151,7 +152,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
   const item = chosen?.item
   const ready = previewReady(chosen?.entry, previewed)
   const label = ({ item, entry }) =>
-    entry.name + (frameShape(item) ? ' · ' + t(...shapeNames[item.shape]) : '')
+    [toyTitle(item, entry, t), lookLabel(item, t)].filter(Boolean).join(' · ')
   const action = useRef(null)
   useEffect(() => {
     if (selected) action.current?.scrollIntoView({ block: 'nearest' })
@@ -171,6 +172,7 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
       <div className="soc-toys">
         {slots.map((slot, index) => {
           const { item: i, entry, count } = slot
+          const look = defaultLook(i)
           const name =
             label(slot) +
             (entry.painted && slots[1]?.entry.painted ? ' · ' + (index + 1) : '') +
@@ -188,9 +190,9 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
               onClick={() => select(i)}
             >
               {entry.painted ? (
-                <PaintPreview entry={entry} shape={i.shape} t={t} size={44} lazy />
-              ) : frameShape(i) ? (
-                <Bauble entry={entry} shape={i.shape} size={44} />
+                <PaintPreview entry={entry} {...look} t={t} size={44} lazy />
+              ) : look.shape !== 'classic' || look.finish !== 'original' || isEmote(entry) ? (
+                <Bauble entry={entry} {...look} size={44} lazy />
               ) : (
                 <img alt="" src={entry.image} loading="lazy" onError={fallback} />
               )}
@@ -202,14 +204,16 @@ function GiftPicker({ me, t, busy, toy, send, now, open, recipient }) {
       </div>
       {item && (
         <span className="soc-gift-label" key={item.id}>
-          {chosen.entry.painted && (
+          {chosen.entry.painted ? (
             <PaintPreview
               entry={chosen.entry}
-              shape={item.shape}
+              {...defaultLook(item)}
               t={t}
               size={66}
               onPreview={markPreview}
             />
+          ) : (
+            <Bauble entry={chosen.entry} {...defaultLook(item)} size={66} />
           )}
           <span>
             {label(chosen)} {item.x != null && t('· снимем с ёлки', '· will leave your tree')}
@@ -372,7 +376,10 @@ function Profile({
                 className="btn danger"
                 disabled={busy || stealWait}
                 onClick={() =>
-                  send({ type: 'steal' }, (i) => t('Теперь у вас', 'You got') + ' · ' + toy(i).name)
+                  send(
+                    { type: 'steal' },
+                    (i) => t('Теперь у вас', 'You got') + ' · ' + toyTitle(i, toy(i), t),
+                  )
                 }
               >
                 {t('Забрать игрушку', 'Take ornament')}
@@ -517,7 +524,7 @@ export default function Social({
       {notice && (
         <>
           {notice.ornament ? (
-            <Bauble entry={toy(notice.ornament)} shape={notice.ornament.shape} size={34} />
+            <Bauble entry={toy(notice.ornament)} {...defaultLook(notice.ornament)} size={34} />
           ) : icon ? (
             <Art name={icon} size={30} />
           ) : (

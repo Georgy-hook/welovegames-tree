@@ -492,7 +492,11 @@ try {
   await expect(toy).toHaveAttribute('data-shape', 'round')
   expect(errors).toEqual([])
   // Missing optional models must keep both the WebGL pine and the controls.
-  await page.route('**/tree/*.glb', (r) => r.abort())
+  // Cache-busted glass also carries a query string. Match the model path, not its revision.
+  await page.route(
+    (url) => /^\/tree\/[^/]+\.glb$/.test(url.pathname),
+    (r) => r.abort(),
+  )
   await page.reload()
   await fullTree('my')
   await expect(canvas).toBeVisible()

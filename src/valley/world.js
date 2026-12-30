@@ -15,6 +15,7 @@ import { foreground } from './foreground.js'
 import { snowBed } from './snowBed.js'
 import { snowSurface } from './snowSurface.js'
 import { illumination } from './illumination.js'
+import { lanterns } from './lanterns.js'
 import { joinPrototype } from './geometry.js'
 import { createSky } from './sky.js'
 import { setClock } from './clockHands.js'
@@ -45,6 +46,7 @@ export async function makeValley(canvas, signal, read) {
   const sky = createSky()
   scene.add(sky.mesh)
   const light = illumination(scene)
+  const glow = lanterns(scene)
   const buckets = new Map()
   const game = canvas.closest('.game')
   const bank = foreground(game)
@@ -86,6 +88,7 @@ export async function makeValley(canvas, signal, read) {
     bank.dispose()
     sky.dispose()
     light.dispose()
+    glow.dispose()
     for (const obj of disposable) obj.dispose()
     renderer.dispose()
     if (!lost && !canvas.isConnected) renderer.forceContextLoss()
@@ -131,6 +134,7 @@ export async function makeValley(canvas, signal, read) {
       )
     })
     light.layout(aspect, lamps, game.valleySources)
+    glow.layout(set)
     game.dispatchEvent(new Event('valley-sources'))
   }
   function draw(final = false) {
@@ -160,6 +164,7 @@ export async function makeValley(canvas, signal, read) {
     sky.update(state, camera.aspect)
     smoke.update(state)
     light.update(state)
+    glow.update(state)
     if (game.snowGround && game.snowGround.light !== state.light) {
       game.snowGround.light = state.light
       bed.invalidate()
@@ -239,7 +244,7 @@ export async function makeValley(canvas, signal, read) {
         try {
           const { scene: collection } = await loadModel('/valley/' + name, signal, undefined, {
             interval: start,
-            revision: name === 'snow' ? undefined : 2,
+            revision: name === 'snow' ? undefined : 3,
           })
           signal.throwIfAborted()
           for (const root of collection.children) {

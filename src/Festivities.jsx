@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useLayoutEffect } from 'react'
+import { webglOptions } from './webglOptions.js'
 import { motionAllowed } from './motion'
 import { fallingSnow } from './snowfall.js'
 import { bindShade, footprint } from './tree/shadeField.js'
@@ -39,6 +40,9 @@ export function Scenery({ scene }) {
       const current = (controller = new AbortController())
       const { signal } = current
       try {
+        // A browser can expose the API but decline hardware contexts.
+        // Leave the fallback in place without downloading the 3D engine.
+        if (!node.getContext('webgl2', webglOptions)) return
         const { makeValley } = await import('./valley/world.js')
         if (signal.aborted) return
         const update = await makeValley(node, signal, () => state.current)

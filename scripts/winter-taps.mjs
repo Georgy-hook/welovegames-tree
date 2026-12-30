@@ -46,9 +46,17 @@ function spot({ actor, prop, margin = 0 }) {
     )
   }
   if (actor === 'wind') {
-    for (const x of [0.21, 0.79, 0.14, 0.86])
-      if (allowed(x * innerWidth, innerHeight * 0.52))
-        return { x: x * innerWidth, y: innerHeight * 0.52 }
+    const actors = Array.from(parade.querySelectorAll('[data-actor]'), (el) =>
+      el.getBoundingClientRect(),
+    )
+    const y = innerHeight * 0.52
+    for (const fraction of [0.21, 0.79, 0.14, 0.86]) {
+      const x = fraction * innerWidth
+      if (!allowed(x, y)) continue
+      if (actors.some((r) => x > r.left - 24 && x < r.right + 24 && y > r.top - 24 && y < r.bottom + 24))
+        continue
+      return { x, y }
+    }
     return
   }
   const viewer = prop || '[data-actor="' + actor + '"],canvas[data-model="' + actor + '"]'
@@ -390,8 +398,8 @@ async function exercise(page, touch) {
     await page.setViewportSize({ width: 1216, height: 748 })
     await expect(q('.clearing-open')).toBeEnabled()
     for (let attempt = 0; attempt < 4; attempt++) {
-      await choose('keeper-hello')
-      await expect(stage).toHaveAttribute('data-scene', 'keeper-hello', { timeout: 14000 })
+      await choose('keeper-tea')
+      await expect(stage).toHaveAttribute('data-scene', 'keeper-tea', { timeout: 14000 })
       if ((await stage.getAttribute('data-side')) === 'right') break
       await page.keyboard.press('Escape')
       await expect(stage).toBeHidden()

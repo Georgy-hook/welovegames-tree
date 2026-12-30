@@ -5,7 +5,7 @@ import { expect } from '@playwright/test'
 import { joinSpectators } from './spectators.mjs'
 import { createGameServer } from '../server/app.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
-import { shapes } from '../shared/baubles.mjs'
+import { finishes, shapes } from '../shared/baubles.mjs'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 const { store } = app
@@ -23,7 +23,14 @@ try {
     for (let i = 0; i < (index < 50 ? 3 : 2); i++) store.act(id, { type: 'feed' })
   for (const [i, { id }] of people.entries()) {
     const item = store.act(id, { type: 'buy', key: 'toy' + (1 + (i % 6)) }).result
-    store.act(id, { type: 'place', id: item.id, x: 0.5, y: 0.55, shape: shapes[i % shapes.length] })
+    store.act(id, {
+      type: 'place',
+      id: item.id,
+      x: 0.5,
+      y: 0.55,
+      shape: shapes[i % shapes.length],
+      finish: finishes[i % finishes.length],
+    })
     if (i < 40) store.act(id, { type: 'share', id: item.id })
     else incoming.set(id, item.id)
   }
@@ -69,8 +76,10 @@ try {
     await expect(view.locator('.winter-fir')).toHaveAttribute('data-presents', 'solid')
     expect(await canvas.evaluate((c) => c.hasAttribute('data-worker'))).toBe(threaded)
     expect(
-      await cards.evaluateAll((list) => list.map((b) => [b.dataset.ornament, b.dataset.solid])),
-    ).toEqual(copies.map((i) => [i.id, i.shape]))
+      await cards.evaluateAll((list) =>
+        list.map((b) => [b.dataset.ornament, b.dataset.solid, b.dataset.finish]),
+      ),
+    ).toEqual(copies.map((i) => [i.id, i.shape, i.finish || 'original']))
   }
   await ready(false)
   const original = await canvas.elementHandle()
@@ -283,7 +292,7 @@ try {
   await tapAuthor()
   expect(errors).toEqual([])
   console.log(
-    'Crowded tree passed: 40→90→150 authors and shapes, 100 live feeds, 110 live turns, touch, gift, keyboard, rapid switches, rotation, worker context loss, local fallback without multi-draw. Max drift in CSS pixels:',
+    'Crowded tree passed: 40→90→150 authors, shapes and glass colours, 100 live feeds, 110 live turns, touch, gift, keyboard, rapid switches, rotation, worker context loss, local fallback without multi-draw. Max drift in CSS pixels:',
     delta,
   )
 } finally {

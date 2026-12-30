@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { shapes } from '../../shared/baubles.mjs'
+import { finishNames } from '../../shared/baubles.mjs'
+import { Choices, FinishChip } from './OrnamentChoices'
 import { Bauble, shapeNames } from './Bauble'
 import { ChevronUp, Check, X } from 'lucide-react'
 
 export default function Shapes({
   shape,
   setShape,
+  finish,
+  setFinish,
   entry,
   t,
   back,
@@ -17,9 +20,12 @@ export default function Shapes({
 }) {
   const [expanded, show] = useState(false)
   const host = useRef(null)
-  const toggle = useRef(null)
+  const shapeButton = useRef(null)
+  const finishButton = useRef(null)
+  const colors = expanded === 'finish'
   useEffect(() => {
     if (!expanded) return
+    const toggle = colors ? finishButton : shapeButton
     const focused = host.current.querySelector('.shape-picker [aria-pressed=true]')
     focused?.focus({ preventScroll: true })
     function outside(e) {
@@ -54,7 +60,7 @@ export default function Shapes({
       document.removeEventListener('click', outside, true)
       document.removeEventListener('keydown', keys, true)
     }
-  }, [expanded])
+  }, [expanded, colors])
   const label = t('Форма', 'Shape')
   return (
     <div
@@ -74,16 +80,30 @@ export default function Shapes({
         <span className="hang-instruction">{t('Нажмите на ветку', 'Tap a branch')}</span>
       )}
       <button
-        ref={toggle}
+        ref={shapeButton}
         type="button"
         className="shape-toggle"
         disabled={busy}
-        aria-expanded={expanded}
+        aria-expanded={expanded === 'shape'}
         aria-label={label + ' · ' + t(...shapeNames[shape])}
-        onClick={() => show(!expanded)}
+        onClick={() => show(expanded === 'shape' ? false : 'shape')}
       >
-        <Bauble entry={entry} shape={shape} size={34} />
+        <Bauble entry={entry} shape={shape} finish={finish} size={34} />
         <span>{label}</span>
+        <ChevronUp size={15} />
+      </button>
+      <button
+        type="button"
+        ref={finishButton}
+        className="finish-toggle"
+        disabled={busy}
+        aria-expanded={colors}
+        aria-label={t('Цвет стекла', 'Glass colour') + ' · ' + t(...finishNames[finish])}
+        title={t('Цвет стекла', 'Glass colour') + ' · ' + t(...finishNames[finish])}
+        onClick={() => show(colors ? false : 'finish')}
+      >
+        <FinishChip finish={finish} />
+        <span>{t('Цвет', 'Colour')}</span>
         <ChevronUp size={15} />
       </button>
       <button
@@ -104,25 +124,21 @@ export default function Shapes({
         <X />
       </button>
       {expanded && (
-        <div className="shape-picker" role="group" aria-label={t('Форма игрушки', 'Ornament shape')}>
-          {shapes.map((type) => (
-            <button
-              type="button"
-              disabled={busy}
-              key={type}
-              title={t(...shapeNames[type])}
-              aria-label={t(...shapeNames[type])}
-              data-shape={type}
-              aria-pressed={type === shape}
-              onClick={() => {
-                setShape(type)
-                show(false)
-                back()
-              }}
-            >
-              <Bauble entry={entry} shape={type} size={type === 'classic' ? 34 : 42} />
-            </button>
-          ))}
+        <div
+          className="shape-picker"
+          role="group"
+          data-finish-picker={colors || undefined}
+          aria-label={colors ? t('Цвет стекла', 'Glass colour') : t('Форма игрушки', 'Ornament shape')}
+        >
+          <Choices
+            {...{ colors, entry, shape, finish, busy, t }}
+            onSelect={(value) => {
+              if (colors) setFinish(value)
+              else setShape(value)
+              show(false)
+              back()
+            }}
+          />
         </div>
       )}
     </div>

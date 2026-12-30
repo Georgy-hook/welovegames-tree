@@ -23,6 +23,7 @@ import './games/controls.css'
 import './games/match.css'
 import './games/games.css'
 import Scene, { meterActionFor } from './Scene'
+import { GlassFilters } from './tree/Bauble'
 import OrnamentAuthor from './tree/OrnamentAuthor'
 import TreeInfo from './tree/TreeInfo'
 import FigureCabinet from './tree/FigureCabinet'
@@ -842,6 +843,7 @@ export default function App() {
       }}
       onPointerDownCapture={touchIcon}
     >
+      <GlassFilters />
       <Scenery scene={scene} />
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">WELOVEYOLKI</h1>

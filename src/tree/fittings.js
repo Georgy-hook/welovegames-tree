@@ -15,6 +15,7 @@ import {
   followMount,
 } from './mounts.js'
 import { createContact } from './contact.js'
+import { glassTint, prepareGlassFinish } from './glassFinish.js'
 import { assignGlassSources, glassLighting, glassSources } from './glassLights.js'
 import { createReflections } from './reflections.js'
 import { createPrints, printBatch, uploadMatrices } from './prints.js'
@@ -127,6 +128,9 @@ function uploadSpan(attribute, first, last) {
 function batchFor(parent, template, capacity, reflections, lighting) {
   const sources = glassSources(capacity)
   const parts = []
+  const finishes = []
+  const gains = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1)
+  gains.setUsage(THREE.DynamicDrawUsage)
   template.traverse((part) => {
     if (!part.isMesh) return
     const wire = part.material.name.startsWith('Gold')
@@ -147,6 +151,8 @@ function batchFor(parent, template, capacity, reflections, lighting) {
         'wireDepth',
         new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1),
       )
+    const apply = prepareGlassFinish(mesh, template.name === 'Orb_classic', gains)
+    if (apply) finishes.push(apply)
     mesh.count = 0
     parent.add(mesh)
     parts.push(mesh)
@@ -157,6 +163,7 @@ function batchFor(parent, template, capacity, reflections, lighting) {
     last = 0,
     firstTint = capacity,
     lastTint = 0,
+    gainChanged = false,
     firstWire = capacity,
     lastWire = 0
   return {
@@ -164,24 +171,26 @@ function batchFor(parent, template, capacity, reflections, lighting) {
     template,
     sources,
     count: 0,
-    write(i, pose, depth, tint, changed) {
+    // Reconcile slots on a snapshot, independently of motion and prints.
+    tint(i, tint) {
+      if (tints[i] === tint) return
+      // Selecting another palette colour keeps the same bevel shading.
+      gainChanged ||= !tints[i] || tints[i].custom !== tint.custom
+      tints[i] = tint
+      for (const apply of finishes) apply(tint, i)
+      firstTint = Math.min(firstTint, i)
+      lastTint = Math.max(lastTint, i + 1)
+    },
+    write(i, pose, depth, changed) {
       // Server snapshots may append, remove or reorder slots even when
       // the toys themselves haven't moved.
-      const recolor = tints[i] !== tint
-      if (changed || poses[i] !== pose) {
-        poses[i] = pose
-        first = Math.min(first, i)
-        last = Math.max(last, i + 1)
-        parts[0].setMatrixAt(i, pose.matrix)
-      } else if (!recolor) return
-      tints[i] = tint
+      if (!changed && poses[i] === pose) return
+      poses[i] = pose
+      first = Math.min(first, i)
+      last = Math.max(last, i + 1)
+      parts[0].setMatrixAt(i, pose.matrix)
       for (const mesh of parts) {
         const wire = mesh.geometry.attributes.wireDepth
-        if (!wire && tint && recolor) {
-          mesh.setColorAt(i, tint)
-          firstTint = Math.min(firstTint, i)
-          lastTint = Math.max(lastTint, i + 1)
-        }
         // The flex amount is stored as Float32. Comparing an unrounded
         // double here would reupload an unchanged wire on every swing.
         if (wire && wire.array[i] !== Math.fround(depth)) {
@@ -203,9 +212,11 @@ function batchFor(parent, template, capacity, reflections, lighting) {
         if (lastWire && mesh.geometry.attributes.wireDepth)
           uploadSpan(mesh.geometry.attributes.wireDepth, firstWire, lastWire)
       }
+      if (gainChanged) uploadSpan(gains, firstTint, lastTint)
       uploadMatrices(parts[0], first, last)
       first = firstTint = firstWire = capacity
       last = lastTint = lastWire = 0
+      gainChanged = false
       // Tint alone does not change the contact shadow.
       return changed
     },
@@ -220,8 +231,6 @@ function batchFor(parent, template, capacity, reflections, lighting) {
   }
 }
 
-const red = new THREE.Color(0xff2354)
-const blue = new THREE.Color(0x349dff)
 const neutral = new THREE.Color(0xffffff)
 
 // Three links at compile(), but the first uniform lookup still has to query
@@ -260,9 +269,8 @@ function warmUniforms(renderer, first) {
   return () => (worker ? clearTimeout(idle) : cancelIdleCallback(idle))
 }
 
-// Both detail levels use the same three shader variants: tinted glass,
-// ordinary glass and gold wire. Link them and the curved print together,
-// before the first main-pass draw can block on synchronous shader queries.
+// Both detail levels share the glass and gold wire programs. Link them
+// with the curved print before the first draw can block on shader queries.
 function prepareGlass(renderer, scene, camera, contact, reflections, multiMap, lighting) {
   // Compilation only needs the attribute layout. Do not fetch a GLB before
   // we know the required detail level or upload any geometry to the GPU.
@@ -272,14 +280,13 @@ function prepareGlass(renderer, scene, camera, contact, reflections, multiMap, l
   const samples = new THREE.Group()
   const glass = new THREE.MeshStandardMaterial({ vertexColors: true })
   glassSources(1).attach(geometry)
-  const tinted = new THREE.InstancedMesh(geometry, lighting.coat(reflections.coat(glass.clone())), 1)
-  tinted.setColorAt(0, neutral)
-  samples.add(
-    tinted,
-    new THREE.InstancedMesh(geometry, lighting.coat(reflections.coat(glass)), 1),
-    new THREE.InstancedMesh(geometry, flexWire(glass), 1),
-    new THREE.InstancedMesh(geometry, printMaterial(null), 1),
-  )
+  const gains = new THREE.InstancedBufferAttribute(new Float32Array(1), 1)
+  const wire = new THREE.InstancedMesh(geometry, flexWire(glass), 1)
+  wire.material.name = 'Gold_Filigree'
+  prepareGlassFinish(wire, false, gains)
+  const tinted = new THREE.InstancedMesh(geometry, lighting.coat(reflections.coat(glass)), 1)
+  prepareGlassFinish(tinted, false, gains)
+  samples.add(tinted, wire, new THREE.InstancedMesh(geometry, printMaterial(null), 1))
   if (multiMap) {
     const batch = new THREE.InstancedMesh(geometry, printBatch(printMaterial(null)).material, 1)
     batch.setColorAt(0, neutral)
@@ -288,7 +295,7 @@ function prepareGlass(renderer, scene, camera, contact, reflections, multiMap, l
       samples.add(new THREE.BatchedMesh(1, 1, 0, printMaterial(null)))
   }
   const casters = new THREE.Group()
-  casters.add(tinted.clone(), samples.children[1].clone())
+  casters.add(tinted.clone(), wire.clone())
   const first = renderer.info?.programs?.length
   let cancel
   try {
@@ -560,7 +567,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
     const ease = animateHere()
     const library = assets[selectedLOD] ?? assets.baubles ?? assets['baubles-small']
     if (surface && library) {
-      for (const { id, shape, point, entry, carried, source } of config.items) {
+      for (const { id, shape, finish, point, entry, carried, source } of config.items) {
         const key = String(id)
         const node = nodes.get(key)
         const template = orb(library, shape)
@@ -584,23 +591,14 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
             still,
           }
         }
-        const tint =
-          shape !== 'classic'
-            ? null
-            : entry?.key === 'toy1'
-              ? red
-              : entry?.key === 'toy2'
-                ? blue
-                : neutral
         // A fresh server snapshot may only change labels, scores or yaw.
         // Order still matters across shapes for transparent print batches.
         toy.reseat = toy.node !== node
-        if (toy.reseat || toy.order !== next.size || toy.source !== source || toy.tint !== tint)
-          changed = newPrints = true
+        if (toy.reseat || toy.order !== next.size || toy.source !== source) changed = newPrints = true
         toy.order = next.size
         toy.node = node
         toy.source = source
-        toy.tint = tint
+        toy.tint = glassTint(shape, entry?.key, finish)
         if (
           !toy.mount ||
           toy.point.x !== point.x ||
@@ -654,7 +652,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           solids,
           template,
           // A typical full world tree spreads 150 toys over seven shapes.
-          // Reserve 2 KiB per shape to avoid cloning and reuploading the GLB
+          // Reserve 32 slots per shape to avoid reuploading the GLB
           // whenever a growing batch passes 4, 8 or 16 ornaments.
           THREE.MathUtils.ceilPowerOfTwo(Math.max(config.treeKey === 'world' ? 32 : 4, count)),
           reflections,
@@ -662,6 +660,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
         )
         batches.set(shape, batch)
       }
+      batch.tint(toy.slot, toy.tint)
       layer.show(node, shape)
     }
     for (const key of swings.keys()) if (!nodes.has(key)) swings.delete(key)
@@ -792,7 +791,7 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
           moved.add(pose)
         }
         if (changed || reposition)
-          batches.get(shape).write(toy.slot, pose, m.pin - m.z - 0.05 * m.size, toy.tint, reposition)
+          batches.get(shape).write(toy.slot, pose, m.pin - m.z - 0.05 * m.size, reposition)
       }
     }
     turned.clear()
@@ -820,12 +819,11 @@ export function createFittings(renderer, scene, fir, root, schedule, camera, mul
             toy.slot,
             pose,
             (toy.carried ? 0 : mount.pin - pose.position.z) - 0.05 * mount.size,
-            toy.tint,
             true,
           )
       }
     }
-    if (all || moved.size) {
+    if (snapshot || all || moved.size) {
       for (const batch of batches.values()) if (batch.commit()) castersChanged = true
     }
     wasPulsing = pulsing

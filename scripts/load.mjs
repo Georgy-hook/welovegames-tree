@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { io } from 'socket.io-client'
 import { listenState } from '../shared/bag-delta.mjs'
-import { shapes } from '../shared/baubles.mjs'
+import { finishes, shapes } from '../shared/baubles.mjs'
 import { listenPlayers } from '../shared/live-tree.mjs'
 import { listenWorld, sessionAuth } from '../src/session.js'
 import { treeLimit } from '../shared/ornaments.mjs'
@@ -241,11 +241,12 @@ async function benchmark(url, clients) {
 
   // Send exactly the hook that the browser preview would select. Record the
   // result before the next feed changes the shape and height of the canopy.
-  function moveTo(c, x, y, shape) {
+  const finishFor = (index) => finishes[index % finishes.length]
+  function moveTo(c, x, y, shape, finish) {
     const { items, height } = c.me
     const selected = items.find((it) => it.id === c.item)
     const point = arrange(items, height, selected, growth(c.me)).nearest({ x, y })
-    return { type: 'place', id: c.item, x: point.x, y: point.y, shape }
+    return { type: 'place', id: c.item, x: point.x, y: point.y, shape, finish }
   }
   async function send(c, move, requestId) {
     const chat = move.type === 'chat'
@@ -275,7 +276,8 @@ async function benchmark(url, clients) {
           c.copy.id === item.id ||
           c.copy.key !== item.key ||
           c.copy.authorName !== c.me.name ||
-          c.copy.shape !== item.shape
+          c.copy.shape !== item.shape ||
+          c.copy.finish !== item.finish
         )
           throw Error('Missing or incorrect copy')
       }
@@ -309,10 +311,10 @@ async function benchmark(url, clients) {
       moves.splice(Math.floor((i * 8) / count), 0, { type: 'chat', text: 'Привет от ёлки ' + i })
       for (const [j, move] of moves.entries()) {
         await sleep(Math.max(0, begin + j * 3000 + ((i * 80) % 3000) - now()))
-        const command = move.type === 'place' ? moveTo(c, 0.5, 0.6, shape) : move
+        const command = move.type === 'place' ? moveTo(c, 0.5, 0.6, shape, finishFor(i)) : move
         const result = await send(c, command, 'load-' + j)
         // A full shared tree must not block moving the original on a personal tree.
-        if (result === 'full') await send(c, moveTo(c, 0.61, 0.72, shape), 'move')
+        if (result === 'full') await send(c, moveTo(c, 0.61, 0.72, shape, finishFor(i)), 'move')
       }
     }),
   )
@@ -320,7 +322,9 @@ async function benchmark(url, clients) {
   // After growth, race all rejected copies for the newly unlocked places.
   // Existing authors simultaneously reshape their original, never the copy.
   const commands = clients.map((c, i) =>
-    c.copy ? moveTo(c, 0.39, 0.72, shapes[(i + 1) % shapes.length]) : { type: 'share', id: c.item },
+    c.copy
+      ? moveTo(c, 0.39, 0.72, shapes[(i + 1) % shapes.length], finishFor(i + 1))
+      : { type: 'share', id: c.item },
   )
   const rush = now()
   await Promise.all(clients.map((c, i) => send(c, commands[i], 'rush')))
@@ -355,9 +359,13 @@ async function benchmark(url, clients) {
           it.x === spot.x &&
           it.y === spot.y &&
           it.placedHeight === spot.height &&
-          it.shape === spot.shape,
+          it.shape === spot.shape &&
+          (it.finish ?? 'original') === spot.finish,
       ) &&
-      (!copy || (copy.shape === shapes[i % shapes.length] && equal(byAuthor.get(id), copy))) &&
+      (!copy ||
+        (copy.shape === shapes[i % shapes.length] &&
+          (copy.finish ?? 'original') === finishFor(i) &&
+          equal(byAuthor.get(id), copy))) &&
       equal(me.voted, [clients[(i + 1) % count].id]) &&
       byText.get('Привет от ёлки ' + i) === id,
   ).length

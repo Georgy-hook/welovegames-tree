@@ -22,7 +22,8 @@ import { useTreeMotion, catchOrnament, tapOrnament, tapBough } from './tree/orna
 import { nudge } from './tree/sway'
 import { spinFromSwipe } from './tree/spin'
 import { carryGlass } from './tree/glassContacts.js'
-import { Bauble } from './tree/Bauble'
+import { defaultLook } from '../shared/baubles.mjs'
+import { Bauble, lookLabel, toyTitle } from './tree/Bauble'
 import { motif } from './tree/mounts'
 import GrowthMark from './tree/GrowthMark'
 import { useGrowthFrame } from './tree/growthFrame'
@@ -125,6 +126,7 @@ function Scene({ ctx }) {
     aim({ ...p, pointer: true })
   }
   const [shape, reshape] = useState('classic')
+  const [finish, recolor] = useState('original')
   const [busy, wait] = useState(false)
   const {
     detail,
@@ -246,7 +248,7 @@ function Scene({ ctx }) {
           home = { point, diameter, style: styleFor(point, diameter) }
           boxes.set(item, home)
         }
-        return { id: item.id, shape: item.shape || 'classic', entry: lookup(item), point, home }
+        return { id: item.id, ...defaultLook(item), entry: lookup(item), point, home }
       }),
     [mounted, lookup, boxes, diameter],
   )
@@ -261,7 +263,7 @@ function Scene({ ctx }) {
         const home = boxes.get(item)
         return {
           id: item.id,
-          shape: item.shape || 'classic',
+          ...defaultLook(item),
           entry: lookup(item),
           home,
           point: home.point,
@@ -295,7 +297,7 @@ function Scene({ ctx }) {
   const buttonSize = handles ? null : diameter
   const ghostPoint = drag?.hook ?? preview
   const ghostItem = drag?.item ?? selected
-  const ghostShape = drag ? drag.item.shape || 'classic' : shape
+  const { shape: ghostShape, finish: ghostFinish } = drag ? defaultLook(drag.item) : { shape, finish }
   const seat = useMemo(
     () => ghostPoint && locate(ghostPoint),
     [ghostPoint?.x, ghostPoint?.y, ghostPoint?.scale, locate],
@@ -311,9 +313,10 @@ function Scene({ ctx }) {
         source: ghostItem.id,
         bagYaw: ghostItem.bagYaw,
         shape: ghostShape,
+        finish: ghostFinish,
         entry: lookup(ghostItem),
       },
-    [seat, drag?.point, drag?.item.id, ghostShape, lookup, ghostItem],
+    [seat, drag?.point, drag?.item.id, ghostShape, ghostFinish, lookup, ghostItem],
   )
   const crowded = community && (world.online >= 60 || tree.items.length >= 60)
   const sceneGhost = drag?.floating ? null : ghost
@@ -395,13 +398,14 @@ function Scene({ ctx }) {
   // playback clocks, the remote queue and their CORS recovery.
   const artFor = useMemo(() => {
     const byEntry = new WeakMap()
-    return (entry, shape) => {
+    return (entry, shape, finish) => {
+      const variant = shape + ':' + finish
       let variants = byEntry.get(entry)
       if (!variants) {
         variants = new Map()
         byEntry.set(entry, variants)
       }
-      if (!variants.has(shape)) {
+      if (!variants.has(variant)) {
         const src = motif(entry)
         const live =
           glass &&
@@ -411,7 +415,7 @@ function Scene({ ctx }) {
           !backup?.has(src) &&
           glass(shape)
         variants.set(
-          shape,
+          variant,
           live ? (
             <span
               className="bauble bauble-live"
@@ -420,11 +424,11 @@ function Scene({ ctx }) {
               style={{ '--art': 'url(' + src + ')' }}
             />
           ) : (
-            <Bauble entry={entry} shape={shape} dense={dense} />
+            <Bauble entry={entry} shape={shape} finish={finish} dense={dense} />
           ),
         )
       }
-      return variants.get(shape)
+      return variants.get(variant)
     }
   }, [dense, glass, backup])
   const edit = useRef()
@@ -474,28 +478,31 @@ function Scene({ ctx }) {
           )
         : undefined
     const author = community ? ' · ' + t('Кто повесил?', 'Who hung it?') : ''
-    return targets.map(({ id, shape, point, entry, home }, index) => {
+    return targets.map(({ id, shape, finish, point, entry, home }, index) => {
       const fresh = newIds?.has(id)
+      const look = { key: entry.key, shape, finish }
+      const name = [toyTitle(look, entry, t), lookLabel(look, t)].filter(Boolean).join(' · ')
       const attrs = {
         className: 'hanging',
         'data-new-ornament': fresh || undefined,
         style: home?.style ?? styleFor(point, buttonSize),
         'data-shape': shape,
+        'data-finish': finish,
         'data-ornament': id,
         title: fresh
-          ? t('Новая игрушка · ', 'New ornament · ') + entry.name
+          ? t('Новая игрушка · ', 'New ornament · ') + name
           : own
-            ? entry.name +
+            ? name +
               ' · ' +
               t('Вбок — повернуть, зажать — перевесить', 'Swipe sideways to turn, hold to move')
-            : entry.name + ' · ' + t('Проведите вбок, чтобы повернуть', 'Swipe sideways to turn'),
+            : name + ' · ' + t('Проведите вбок, чтобы повернуть', 'Swipe sideways to turn'),
         onPointerEnter: (event) => {
           if (event.pointerType !== 'mouse' || event.buttons || turns.animating(id)) return
           const p = home ? hitPosition(event.currentTarget, point) : point
           nudge(event.currentTarget, p.x < 0.5 ? -1.35 : 1.35)
         },
       }
-      const bauble = artFor(entry, shape)
+      const bauble = artFor(entry, shape, finish)
       if (home && bauble.type === 'span') attrs.className += ' fitted-glass'
       return (own || community) && !selected && !threading ? (
         <button
@@ -527,7 +534,7 @@ function Scene({ ctx }) {
             openPanel.current(community ? 'ornament' : 'bag', id)
           }}
           aria-haspopup="dialog"
-          aria-label={entry.name + author}
+          aria-label={name + author}
         >
           {bauble}
         </button>
@@ -630,7 +637,9 @@ function Scene({ ctx }) {
     }
     if (full) return
     returning.current = { id: selected.id, key }
-    reshape(selected.shape || 'classic')
+    const look = defaultLook(selected)
+    reshape(look.shape)
+    recolor(look.finish)
     const initial = start ?? suggest(onPage)
     aim(initial)
     reveal(initial.y, initial.x)
@@ -863,7 +872,7 @@ function Scene({ ctx }) {
     pending.current = true
     wait(true)
     try {
-      await act({ type: 'place', id: selected.id, x: preview.x, y: preview.y, shape })
+      await act({ type: 'place', id: selected.id, x: preview.x, y: preview.y, shape, finish })
       if (selected.bagYaw) turns.placed(selected)
       if (activeSelection.current !== request) return
       if (returning.current) returning.current.confirmed = true
@@ -999,12 +1008,13 @@ function Scene({ ctx }) {
               aria-hidden="true"
               data-ornament="preview"
               data-shape={ghostShape}
+              data-finish={ghostFinish}
               data-floating={drag.floating || undefined}
               data-snap={showSeat || undefined}
               data-offered={drag.valid || undefined}
               style={styleFor(ghost.point, diameter)}
             >
-              <Bauble entry={ghost.entry} shape={ghostShape} />
+              <Bauble entry={ghost.entry} shape={ghostShape} finish={ghostFinish} />
             </div>
           )}
           {preview && (
@@ -1043,9 +1053,10 @@ function Scene({ ctx }) {
                 data-ornament="preview"
                 data-offered={offered || undefined}
                 data-shape={shape}
+                data-finish={finish}
                 style={styleFor(ghost.point, diameter)}
               >
-                <Bauble key={shape} entry={lookup(selected)} shape={shape} />
+                <Bauble key={shape} entry={lookup(selected)} shape={shape} finish={finish} />
                 {ctx.decorateGuide && (
                   <img
                     src="/guide/pointer.webp"
@@ -1116,7 +1127,7 @@ function Scene({ ctx }) {
           data-turn={carriedYaw || undefined}
           style={carriedYaw ? { ...drag.frame, '--glass-yaw': carriedYaw + 'deg' } : drag.frame}
         >
-          <Bauble entry={ghost.entry} shape={ghostShape} />
+          <Bauble entry={ghost.entry} shape={ghostShape} finish={ghostFinish} />
         </div>
       )}
       {threading && (
@@ -1237,10 +1248,11 @@ function Scene({ ctx }) {
         </MeterContainer>
       ) : (
         <Shapes
-          {...{ shape, t, busy, offered }}
+          {...{ shape, finish, t, busy, offered }}
           guided={!!ctx.decorateGuide && !!preview}
           entry={lookup(selected)}
           setShape={reshape}
+          setFinish={recolor}
           back={focusPicker}
           cancel={() => choose(null)}
           confirm={place}

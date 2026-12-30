@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { shapes } from '../shared/baubles.mjs'
+import { finishes, shapes } from '../shared/baubles.mjs'
 import { treeLimit } from '../shared/ornaments.mjs'
 
 const now = () => performance.now()
@@ -31,6 +31,7 @@ export async function worldRush({ url, clients, stats }) {
   await Promise.all(
     clients.map(async (c, i) => {
       const shape = shapes[i % shapes.length]
+      const finish = finishes[i % finishes.length]
       const buy = await command(c, { type: 'buy', key: 'toy' + (1 + (i % 6)), requestId: 'ornament' })
       assert(buy.ok, buy.error)
       c.item = buy.result.id
@@ -40,10 +41,12 @@ export async function worldRush({ url, clients, stats }) {
         x: 0.5,
         y: 0.55,
         shape,
+        finish,
         requestId: 'hang',
       })
       assert(placed.ok, placed.error)
       c.shape = shape
+      c.finish = finish
       c.key = buy.result.key
     }),
   )
@@ -104,6 +107,7 @@ export async function worldRush({ url, clients, stats }) {
                     copy.id !== id &&
                     copy.key === c.key &&
                     copy.shape === c.shape &&
+                    (copy.finish ?? 'original') === c.finish &&
                     copy.authorName === c.me.name,
                 )
                 assert(c.me.items.find((it) => it.id === id).shared)

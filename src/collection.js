@@ -1,5 +1,5 @@
 import { directory } from './social/directory.js'
-import { shapes } from '../shared/baubles.mjs'
+import { defaultLook } from '../shared/baubles.mjs'
 import { isPaint } from '../shared/paint.mjs'
 
 const tiers = {
@@ -13,11 +13,11 @@ export const rarityName = (entry, t) => t(...tiers[entry.rarity])
 // A late image response for an earlier selection cannot enable the next transfer.
 export const previewReady = (entry, loadedKey) => !entry?.painted || entry.key === loadedKey
 
-export const frameShape = (item) =>
-  item.shape !== 'classic' && shapes.includes(item.shape) ? item.shape : null
-
-export const slotKey = (item) =>
-  item.x !== null ? item.id : [item.key, Number(item.shared), frameShape(item)].join(':')
+export function slotKey(item) {
+  if (item.x !== null) return item.id
+  const { shape, finish } = defaultLook(item)
+  return [item.key, Number(item.shared), shape, finish].join(':')
+}
 
 export const isEmote = (e) => !!e.key?.startsWith('twitch_')
 export const priority = (e) => (isEmote(e) ? (/^wlg/i.test(e.name) ? 0 : 2) : e.painted ? 1 : 3)

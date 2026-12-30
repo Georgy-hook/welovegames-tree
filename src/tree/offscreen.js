@@ -50,6 +50,7 @@ function sameFace(a, b) {
   return (
     a.id === b.id &&
     a.shape === b.shape &&
+    a.finish === b.finish &&
     (a.entry === b.entry ||
       (a.entry.key === b.entry.key &&
         a.entry.image === b.entry.image &&
@@ -63,7 +64,7 @@ export function packFittings(items, previous) {
   const points = new Float64Array(items.length * 3)
   const faces = []
   for (let i = 0; i < items.length; i++) {
-    const { id, shape, point, entry } = items[i]
+    const { id, shape, finish, point, entry } = items[i]
     points[i * 3] = point.x
     points[i * 3 + 1] = point.y
     points[i * 3 + 2] = point.scale ?? NaN
@@ -71,6 +72,7 @@ export function packFittings(items, previous) {
       faces.push({
         id,
         shape,
+        ...(finish && { finish }),
         entry: { key: entry.key, image: entry.image, staticImage: entry.staticImage },
       })
   }
@@ -81,11 +83,12 @@ export function unpackFittings({ from, faces, points }, previous) {
   if (from > previous.length || points.length !== (from + faces.length) * 3) return null
   const items = new Array(from + faces.length)
   for (let i = 0; i < items.length; i++) {
-    const { id, shape, entry } = i < from ? previous[i] : faces[i - from]
+    const { id, shape, finish, entry } = i < from ? previous[i] : faces[i - from]
     const scale = points[i * 3 + 2]
     items[i] = {
       id,
       shape,
+      ...(finish && { finish }),
       entry,
       point: { x: points[i * 3], y: points[i * 3 + 1], scale: Number.isNaN(scale) ? undefined : scale },
     }

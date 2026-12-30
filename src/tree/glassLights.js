@@ -51,7 +51,7 @@ vec3 glassGlints(vec3 n) {
   return radiance * smoothstep(.015,.23,n.z);
 }`
 
-// Shared by the two glass programs and all shapes in one view. The wire,
+// Shared by every glass shape and finish in one view. The wire,
 // studio and gramophone continue to use their original programs.
 export function glassLighting() {
   const noon = new Vector3().setScalar(0.29)

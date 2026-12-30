@@ -41,8 +41,8 @@ function clues(t) {
       title: t('С сюрпризом', 'A little twist'),
       question: t('Кто сказал, что все игрушки круглые?', 'Who says ornaments have to be round?'),
       hint: t(
-        'Перед тем как повесить игрушку, нажми «Форма» и смени «Оригинал» на каплю или звезду.',
-        'Before hanging an ornament, tap Shape and change Original to Star or Teardrop.',
+        'Открой игрушку в рюкзаке, нажми «Форма и цвет» и выбери каплю или звезду.',
+        'Open an ornament in your bag, tap Shape & colour and choose Teardrop or Star.',
       ),
       action: t('В рюкзак', 'Open bag'),
     },

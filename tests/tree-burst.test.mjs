@@ -94,7 +94,13 @@ for (const multiMap of [false, true])
       const [glass, shadow] = passes
       assert.equal(glass.camera, main)
       assert.equal(glass.environment, scene)
-      assert.equal(glass.group.children.length, multiMap ? 5 : 4)
+      // Plain and dyed glass now share the same shader. Warm exactly one glass
+      // plus its trim, a print and (optionally) the multi-texture print.
+      assert.equal(glass.group.children.length, multiMap ? 4 : 3)
+      const [orb, trim] = glass.group.children
+      assert.ok(orb.instanceColor)
+      assert.ok(orb.geometry.getAttribute('glazeGain'))
+      assert.match(trim.material.name, /^Gold/)
       assert.equal(shadow.group.children.length, 2)
       assert.notEqual(shadow.target, initial)
       assert.equal(target, initial)
@@ -105,7 +111,7 @@ for (const multiMap of [false, true])
           group === glass.group && multiMap ? 2 : 1,
         )
       }
-      assert.equal(live.size, multiMap ? 6 : 5)
+      assert.equal(live.size, multiMap ? 5 : 4)
       assert.deepEqual(warmed, [])
       runIdle()
       runIdle()

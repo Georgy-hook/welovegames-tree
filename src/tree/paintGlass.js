@@ -1,10 +1,11 @@
-import { Color, Group, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three'
+import { Group, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three'
 import { motionAllowed } from '../motion.js'
 import { glassPicker } from '../paint/glassPicker.js'
 import { webglOptions } from '../webglOptions.js'
 import { decalFrame, printMaterial, projectPrint, surfaceMaterial } from './decal.js'
 import { surfaceGeometry } from './surfaceGeometry.js'
 import { loadDetail, localCopy, release } from './fittings.js'
+import { glassTint, prepareGlassFinish } from './glassFinish.js'
 import { createReflections } from './reflections.js'
 import { firLights } from './firLights.js'
 import { previewPrint, animatePrint } from './previewPrint.js'
@@ -28,6 +29,7 @@ export async function preparePreview(host, signal, onFailure) {
   scene.add(holder)
 
   const glassParts = []
+  const finishes = []
   let pick,
     poseDirty = true,
     moved = false
@@ -63,6 +65,7 @@ export async function preparePreview(host, signal, onFailure) {
     for (const piece of ink.children) piece.geometry.dispose()
     ink.clear()
     glassParts.length = 0
+    finishes.length = 0
     pick = null
     release(glass)
     glass = null
@@ -105,14 +108,13 @@ export async function preparePreview(host, signal, onFailure) {
     if (!template) throw Error('Missing ornament shape')
     clearShape()
     glass = localCopy(template)
+    const classic = name === 'classic'
     glass.traverse((part) => {
-      if (part.isMesh) glassParts.push(part)
-      if (part.material?.name?.startsWith('Glass')) {
-        if (name === 'classic' && (props.key === 'toy1' || props.key === 'toy2')) {
-          part.material.color.multiply(new Color(props.key === 'toy1' ? 0xff2354 : 0x349dff))
-        }
-        reflection.coat(part.material)
-      }
+      if (!part.isMesh) return
+      glassParts.push(part)
+      if (part.material.name.startsWith('Glass')) reflection.coat(part.material)
+      else if (!classic || !part.material.name.startsWith('Gold')) return
+      finishes.push(prepareGlassFinish(part, classic))
     })
     holder.add(glass)
     if (!print || surface !== !!props.surface) {
@@ -167,6 +169,9 @@ export async function preparePreview(host, signal, onFailure) {
           printSize = nextSize
           changeShape(props.shape, ratio)
         }
+        // A finish can change while the model, camera and print stay put.
+        const tint = glassTint(shape, props.key, props.finish)
+        for (const apply of finishes) apply(tint)
         lights.set(props.day)
         reflection.select(props.day)
         // Keep the last complete upload while the next dab is decoding.
