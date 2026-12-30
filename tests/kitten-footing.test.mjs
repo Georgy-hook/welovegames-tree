@@ -108,6 +108,37 @@ async function alpha(path) {
   return (x, y) => data[Math.floor(y) * info.width + Math.floor(x)]
 }
 
+test('A tap at the ends of the high jump cannot push either foot into the snow', () => {
+  const layout = layouts[2]
+  for (const side of ['left', 'right']) {
+    const run = act('cat-ambush', layout, side)
+    for (const tap of [replyAt(0.145, -1), replyAt(0.145, 1)]) {
+      const seen = new Set()
+      for (let i = 4900; i < 6500; i++) {
+        const { cat, foot } = run(i / 10000, tap)
+        if (![55, 27].includes(cat.pose) || foot.lift <= 0 || foot.lift > layout.size * 0.04) continue
+        const floor = foot.y + 24 * Math.sin((side === 'left' ? foot.lane : layout.w - foot.lane) / 64)
+        const points =
+          cat.pose === 55
+            ? [
+                [180, 299],
+                [86, 298],
+              ]
+            : [
+                [193, 300],
+                [246, 297],
+              ]
+        for (const [x, y] of points) {
+          const depth = ((cat.at(x, y)[1] - floor) * 320) / layout.size
+          assert.ok(depth < 1, cat.pose + ' ' + i + ' ' + depth)
+        }
+        seen.add(cat.pose)
+      }
+      assert.equal(seen.size, 2)
+    }
+  }
+})
+
 test('the opaque toe touches the visible rim of the rolling glass even half a frame out at 12 Hz', async () => {
   const glass = await alpha('art/toy1')
   for (const [id, duration, tap, pose, u, v] of [

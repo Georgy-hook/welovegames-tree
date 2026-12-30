@@ -113,6 +113,26 @@ function watch({ id, actor, kind, full }) {
       }
       previous = { ...p, time, el: actorEl }
     } else if (previous) problems.add('lost actor')
+    const powder = sky.querySelector('.snow-bed:not([hidden]) canvas')
+    if (live && powder) {
+      const size = powder.getBoundingClientRect()
+      if (Math.abs(size.width - field.width) > 0.5 || Math.abs(size.bottom - field.bottom) > 0.5)
+        problems.add('detached powder layer')
+      // Measure the rendered instances through their cropped projection
+      // and the CSS camera. The unprojected hit stays at the same spot.
+      for (const { seed, u, v } of sky.parentElement.snowBed.project()) {
+        const x = (size.left + size.width * u - field.x) / scale
+        const y = (size.top + size.height * v - field.y) / scale
+        const last = marks.get(seed)
+        if (last && last.frame === result.frames - 1) {
+          const drift = Math.hypot(last.x - x, last.y - y)
+          result.drift = Math.max(result.drift, drift)
+          if (drift > 0.15) problems.add('3D footprint moved')
+          if (moved) result.marks++
+        }
+        marks.set(seed, { x, y, frame: result.frames })
+      }
+    }
     const tracks = cast.querySelectorAll('.snow-rim:not([hidden]),.snow-print:not([hidden])')
     for (const patch of [...tracks, ...fixed]) {
       const p = center(patch)

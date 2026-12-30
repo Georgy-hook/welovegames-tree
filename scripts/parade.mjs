@@ -226,9 +226,11 @@ try {
     await expect(parade.locator('.snow-contact[data-support="kitten"]')).toHaveCount(1)
     const paw = parade.locator('.snow-rim[data-support="kitten"]')
     await expect(paw).toBeVisible()
-    await expect(paw).toHaveCSS('background-image', /hud\/night\.webp/)
+    await expect(find('canvas.valley[data-ready]')).toBeVisible()
+    await expect(paw).toHaveCSS('background-image', 'none')
     await expect(paw).toHaveCSS('mask-image', /hollow\.webp/)
-    await expect(parade).toHaveCSS('mask-image', 'none')
+    await expect(parade).toHaveCSS('mask-image', /blob:/)
+    await expect(find('.snow-bed canvas')).toBeVisible()
     await expect.poll(() => kitten.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
     // Compare the wide shot and a zoom after the approach. Read the projected GLB and the
     // leading toe on the painted frame, before the next pendulum tick.
@@ -353,11 +355,12 @@ try {
   await expect(parade.locator('canvas[data-model]')).toHaveCount(0)
   // The cutout follows the background even if the device rotates mid-step.
   await page.setViewportSize({ width: 844, height: 390 })
-  await expect(parade).toHaveCSS('mask-image', /clearing\.webp/)
-  await expect(parade).toHaveCSS('mask-size', 'cover')
+  await expect(parade).toHaveCSS('mask-image', /blob:/)
+  await expect(parade).toHaveCSS('mask-size', '100% 100%')
   const boot = parade.locator('.snow-rim[data-support="hero"]')
   await expect(boot).toBeVisible()
-  await expect(boot).toHaveCSS('background-image', /hud\/night-wide\.webp/)
+  await expect(boot).toHaveCSS('background-image', 'none')
+  await expect(find('.snow-bed canvas')).toBeVisible()
   await active('elf-juggle')
   // Leave the snow lane clear on a short phone, even with both playlist
   // buttons. Check the actual typeface in both languages on the folded HUD.
@@ -410,8 +413,8 @@ try {
     expect(errors).toEqual([])
   }
   await page.setViewportSize({ width: 320, height: 568 })
-  await expect(parade).toHaveCSS('mask-image', 'none')
-  await expect(boot).toHaveCSS('background-image', /hud\/night\.webp/)
+  await expect(parade).toHaveCSS('mask-image', /blob:/)
+  await expect(boot).toHaveCSS('background-image', 'none')
   await stop.tap()
   await idle()
 

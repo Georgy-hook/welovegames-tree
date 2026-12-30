@@ -113,7 +113,7 @@ export function landing(s, paper) {
 // Its wax ribbons touch down before the corners of the envelope.
 const parcels = {
   gift: [
-    314,
+    313,
     314,
     [
       [164, 306],
@@ -179,13 +179,17 @@ const parcels = {
 const corners = Object.fromEntries(
   Object.entries(parcels).map(([key, [w, h, points]]) => [
     key,
-    points.flatMap(([u, v]) => [(u - w / 2) / w, (v - h / 2) / w]),
+    points.flatMap(([u, v]) => [(u - w / 2) / Math.max(w, h), (v - h / 2) / Math.max(w, h)]),
   ]),
 )
 
 export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = opacity, origin = x) {
   const points = corners[art]
-  const rad = angle / degrees
+  // stage.prop keeps the middle box upright on a right-hand entrance.
+  // Invert its angle, then map its load back to the performer's coordinates
+  // before stage.ground mirrors the lane.
+  const face = art === 'box' && s.side === 'right' ? -1 : 1
+  const rad = (angle * face) / degrees
   const sin = Math.sin(rad)
   const cos = Math.cos(rad)
   let bottom = 0
@@ -204,15 +208,19 @@ export function parcel(s, key, art, x, y, width, angle, opacity = 1, pressure = 
     center += load * dx
     spread += load * dx * dx
   }
-  center /= mass
-  const span =
-    (art === 'mail' ? 0.12 : 0.19) + 2.2 * Math.sqrt(Math.max(0, spread / mass - center * center))
+  center = (face * center) / mass
+  const patch = 2.2 * Math.sqrt(Math.max(0, spread / mass - center * center))
+  const span = (art === 'mail' ? 0.12 : 0.19) + patch
   // Keep the flight centre intact. During the last half-width of travel
   // match the nominal ground clearance to the currently lowest corner.
   const base = art === 'mail' ? 0.4 : art === 'box' ? 0.43 : 0.47
   const gap = Math.max(0, s.floor - y - width * base)
   const lift = gap + width * (base - bottom) * ease(gap / (0.5 * width))
-  s.ground?.(key, x + width * center, s.floor, width * span, lift, pressure, origin)
+  // A corner in mid-air casts a diffuse shadow at least as wide as the
+  // resting patch. Taper it to the actual edge on landing. A fluctuating
+  // subpixel footprint can otherwise reset the snow track mid-flight.
+  const airborne = 0.33 * ease(gap / (0.18 * width))
+  s.ground?.(key, x + width * center, s.floor, width * Math.max(airborne, span), lift, pressure, origin)
   s.prop(key, art, x, s.floor - width * bottom - lift, width, angle, opacity, origin)
 }
 
@@ -239,7 +247,11 @@ function delivery(s, release, x, y, paper, zone) {
     // A rebound of duration d has height g*d²/8 at its apex.
     const first = 0.089
     const second = 0.037
-    const rebound = (d, u) => ((0.5 * d) / drop) ** 2 * arc(u / d)
+    // A soft landing compresses the powder briefly before take-off.
+    // 86 ms still shows the contact on a 12 Hz device, regardless of
+    // sampling phase. Keep both impact times and the skid unchanged.
+    const contact = 0.01
+    const rebound = (d, u) => ((0.5 * (d - contact)) / drop) ** 2 * arc((u - contact) / (d - contact))
     const bounce = rebound(first, after) + rebound(second, after - first)
     const slide = first + second
     const skid = ((stop - x) * slide) / (2 * drop + slide)

@@ -15,6 +15,7 @@ import {
   turn,
 } from './forestMotion.js'
 import { hop } from './rabbit.js'
+import { bellFoot, bladePitch } from './performerSoles.js'
 
 // The bow moves with the hands. Each pair marks its upper loop in the
 // standing sprite, before rotation about the soles.
@@ -108,13 +109,37 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
     const swing = cycle(2 * (step - 0.375))
     const air = beat(swing, 0.11, 0.89)
     const at = x + (air - swing) * stride * 0.5
-    const lift = size * 0.055 * arc(air)
+    // Measured centre above the loaded boot is 161/160 px on the two
+    // stances, but only 150/154 px in the split drawings. Keep the torso
+    // travelling up through those cuts instead of stamping down in mid-air.
+    const stretch = frame === 0 ? 10.5 : frame === 2 ? 6.5 : 0
+    const lift = size * (0.055 * arc(air) + stretch / 320)
     const rock = -2.7 * Math.sin(turn * air) + nod * arc(air)
     const print = at + ((frame === 1 ? 4.5 : -22) * size) / 320
+    // On the split drawings the chest is at 160/161, versus 163/167
+    // over the two stances. Re-register it only while both boots are up.
+    const forward = frame === 0 ? mix(7, 3, air) : frame === 2 ? mix(2, 6, air) : 0
     // Approach the parcel stack along its own contour. On a slope, the
     // old path put the first landed box at eye level instead of boot level.
-    const lane = station == null ? at : mix(at, station, ease(1 - Math.abs(at - mark) / (0.48 * size)))
-    pose(s, 'hero', 'elf', frame, at, size, rock, lift, s.floor, 1, 1, lift ? undefined : print, lane)
+    // Fade the offset over more than 1.5 times its length. This keeps
+    // the sampled lane moving forward even on the way out of the stack.
+    const lane =
+      station == null ? at : at + (station - mark) * ease(1 - Math.abs(at - mark) / (1.2 * size))
+    pose(
+      s,
+      'hero',
+      'elf',
+      frame,
+      at + (size * forward) / 320,
+      size,
+      rock,
+      lift,
+      s.floor,
+      1,
+      1,
+      lift ? undefined : print,
+      lane,
+    )
     return [mark + 0.26 * size, s.floor - 0.56 * size, mark]
   }
   const print = mark + (4.5 * size) / 320
@@ -125,7 +150,8 @@ function perform(s, mark, arrival, departure, frame, lean, bow, size = s.size, s
     frame,
     mark,
     size,
-    lean + nod,
+    // Prevent the final catch plus a click from rolling off the boot.
+    lean + nod * (1 - 0.56 * ease(lean / 5)),
     0,
     s.floor,
     1,
@@ -355,7 +381,7 @@ function skate(
     drawing,
     x + (width * skatingX[drawing]) / 320,
     width,
-    drawing === 0 ? Math.max(-4, pitch) : pitch,
+    bladePitch(drawing, pitch),
     lift,
     ground,
     1,
@@ -399,20 +425,17 @@ export function bells(s) {
       const ground = floor - (front ? 0 : 0.21 * size)
       const key = 'bell' + i
       if (dx >= 0) s.sound?.('bell', at, 0.64, front ? 1 : 1.08, key)
-      const angle = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
-      // The bell rolls along its curved lip while the clapper stays above it.
-      const tilt = Math.sin((angle * turn) / 360)
-      const depth = 0.494 + 0.07 * Math.abs(tilt)
-      s.ground?.(
-        key,
-        at + d * (0.008 + 0.11 * tilt),
-        ground,
-        d * (0.41 - 0.35 * Math.abs(tilt)),
-        bounce,
-        fade(p),
-        at,
-      )
-      s.prop(key, 'bell', at, ground - depth * d - bounce, d, angle, fade(p))
+      const swing = 36 * Math.sin(ring * turn * 2) * (1 - ring) ** 2
+      const tap = s.tap?.(key)
+      const angle = tap ? Math.max(-45, Math.min(45, swing - 22 * tap.side * tap.swing)) : swing
+      // The slalom markers rock on their rims. Turn about the base of the
+      // bell instead of the loop, sampling the same snow lane for both.
+      const foot = bellFoot(angle, d)
+      const base = tap ? bellFoot(swing, d) : foot
+      const contact = at + base.x + d * 0.46 * Math.sin((swing * turn) / 360)
+      const center = contact - foot.x
+      s.ground?.(key, contact, ground, foot.width, bounce, fade(p), at)
+      s.prop(key, 'bell', center, ground - foot.depth - bounce, d, angle, fade(p), at)
     }
   }
   for (const [i, at] of markers.entries()) {
@@ -557,7 +580,17 @@ export function avalanche(s) {
   // first part of the jump. Offset the tucked blades to keep the body on its arc.
   const airborne = over > 0 && over < 1
   const bank = airborne ? bankRise(s, s.w - stop, size) : 0
-  const rise = (1.04 + 0.32 * bank) * arc(over)
+  let rise = (1.04 + 0.32 * bank) * arc(over)
+  if (airborne && s.slope) {
+    // The projected snow track bends to clear the gramophone. In flight
+    // the body follows a parabola between the launch and landing heights,
+    // while shade and powder still measure clearance from the local snow.
+    const snow = (u) => s.slope(s.side === 'right' ? s.w - u : u)
+    const center = s.w - stop
+    const reach = half * path
+    const chord = mix(snow(center - reach), snow(center + reach), over)
+    rise += (snow(x) - chord) / size
+  }
   const lift = airborne
     ? size * Math.max(0, rise + (mix(aboveBlade[2], aboveBlade[crouch], over) - aboveBlade[frame]) / 320)
     : 0

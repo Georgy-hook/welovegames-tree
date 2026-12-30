@@ -106,6 +106,30 @@ test('A planted paw stays in one footprint through compression, even on a bend',
   }
 })
 
+test('A hand-off on a steep bend keeps both paws on one snow plane', () => {
+  for (const side of ['left', 'right']) {
+    const bank = (x) => 24 * Math.sin(x / 43)
+    const level = (paw) => paw.y + bank(side === 'right' ? wide.w - paw.lane : paw.lane)
+    for (const id of ['cat-paw', 'cat-chase', 'cat-ambush']) {
+      const run = scene(id, { ...wide, side, bankAt: bank, slope: () => 0 })
+      let previous
+      let transfers = 0
+      for (let i = 0; i < 2000; i++) {
+        const { cat, paw } = run(i / 2000)
+        if (!cat || !paw) continue
+        if (previous && gait(previous.cat.pose) === 17 && gait(cat.pose) === 18) {
+          near(level(previous.paw), level(paw))
+          near(paw.x, paw.lane)
+          near(Math.abs(paw.x - previous.paw.x), (cat.width * 35) / 320)
+          transfers++
+        }
+        previous = { cat, paw }
+      }
+      assert.ok(transfers >= 2, id + ' ' + side)
+    }
+  }
+})
+
 test('The leading paw meets the glass and eyes follow the low bounce, never the sky', () => {
   for (const layout of [phone, wide, { w: 844, size: 45, stop: 158 }]) {
     const chase = scene('cat-chase', layout)

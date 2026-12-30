@@ -126,6 +126,8 @@ export function createSnowSeat(parent, key) {
     order = 1,
     depth = Math.max(1.25, width * sink),
     impact = 0,
+    packed = false,
+    profile,
     bodyX,
     bodyWidth,
   }) {
@@ -142,7 +144,8 @@ export function createSnowSeat(parent, key) {
     } else shade?.hide()
     const altitude = Math.max(0, lift) / width
     const spread = 1 + (0.62 * altitude) / (1 + altitude)
-    const size = (width * spread) / 100
+    const footprint = packed ? (profile?.spread ?? 1) : 1
+    const size = (width * spread * footprint) / 100
     contact.place(x, y, size, size * (blade ? 0.65 : 1), opacity / (1 + (rim ? 6 : 2.4) * altitude))
     if (!rim) return
     // A boot compresses the snow; the displaced edge settles again after
@@ -150,12 +153,16 @@ export function createSnowSeat(parent, key) {
     const pressure = 1 - ease(lift / depth)
     const d = depth * (1 + impact * 0.34)
     // The thin shaft extends a little below the rubber ferrule.
-    const rise = d * ((cane ? 0.19 : foot ? 0.35 : 0.31) - 0.65 * (1 - pressure))
+    // The displaced near bank hides part of the sole. Leave the actor's
+    // pivot in place so held objects, hits and the other foot stay attached.
+    const lip = profile?.edge ?? (profile?.sink ? 0.02 : 0.61)
+    const edge = packed ? lip : cane ? 0.19 : foot ? 0.35 : 0.31
+    const rise = d * (edge - 0.65 * (1 - pressure))
     rim.place(
       x,
       y - rise,
-      width * (blade ? 1.18 : cane ? 1.85 : foot ? 1.64 : 1.36),
-      d * (foot ? 4.4 : cane ? 3.35 : 4),
+      width * footprint * (blade ? 1.18 : cane ? 1.85 : foot ? 1.64 : 1.36),
+      d * (foot ? 4.4 : cane ? 3.35 : footprint > 1 ? 5.3 : 4),
       pressure * opacity,
       order,
       mapX,

@@ -119,14 +119,25 @@ for (const [i, stance] of running.entries()) paws[low[i]] = paws[high[i]] = paws
 
 // Pivot about the loaded paw rather than the centre of the image. When a
 // footprint is supplied, even a change of pose cannot move that paw in X.
-function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = footprint ?? x) {
-  const { floor, size } = s
+function kitten(
+  s,
+  x,
+  pose,
+  lift = 0,
+  facing = 1,
+  angle = 0,
+  footprint,
+  lane = footprint ?? x,
+  floor = s.floor,
+) {
+  const { size } = s
   const [paw, span, rear, rearSpan, clearance = 1] = paws[pose]
+  // A tap during take-off or landing still pivots around the loaded
+  // pad. Blend into a free twist only once both paws have clearance.
   const tap = s.tap?.('kitten')
   if (tap) {
+    const freeTwist = ease(lift / (0.105 * size))
     // Let the toe complete its swipe through the exact contact frames.
-    // With both feet down, dip over the loaded pad and lift the other
-    // one. In flight the body can twist either way about its centre.
     const distance =
       s.id === 'cat-chase'
         ? Math.min(Math.abs(s.p - 0.24), Math.abs(s.p - 0.76))
@@ -134,10 +145,12 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
           ? Math.abs(s.p - 0.52)
           : 1
     const free = ease((distance - 0.012) / 0.021)
-    const rock =
-      rear && !lift
-        ? Math.sign(paw - rear) * facing * (4.1 * tap.pulse - tap.side * facing * tap.swing)
-        : -5.3 * tap.side * tap.swing
+    const twist = -5.3 * tap.side * tap.swing
+    let rock = twist
+    if (rear) {
+      const planted = Math.sign(paw - rear) * facing * (4.1 * tap.pulse - tap.side * facing * tap.swing)
+      rock = mix(Math.max(-4, Math.min(4, planted)), twist, freeTwist)
+    }
     angle += rock * free
   }
   // The wide pads and low tail limit how far a loaded pose can rock.
@@ -146,6 +159,10 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
     const back = pose === low[5] || pose === high[5] || pose === forward[5] ? 2.5 : 4
     angle = facing * Math.max(-back, Math.min(rear ? 4 : 5, angle * facing))
   }
+  // In the swipe it is the extended toe that carries the load.
+  // Limit its roll before the inner pad would sink through the snow.
+  const padLift = pose === 23 ? 4 : pose === 51 ? 3 : 0
+  if (padLift) angle = facing * Math.max(-1.5, angle * facing)
   const scale = size / 320
   const rad = (angle * Math.PI) / 180
   const bottom = pose === 23 || pose === 26 || pose === 27 ? 140 : 139
@@ -154,22 +171,22 @@ function kitten(s, x, pose, lift = 0, facing = 1, angle = 0, footprint, lane = f
   const footX = footprint ?? x + offset
   const cx = footX - offset
   const footY = scale * (dx * Math.sin(rad) + bottom * Math.cos(rad))
-  // The extended paw rests lower than the inner pad during the swipe.
-  const padLift = pose === 23 ? 4 : pose === 51 ? 3 : 0
-  s.ground?.('kitten', footX, floor, span * scale, lift + padLift * scale, 1, lane)
+  const gap = rear ? (rear - paw) * facing * scale : 0
+  const roll = gap * Math.sin(rad)
+  const shift = padLift ? roll : 0
+  s.ground?.('kitten', footX, floor, span * scale, lift + padLift * scale + shift, 1, lane)
   if (rear) {
-    const gap = (rear - paw) * facing * scale
     s.ground?.(
       'kitten-other',
       footX + gap * Math.cos(rad),
       floor,
       rearSpan * scale,
-      lift + Math.max(0, scale * clearance - gap * Math.sin(rad)),
+      lift + Math.max(0, scale * clearance - roll + shift),
       1,
       lane,
     )
   }
-  s.sprite('kitten', 'cat', pose, cx, floor - footY - lift, size, angle, 1, facing, lane)
+  s.sprite('kitten', 'cat', pose, cx, floor - footY - lift - shift, size, angle, 1, facing, lane)
 }
 
 // Distances and angles of the planted pads, in the 320px artwork. Each
@@ -232,13 +249,25 @@ function gallop(s, x, mark, goal, facing, stride) {
         const foot = origin + contact * scale * facing
         const { frames, pitch } = runningGaze(s, x, 0, foot, goal)
         const roll = mix(from, to, (d - start) / (end - start))
-        return kitten(s, x, frames[frame], 0, facing, (roll + pitch * 0.2) * facing, foot)
+        // The hind paw gathers under the chest in the same patch of snow
+        // as the front paw. Changing support must not move the body across
+        // the bend toward the horn. Keep the actual rear X for the dent.
+        const bank = s.bankAt ?? s.slope
+        let floor = s.floor
+        if (contact === hind && bank) {
+          const at = s.side === 'right' ? s.w - foot : foot
+          const gap = (front - hind) * scale * facing
+          floor += bank(at + (s.side === 'right' ? -gap : gap)) - bank(at)
+        }
+        return kitten(s, x, frames[frame], 0, facing, (roll + pitch * 0.2) * facing, foot, foot, floor)
       }
       start = end
     }
   }
   const flight = clamp((d - takeoff) / (stride - takeoff))
-  const lane = origin + mix(hind, stride + front, flight) * scale * facing
+  // Rejoin the normal trajectory in the air, before reaching for a ball.
+  const trail = mix(front, hind, ease(flight / 0.65))
+  const lane = origin + mix(trail, stride + front, flight) * scale * facing
   const jump = 25 * arc(flight)
   const { frames, pitch } = runningGaze(s, x, jump * scale, lane, goal)
   for (const [until, frame, chestX, chestY] of airborne) {
@@ -702,8 +731,18 @@ function ambush(stage) {
                 ? 25
                 : -22 * reach
       // Extend the front foot towards the mark before compressing into 27.
-      const x = mix(rest - (13 / 320) * size, land - (30 / 320) * size, (t - 0.064) / 0.846)
-      kitten(s, x, pose, flight + (tuck / 320) * size, 1, tilt, undefined, mix(launchPaw, land, t))
+      const progress = (t - 0.064) / 0.846
+      const x = mix(rest - (13 / 320) * size, land - (30 / 320) * size, progress)
+      kitten(
+        s,
+        x,
+        pose,
+        flight + (tuck / 320) * size,
+        1,
+        tilt,
+        undefined,
+        mix(launchPaw, land, progress),
+      )
     }
   } else if (p < 0.685) {
     const age = p - touchdown

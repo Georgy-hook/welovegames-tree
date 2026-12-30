@@ -3,7 +3,7 @@ import { arc, clamp, ease } from './math.js'
 // This is part of the current performance, with the same clock and projection.
 // Only an actual landing, step or skate stroke can displace powder. The marks
 // stay on the ground as the actor moves away, including after a change of gait.
-export function snowTracks(onImpact) {
+export function snowTracks(onImpact, onPress) {
   const feet = new Map()
   const marks = []
   const lifetime = 0.89
@@ -11,14 +11,17 @@ export function snowTracks(onImpact) {
   function touch(key, time, x, y, width, lift, opacity) {
     // Thin cane tips and tiny distant props press the surface but do not
     // kick up a separate plume. A footprint belongs to one foot, not both.
-    if (opacity < 0.3 || width < 5 || key === 'model-cane') return 0
+    if (opacity < 0.3 || width < 5 || key === 'model-cane' || key.endsWith('-other')) return 0
     const foot = feet.get(key)
     if (!foot || time < foot.time || time - foot.time > 0.25) {
       feet.set(key, { time, x, high: lift, last: time, start: x, strength: 0 })
       return 0
     }
     const distance = x - foot.start
-    const landed = foot.high > width * 0.08 && lift < width * 0.035
+    // Heel approach is still a swing, even a fraction of a pixel above
+    // the ground. Both the rig and its fallback provide an exact zero.
+    const loaded = key === 'model-left' || key === 'model-right' ? lift <= 0 : lift < width * 0.035
+    const landed = foot.high > width * 0.08 && loaded
     const stepped =
       lift < 0.5 &&
       Math.abs(distance) > width * 0.95 &&
@@ -38,6 +41,7 @@ export function snowTracks(onImpact) {
         direction: Math.sign(x - foot.x || distance) || 1,
         time,
       }
+      onPress?.(key, marks[next], foot.high)
       foot.last = time
       foot.strength = strength
       foot.start = x
@@ -45,7 +49,7 @@ export function snowTracks(onImpact) {
     }
     foot.x = x
     foot.time = time
-    foot.high = lift < width * 0.035 ? 0 : Math.max(foot.high, lift)
+    foot.high = loaded ? 0 : Math.max(foot.high, lift)
     return foot.strength * (1 - ease((time - foot.last) / 0.24))
   }
 

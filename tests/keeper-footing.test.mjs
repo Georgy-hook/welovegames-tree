@@ -76,6 +76,41 @@ test('Repeating the inspection approach keeps the swinging boot and hands in pha
   }
 })
 
+test('Keeper stride cuts leave one boot planted and the ferrule clear of the snow', () => {
+  for (const act of scenes.filter((s) => s.actor === 'keeper')) {
+    const { clip } = act
+    const trip = visitorTrip({ ...act, size: 130, stop: 410, w: 1366 })
+    const sheet = keeperSheet(clip)
+    const fallback = (t) => keeperPoseAt(sheet, tracks[clip], contacts[clip], t)
+    for (const sample of [live(clip, 1), fallback]) {
+      for (const { start, cycle, stride } of [trip.first, trip.last]) {
+        const from = sample(start + cycle - 1e-7)
+        const to = sample(start + 1e-7)
+        const at = [clip, start, sample === fallback ? 'sheet' : 'live'].join(' ')
+        assert.equal(from.contacts.filter((p) => p[3] === 0).length, 1, at)
+        from.contacts.forEach(([x, y, , lift], i) => {
+          const [u, v, , nextLift] = to.contacts[i]
+          assert.equal(lift === 0, nextLift === 0, at)
+          const dx = (to.dx + u + stride - from.dx - x) * 256
+          const dy = (v - nextLift - y + lift) * 256
+          if (i === 2) {
+            // Both sampled tips should be in the air, even in the cropped
+            // sheets. The snow must never have to follow a cut between tips.
+            assert.ok(Math.min(lift, nextLift) * 256 > 1.6, at)
+          } else if (!lift) {
+            assert.ok(Math.abs(dx) < 0.01 && Math.abs(dy) < 0.15, at)
+          } else {
+            // No reverse step. The low-FPS sheet can skip a fraction of
+            // the swing, but the live rig has continuous ankle positions.
+            assert.ok(dx * Math.sign(stride) > -0.5, at)
+            assert.ok(Math.hypot(dx, dy) < (sample === fallback ? 7 : 3), at)
+          }
+        })
+      }
+    }
+  }
+})
+
 for (const act of scenes.filter((s) => s.actor === 'keeper')) {
   const { clip } = act
   const sheet = keeperSheet(clip)
@@ -132,9 +167,9 @@ for (const act of scenes.filter((s) => s.actor === 'keeper')) {
               assert.ok(Math.abs(screen(x) - p.x) < 0.05, at)
               // The body climbs the bank during transfer. Measure vertical
               // slip while the other boot is well clear of the snow.
-              if (anchor.contacts[1 - i][3] < 0.018) return
+              if (anchor.contacts[1 - i][3] < 0.017) return
               p.y ??= py
-              assert.ok(Math.abs(py - p.y) < scale * (flat ? 0.001 : 0.003), at)
+              assert.ok(Math.abs(py - p.y) < scale * (flat ? 0.001 : 0.0025), at)
               count++
             },
           }

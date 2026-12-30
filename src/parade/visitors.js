@@ -31,9 +31,10 @@ export function keeperFooting(anchor, width, x, stage, groundOffset) {
   const stride = width * (dx * across + ((dy - soleY) * depth) / pitch)
   const centre = x + anchor.dx * width
   const bank = groundOffset(centre + stride * across) - groundOffset(centre)
-  // Follow the loaded boot, easing off as the other heel touches down.
-  // Limit the correction on steep bends to keep the actor in his lane.
-  const weight = clamp(lift / 0.022)
+  // A full swing clears ~0.030 of the canvas. By half-height the other
+  // sole already bears his full weight. Waiting longer trails the bank
+  // under the planted boot, especially in the long inspection stride.
+  const weight = clamp(lift / 0.016)
   const limit = width * 0.02
   return weight * limit * Math.tanh((bank - stride * depth * pitch) / limit)
 }
@@ -73,13 +74,16 @@ export function garlandFocus(t, x, y, width, stage) {
 // steps. Cut during swing, with the opposite shoe planted at the same
 // projected position in both the GLB and the cropped fallback sheets.
 // Units: Blender frames at 24 Hz, then screen distance in actor widths.
-const forward = { start: 47 / 24, cycle: 20 / 24, stride: 0.166463 }
+// Cut the greeting with the ferrule clear of the snow, too. The tea
+// sheet has a different cadence, so its matching poses come a frame later.
+const forward = { start: 49.5 / 24, cycle: 20 / 24, stride: 0.166463 }
+const bringTea = { ...forward, start: 50.5 / 24 }
 const back = { start: 258 / 24, cycle: 20 / 24, stride: -0.166463 }
-const withTea = { ...back, start: back.start + 3 }
-// In Window the left boot and hands match just after toe-off. At the
-// highest point of the swing only the supporting boot lines up.
-const arrive = { start: 30.25 / 24, cycle: 22 / 24, stride: 0.347419 }
-const leave = { start: 228 / 24, cycle: 22 / 24, stride: 0.32652 }
+const withTea = { ...back, start: 323.5 / 24 }
+// The inspection accelerates out of the turn. Match each swing just
+// after toe-off; at its peak only the supporting boot lines up.
+const arrive = { start: 30.25 / 24, cycle: 22.125 / 24, stride: 0.347419 }
+const leave = { start: 225.5 / 24, cycle: 21.875 / 24, stride: 0.32652 }
 const widthFor = ({ size, stop }) => Math.min(256, size * 1.65, stop * 2.3)
 
 // A sapling, leaning fir or gap between boughs can reveal a head or foot
@@ -88,7 +92,7 @@ const widthFor = ({ size, stop }) => Math.min(256, size * 1.65, stop * 2.3)
 export function visitorTrip(s) {
   if (s.actor !== 'keeper') return
   const inspect = s.clip === 'Window'
-  const first = inspect ? arrive : forward
+  const first = inspect ? arrive : s.clip === 'Tea' ? bringTea : forward
   const last = inspect ? leave : s.clip === 'Tea' ? withTea : back
   const width = widthFor(s)
   if (!(width > 0)) return s.trip

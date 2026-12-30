@@ -22,6 +22,7 @@ import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { clamp, ease } from './math.js'
 import { clearing, dockEntrance, onPath } from './clearing.js'
 import { standingSpace } from './visitorStop.js'
+import { bearing, snowHistory } from './snowPressure.js'
 import { snowTracks } from './snow.js'
 import { canopyShade } from '../fieldLight.js'
 import { paradeShadows } from './paradeShadows.js'
@@ -53,12 +54,7 @@ function sceneUrls(scene, group) {
     if (poses) return poses.map((frame) => asset(name, frame))
     return name === scene.actor ? [] : [asset(name)]
   })
-  if (
-    (group !== sky && scene.actor !== 'georgy') ||
-    scene.id === 'santa-gift' ||
-    scene.id === 'airmail-letter'
-  )
-    urls.push('/parade/powder.webp')
+  if (usesSnow(scene)) urls.push('/parade/powder.webp')
   return urls
 }
 
@@ -389,6 +385,12 @@ function measure(game, view, side, id, previous, pair) {
   return layout
 }
 
+function usesSnow({ id, actor }) {
+  return (
+    (!Object.hasOwn(sky, id) && actor !== 'georgy') || id === 'santa-gift' || id === 'airmail-letter'
+  )
+}
+
 function fallbackBank(tap) {
   return tap ? 3.55 * tap.side * tap.swing : 0
 }
@@ -449,6 +451,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     prop,
     model,
     signal,
+    bankAt: offset,
     ground,
     foreground,
     touch: (element, point) => touchToy(element, side, signal, point),
@@ -463,7 +466,9 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     answer: replies.answer,
   })
   const feedback = sceneFeedback(stage, playFx)
-  const tracks = snowTracks(feedback.impact)
+  const history = snowHistory(scene.actor, side)
+  const tracks = snowTracks(feedback.impact, history.impact)
+  const grounded = usesSnow(scene)
   stage.sound = feedback.once
   stage.cue = feedback.cue
   function foreground(on) {
@@ -516,6 +521,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       Object.assign(stage, layout)
       stage.trip = visitorTrip(stage)
       tracks.clear()
+      history.clear()
     }
     layer.style.clipPath = 'inset(0px ' + Math.max(0, game.clientWidth - stage.w) + 'px 0px 0px)'
     // ResizeObserver runs before paint. Project the same instant into the new
@@ -525,7 +531,11 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   function ground(key, x, feetY, width, lift = 0, opacity = 1, originX = x) {
     let support = supports.get(key)
     if (!support) {
-      support = { seat: createSnowSeat(cast, key), owner: key.split('-')[0] }
+      support = {
+        seat: createSnowSeat(cast, key),
+        owner: key.split('-')[0],
+        profile: bearing(key, scene.actor),
+      }
       supports.set(key, support)
     }
     // Both feet follow the slope at the actor's centre. Leave the footprint
@@ -534,6 +544,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     const y = stage.top + feetY + offset(screenX(originX))
     support.serial = serial
     support.point = {
+      profile: support.profile,
+      direction: sign,
       x: left,
       y,
       width,
@@ -543,6 +555,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       mapHeight: stage.mapHeight,
       impact: key === 'cloud' ? 0 : tracks.touch(key, stage.time, left, y, width, lift, opacity),
     }
+    history.glide(key, support.point, stage.time)
   }
   function settle() {
     for (const [key, { seat, point, owner, serial: touched }] of supports) {
@@ -557,6 +570,23 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         point.bodyX = body.center
         point.bodyWidth = body.width * (owner === 'model' ? 0.34 : body.el.dataset.actor ? 0.54 : 0.68)
         if (body.serial === serial) {
+          // Unattached props can physically sink. The head and hands of a
+          // walking cel share a pivot with its prop, so cover just its soles.
+          if (point.profile?.sink) {
+            // Carry the other boxes with the base until they roll free.
+            const base = key !== 'parcel0' && key.startsWith('parcel') && supports.get('parcel0')
+            const stack = base?.serial === serial ? (base.point.sink || 0) * (1 - point.opacity) : 0
+            const dy = (point.sink || 0) + stack
+            if (body.sunk !== dy) {
+              const translate = dy ? '0 ' + dy + 'px' : ''
+              const el = body.track ?? body.el
+              el.style.translate = translate
+              body.sunk = dy
+              if (body.art === 'snowball')
+                pieces.get('light:' + key).el.style.translate = '-50% calc(-50% + ' + dy + 'px)'
+            }
+            body.middle += dy
+          }
           // Both boots have their own measured depth on the snow. The
           // full silhouette follows their midpoint through weight shifts.
           const right = key === 'model-left' && supports.get('model-right')
@@ -698,7 +728,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     const tapped = stage.tap(key)
     if (tapped && art !== 'snow-friend') {
       const turn = -tapped.side * tapped.swing
-      if (art === 'bell') {
+      if (art === 'bell' && scene.id !== 'penguin-bells') {
         const a = (rotate * Math.PI) / 180
         rotate += turn * 22
         const b = (rotate * Math.PI) / 180
@@ -885,10 +915,16 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       // The paw and glass share the camera transform. Sample the live
       // branch on the scene clock for growth, sway and the strike itself.
       play(stage)
-      tracks.paint(stage.time, snow)
-    } else if (player?.pose) {
-      canvas.style.opacity = '0'
-      liveModel.opacity = 0
+      if (grounded) {
+        const bed = game.snowBed
+        if (!bed?.paint(cast, stage, supports, serial, history.marks)) tracks.paint(stage.time, snow)
+      }
+    } else {
+      game.snowBed?.hide(cast)
+      if (player?.pose) {
+        canvas.style.opacity = '0'
+        liveModel.opacity = 0
+      }
     }
     settle()
     for (const piece of pieces.values()) {
@@ -945,6 +981,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     close() {
       observer.disconnect()
       shadows.close()
+      game.snowBed?.hide(cast)
       cast.remove()
       foreground(false)
     },
@@ -975,6 +1012,9 @@ export async function runScene(
     side: index === 1 ? (side === 'left' ? 'right' : 'left') : side,
     controller: index ? new AbortController() : primary,
   }))
+  // Load in parallel with the cels. A slow or unavailable pressure mesh
+  // never holds the first frame hostage.
+  if (cast.some(({ scene: s }) => usesSnow(s))) layer.parentElement.snowBed?.warm()
   let companionTimer
   const stop = () => {
     if (active.get(layer) !== stop) return

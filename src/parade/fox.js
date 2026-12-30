@@ -35,12 +35,10 @@ function walk(
   // On the two contact drawings a strong backward lean would put
   // the trailing boot lower than the new heel and swap prints twice.
   const pitch = frame === 14 || frame === 10 ? face * Math.max(-1.25, face * (lean + roll)) : lean + roll
-  // A gradual transfer between the two stances avoids a vertical cut
-  // on the steeper banks. Hold the lane through the middle of the step.
-  const t = phase - (54 * scale) / stride
-  const transfer = ease(beat(t, -0.46, -0.04)) - 1 + ease(beat(t, 0.04, 0.46))
-  const lane = foot + face * (0.5 * stride * transfer - scale)
-  pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, 1, foot, lane)
+  // Ground already includes a smooth bend around the horn. Follow the
+  // walking path at constant speed through it, not the roll of the sole.
+  // The supporting boot still stays over one footprint throughout the step.
+  pose(s, 'hero', 'fox', frame, x, width, pitch, 0, ground, face, 1, foot, x)
 }
 
 function flinch(s) {
@@ -211,11 +209,11 @@ export function hide(s) {
     1.55 * arc(laugh) * Math.sin(turn * 2 * laugh)
   const angle = sway - (tap ? 4.8 * tap.side * tap.swing : 0)
   const rad = (angle * turn) / 360
-  const centre = (r) => stop + (d * (3 * Math.cos(r) + 154 * Math.sin(r))) / 320
-  const cx = centre(rad)
-  const lane = tap ? centre((sway * turn) / 360) : cx
+  const cx = stop + (d * (3 * Math.cos(rad) + 154 * Math.sin(rad))) / 320
+  // The head and scarf sway, but the snowman is planted on the same
+  // point of the bank. Sampling under its centre made it climb the slope.
   const cy = floor + (d * (3 * Math.sin(rad) - 154 * Math.cos(rad))) / 320
-  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, lane)
+  s.ground?.('snowman', stop, floor, 0.39 * d, 0, alpha, stop)
   // The fox blinks first. Answer with a wink, switch gaze under a blink,
   // then laugh at the second peek. The whole pair mirrors across the square.
   let face = 1
@@ -224,7 +222,7 @@ export function hide(s) {
   if (p >= 0.408 && p < 0.439) face = 0
   else if ((p >= 0.493 && p < 0.507) || (p >= 0.654 && p < 0.719) || (p >= 0.748 && p < 0.762)) face = 3
   if (tap && tap.age > 0.05 && tap.age < 0.19) face = 0
-  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha, lane, face)
+  s.prop('snowman', 'snow-friend', cx, cy, d, angle, alpha, stop, face)
   s.cue('warm', 0.374)
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { hop, hurdles, leaf } from '../src/parade/rabbit.js'
+import { rabbitSoles } from '../src/parade/rabbitSoles.js'
 import { replyAt } from '../src/parade/replies.js'
 import { visitorStop } from '../src/parade/visitorStop.js'
 
@@ -30,6 +31,25 @@ function stage(w = 1366, size = 105, stop = 441) {
     },
   }
 }
+
+test('each rabbit support meets the actual opaque bottom of that paw', async () => {
+  for (const [frame, feet] of rabbitSoles.entries()) {
+    const url = new URL(`../public/parade/rabbit/${frame}.webp`, import.meta.url)
+    const alpha = await sharp(fileURLToPath(url)).extractChannel('alpha').raw().toBuffer()
+    for (const [left, right, bottom] of feet) {
+      let y = 320
+      while (y > 0 && !alpha.subarray((y - 1) * 320 + left, (y - 1) * 320 + right).some((a) => a >= 128))
+        y--
+      assert.equal(bottom, y, 'frame ' + frame + ' pad ' + left)
+      const center = Math.floor((left + right) / 2)
+      const underPaw = Array.from({ length: 6 }, (_, i) => alpha[(bottom - 1 - i) * 320 + center])
+      assert.ok(
+        underPaw.some((a) => a >= 128),
+        'missing paw under the shadow in frame ' + frame,
+      )
+    }
+  }
+})
 
 test('A running bound looks ahead past the apex, lands on the front paws and shifts back', () => {
   const s = stage()

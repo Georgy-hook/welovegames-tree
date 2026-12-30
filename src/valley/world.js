@@ -12,6 +12,8 @@ import { lightSource } from '../nightLight.js'
 import { loadModel } from '../packedModel.js'
 import { captureValley } from './reflection.js'
 import { foreground } from './foreground.js'
+import { snowBed } from './snowBed.js'
+import { snowSurface } from './snowSurface.js'
 import { illumination } from './illumination.js'
 import { joinPrototype } from './geometry.js'
 import { createSky } from './sky.js'
@@ -42,6 +44,7 @@ export async function makeValley(canvas, signal, read) {
   const buckets = new Map()
   const game = canvas.closest('.game')
   const bank = foreground(game)
+  const bed = (game.snowBed = snowBed(canvas, signal))
   let width,
     height,
     lastAngle,
@@ -56,6 +59,8 @@ export async function makeValley(canvas, signal, read) {
   const disposable = new Set()
   function inputs() {
     bank.clear()
+    bed.hide()
+    delete game.snowGround
     if (game.valleySources) delete game.valleySources
     game.dispatchEvent(new Event('valley-sources'))
   }
@@ -69,6 +74,8 @@ export async function makeValley(canvas, signal, read) {
       captureValley(null)
       inputs()
     }
+    bed.dispose()
+    delete game.snowBed
     bank.dispose()
     sky.dispose()
     light.dispose()
@@ -97,6 +104,9 @@ export async function makeValley(canvas, signal, read) {
       mesh.instanceMatrix.needsUpdate = true
       mesh.computeBoundingSphere()
     }
+    // Screen-space soles and the extrusion of the powder share this lens.
+    // Rebind on layout, never on a pan or for every animation frame.
+    game.snowGround = { width, height, camera, sample: snowSurface(buckets.get('Snowfield'), camera) }
     light.layout(aspect, lamps)
     game.valleySources = lamps
       .filter((item) => item[2] > -30)
@@ -142,6 +152,7 @@ export async function makeValley(canvas, signal, read) {
     setClock(buckets, state.minute)
     sky.update(state, camera.aspect)
     light.update(state)
+    game.snowGround.light = state.light
     if (resized || lastAngle !== state.light.castX || lastElevation !== state.light.castY)
       renderer.shadowMap.needsUpdate = true
     lastElevation = state.light.castY

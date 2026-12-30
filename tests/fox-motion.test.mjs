@@ -147,6 +147,43 @@ test('Snowman meets both peeks, responds to the wink and hides the gaze change u
   }
 })
 
+test('The snowman pivots around a stationary mark even on the bend by the horn', () => {
+  for (const side of ['left', 'right']) {
+    for (const tap of [undefined, () => ({ pulse: 1, swing: 1, side: -1, age: 0.14 })]) {
+      for (const p of [0.21, 0.29, 0.35, 0.42, 0.55, 0.63, 0.694, 0.71, 0.79]) {
+        const {
+          props: [prop],
+        } = project('fox-hide', p, { ...desktop, side, tap })
+        assert.equal(prop.originX, desktop.stop)
+      }
+    }
+  }
+})
+
+test('Boot roll cannot speed up the height transfer along a curved path', () => {
+  for (const scene of scenes.filter((s) => s.actor === 'fox')) {
+    for (const side of ['left', 'right']) {
+      for (let i = 1; i < 370; i++) {
+        const s = {
+          ...desktop,
+          side,
+          id: scene.id,
+          p: i / 370,
+          time: (i * scene.duration) / 370000,
+          cue() {},
+          prop() {},
+          sprite(key, actor, frame, x, y, width, angle, opacity, face, origin) {
+            if (frame < 10) return
+            const path = x - width * (140 / 320) * Math.sin((angle * Math.PI) / 180)
+            assert.ok(Math.abs(origin - path) < 1e-6, scene.id + ' drift at ' + i)
+          },
+        }
+        playForest(s)
+      }
+    }
+  }
+})
+
 test('Both peeks face the player and blink on the same planted boots', () => {
   for (const [p, frame] of [
     [0.336, 4],
