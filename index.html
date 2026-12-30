@@ -184,7 +184,7 @@
           village.rel = 'preload'
           village.as = 'image'
           village.fetchPriority = 'high'
-          village.href = '/hud/' + theme + '.webp'
+          village.href = '/valley/' + theme + '.webp'
           document.head.append(village)
         }
       }
@@ -281,7 +281,7 @@
           const image = new Image()
           const loaded = new Promise((resolve) => {
             const reveal = () => {
-              root.style.setProperty('--village-' + name, 'url(/hud/' + name + '.webp)')
+              root.style.setProperty('--village-' + name, 'url(/valley/' + name + '.webp)')
               resolve(true)
             }
             const fail = () => {
@@ -298,7 +298,7 @@
               image.onload = reveal
               image.onerror = fail
             }
-            image.src = '/hud/' + name + '.webp'
+            image.src = '/valley/' + name + '.webp'
             if (image.decode) image.decode().then(reveal, fail)
           })
           villages.set(name, loaded)

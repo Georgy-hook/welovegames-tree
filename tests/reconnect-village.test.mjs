@@ -71,7 +71,7 @@ test('The first paint follows local time unless the player explicitly set the di
     ['blocked', 10, 'day'],
   ]) {
     const { photos } = fixture(t, saved, hour)
-    assert.equal(photos[0].src, '/hud/' + theme + '.webp', String(saved))
+    assert.equal(photos[0].src, '/valley/' + theme + '.webp', String(saved))
     t.mock.timers.reset()
   }
 })
@@ -89,13 +89,13 @@ test('React, rotation and theme switches reuse each pending or decoded panorama'
   assert.equal(styles.has('--village-day-wide'), false)
   photos[2].resolve()
   await wide
-  assert.equal(styles.get('--village-day-wide'), 'url(/hud/day-wide.webp)')
+  assert.equal(styles.get('--village-day-wide'), 'url(/valley/day-wide.webp)')
   rotate()
   assert.equal(show(true), day)
   assert.equal(show(false), night)
   assert.deepEqual(
     photos.map((p) => p.src),
-    ['/hud/night.webp', '/hud/day.webp', '/hud/day-wide.webp'],
+    ['/valley/night.webp', '/valley/day.webp', '/valley/day-wide.webp'],
   )
 })
 

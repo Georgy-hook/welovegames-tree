@@ -112,7 +112,7 @@ try {
   }
   await ready(firstPaint)
   expect(firstRequests.filter((path) => path === '/api/session')).toHaveLength(1)
-  expect(firstRequests.filter((path) => /\/hud\/(?:night|day-wide)/.test(path))).toHaveLength(0)
+  expect(firstRequests.filter((path) => /\/valley\/(?:night|day-wide)/.test(path))).toHaveLength(0)
   await firstPaint.close()
 
   // Deliver JS before CSS. The isolated loading panel should paint and
@@ -255,7 +255,7 @@ try {
   await loadingSwap.addInitScript(() => localStorage.setItem('valley-time', 'manual:0'))
   const village = Promise.withResolvers()
   const login = Promise.withResolvers()
-  await loadingSwap.route('**/hud/night.webp', async (r) => {
+  await loadingSwap.route('**/valley/night.webp', async (r) => {
     await village.promise
     await r.continue()
   })
@@ -286,11 +286,11 @@ try {
   await slowSky.addInitScript(() => localStorage.setItem('valley-time', 'manual:0'))
   const night = Promise.withResolvers()
   const day = Promise.withResolvers()
-  await slowSky.route('**/hud/night.webp', async (r) => {
+  await slowSky.route('**/valley/night.webp', async (r) => {
     await night.promise
     await r.continue()
   })
-  await slowSky.route('**/hud/day.webp', async (r) => {
+  await slowSky.route('**/valley/day.webp', async (r) => {
     await day.promise
     await r.continue()
   })
