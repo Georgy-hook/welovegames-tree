@@ -1,4 +1,46 @@
 import { BufferGeometry, BufferAttribute, Matrix3, Vector3 } from 'three'
+import { room } from './hearth.js'
+
+// Keep the room address in the existing finish byte. The hamlet's Blender
+// materials are shared by many meshes (including lanterns and fairy lights).
+// Use the local bounds of each pane, including the arch over the inn glass.
+const panelParts = new Set([
+  'Glaze Sea',
+  'Glaze Willow',
+  'Glaze Chestnut',
+  'Wood',
+  'Spruce',
+  'Metal Malt',
+  'MetalGold',
+  'MetalIron',
+  'GlowLight',
+])
+function address(house, material, { x, y, z }, emission) {
+  if (house === 'Bakery') {
+    if (material === 'Oak' && x > -1.61 && x < -0.5 && y < 2 && z > 1.59) return room.door + 2
+    // Panel, handle, muntins, glass and applied trim travel as one leaf.
+    if (x > -1.55 && x < -0.55 && y < 1.96 && z > 1.6 && z < 2 && panelParts.has(material))
+      return room.door + (emission ? 1 : 0)
+    if (material === 'GlowPane' && z > 1.7) return room.bakery
+    if (material === 'GlowLight' && y > 3 && z > 1.6) return room.bakeryLoft
+  }
+  if (house === 'Chalet') {
+    if (material === 'GlowPane' && x > 0 && z > 1.7) return room.chalet
+    if (material === 'GlowLight' && y > 2.8 && Math.abs(x) < 0.5 && z < 2) return room.chaletLoft
+  }
+  if (house === 'Workshop' && material === 'GlowLight' && x < 1 && z > 1.65 && z < 1.8 && y < 1.85)
+    return room.workshop
+  if (
+    house === 'Inn' &&
+    (material === 'GlowLight' || material === 'GlowCream') &&
+    Math.abs(x) > 1.1 &&
+    z > 2 &&
+    z < 2.1 &&
+    y < 2.13
+  )
+    return x < 0 ? room.innLeft : room.innRight
+  return emission
+}
 
 function gloss(name) {
   if (name.startsWith('Metal')) return 255
@@ -46,6 +88,11 @@ export function joinPrototype(root) {
         .fromBufferAttribute(position, i)
         .applyMatrix4(matrixWorld)
         .toArray(pos, n * 3)
+      finish[n * 2] =
+        radiation || root.name === 'Bakery' ? address(root.name, material.name, vector, radiation) : 0
+      // The stationary panel in the original house extends into the top
+      // stair. Free that edge and its trim before swinging the door open.
+      if (finish[n * 2] === room.door) pos[n * 3 + 1] = Math.max(0.292, vector.y)
       vector
         .fromBufferAttribute(normal, i)
         .applyNormalMatrix(normalMatrix)
@@ -53,7 +100,6 @@ export function joinPrototype(root) {
       colours[n * 3] = Math.round(255 * r * (color?.getX(i) ?? 1))
       colours[n * 3 + 1] = Math.round(255 * g * (color?.getY(i) ?? 1))
       colours[n * 3 + 2] = Math.round(255 * b * (color?.getZ(i) ?? 1))
-      finish[n * 2] = radiation
       finish[n * 2 + 1] = specular
     }
     const ids = geometry.index

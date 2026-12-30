@@ -1,24 +1,30 @@
 import { Color, DirectionalLight, HemisphereLight, MeshLambertMaterial, Vector3, Vector4 } from 'three'
 import { linear } from './solar.js'
+import { hearth, hearthLevels, nearSquare, openDoorPower, power, room } from './hearth.js'
 
 const capacity = 24
 const injection = /*glsl*/ `
   attribute vec2 finish;
   uniform vec4 lightsInSnow[${capacity}];
   uniform int litWindows;
-  varying vec2 coat;
+  uniform vec3 lightBounds;
+  uniform float rooms[${room.door + 1}];
+  uniform vec2 doorTurn;
+  varying vec3 coat;
   varying float lamp;
   varying vec3 streetPosition;
   void joinStreet(vec3 p,vec3 n) {
     streetPosition=p;
-    coat=finish;
     lamp=0.;
     // Inverse-square falloff for nearby lights only. A window on one
     // side of a house cannot illuminate the back of the same wall.
-    if(p.z > -41.0 && p.y < 6.5) {
+    if(p.z > lightBounds.x && p.z < lightBounds.y && p.y < 6.5) {
       for(int i=0;i<${capacity};i++){
         if(i>=litWindows) break;
         vec4 bulb=lightsInSnow[i];
+        // Front to back. Beyond the longest throw all later lights miss
+        // too. Keep distant workshop light without relighting the square.
+        if (p.z - bulb.z > lightBounds.z) break;
         vec3 ray=bulb.xyz-p;
         float d2=dot(ray,ray);
         float power=bulb.w;
@@ -32,7 +38,7 @@ const injection = /*glsl*/ `
   }`
 
 const air = /*glsl*/ `
-  varying vec2 coat;
+  varying vec3 coat;
   varying vec3 streetPosition;
   varying float lamp;
   uniform vec3 aerial;
@@ -56,7 +62,12 @@ const air = /*glsl*/ `
     vec3 bounced = base * vec3(1.,.458,.155) * min(1.34,lamp*.66);
     light+=warmLights*bounced;
     light+=dayFraction*base*vec3(.205,.138,.073)*altitude*(1.-snow);
-    light=mix(light,base*vec3(1.28,1.09,1.)*(.82+warmLights*1.14),coat.x);
+    vec3 pane=base*vec3(1.28,1.09,1.)*(.82+warmLights*1.14);
+    vec3 coolGlass=mix(vec3(.025,.046,.09), aerial*.52, dayFraction*.65);
+    light=mix(light,mix(coolGlass,pane,coat.z),coat.x);
+    // At the doorway negative values encode distance up from the lit floor.
+    float thresholdLight = max(-coat.z,0.);
+    light+=vec3(.37,.131,.026)*thresholdLight*thresholdLight;
     float edge=pow(1.-facing,3.);
     float sheen=clamp(dot(worldNormal,normalize(keyDirection+eye)),0.,1.);
     float glint=pow(sheen,52.)+.24*pow(sheen,11.);
@@ -66,7 +77,7 @@ const air = /*glsl*/ `
     float airAmount = (distanceFog*.83+nearFog*.21)*cloud;
     airAmount+=nearFog*(1.-altitude)*(.018+.35*mist);
     airAmount+=smoothstep(8.,25.,depth)*mist*mist*.53;
-    airAmount*=1.-coat.x*.25;
+    airAmount*=1.-coat.x*coat.z*.25;
     // Snow shaded by low banks picks up a cool bounce. Keep the warm
     // tint of the setting sun on the ridges above that shadow.
     float valleyFloor = (1.-smoothstep(.0,.21,streetPosition.y))*snow;
@@ -82,8 +93,15 @@ export function illumination(scene) {
   const key = new DirectionalLight()
   const rim = new DirectionalLight()
   const sky = new HemisphereLight()
+  const levels = hearthLevels()
+  let stop,
+    selected = [],
+    nearby = []
   const uniforms = {
+    rooms: { value: levels },
+    doorTurn: { value: new Float32Array([1, 0]) },
     lightsInSnow: { value: Array.from({ length: capacity }, () => new Vector4()) },
+    lightBounds: { value: new Vector3() },
     litWindows: { value: 0 },
     aerial: { value: new Color() },
     sunTint: { value: new Color() },
@@ -93,20 +111,64 @@ export function illumination(scene) {
     mist: { value: 0 },
   }
   const material = new MeshLambertMaterial({ vertexColors: true })
+  function applyLevels() {
+    const angle = (levels[room.door] * Math.PI) / 2
+    uniforms.doorTurn.value[0] = Math.cos(angle)
+    uniforms.doorTurn.value[1] = Math.sin(angle)
+    selected.forEach((lamp, i) => {
+      uniforms.lightsInSnow.value[i].w = lamp[3] * power(levels, lamp[4])
+    })
+    for (const { id, source, r, g, b } of nearby) {
+      const factor = power(levels, id)
+      source.r = r * factor
+      source.g = g * factor
+      source.b = b * factor
+    }
+  }
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader =
       injection +
       '\n' +
-      shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+      shader.vertexShader
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+    int part = int(finish.x*255.+.5);
+    coat = vec3(finish,1.);
+    bool leaf = part == ${room.door} || part == ${room.door + 1};
+    mat2 hinge = mat2(doorTurn.x,-doorTurn.y,doorTurn.y,doorTurn.x);
+    if (leaf) {
+      objectNormal.xz=hinge*objectNormal.xz;
+      coat.x=part == ${room.door + 1} ? 1. : 0.;
+    } else if (part == ${room.door + 2}) {
+      // The oak backing behind the leaf becomes the unlit passage.
+      coat.x=0.;
+      coat.z=-rooms[${room.door}]*(1.-smoothstep(.2,1.5,position.y));
+      vColor.rgb *= mix(vec3(1.),vec3(.24,.18,.16),rooms[${room.door}]);
+    } else if (part > 0 && part < ${room.door}) {
+      coat.x=1.;
+      if (gl_InstanceID == 0) coat.z=rooms[part];
+      coat.y=.28*(1.-coat.z);
+    }`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+    if (leaf) {
+      vec2 pin=vec2(-.595,1.809);
+      transformed.xz=pin+hinge*(transformed.xz-pin);
+    }`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
    vec4 valleyPoint=vec4(transformed,1.);
    #ifdef USE_INSTANCING
      valleyPoint=instanceMatrix*valleyPoint;
    #endif
    joinStreet((modelMatrix*valleyPoint).xyz, inverseTransformDirection(normalize(transformedNormal),viewMatrix));`,
-      )
+        )
     shader.fragmentShader =
       air +
       '\n' +
@@ -128,20 +190,43 @@ export function illumination(scene) {
   scene.add(key, key.target, rim, sky)
   return {
     material,
-    layout(aspect, lamps) {
+    start(game, redraw) {
+      stop?.()
+      stop = hearth(game, levels, (final) => {
+        applyLevels()
+        redraw(final)
+        if (final) game.dispatchEvent(new Event('valley-sources'))
+      })
+    },
+    layout(aspect, lamps, sources = []) {
       const cam = key.shadow.camera
       cam.top = 25
       cam.bottom = -25
       cam.right = Math.min(41, Math.max(14, aspect * 14))
       cam.left = -cam.right
       cam.updateProjectionMatrix()
-      const selected = lamps
-        .slice()
-        .sort((a, b) => a[2] - b[2])
-        .filter((l) => l[2] > -37)
-        .slice(-capacity)
+      selected = lamps
+        .filter((l) => l[2] > -37 || l[4])
+        .sort((a, b) => b[2] - a[2])
+        .slice(0, capacity)
       uniforms.litWindows.value = selected.length
-      selected.forEach((lamp, i) => uniforms.lightsInSnow.value[i].fromArray(lamp))
+      const bounds = uniforms.lightBounds.value.set(0, selected.at(-1)?.[2] ?? 0, 0)
+      selected.forEach((lamp, i) => {
+        uniforms.lightsInSnow.value[i].fromArray(lamp)
+        const reach = 2.5 * Math.sqrt(lamp[3] * (lamp[4] === room.door ? openDoorPower : 1))
+        bounds.x = Math.min(bounds.x, lamp[2] - reach)
+        bounds.y = Math.max(bounds.y, lamp[2] + reach)
+        bounds.z = Math.max(bounds.z, reach)
+      })
+      nearby = []
+      lamps.filter(nearSquare).forEach((lamp, i) => {
+        const source = sources[i]
+        if (source && lamp[4]) {
+          const { r, g, b } = source
+          nearby.push({ source, id: lamp[4], r, g, b })
+        }
+      })
+      applyLevels()
     },
     update({ light, daylight, dusk, haze, horizon }) {
       const storm = 1 - light.keyScale
@@ -169,6 +254,7 @@ export function illumination(scene) {
       uniforms.mist.value = haze
     },
     dispose() {
+      stop?.()
       key.shadow.dispose()
       material.dispose()
     },

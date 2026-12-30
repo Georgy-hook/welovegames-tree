@@ -153,6 +153,115 @@ async function chooseWeather(page, touch, mode) {
   await expect(page.locator('canvas.valley')).toHaveAttribute('data-weather', mode)
 }
 
+// Measure the rendered brass and glass, not just the presence of a snow
+// layer. A moving flake crossing a lens must not change the result.
+async function edges(page) {
+  const regions = await page.locator('.gramophone-body,.clearing-post').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return { id: node.dataset.lantern ?? 'gramophone', x, y, width, height }
+    }),
+  )
+  expect(regions).toHaveLength(4)
+  const frame = await page.screenshot({
+    scale: 'css',
+    style: '.falling-snow,.near-snow,.weather-air i,.gramophone-sounds {visibility:hidden!important}',
+  })
+  const { data, info } = await sharp(frame).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const result = {}
+  for (const { id, x, y, width, height } of regions) {
+    let delta = 0
+    // Exclude the moving rim at the feet and the distant houses above.
+    for (let j = Math.ceil(y + 0.28 * height); j < y + 0.79 * height; j++)
+      for (let i = Math.ceil(x + 0.22 * width); i < x + 0.78 * width; i++)
+        for (let c = 0; c < 3; c++) {
+          const k = (j * info.width + i) * 3 + c
+          delta += Math.abs(data[k + 3] - data[k]) + Math.abs(data[k + info.width * 3] - data[k])
+        }
+    expect(delta, id + ' has visible details').toBeGreaterThan(0)
+    result[id] = delta
+  }
+  return result
+}
+
+async function stormLayers(page) {
+  const near = page.locator('.near-snow')
+  const bounds = await near.boundingBox()
+  expect(bounds).toEqual({ x: 0, y: 0, ...page.viewportSize() })
+  expect(await near.locator('img').count()).toBeGreaterThan(0)
+  expect(await near.locator('img').count()).toBeLessThanOrEqual(21)
+  // Probe the actual paint order, even when a transparent world canvas
+  // would normally be skipped by hit testing. Restore within this task.
+  const problems = await page.evaluate(() => {
+    const films = [...document.querySelectorAll('.weather-air,.falling-snow,.near-snow')]
+    const failures = []
+    if (films.length !== 3 || films.some((f) => getComputedStyle(f).pointerEvents !== 'none'))
+      return ['weather input']
+    const nodes = document.querySelectorAll(
+      '.clearing-post img,.gramophone-body,.winter-fir[data-presents=solid],.figure-field button[data-figure]',
+    )
+    // The solid fir draws its gifts into the same surface. Their transparent
+    // buttons are deliberately clipped below the action bar when zoomed.
+    for (const node of nodes) {
+      const r = node.getBoundingClientRect()
+      const x = r.left + r.width / 2,
+        y = r.top + r.height / 2
+      if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) continue
+      const targets = [...films, node]
+      const saved = targets.map((el) => el.style.pointerEvents)
+      targets.forEach((el) => {
+        el.style.pointerEvents = 'auto'
+      })
+      const stack = document.elementsFromPoint(x, y)
+      targets.forEach((el, i) => {
+        el.style.pointerEvents = saved[i]
+      })
+      if (films.some((f) => stack.indexOf(f) < 0 || stack.indexOf(f) >= stack.indexOf(node)))
+        failures.push({
+          name: node.className,
+          x,
+          y,
+          stack: stack.map((el) => el.className || el.nodeName),
+        })
+    }
+    return failures
+  })
+  expect(problems, 'surfaces outside the blizzard').toEqual([])
+}
+
+async function stormControls(page, touch) {
+  const press = async (selector) =>
+    touch ? page.locator(selector).tap() : page.locator(selector).click()
+  const body = page.locator('.gramophone-body')
+  // An old illustration replaces the WebGL cabinet on context loss.
+  // Keep the veil, hit target and current weather through both swaps.
+  await body.locator('canvas').evaluate((canvas) => {
+    const loss = canvas.getContext('webgl2').getExtension('WEBGL_lose_context')
+    window.resumePlayer = () => loss.restoreContext()
+    loss.loseContext()
+  })
+  await expect(body).toHaveAttribute('data-render', 'art')
+  await expect(body.locator('.gramophone-art')).toBeVisible()
+  expect(
+    await body.evaluate((node) => {
+      const cover = getComputedStyle(node, '::after')
+      return cover.maskImage !== 'none' && Number(cover.opacity) > 0.2
+    }),
+  ).toBe(true)
+  await press('.gramophone')
+  await expect(page.locator('.gramophone')).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() => window.resumePlayer())
+  await expect(body).toHaveAttribute('data-render', '3d')
+  await press('.gramophone')
+  await expect(page.locator('.gramophone')).toHaveAttribute('aria-pressed', 'false')
+  await press('.clearing-open')
+  await expect(page.locator('.lamplight')).toBeVisible()
+  await expect(page.locator('.near-snow')).toHaveAttribute('data-still')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.lamplight')).toHaveCount(0)
+  await expect(page.locator('.near-snow')).not.toHaveAttribute('data-still')
+}
+
 async function drag(page, touch, name) {
   const button = page.locator(selectors.figure + '[data-figure=lamb]')
   const box = await button.boundingBox()
@@ -192,7 +301,14 @@ async function drag(page, touch, name) {
     await verify(page)
     const peak = await trail(page)
     const bounds = clip([box, end])
-    const snapshot = () => page.screenshot({ clip: bounds })
+    // Keep snow relief and the weather colour. Flying crystals, drifting
+    // powder and moving bands of tree light can pass through this tiny patch.
+    const snapshot = () =>
+      page.screenshot({
+        clip: bounds,
+        style:
+          '.near-snow,.weather-air i,.falling-snow,.village > :not(.valley,.snow-bed) {visibility:hidden!important}',
+      })
     if (touch) await send('touchEnd')
     else await page.mouse.up()
     const released = performance.now()
@@ -333,6 +449,20 @@ async function test(url, touch) {
   await expect.poll(async () => (await contacts(page)).length).toBe(13)
   const before = await verify(page)
   await supports(page, name)
+  const clear = await edges(page)
+  await chooseWeather(page, touch, 'blizzard')
+  await page.waitForTimeout(330)
+  await stormLayers(page)
+  const storm = await edges(page)
+  const ratios = Object.fromEntries(
+    Object.keys(clear).map((id) => [id, +(storm[id] / clear[id]).toFixed(2)]),
+  )
+  console.log(name, 'contrast in blizzard', ratios)
+  for (const [id, ratio] of Object.entries(ratios)) {
+    expect(ratio, id + ' should recede into the blowing snow').toBeLessThan(0.8)
+    expect(ratio, id + ' should remain visible').toBeGreaterThan(0.12)
+  }
+  await stormControls(page, touch)
   if (touch) await pinchTree(page)
   else {
     await page.mouse.move(viewport.width / 2, viewport.height / 2)
@@ -343,6 +473,8 @@ async function test(url, touch) {
   await expect(view).not.toHaveAttribute('data-camera')
   expect(await trail(page)).toBe(0)
   await verify(page)
+  await stormLayers(page)
+  await chooseWeather(page, touch, 'clear')
   if (touch) {
     await view.press('0')
     await expect(view).not.toHaveAttribute('data-detail')

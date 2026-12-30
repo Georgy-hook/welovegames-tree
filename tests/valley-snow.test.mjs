@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { skyState } from '../src/valley/solar.js'
+import { airPath, stormDensity } from '../src/valley/air.js'
 import { blizzardFlight, snowCount, snowFlight, snowDrift } from '../src/snowfall.js'
 
 test('A blizzard uses a bounded extra layer of fine crystals on phones and desktops', () => {
@@ -54,6 +56,37 @@ test('Blizzard gusts travel diagonally across the clearing and stop at the edge 
       }
     }
     assert.ok(fromSide > 0 && fromSide < 80 && toGround > 0 && toGround < 80)
+  }
+})
+
+test('Nearby crystals cross the ground in front of the lamps in portrait and landscape', () => {
+  for (const aspect of [390 / 844, 844 / 390, 1366 / 768]) {
+    const covered = new Set()
+    for (let i = 0; i < 128; i++) {
+      const flight = blizzardFlight(i, 600, 0, aspect, () => 0.5, false, true)
+      assert.ok(flight.duration < 6500 && flight.frames.length <= 25)
+      for (const { transform, opacity } of flight.frames) {
+        assert.ok(opacity >= 0 && opacity <= 1)
+        const [, dx, dy] = transform.match(/translate3d\(([-.\d]+)vw,([-.\d]+)dvh,0\)/)
+        const x = flight.lane * 100 + Number(dx)
+        if (opacity > 0.25 && dy > 55 && dy < 78 && x >= 0 && x < 100) covered.add(Math.floor(x / 20))
+      }
+    }
+    assert.equal(covered.size, 5)
+  }
+})
+
+test('Clear weather restores the same brass. The distant lamp is veiled before the gifts', () => {
+  const front = airPath(790, 1000),
+    rear = airPath(630, 1000)
+  assert.ok(rear > front && front > 0)
+  assert.equal(airPath(1260, 2000), rear)
+  for (const time of [0, 420, 720, 1020]) {
+    const opacity = (weather) => stormDensity(skyState(time, weather).light.haze) * rear
+    assert.equal(opacity('clear'), 0)
+    assert.equal(opacity('snow'), 0)
+    assert.ok(opacity('blizzard') > 0.35 && opacity('blizzard') < opacity('fog'))
+    assert.ok(airPath(0, 1000) * stormDensity(1) < 1)
   }
 })
 

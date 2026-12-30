@@ -113,6 +113,8 @@ export default function Parade({ mode, blocked, request, setScenePreview, notify
           await stage.current.runScene(layer, view, scene, side, signal, prepared, requestedAt, {
             keepAlive,
             following,
+            doorway:
+              scene.id === 'keeper-hello' && (requested ? manual === scene.id : Math.random() < 0.55),
             duo,
             count,
             onReady() {

@@ -2,6 +2,7 @@ import { reach } from '../tree/attachments.js'
 import { webglOptions } from '../webglOptions.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createSnowSeat, revealSnowArt, snowPatch } from '../snowSeat'
+import { airPath } from '../valley/air.js'
 import { snowContact } from '../valley/snowContact.js'
 import { pulseMs } from './tracks'
 import './gramophone.css'
@@ -76,6 +77,7 @@ function useGround(ref, ready) {
       // cover the soles, otherwise a straight seam cuts through the brass.
       const bankX = size * (ready ? 0.537 : 0.51)
       const bankY = size * (ready ? 0.923 : 0.911)
+      spot.style.setProperty('--air-path', airPath(top + bankY, mapHeight))
       bank.place(
         bankX,
         bankY,

@@ -86,7 +86,7 @@ function leg(body, side) {
   const pole = new Vector3()
   const tilt = new Quaternion()
   const sign = side === 'L' ? -1 : 1
-  return (root, inverse, step, u) => {
+  return (root, inverse, step, u, porch) => {
     const swing = side === step.side
     const a = swing ? step.from : step.support,
       b = swing ? step.to : step.support
@@ -94,6 +94,31 @@ function leg(body, side) {
     const travel = ease(air)
     const rotation = ankle.quaternion.copy(a.yaw).slerp(b.yaw, travel)
     const position = ankle.position.lerpVectors(a.position, b.position, travel)
+    if (porch?.blend) {
+      // Project the stance back into the leg solver before bending the knee.
+      // Keep motion along the camera ray, correcting only the projected ankle.
+      const { phase, soles, width, x, y, blend } = porch
+      const k = Math.min(soles.length - 2, Math.floor(phase))
+      const landed = (k % 2 === 0) === sign < 0
+      const prev = soles[landed ? k : Math.max(0, k - 1)]
+      const next = soles[landed ? k : k + 1]
+      const f = landed ? 0 : ease((phase - k - 0.07) / 0.86)
+      const px = prev.x + (next.x - prev.x) * f
+      const py = prev.y + (next.y - prev.y) * f
+      const yaw = 0.68 + porch.angle,
+        pitch = 0.061 + porch.pitch
+      const cos = Math.cos(yaw),
+        sin = Math.sin(yaw)
+      const currentX = cos * position.x + sin * (position.z - root.position.z)
+      const depth = -sin * position.x + cos * (position.z - root.position.z)
+      const correction = (((px - x) * 2.07) / width - currentX) * blend
+      const height = (((y - py) * 2.07) / width + Math.sin(pitch) * depth) * blend
+      position.x += cos * correction
+      position.z += sin * correction
+      position.y += height
+      if (sign < 0) porch.left = height
+      else porch.right = height
+    }
     if (air > 0 && air < 1) {
       // Push off the toe, clear the snow, then roll off the heel. Rotate
       // about the underside of the actual boot instead of its ankle joint.
@@ -148,7 +173,7 @@ export function keeperWalk(body, animations) {
   const shift = new Vector3()
   const sway = new Vector3()
   const plansByName = new Map(animations.map((clip) => [clip.name, plan(clip)]))
-  return (name, time) => {
+  return (name, time, porch) => {
     const { steps, origin, cane: stick, heading, head: gaze } = plansByName.get(name)
     const step = steps.find((s) => s.end >= time) ?? steps.at(-1)
     const u = clamp((time - step.start) / (step.end - step.start))
@@ -185,8 +210,8 @@ export function keeperWalk(body, animations) {
       head.rotateY(-0.44 * rest)
       head.rotateX(0.13 * ease((time - 4.72) / 0.31) * ease((5.48 - time) / 0.45))
     }
-    leftLeg(root, inverse, step, u)
-    rightLeg(root, inverse, step, u)
+    leftLeg(root, inverse, step, u, porch)
+    rightLeg(root, inverse, step, u, porch)
     if (name !== 'Greet') return
     // Preserve the cane's keyed world contact as the hips move over it.
     // The same correction goes into the hand IK target in keeperPose.

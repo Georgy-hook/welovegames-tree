@@ -1,4 +1,5 @@
 import { ease, mix, arc, clamp } from './math.js'
+import { porchWalk, porchPose } from './keeperDoor.js'
 import { onPath } from './clearing.js'
 import { cloudFlight, georgyPoseAt } from './cloudFlight.js'
 
@@ -102,7 +103,15 @@ export function visitorTrip(s) {
   const margin = s.clip === 'Tea' ? 0.42 : 0.28
   const approach = mark + margin - (inspect ? 0.919 : 0.416)
   const retreat = inspect ? s.w / width - mark + margin - 1.039 : mark + 0.28 - 0.416
-  const before = Math.max(0, Math.ceil(approach / first.stride))
+  const porch =
+    s.door &&
+    porchWalk(
+      s,
+      width,
+      s.game.valleyDoors?.find((door) => door.name === s.door.name) ?? s.door,
+      s.trip?.porch,
+    )
+  const before = porch?.before ?? Math.max(0, Math.ceil(approach / first.stride))
   const after = Math.max(0, Math.ceil(retreat / Math.abs(last.stride)))
   const extra = before * first.cycle + after * last.cycle
   const original = s.duration / 1000
@@ -118,10 +127,11 @@ export function visitorTrip(s) {
   const pace = 1 + Math.min(0.63, extra * 0.036)
   // Stay within the stage guard even on an ultrawide stream overlay.
   const added = Math.min(17.5, Math.max(0, walk / pace - enter - exit))
-  const duration = s.trip?.duration ?? Math.round(1000 * (original + added))
-  const start = s.trip?.start ?? ((enter + exit + added) * (enter + lead)) / walk
+  const normalStart = ((enter + exit + added) * (enter + lead)) / walk
+  const start = s.trip?.start ?? porch?.end ?? normalStart
+  const duration = s.trip?.duration ?? Math.round(1000 * (original + added + start - normalStart))
   const finish = start + original - enter - exit
-  return { first, last, before, after, duration, start, finish, enter, exit, lead, tail }
+  return { first, last, before, after, duration, start, finish, enter, exit, lead, tail, porch }
 }
 
 // Unwrap periodic root motion into one continuous snow path. Offset the
@@ -138,10 +148,11 @@ function travel(t, trip, width) {
 }
 
 function keeper(s) {
-  const { id, time, duration, floor, stop } = s
+  const { id, time, duration, stop } = s
+  let floor = s.floor
   const inspect = id === 'keeper-window'
   const tea = id === 'keeper-tea'
-  const width = widthFor(s)
+  let width = widthFor(s)
   const trip = s.trip
   const beat = (p) =>
     trip ? ((trip.start - trip.enter + (p * duration) / 1000) * 1000) / trip.duration : p
@@ -176,16 +187,36 @@ function keeper(s) {
     else if (clock < actionEnd) source = mix(3.82, turn, (clock - 3.2) / (actionEnd - 3.2))
     else source = turn + 3.81 * ((clock - actionEnd) / 4.45)
   }
+  const porch = trip?.porch && time < trip.start ? porchPose(trip.porch, time) : null
+  s.porch = porch
+  if (porch) {
+    source =
+      1.33 -
+      trip.first.cycle * trip.before +
+      ((2.49 + trip.first.cycle * trip.before) * porch.phase) / trip.porch.count
+    x = porch.x
+    width = porch.width
+    floor = porch.y
+  }
   const { t, shift } = travel(source, trip, width)
-  x += shift
-  const alpha = 1
+  if (!porch) x += shift
+  const alpha = porch?.alpha ?? 1
   const y = floor - width * soleY
   const tap = s.tap?.('model')
   const focus = inspect ? garlandFocus(source, x, y, width, s) : undefined
-  const anchor =
-    inspect || tap
-      ? s.model(x, y, width, t, 0, 0, 0, alpha, 0, tap ? { ...focus, greeting: tap } : focus)
-      : s.model(x, y, width, t, 0, 0, 0, alpha)
+  const anchor = s.model(
+    x,
+    y,
+    width,
+    t,
+    porch?.angle ?? 0,
+    porch?.pitch ?? 0,
+    0,
+    alpha,
+    0,
+    porch ? { porch, greeting: tap } : tap ? { ...focus, greeting: tap } : focus,
+  )
+  if (porch && !porch.snow) return
   const feet = x + (anchor?.dx ?? 0) * width
   if (!anchor?.contacts) {
     s.ground?.('model', feet, floor, width * (inspect ? 0.29 : 0.32), 0, alpha)
@@ -199,7 +230,7 @@ function keeper(s) {
       y + (anchor.landingY ?? 0) + dy * width,
       span * width,
       lift * width,
-      alpha,
+      alpha * (porch?.snow ?? 1),
       feet,
     )
   })

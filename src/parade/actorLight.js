@@ -1,5 +1,6 @@
 import { Color, DirectionalLight, HemisphereLight, Vector3 } from 'three'
 import { fieldLight } from '../fieldLight.js'
+import { stormDensity } from '../valley/air.js'
 
 // Keep the same two sources for the rigid costumes and for the rider's
 // physical materials. All shader values are linear, including snow bounce.
@@ -37,6 +38,8 @@ export function actorLight(scene, rider) {
     scene.add(sky, key, fill)
   }
   const shade = { value: 0 }
+  const mist = { value: 0 }
+  const snowAir = { value: new Color() }
   const lamp = new Vector3()
   const color = new Color(0)
   const half = new Vector3()
@@ -44,7 +47,7 @@ export function actorLight(scene, rider) {
   const glint = new Vector3()
   const spill = { spillTint: { value: color }, spillDir: { value: lamp }, spillHalf: { value: half } }
   let previous
-  return (day, facing, shelter = 0, incident) => {
+  return (day, facing, shelter = 0, incident, distance = 0) => {
     const current = day ? sun : moon
     const { uniforms, light } = current
     if (previous !== current) {
@@ -57,7 +60,8 @@ export function actorLight(scene, rider) {
         fill.intensity = day ? 3.2 : 2.66
       } else {
         scene.traverse((part) => {
-          if (part.isMesh) Object.assign(part.material.uniforms, uniforms, spill, { shelter: shade })
+          if (part.isMesh)
+            Object.assign(part.material.uniforms, uniforms, spill, { shelter: shade, mist, snowAir })
         })
       }
     }
@@ -87,6 +91,15 @@ export function actorLight(scene, rider) {
     }
     previous = current
     shade.value = shelter
+    // Only the walk out of the village crosses the distant fog bank.
+    mist.value = 0
+    if (distance > 0) {
+      const weather = fieldLight(day)
+      if (weather.air != null) {
+        snowAir.value.setHex(weather.air)
+        mist.value = distance * stormDensity(weather.haze)
+      }
+    }
     return energy
       ? glint.copy(uniforms.gleamDir.value).lerp(half, energy).normalize()
       : uniforms.gleamDir.value

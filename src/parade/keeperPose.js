@@ -129,9 +129,9 @@ export function createKeeperPose(body, animations) {
   const walk = animations && keeperWalk(body, animations)
   const left = armFor(body, -1)
   const right = armFor(body, 1)
-  return (clip, time) => {
+  return (clip, time, porch) => {
     const lift = clip === 'Greet' ? ease((time - 3.91) / 0.98) * ease((8.36 - time) / 0.92) : 0
-    left(clip, 0, walk?.(clip, time))
+    left(clip, 0, walk?.(clip, time, porch))
     right(clip, lift)
   }
 }
@@ -224,6 +224,11 @@ export function createKeeperGaze(body, side) {
 
     // Give the visitor a short nod, leaving both boots, hands and cane
     // on their tracks. Fade the nod out before the cup touches his lips.
+    if (focus?.porch?.watch) {
+      // Check the step below him, then look back up towards the player.
+      head.rotateX(0.13 * focus.porch.watch)
+      pitch = 0.11 * focus.porch.watch
+    }
     const greeting = focus?.greeting
     const free = tea ? 1 - ease((t - 8.32) / 0.38) * ease((11.62 - t) / 0.58) : 1
     if (greeting && free) {

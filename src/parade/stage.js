@@ -18,6 +18,7 @@ import { playCat, cat, pawEntrance, pawVariant } from './cat.js'
 import { deliveryEntrance, playSky, sky } from './sky.js'
 import { playVisitors, visitors, visitorTrip, keeperFooting } from './visitors.js'
 import { cloudSheet } from './cloudFlight.js'
+import { doorway, entrance } from './keeperDoor.js'
 import { keeperSheet, keeperPoseAt } from './keeperSheets.js'
 import { clamp, ease } from './math.js'
 import { clearing, dockEntrance, onPath } from './clearing.js'
@@ -25,6 +26,7 @@ import { standingSpace } from './visitorStop.js'
 import { bearing, snowHistory } from './snowPressure.js'
 import { snowTracks } from './snow.js'
 import { snowFill } from '../valley/snowFill.js'
+import { airPath } from '../valley/air.js'
 import { leaveTracks } from '../valley/snowContact.js'
 import { canopyShade } from '../fieldLight.js'
 import { paradeShadows } from './paradeShadows.js'
@@ -407,7 +409,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   const aerial = Object.hasOwn(sky, scene.id) || scene.actor === 'georgy'
   const screenX = (x) => (sign === 1 ? x : stage.w - x)
   function offset(x) {
-    if (aerial) return 0
+    if (aerial || stage.porch) return 0
     const bend = stage.slope(x)
     if (!front) return bend
     // At arm's length the projected ornament sets the exact horizon.
@@ -458,6 +460,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     foreground,
     touch: (element, point) => touchToy(element, side, signal, point),
   }
+  const door = scene.door && doorway(game, scene.door.name)
   const replies = sceneReplies(stage, cast, playFx)
   stage.tap = replies.tap
   input.add(stage, {
@@ -804,14 +807,21 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   }
   const groundOffset = (x) => offset(screenX(x))
   function modelLight(dx) {
-    const center = screenX(liveModel.origin + dx * liveModel.span)
-    const floor = aerial ? liveModel.foot : stage.top + stage.floor + offset(center)
+    const center = screenX(liveModel.origin + (stage.porch ? 0 : dx) * liveModel.span)
+    const floor = aerial || stage.porch ? liveModel.foot : stage.top + stage.floor + offset(center)
     liveModel.shelter = aerial ? 0 : canopyShade(game, center, floor, liveModel.span)
     const incident = stage.day ? undefined : game.nightLight?.(center, floor, liveModel.span, stage.now)
     liveModel.illumination = incident ? Math.max(incident.r, incident.g, incident.b) : 0
-    return { shelter: liveModel.shelter, incident }
+    const distance = stage.porch
+      ? airPath(stage.top + stage.porch.y, stage.mapHeight) * stage.porch.distant
+      : 0
+    return { shelter: liveModel.shelter, incident, distance }
   }
   function settleKeeper(anchor, width, x) {
+    if (stage.porch) {
+      anchor.dx = 0
+      return 0
+    }
     if (scene.actor === 'keeper' && anchor?.contacts)
       anchor.landingY = keeperFooting(anchor, width, x, stage, groundOffset)
     return anchor?.landingY ?? 0
@@ -819,12 +829,13 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   function model(x, y, width, seconds, angle = 0, pitch = 0, roll = 0, opacity = 1, bank = 0, focus) {
     if (player.frame) {
       const frame = player.frame(scene.actor === 'georgy' ? stage.time : seconds, roll, focus)
+      const landing = settleKeeper(frame, width, x)
       const el = place(
         'model',
         frame.src,
         scene.actor,
         x + (frame.dx ?? 0) * width,
-        y + settleKeeper(frame, width, x) + (frame.dy ?? 0) * width,
+        y + landing + (frame.dy ?? 0) * width,
         width,
         scene.actor === 'georgy'
           ? fallbackBank(stage.tap('model'))
@@ -868,15 +879,8 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       stage.day,
       modelLight,
     )
-    move(
-      liveModel,
-      x + (anchor?.dx ?? 0) * width,
-      y + settleKeeper(anchor, width, x),
-      width,
-      0,
-      opacity,
-      1,
-    )
+    const landing = settleKeeper(anchor, width, x)
+    move(liveModel, x + (anchor?.dx ?? 0) * width, y + landing, width, 0, opacity, 1)
     // A reused canvas still holds the previous projection until the first pose.
     if (canvas.dataset.model !== scene.actor) canvas.dataset.model = scene.actor
     liveModel.facing = sign
@@ -921,7 +925,20 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         tracks.clear()
         revision = fill.revision
       }
+      door?.update(stage.time)
       play(stage)
+      if (door) {
+        const node = player?.pose ? canvas : pieces.get('model')?.track
+        if (node) {
+          const cut = (stage.porch?.cut ?? 0) * 100
+          node.style.clipPath = cut
+            ? player?.pose
+              ? 'inset(0 ' + cut + '% 0 0)'
+              : 'inset(0 0 0 ' + cut + '%)'
+            : ''
+        }
+        layer.toggleAttribute('data-porch', !!stage.porch)
+      }
       if (grounded) {
         const bed = game.snowBed
         if (!bed?.paint(cast, stage, supports, serial, history.marks)) tracks.paint(stage.time, snow)
@@ -959,6 +976,19 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
   const observer = new ResizeObserver(resize)
   observer.observe(view)
   observer.observe(game)
+  if (door) {
+    // The 3D valley reprojects shortly after ResizeObserver handles the
+    // actor layer. Rebind the very same step, never restart an entrance.
+    game.addEventListener(
+      'valley-sources',
+      () => {
+        if (!stage.trip?.porch || !game.valleyDoors || stage.time >= stage.trip.start) return
+        stage.trip = visitorTrip(stage)
+        if (serial && !document.hidden) paint()
+      },
+      { signal },
+    )
+  }
   const rail = game.querySelector(':scope > .rail')
   if (rail) observer.observe(rail)
   const instrument = game.querySelector('.gramophone-place')
@@ -987,6 +1017,12 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     },
     close() {
       observer.disconnect()
+      if (door) {
+        door.close()
+        canvas.style.removeProperty('clip-path')
+        delete layer.dataset.door
+        delete layer.dataset.porch
+      }
       shadows.close()
       if (grounded && revision === fill.revision) leaveTracks(game, history.marks)
       game.snowBed?.hide(cast)
@@ -1006,7 +1042,17 @@ export async function runScene(
   signal,
   prepared,
   requestedAt = performance.now(),
-  { keepAlive, following, onReady, onProgress, onPause, onResume, count = 1, duo } = {},
+  {
+    keepAlive,
+    following,
+    onReady,
+    onProgress,
+    onPause,
+    onResume,
+    count = 1,
+    duo,
+    doorway: fromHouse,
+  } = {},
 ) {
   signal.throwIfAborted()
   active.get(layer)?.()
@@ -1033,6 +1079,7 @@ export async function runScene(
     layer.style.removeProperty('clip-path')
     layer.lastElementChild.replaceChildren()
     delete layer.dataset.scene
+    delete layer.dataset.door
     delete layer.dataset.side
     delete layer.dataset.behind
     delete layer.dataset.touched
@@ -1116,6 +1163,12 @@ export async function runScene(
     const actorsReady = ready.filter(Boolean)
     const pair = corridors(actorsReady.map((guest) => guest.scene))
     const dock = layer.parentElement.querySelector(':scope > .chat-dock')
+    const home = fromHouse && entrance(layer.parentElement, scene, actorsReady.length, dock)
+    if (home) {
+      actorsReady[0].side = home.side
+      actorsReady[0].scene = { ...actorsReady[0].scene, door: home }
+      layer.dataset.door = home.name
+    }
     if (dock) {
       const layout = measure(layer.parentElement, view, side)
       for (const guest of actorsReady)
@@ -1123,6 +1176,7 @@ export async function runScene(
           guest.side = dockEntrance(guest.scene.id, guest.side, layout, dock.offsetLeft)
     } else {
       for (const guest of actorsReady) {
+        if (guest.scene.door) continue
         const { id } = guest.scene
         const delivery = id === 'santa-gift' || id === 'airmail-letter'
         if (!delivery && (Object.hasOwn(sky, id) || id.startsWith('georgy-'))) continue

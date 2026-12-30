@@ -81,6 +81,7 @@
 .clearing-reflections > span {
   position: absolute;
   aspect-ratio: 1;
+  opacity: calc(1 - var(--storm-density, 0) * var(--air-path, 1));
 }
 .lamp-shadow {
   position: absolute;
@@ -122,6 +123,20 @@
 }
 .day .clearing-reflections .lamp-spill {
   opacity: 0.14;
+}
+/* Tint the opaque metal and glass together. Simply fading the entire
+   sprite would reveal the fence through the brass on narrow screens. */
+.game:is([data-weather='blizzard'], [data-weather='fog'])
+  .clearing-post:has(> img[data-snow-ready])::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: 1;
+  mask: var(--brass) center / contain no-repeat;
+  clip-path: inset(0 0 calc(100% - var(--foot-y)));
+  background-color: var(--winter-air);
+  opacity: calc(var(--storm-density) * var(--air-path));
 }
 /* The glass and the snow pulse together. Only opacity is animated,
    never the filter, mask, dimensions or original lamp texture. */

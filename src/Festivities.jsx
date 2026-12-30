@@ -67,17 +67,24 @@ export function Scenery({ scene }) {
   )
 }
 
-export const Snowfall = React.memo(function Snowfall({ intensity, paused, blizzard }) {
+export const Snowfall = React.memo(function Snowfall({ intensity, paused, blizzard, near = false }) {
   const layer = useRef(null)
   const weather = useRef(null)
   useEffect(() => {
-    weather.current = fallingSnow(layer.current, { blizzard })
+    weather.current = fallingSnow(layer.current, { blizzard, near })
     return () => weather.current?.stop()
-  }, [blizzard])
+  }, [blizzard, near])
   useEffect(() => {
     weather.current?.update(intensity)
-  }, [intensity, paused, blizzard])
-  return <div ref={layer} className="falling-snow" data-still={paused || undefined} aria-hidden="true" />
+  }, [intensity, paused, blizzard, near])
+  return (
+    <div
+      ref={layer}
+      className={near ? 'near-snow' : 'falling-snow'}
+      data-still={paused || undefined}
+      aria-hidden="true"
+    />
+  )
 })
 
 function center(node, y = 0.5) {

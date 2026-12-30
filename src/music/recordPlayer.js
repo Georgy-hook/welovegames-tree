@@ -1,6 +1,7 @@
 import { webglOptions } from '../webglOptions.js'
 import * as THREE from 'three'
 import { loadModel } from '../packedModel.js'
+import { airPath, stormDensity } from '../valley/air.js'
 import { fieldLight } from '../fieldLight.js'
 import { createReflections } from '../tree/reflections.js'
 import { createPickup, createRecordMotor } from './recordMotor.js'
@@ -120,7 +121,7 @@ export function recordStage(model, reflections) {
   const dayFog = new THREE.Color(0xc9dfff)
   const twilight = new THREE.Color(0xffc7ba)
   scene.add(view, floor, sky, key, key.target, edge, lantern)
-  function light(day, nearby) {
+  function light(day, nearby, path = 1) {
     const source = fieldLight(day)
     const { daylight = day ? 1 : 0, dusk = 0, keyScale = 1 } = source
     // The Blender rig is tilted towards the viewer. Reconstruct the
@@ -131,16 +132,24 @@ export function recordStage(model, reflections) {
     key.position.x = -source.castX * height
     key.position.setLength(9).add(key.target.position)
     floor.material.color.set(source.shade)
-    floor.material.opacity = source.opacity / key.shadow.intensity
+    const mist = stormDensity(source.haze) * path
+    floor.material.opacity = (source.opacity / key.shadow.intensity) * (1 - mist)
     if (snow)
       snow.color
         .setHex(0xd4e1ff)
         .lerp(daySnow, daylight)
         .lerp(twilight, dusk * 0.22)
+    // One cabinet width separates the front of the horn from the lens.
+    // The rear plinth disappears a little sooner in the valley's mist.
+    // Centre the smoothstep ramp on the cabinet. A wide local ramp keeps
+    // both ends of the horn in the same bank of mist.
+    scene.fog.near = -side * 1.8 * mist
+    scene.fog.far = side * (12 / (1 + 4.65 * mist))
     scene.fog.color
       .setHex(0x849de8)
       .lerp(dayFog, daylight)
       .lerp(twilight, dusk * 0.64)
+    if (mist && source.air != null) scene.fog.color.setHex(source.air)
     sky.color.setHex(source.sky)
     sky.groundColor.setHex(source.bounce)
     edge.position.fromArray(source.key)
@@ -201,7 +210,8 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
   let playing = false
   let reduced = false
   let day = false
-  let spill, appliedSpill, appliedLight
+  let path = 1
+  let spill, appliedSpill, appliedLight, appliedPath
   const motor = createRecordMotor()
   const pickup = createPickup()
   let audioRef, song
@@ -268,10 +278,11 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
       // Coalesce the sky, lamp and theme signals with the next platter frame.
       // Only a new ray direction changes the geometry of the shadow.
       const source = fieldLight(day)
-      if (appliedLight !== source || appliedSpill !== spill) {
+      if (appliedLight !== source || appliedSpill !== spill || appliedPath !== path) {
         if (appliedLight?.castX !== source.castX || appliedLight?.castY !== source.castY)
           renderer.shadowMap.needsUpdate = true
-        player.light(day, spill)
+        player.light(day, spill, path)
+        appliedPath = path
         appliedLight = source
         appliedSpill = spill
       }
@@ -342,6 +353,8 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
             appliedLight.castX !== light.castX ||
             appliedLight.castY !== light.castY ||
             appliedLight.keyScale !== light.keyScale ||
+            appliedLight.haze !== light.haze ||
+            appliedLight.air !== light.air ||
             appliedLight.sky !== light.sky
           )
             schedule()
@@ -359,6 +372,14 @@ export function mountPlayer(canvas, { onHorn, onFail, onReady }) {
         if (scale > 2.25) level = 4
         else if (scale < 1.08) level = 1
         else if ((level === 1 && scale > 1.2) || (level === 4 && scale < 2)) level = 2
+        const horn = camera?.horn
+        if (horn) {
+          const next = airPath(horn.y + horn.size * 0.423, horn.mapHeight)
+          if (path !== next) {
+            path = next
+            schedule()
+          }
+        }
         const width = camera?.horn?.size ?? body?.clientWidth ?? canvas.clientWidth / spanX
         const target = Math.min(384, Math.round(width * Math.max(2, window.devicePixelRatio) * level))
         if (target <= 0 || target === pixels) return

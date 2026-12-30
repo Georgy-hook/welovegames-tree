@@ -49,7 +49,7 @@
     "test:draw": "npm run build && node scripts/draw.mjs",
     "test:parade:taps": "npm run build && node scripts/winter-taps.mjs && node scripts/winter-taps.mjs --fallback",
     "test:parade:growth": "npm run build && node scripts/winter-company.mjs --growth && node scripts/winter-company.mjs --mutation && node scripts/winter-company.mjs --rush",
-    "test:parade": "npm run build && node scripts/parade.mjs && node scripts/winter-paths.mjs && node scripts/winter-camera.mjs && node scripts/winter-company.mjs",
+    "test:parade": "npm run build && node scripts/parade.mjs && node scripts/keeper-door.mjs && node scripts/prop-snow.mjs && node scripts/winter-paths.mjs && node scripts/winter-camera.mjs && node scripts/winter-company.mjs",
     "test:field-light": "npm run build && node scripts/field-light.mjs && node scripts/needles-light.mjs && node scripts/night-light.mjs && node scripts/glass-light.mjs && node scripts/valley.mjs",
     "test:tree": "npm run build && node scripts/camera-world.mjs && node scripts/field-light.mjs && node scripts/needles-light.mjs && node scripts/night-light.mjs && node scripts/glass-light.mjs && node scripts/valley.mjs && node scripts/tree-scene.mjs && node scripts/fir-interactions.mjs && node scripts/tinsel-visits.mjs && node scripts/tinsel-contact.mjs && node scripts/glass-contact.mjs && node scripts/edge-drag.mjs && node scripts/edge-tinsel.mjs && node scripts/tree-reconnect.mjs && node scripts/tree-visits.mjs && node scripts/tree-switches.mjs && node scripts/tree-crowd.mjs && node scripts/branches.mjs",
     "test:motion": "npm run build && node scripts/motion.mjs && node scripts/icon-motion.mjs",

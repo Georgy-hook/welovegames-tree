@@ -1,0 +1,100 @@
+/* A plume is a small series of the existing loose powder masks. Only the
+   transforms and alpha change in flight. One local em spans the projected
+   metre of that cottage, including its scale in the street. */
+.village > .chimneys {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.valley:not([data-ready]) ~ .chimneys,
+html[data-motion='off'] .chimneys {
+  display: none;
+}
+.chimneys [data-flue] {
+  position: absolute;
+}
+.chimneys [data-flue],
+.chimneys [data-flue] > div {
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.chimneys [data-flue] > div {
+  transform: skewX(-10deg);
+  opacity: calc(var(--depth-fade) * var(--air-fade));
+  transition:
+    transform 1100ms ease-in-out,
+    opacity 620ms ease;
+}
+.chimneys[data-sky='snow'] [data-flue] > div {
+  transform: skewX(-18deg) scaleY(0.93);
+}
+.chimneys[data-sky='fog'] [data-flue] > div {
+  transform: skewX(-5deg) scaleY(0.71);
+}
+.chimneys[data-sky='blizzard'] [data-flue] > div {
+  transform: skewX(-58deg) scale(0.95, 0.63);
+}
+.chimneys i {
+  position: absolute;
+  width: 1.62em;
+  height: 1.36em;
+  left: -0.945em;
+  top: -0.83em;
+  transform-origin: 58.3% 60.9%;
+  filter: blur(0.087em);
+  animation: chimney-rise var(--period) linear infinite;
+}
+.chimneys i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  mask: url('/parade/powder.webp') center / 100% 100% no-repeat;
+  background-color: var(--vapour);
+}
+.chimneys i:nth-child(even) {
+  --curl: -1;
+}
+.chimneys i:nth-child(even)::before {
+  transform-origin: 58.3% 60.9%;
+  transform: scaleX(-1);
+}
+.game[data-modal] .chimneys i,
+.chimneys[data-still] i {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chimneys {
+    display: none;
+  }
+}
+@keyframes chimney-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(-35deg) scale(0.29, 0.47);
+  }
+  5% {
+    opacity: 0.98;
+    transform: translate(0, -0.08em) rotate(-24deg) scale(0.38, 0.64);
+  }
+  21% {
+    opacity: 0.92;
+    transform: translate(calc(0.04em * var(--curl, 1)), -0.42em) rotate(-10deg) scale(0.57, 0.87);
+  }
+  40% {
+    opacity: 0.73;
+    transform: translate(-0.05em, -0.95em) rotate(12deg) scale(0.82, 1.07);
+  }
+  61% {
+    opacity: 0.47;
+    transform: translate(calc(-0.155em * var(--curl, 1)), -1.63em) rotate(26deg) scale(1.12, 1.25);
+  }
+  78% {
+    opacity: 0.21;
+    transform: translate(0.09em, -2.16em) rotate(45deg) scale(1.24, 1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(0.43em * var(--curl, 1)), -2.88em) rotate(77deg) scale(1.44, 1.45);
+  }
+}

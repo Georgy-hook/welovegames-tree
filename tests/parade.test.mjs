@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
-import { scenes } from '../src/parade/catalog.js'
+import { scenes, snowEyes, snowFriend } from '../src/parade/catalog.js'
+import { cloudSheet } from '../src/parade/cloudFlight.js'
+import { cruiseSheet } from '../src/parade/flamingoFrames.js'
+import { keeperSheet } from '../src/parade/keeperSheets.js'
 import { framesFor, stageSample } from '../src/parade/sceneFrames.js'
 import { delay, program } from '../src/parade/program.js'
 import { forest, playForest } from '../src/parade/forest.js'
@@ -72,7 +75,7 @@ test('Each pass covers the whole program and alternates sides even with a biased
 
 test('All advertised 3D clips exist in the local GLBs and have a fallback render', () => {
   const models = new Map()
-  for (const { kind, clip, actor } of scenes) {
+  for (const { id, kind, clip, actor } of scenes) {
     if (kind !== '3d') continue
     if (!models.has(actor)) {
       const glb = readFileSync(file('parade/' + actor + '.glb'))
@@ -87,7 +90,18 @@ test('All advertised 3D clips exist in the local GLBs and have a fallback render
       assert.ok(existsSync(file('parade/' + actor + '.webp')))
     }
     assert.ok(models.get(actor).includes(clip), clip)
-    assert.ok(existsSync(file('parade/fallback/' + clip + '/0.webp')))
+    // Cover every sheet the player can request after a mid-scene WebGL loss.
+    const [folder, pages] = {
+      keeper: () => [clip + '-v2', keeperSheet(clip).pages],
+      georgy: () => [clip + '-v2', cloudSheet(clip).pages],
+      flamingo: () => [clip + '-v3', cruiseSheet.pages],
+      airmail: () => [clip, 6],
+    }[actor]()
+    for (let i = 0; i < pages; i++) {
+      const path = 'parade/fallback/' + folder + '/' + i + '.webp'
+      assert.ok(existsSync(file(path)), path)
+    }
+    if (id === 'flamingo-santa') assert.ok(existsSync(file('parade/fallback/Escort-v1.webp')))
   }
   assert.equal(models.size, 4)
 })
@@ -145,7 +159,10 @@ test('Every path is finite in portrait and landscape, including a tree with no o
         prop(key, art, ...xs) {
           numbers(...xs)
           assert.ok(assets[scene.id].includes(art))
-          used.add('art/' + art + '.webp')
+          if (art === 'snow-friend') {
+            used.add(snowFriend.slice(1))
+            used.add(snowEyes.slice(1))
+          } else used.add('art/' + art + '.webp')
         },
         sprite(key, actor, frame, ...xs) {
           numbers(...xs)

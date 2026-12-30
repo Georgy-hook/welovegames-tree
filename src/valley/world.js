@@ -18,6 +18,10 @@ import { illumination } from './illumination.js'
 import { joinPrototype } from './geometry.js'
 import { createSky } from './sky.js'
 import { setClock } from './clockHands.js'
+import { valleyDoors } from './doorways.js'
+import { nearSquare } from './hearth.js'
+import { chimneySmoke } from './chimneys.js'
+import './chimneys.css'
 import { street, eye, tilt, fov } from './street.js'
 
 const entries = ['hamlet', 'woodland', 'laneway', 'snow', 'range']
@@ -44,6 +48,7 @@ export async function makeValley(canvas, signal, read) {
   const buckets = new Map()
   const game = canvas.closest('.game')
   const bank = foreground(game)
+  const smoke = chimneySmoke(canvas, signal)
   const bed = (game.snowBed = snowBed(canvas, signal))
   let width,
     height,
@@ -61,6 +66,7 @@ export async function makeValley(canvas, signal, read) {
     bank.clear()
     bed.hide()
     delete game.snowGround
+    delete game.valleyDoors
     if (game.valleySources) delete game.valleySources
     game.dispatchEvent(new Event('valley-sources'))
   }
@@ -74,6 +80,7 @@ export async function makeValley(canvas, signal, read) {
       captureValley(null)
       inputs()
     }
+    smoke.dispose()
     bed.dispose()
     delete game.snowBed
     bank.dispose()
@@ -107,23 +114,23 @@ export async function makeValley(canvas, signal, read) {
     // Screen-space soles and the extrusion of the powder share this lens.
     // Rebind on layout, never on a pan or for every animation frame.
     game.snowGround = { width, height, camera, sample: snowSurface(buckets.get('Snowfield'), camera) }
-    light.layout(aspect, lamps)
-    game.valleySources = lamps
-      .filter((item) => item[2] > -30)
-      .map(([x, y, z, energy]) => {
-        const base = new Vector3(x, 0, z).project(camera)
-        const glass = new Vector3(x, y, z).project(camera)
-        const heightPx = (glass.y - base.y) * height * 0.5
-        const radius = (height * Math.sqrt(energy) * 1.75) / -z
-        return lightSource(
-          width * 0.5 * (1 + base.x),
-          height * 0.5 * (1 - base.y),
-          radius,
-          heightPx,
-          0xffb258,
-          0.76,
-        )
-      })
+    smoke.layout(set, camera, width, height)
+    game.valleyDoors = valleyDoors(set, camera, width, height)
+    game.valleySources = lamps.filter(nearSquare).map(([x, y, z, energy]) => {
+      const base = new Vector3(x, 0, z).project(camera)
+      const glass = new Vector3(x, y, z).project(camera)
+      const heightPx = (glass.y - base.y) * height * 0.5
+      const radius = (height * Math.sqrt(energy) * 1.75) / -z
+      return lightSource(
+        width * 0.5 * (1 + base.x),
+        height * 0.5 * (1 - base.y),
+        radius,
+        heightPx,
+        0xffb258,
+        0.76,
+      )
+    })
+    light.layout(aspect, lamps, game.valleySources)
     game.dispatchEvent(new Event('valley-sources'))
   }
   function draw(final = false) {
@@ -151,9 +158,12 @@ export async function makeValley(canvas, signal, read) {
     const state = read()
     setClock(buckets, state.clockMinute)
     sky.update(state, camera.aspect)
+    smoke.update(state)
     light.update(state)
-    game.snowGround.light = state.light
-    bed.invalidate()
+    if (game.snowGround && game.snowGround.light !== state.light) {
+      game.snowGround.light = state.light
+      bed.invalidate()
+    }
     if (resized || lastAngle !== state.light.castX || lastElevation !== state.light.castY)
       renderer.shadowMap.needsUpdate = true
     lastElevation = state.light.castY
@@ -262,6 +272,9 @@ export async function makeValley(canvas, signal, read) {
     )
     signal.throwIfAborted()
     ready = true
+    light.start(game, (final) => {
+      if (!request && !lost && !dirty) draw(final)
+    })
     observer.observe(canvas)
     game.addEventListener('field-camera', cameraZoom, { signal })
     document.addEventListener(

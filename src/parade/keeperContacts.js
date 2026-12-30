@@ -12,7 +12,7 @@ export function createKeeperContacts(body, side) {
   const tip = root.getObjectByName('Non_slip_foot')
   const local = new Matrix4()
   const point = new Vector3()
-  function measure(mesh, facing) {
+  function measure(mesh, facing, step = 0) {
     const vertices = mesh.geometry.attributes.position
     const model = local.multiplyMatrices(root.matrix, mesh.parent.matrix).multiply(mesh.matrix).elements
     let left = Infinity,
@@ -32,7 +32,7 @@ export function createKeeperContacts(body, side) {
     }
     // Ignore sub-millimetre keyframe noise. Return unmirrored stage units
     // [centre x, snow y, footprint width, lift], relative to the canvas side.
-    const lift = clearance < 0.0001 ? 0 : clearance
+    const lift = clearance - step < 0.0001 ? 0 : clearance - step
     return [
       ((left + right) * facing) / (2 * side),
       (lift - bottom) / side,
@@ -40,8 +40,8 @@ export function createKeeperContacts(body, side) {
       lift / side,
     ]
   }
-  return (clip, facing) => {
-    const contacts = soles.map((mesh) => measure(mesh, facing))
+  return (clip, facing, porch) => {
+    const contacts = soles.map((mesh, i) => measure(mesh, facing, i ? porch?.right : porch?.left))
     if (clip === 'Greet') contacts.push(measure(tip, facing))
     return contacts
   }

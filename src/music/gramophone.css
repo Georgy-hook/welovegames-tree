@@ -32,6 +32,18 @@
 .night .gramophone-art {
   filter: brightness(calc(var(--horn-light) * 0.91)) saturate(0.84) contrast(0.87);
 }
+.game:is([data-weather='blizzard'], [data-weather='fog']) .gramophone-body[data-render='art']::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 3%;
+  mask: url('/music/art/gramophone.webp') center / contain no-repeat;
+  background-color: var(--winter-air);
+  opacity: calc(var(--storm-density) * var(--air-path));
+}
+.gramophone-sounds {
+  opacity: calc(1 - var(--storm-density, 0) * var(--air-path, 1));
+}
 .gramophone-body[data-render='3d'] .gramophone-art,
 .gramophone-body[data-render='art'] canvas {
   visibility: hidden;
@@ -180,7 +192,7 @@
   inset: 0;
   /* Blur the flattened silhouette, after its alpha mask has been applied. */
   filter: blur(1.7px);
-  opacity: var(--cast-opacity);
+  opacity: calc(var(--cast-opacity) * (1 - var(--storm-density, 0) * var(--air-path, 1)));
 }
 .gramophone-shadow::before {
   content: '';

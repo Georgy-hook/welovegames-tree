@@ -87,6 +87,8 @@ function costume(material, mail) {
       uniform vec3 keyDir, lampDir, gleamDir;
       uniform vec3 keyTint, lampTint, skyTint, snowTint;
       uniform vec3 spillTint, spillDir, spillHalf;
+      uniform vec3 snowAir;
+      uniform float mist;
       void main() {
         vec3 n = normalize(direction);
         float skyward = dot(n, keyDir);
@@ -117,7 +119,7 @@ function costume(material, mail) {
         // warm cabin lights and feather ridges visible in full sun.
         vec3 bright = max(rgb - .74, 0.);
         rgb = min(rgb, .74) + bright / (1. + bright / .26);
-        gl_FragColor = vec4(rgb, 1.);
+        gl_FragColor = vec4(mix(rgb, snowAir, mist), 1.);
         #include <colorspace_fragment>
       }
     `,
@@ -372,7 +374,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
       const time = Math.max(0, timeSeconds)
       active.time = actor === 'flamingo' ? time % duration : Math.min(time, duration)
       mixer.update(0)
-      keeperPose?.(active.getClip().name, active.time)
+      keeperPose?.(active.getClip().name, active.time, focus?.porch)
     }
     const windowWalk = actor === 'keeper' && clip === 'Window'
     let dx = 0
@@ -390,7 +392,7 @@ export async function createActor(canvas, actor, signal, progress, interval) {
     // stage. In particular, do not inherit a previous frame's negative X.
     scene.scale.x = 1
     const sample = lightAt?.(dx)
-    const gleam = light(day, facing < 0 ? -1 : 1, sample?.shelter, sample?.incident)
+    const gleam = light(day, facing < 0 ? -1 : 1, sample?.shelter, sample?.incident, sample?.distance)
     if (waist) {
       pivot.rotation.set(framing.pitch, yaw, bank, 'ZXY')
       riderPose(clip, active?.time ?? timeSeconds, seconds, pitch, angle, roll, focus)
@@ -406,7 +408,8 @@ export async function createActor(canvas, actor, signal, progress, interval) {
       point.copy(tip).applyMatrix4(bill.matrixWorld)
       return { x: (point.x * scene.scale.x) / side, y: -point.y / side }
     }
-    if (keeperContacts) return { dx, contacts: keeperContacts(clip, scene.scale.x) }
+    if (keeperContacts)
+      return { dx: focus?.porch ? 0 : dx, contacts: keeperContacts(clip, scene.scale.x, focus?.porch) }
   }
   function dispose() {
     if (disposed) return

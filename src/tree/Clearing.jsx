@@ -3,6 +3,7 @@ import { Check, ChevronRight, Eye } from 'lucide-react'
 import { lanterns, clearingStatus, sparkLimit } from '../../shared/clearing.mjs'
 import { reach } from './attachments'
 import { createSnowSeat, revealSnowArt } from '../snowSeat'
+import { airPath } from '../valley/air.js'
 import { snowContact } from '../valley/snowContact.js'
 import { pulseLight } from '../nightLight.js'
 import { motionAllowed } from '../motion.js'
@@ -169,6 +170,9 @@ function useLanternGround(ref, pinned) {
         const depth = Math.max(1.8, side * 0.055)
         lamp.contact = { id: key, x, y: base, width: span, depth, across: 0.45 }
         el.style.setProperty('--foot-y', sole + 'px')
+        const distance = airPath(base, h)
+        el.style.setProperty('--air-path', distance)
+        projection.style.setProperty('--air-path', distance)
         Object.assign(el.style, {
           left: x - cx + size - axle + 'px',
           top: base - sole - cy + size / 2 + 'px',

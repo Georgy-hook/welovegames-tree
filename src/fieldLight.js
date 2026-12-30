@@ -1,3 +1,5 @@
+import { stormDensity } from './valley/air.js'
+
 // The alpine village and the tree share a snow plane. +X points right, +Y up, +Z
 // towards the player. The distant source is behind the right shoulder
 // of the fir. Window light comes in low across the left bank.
@@ -49,6 +51,8 @@ export function fieldLightStyle(day, light = fieldLight(day)) {
   const { castX, castY, shade, opacity } = light
   return {
     '--snow-seat': light.snowSeat,
+    '--storm-density': stormDensity(light.haze),
+    '--winter-air': light.air == null ? undefined : '#' + light.air.toString(16).padStart(6, '0'),
     '--cast-x': castX,
     '--cast-y': castY,
     '--cast-ink': shade,

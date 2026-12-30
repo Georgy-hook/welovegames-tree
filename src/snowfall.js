@@ -79,10 +79,20 @@ const sweep = (t) => t + 0.25 * Math.sin(1.32 * t) + 0.09 * Math.sin(2.4 * t + 0
 
 // In a crosswind many flakes enter through the upwind edge instead of the
 // top. Trim offscreen flight time, especially on narrow portrait screens.
-export function blizzardFlight(index, now, progress, aspect, random = Math.random, skipPast = false) {
+export function blizzardFlight(
+  index,
+  now,
+  progress,
+  aspect,
+  random = Math.random,
+  skipPast = false,
+  near = false,
+) {
   const depth = depthOf(index)
-  const size = 5 + depth * 3.5 + random() * (2 + depth)
-  const ground = 57 + 10 * depth + random() * 9
+  // A small number of nearby crystals blow past the camera. They cross
+  // the lower lane even when the map is magnified or shifted to one side.
+  const size = (near ? 13 : 5) + depth * 3.5 + random() * (2 + depth)
+  const ground = (near ? 84 : 57) + 10 * depth + random() * 9
   const travel = Math.min(158, ((ground + 4) * (0.82 + 0.19 * depth)) / aspect)
   const track = (0.37 + index * laneStep + now * 0.037 + 0.13 * random()) % 1
   const margin = Math.min(13, travel * 0.24)
@@ -91,7 +101,10 @@ export function blizzardFlight(index, now, progress, aspect, random = Math.rando
   const exit = Math.min(1, (102 - release) / travel)
   const lane = (release + travel * (enter + exit) * 0.5) / 100
   const span = travel * (exit - enter)
-  const flight = Math.max(1.65, (8.5 - depth * 1.95 + random() * 1.5) * (exit - enter))
+  const flight = Math.max(
+    near ? 1.2 : 1.65,
+    (8.5 - depth * 1.95 + random() * 1.5) * (exit - enter) * (near ? 0.58 : 1),
+  )
   const land = Math.ceil(flight * 3.8)
   const steps = exit === 1 ? land + 2 : land
   const duration = (flight * steps * 1000) / land
@@ -114,7 +127,7 @@ export function blizzardFlight(index, now, progress, aspect, random = Math.rando
     const dy = (ground + 4) * fall - 4 + (0.5 + depth * 0.45) * flutter * Math.sin(Math.PI * p)
     const pitch = (28 + 26 * flutter) * (1 - melt) + 81 * melt
     const roll = spin * s + 18 * flutter + phase * 57.3
-    const light = (0.5 + depth * 0.13) * (0.92 + 0.08 * Math.cos(phase + 3.2 * s))
+    const light = ((near ? 0.77 : 0.61) + depth * 0.11) * (0.92 + 0.08 * Math.cos(phase + 3.2 * s))
     frames.push({
       transform:
         `translate3d(${fixed(dx)}vw,${fixed(dy)}dvh,0) translate(-50%,-50%) ` +
@@ -170,7 +183,7 @@ export function snowDrift(flake, storm, now) {
   return { duration, drift, translate }
 }
 
-export function fallingSnow(host, { blizzard = false } = {}) {
+export function fallingSnow(host, { blizzard = false, near = false } = {}) {
   if (!host.animate) return
   const game = host.parentElement
   const flakes = []
@@ -191,7 +204,7 @@ export function fallingSnow(host, { blizzard = false } = {}) {
     const first = flakes[0]
     const now = first?.animation ? first.start + first.animation.currentTime / 1000 : startTime
     const { frames, start, duration, delay, size, lane, landAt } = blizzard
-      ? blizzardFlight(flake.index, now, progress, aspect, Math.random, true)
+      ? blizzardFlight(flake.index, now, progress, aspect, Math.random, true, near)
       : snowFlight(flake.index, now, progress, Math.random, true)
     const { node } = flake
     // Keep the exact CSS values handy so a gust doesn't have to read
@@ -229,7 +242,8 @@ export function fallingSnow(host, { blizzard = false } = {}) {
   function resize() {
     const { innerWidth, innerHeight } = window
     aspect = innerWidth / innerHeight
-    const count = snowCount(intensity, innerWidth, innerHeight, blizzard)
+    const budget = snowCount(intensity, innerWidth, innerHeight, blizzard)
+    const count = near ? Math.ceil(budget * 0.42) : budget
     while (flakes.length > count) remove()
     while (flakes.length < count) {
       const index = flakes.length

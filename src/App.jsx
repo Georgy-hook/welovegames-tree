@@ -843,14 +843,6 @@ export default function App() {
       onPointerDownCapture={touchIcon}
     >
       <Scenery scene={scene} />
-      {!reduced && (scene.weather === 'blizzard' || (scene.weather === 'snow' && snow > 0)) && (
-        <Snowfall
-          key={scene.weather}
-          blizzard={scene.weather === 'blizzard'}
-          intensity={scene.weather === 'blizzard' ? 1 : snow}
-          paused={!!kind}
-        />
-      )}
       <div className="game-flights" ref={festivities.flights} aria-hidden="true" />
       <h1 className="sr-only">WELOVEYOLKI</h1>
       <Scene
@@ -890,6 +882,31 @@ export default function App() {
         notify={notify}
         t={t}
       />
+      {/* Air and precipitation cross every world object, including foreground
+          actors. Controls and dialogs stay on the viewer's side of the glass. */}
+      {(scene.weather === 'blizzard' || scene.weather === 'fog') && (
+        <div className="weather-air" aria-hidden="true">
+          {scene.weather === 'blizzard' && !reduced && (
+            <>
+              <i />
+              <i />
+              <i />
+              <i />
+            </>
+          )}
+        </div>
+      )}
+      {!reduced && (scene.weather === 'blizzard' || (scene.weather === 'snow' && snow > 0)) && (
+        <Snowfall
+          key={scene.weather}
+          blizzard={scene.weather === 'blizzard'}
+          intensity={scene.weather === 'blizzard' ? 1 : snow}
+          paused={!!kind}
+        />
+      )}
+      {!reduced && scene.weather === 'blizzard' && (
+        <Snowfall near blizzard intensity={1} paused={!!kind} />
+      )}
       <PausedIcons value={kind === 'games'}>
         <header className="top" inert={threading}>
           <div className="identity row">

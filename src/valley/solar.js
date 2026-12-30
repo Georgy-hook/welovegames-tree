@@ -42,7 +42,9 @@ export function skyState(minute, weather = 'snow') {
   const castX = -(blend(0.46, 0.62, daylight) + warm * 0.035 - 0.048 * season)
   const castY = blend(0.145, 0.19, daylight) + warm * 0.012 - 0.008 * season * season
   const keyScale = (1 - 0.52 * fade) * (1 - 0.18 * warm)
+  const air = mix(tint(0x7197e2, 0xd4f2ff, 0xffb378), tint(0x6a83b1, 0xc0d3e2, 0xc7bace), fade)
   const light = {
+    air,
     day,
     daylight,
     dusk,
@@ -60,8 +62,6 @@ export function skyState(minute, weather = 'snow') {
     shade: '#' + tint(0x171f57, 0x273870, 0x42295d).toString(16).padStart(6, '0'),
     opacity: blend(night.opacity, sun.opacity, daylight) * keyScale,
   }
-  const horizon = linear(
-    mix(tint(0x7197e2, 0xd4f2ff, 0xffb378), tint(0x6a83b1, 0xc0d3e2, 0xc7bace), fade),
-  )
+  const horizon = linear(air)
   return { minute, weather, day, daylight, dusk, haze, horizon, light }
 }

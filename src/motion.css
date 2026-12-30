@@ -7,6 +7,7 @@ html[data-motion='off'] .game *::after {
   scroll-behavior: auto !important;
 }
 .game-flights,
+.near-snow,
 .falling-snow {
   position: absolute;
   inset: 0;
@@ -16,8 +17,78 @@ html[data-motion='off'] .game *::after {
 .game-flights {
   z-index: 18;
 }
-.falling-snow {
-  z-index: -1;
+/* These two HUD controls live inside Scene, before the last actor. */
+.game > :is(.growth, .place-help) {
+  z-index: 1;
+}
+.falling-snow,
+.weather-air,
+.near-snow {
+  z-index: 0;
+  pointer-events: none;
+}
+.weather-air {
+  position: absolute;
+  inset: 0;
+  contain: strict;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--winter-air) 14%, transparent);
+}
+.game[data-weather='fog'] .weather-air {
+  background-color: color-mix(in srgb, var(--winter-air) 23%, transparent);
+}
+/* Wind lifts loose powder near the surface. Keep these low wisps at
+   the camera, so even at maximum zoom the gust crosses the whole lane. */
+.weather-air i {
+  position: absolute;
+  left: 0;
+  top: 51%;
+  width: clamp(240px, 47vw, 800px);
+  height: clamp(33px, 8vmin, 85px);
+  opacity: 0;
+  background: url('/parade/powder.webp') center / 100% 100% no-repeat;
+  filter: blur(clamp(3px, 0.64vmin, 9px));
+  animation: spindrift 6.7s linear -3.1s infinite;
+}
+.weather-air i:nth-child(2) {
+  top: 59%;
+  animation-duration: 5.3s;
+  animation-delay: -1.6s;
+}
+.weather-air i:nth-child(3) {
+  top: 76%;
+  animation-duration: 4.65s;
+  animation-delay: -3.2s;
+}
+.weather-air i:nth-child(4) {
+  top: 43%;
+  animation-duration: 7.6s;
+  animation-delay: -5.8s;
+}
+.game[data-modal] .weather-air i {
+  animation-play-state: paused;
+}
+@keyframes spindrift {
+  0% {
+    opacity: 0;
+    transform: translate(-100%, 0) scaleY(0.55);
+  }
+  26% {
+    opacity: 0.35;
+    transform: translate(calc(26vw - 74%), -38%) scaleY(0.92);
+  }
+  49% {
+    opacity: 0.18;
+    transform: translate(calc(49vw - 51%), 5%) scaleY(0.62);
+  }
+  73% {
+    opacity: 0.39;
+    transform: translate(calc(73vw - 27%), 17%) scaleY(0.83);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(100vw, -26%) scaleY(0.4);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .shade:not([data-leaving]) > .dialog {
@@ -71,22 +142,30 @@ html[data-motion='off'] .game *::after {
 .shade[data-leaving] > .dialog * {
   pointer-events: none !important;
 }
+.near-snow,
 .falling-snow {
   display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .near-snow,
   .falling-snow {
     display: block;
     contain: strict;
     perspective: 145vmin;
   }
+  .near-snow img,
   .falling-snow img {
     position: absolute;
     top: 0;
     aspect-ratio: 1;
     max-width: 5.2vmin;
     opacity: 0;
+  }
+  /* Bright near crystals leave a short blue edge against daylight.
+     Limit this to the small camera layer, with no animated filters. */
+  .game.day .near-snow img {
+    filter: brightness(1.12) drop-shadow(-1px -1px 0.8px #466b997a);
   }
   .game[data-modal]
     :is(.winter-bulb, .hourly.ready .flip-parts img, .music-radio > img, .shop-reward-badge) {
