@@ -13,8 +13,10 @@ export function useValley() {
   // a suspended tab, clock adjustment or a trip through the back-forward cache.
   const now = useClock()
   const automatic = manual === null
-  const minute = manual ?? localMinute(new Date(now))
-  const scene = useMemo(() => skyState(minute, weather), [minute, weather])
+  const clockMinute = localMinute(new Date(now))
+  const minute = manual ?? clockMinute
+  const sky = useMemo(() => skyState(minute, weather), [minute, weather])
+  const scene = useMemo(() => ({ ...sky, clockMinute }), [sky, clockMinute])
   const last = useRef(0)
   const timer = useRef()
   const restore = useCallback(() => {
@@ -51,9 +53,9 @@ export function useValley() {
     else timer.current = setTimeout(apply, delay)
   }, [])
   useLayoutEffect(() => {
-    window.valleyLight = scene.light
-    window.dispatchEvent(new CustomEvent('valley-light', { detail: scene.light }))
-  }, [scene])
+    window.valleyLight = sky.light
+    window.dispatchEvent(new CustomEvent('valley-light', { detail: sky.light }))
+  }, [sky])
   return {
     scene,
     theme: (v) => onTime(v ? 720 : 0, true),
