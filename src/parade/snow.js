@@ -1,12 +1,12 @@
+import { snowHistory } from './snowPressure.js'
+import { snowPressure } from '../valley/snowFill.js'
 import { arc, clamp, ease } from './math.js'
 
 // This is part of the current performance, with the same clock and projection.
 // Only an actual landing, step or skate stroke can displace powder. The marks
 // stay on the ground as the actor moves away, including after a change of gait.
-export function snowTracks(onImpact, onPress) {
+export function snowTracks(onImpact, history = snowHistory()) {
   const feet = new Map()
-  const marks = []
-  const lifetime = 0.89
 
   function touch(key, time, x, y, width, lift, opacity) {
     // Thin cane tips and tiny distant props press the surface but do not
@@ -28,20 +28,18 @@ export function snowTracks(onImpact, onPress) {
       ['skater', 'hero', 'model', 'kitten', 'drift', 'snow'].includes(key)
     if ((landed || stepped) && time - foot.last > 0.21) {
       const strength = landed ? 0.45 + 0.55 * clamp(foot.high / width) : key === 'skater' ? 0.49 : 0.36
-      // A runner, a rolling snowball and the second paw can fill four
-      // slots before the first track fades. Reuse an expired footprint
-      // first, never slide a visible one to the next landing.
-      let next = marks.findIndex((mark) => time - mark.time >= lifetime)
-      if (next < 0) next = marks.length
-      marks[next] = {
-        x,
-        y,
-        width,
-        strength: strength * opacity,
-        direction: Math.sign(x - foot.x || distance) || 1,
-        time,
-      }
-      onPress?.(key, marks[next], foot.high)
+      history.impact(
+        key,
+        {
+          x,
+          y,
+          width,
+          strength: strength * opacity,
+          direction: Math.sign(x - foot.x || distance) || 1,
+          time,
+        },
+        foot.high,
+      )
       foot.last = time
       foot.strength = strength
       foot.start = x
@@ -54,14 +52,19 @@ export function snowTracks(onImpact, onPress) {
   }
 
   function paint(time, draw) {
-    marks.forEach(({ x, y, width, strength, direction, time: born }, i) => {
+    // Use the very same samples as the 3D bed, including for continuous
+    // grooves. Powder is ballistic, so it never slows down with the fill.
+    const cover = history.cover(time)
+    history.marks.forEach((mark) => {
+      const { x, y, width, strength, direction, time: born } = mark
       const age = time - born
-      if (age < 0 || age > lifetime) return
+      const pressure = snowPressure(cover - mark.cover)
+      if (age < 0 || !pressure) return
       const t = age / 0.38
-      if (t < 1) {
+      if (mark.spray && t < 1) {
         const d = width * (0.44 + 0.62 * ease(t * 1.6)) * (0.7 + 0.44 * strength)
         draw(
-          'puff' + i,
+          'puff' + mark.slot,
           'powder',
           x - direction * d * (0.32 + t * 0.23),
           y - d * (0.19 + 0.16 * arc(t)),
@@ -70,12 +73,13 @@ export function snowTracks(onImpact, onPress) {
           direction,
         )
       }
-      draw('mark' + i, 'hollow', x, y, width * 1.07, strength * (1 - ease(age / lifetime)), direction)
+      if (!mark.profile.trail || !mark.spray)
+        draw('mark' + mark.slot, 'hollow', x, y, width * 1.07, strength * pressure, direction)
     })
   }
   function clear() {
     feet.clear()
-    marks.length = 0
+    history.clear()
   }
   return { touch, paint, clear }
 }

@@ -1,4 +1,5 @@
 import { clamp, ease } from './math.js'
+import { fillSeconds } from '../valley/snowFill.js'
 
 // Widths refer to the current *sole*, not the square used to display the cel.
 // A blade cuts a shallow channel. A parcel and its bouncing corner displace
@@ -37,16 +38,26 @@ export function depression(profile, width, lift, impact, opacity) {
 
 // Pool ground samples in map space. One high-speed traverse can leave many
 // more marks than a stroll. Fixed limits keep work independent of session age.
-export const maxTracks = 32
+export const maxTracks = 64
 export const maxGrains = 64
-export function snowHistory(actor, side) {
+export function snowHistory(actor, side, fill) {
   const marks = []
   const runs = new Map()
   const sign = side === 'right' ? -1 : 1
   let seed = 0
+  // Offline choreography uses the scene clock. The live clearing keeps
+  // accumulating snow across scene boundaries, including while paused.
+  const cover = fill ? () => fill.total() : (time) => time / fillSeconds.snow
   function leave(key, x, y, width, time, direction, strength, spray, profile = bearing(key, actor)) {
     if (!profile || width < 2 || !Number.isFinite(width + x + y)) return
-    const mark = marks.length < maxTracks ? {} : marks.shift()
+    // A spray-only landing has no depression. Reuse it once the last
+    // crystal has landed, before evicting any of the visible impressions.
+    let mark
+    if (marks.length < maxTracks) mark = { slot: marks.length }
+    else {
+      const idle = marks.findIndex((p) => p.spray && p.profile.trail && time - p.time > 0.49)
+      mark = idle < 0 ? marks.shift() : marks.splice(idle, 1)[0]
+    }
     Object.assign(mark, {
       key,
       x,
@@ -57,7 +68,8 @@ export function snowHistory(actor, side) {
       strength,
       profile,
       spray,
-      seed: ++seed,
+      seed: fill ? ++fill.seed : ++seed,
+      cover: cover(time),
     })
     mark.view = undefined
     mark.dx = mark.dy = mark.length = 0
@@ -127,6 +139,7 @@ export function snowHistory(actor, side) {
   }
   return {
     marks,
+    cover,
     impact,
     glide,
     clear() {

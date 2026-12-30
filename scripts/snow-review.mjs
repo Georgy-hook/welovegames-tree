@@ -1,6 +1,6 @@
 // node scripts/snow-review.mjs after a production build. Only real browser pixels are cropped and packed.
 // Each entry in manifest.json corresponds to one tile in row-major order.
-// Compare the sole, snow edge and shadow. This samples contact poses, not smoothness.
+// Compare the sole, snow edge and shadow. The separate weather strip follows a real-time exit.
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { strict as assert } from 'node:assert'
@@ -122,6 +122,12 @@ async function sample({ scene, side, fraction, prop, recover }) {
   window.stopReview = async () => {
     ctl.abort()
     await task
+    if (bed.impressions !== 0) throw Error('Active snow contacts after closing ' + scene.id)
+    const remaining = bed.residual
+    // Keep each pose independent, including flights sampled right after a ground act.
+    bed.clearTraces()
+    if (bed.residual !== 0) throw Error('Snow carried over from ' + scene.id)
+    return remaining
   }
   let ms = total * fraction
   const zero = performance.now() - ms
@@ -233,6 +239,125 @@ async function sample({ scene, side, fraction, prop, recover }) {
   }
 }
 
+async function weatherPrints(page) {
+  const choose = async (weather) => {
+    await page.locator('.time-caption').click()
+    await page.locator('[data-weather-choice="' + weather + '"]').click()
+    await page.locator('canvas.valley[data-ready][data-weather="' + weather + '"]').waitFor()
+  }
+  // Keep the actual composited terrain and pressure layer. Exclude moving flakes,
+  // sprites and the HUD from luminance measurements of the same patch of snow.
+  const style =
+    '.game > :not(.village), .village > :not(canvas.valley,.snow-bed) {visibility:hidden!important}'
+  await choose('blizzard')
+  const untouched = await page.screenshot({ style })
+  await choose('clear')
+  const scene = scenes.find((s) => s.id === 'penguin-bells')
+  const { residual, point, clip } = await page.evaluate(async (scene) => {
+    const { runScene } = await import(
+      document.querySelector('#show-stage').content.querySelector('link').href
+    )
+    const layer = document.querySelector('.parade')
+    const game = document.querySelector('.game')
+    const bed = game.snowBed
+    // Let the real frame clock carry the skater off screen and close the cast.
+    const signal = AbortSignal.timeout(20000)
+    await runScene(layer, document.querySelector('.view'), scene, 'right', signal)
+    signal.throwIfAborted()
+    if (layer.dataset.scene || bed.impressions !== 0 || !bed.residual)
+      throw Error('Expected only the skate trail after the scene ended')
+    const field = game.querySelector('.village').getBoundingClientRect()
+    const rect = game.querySelector('.snow-bed:not([hidden]) canvas').getBoundingClientRect()
+    // Sample the bend near the last bells, away from the screen edge and bushes.
+    const width = 280,
+      height = 112
+    const point = bed.project().findLast(({ u, v }) => {
+      const x = rect.x + u * rect.width,
+        y = rect.y + v * rect.height
+      return (
+        x >= width &&
+        x < innerWidth - width &&
+        y >= height / 2 &&
+        y < innerHeight - height / 2 &&
+        game.valleyVisible((x - field.x) / field.width, (y - field.y) / field.height)
+      )
+    })
+    if (!point) throw Error('No visible skate marks at exit')
+    const x = Math.round(rect.x + point.u * rect.width - width / 2)
+    const y = Math.round(rect.y + point.v * rect.height - height / 2)
+    return { residual: bed.residual, point, clip: { x, y, width, height } }
+  }, scene)
+  const snapshot = () => page.screenshot({ style, clip })
+  const clear = await snapshot()
+  // Lose the pressure layer with no actor left to repaint it. Follow the
+  // same mark through its 2D fallback, including time spent filling there.
+  await page.waitForTimeout(900)
+  await page.evaluate(async (point) => {
+    const game = document.querySelector('.game')
+    const canvas = game.querySelector('.snow-bed canvas')
+    const rect = canvas.getBoundingClientRect()
+    const lose = canvas.getContext('webgl2').getExtension('WEBGL_lose_context')
+    const fallback = '.village > .visitor-print'
+    const change = async (event, method) => {
+      const done = new Promise((ok) => canvas.addEventListener(event, ok, { once: true }))
+      lose[method]()
+      await done
+      await new Promise((ok) => requestAnimationFrame(ok))
+    }
+    await change('webglcontextlost', 'loseContext')
+    const mark = [...game.querySelectorAll(fallback)].find((node) => {
+      const box = node.getBoundingClientRect()
+      const dx = box.x + box.width / 2 - (rect.x + rect.width * point.u)
+      const dy = box.y + box.height / 2 - (rect.y + rect.height * point.v)
+      return box.width > 0 && Math.hypot(dx, dy) < 1
+    })
+    if (!canvas.parentElement.hidden || !mark) throw Error('Missing 2D track after context loss')
+    const opacity = () => Number(getComputedStyle(mark).opacity)
+    const before = opacity()
+    await new Promise((ok) => setTimeout(ok, 1200))
+    if (!(opacity() > 0 && opacity() < before)) throw Error('2D track did not fade')
+    await change('webglcontextrestored', 'restoreContext')
+    if (canvas.parentElement.hidden || !game.snowBed.residual || game.querySelector(fallback))
+      throw Error('Failed to restore the trail without duplicate 2D marks')
+  }, point)
+  // Switch after a full blizzard lifetime in clear weather. Only the
+  // remaining fill should accelerate, without immediately erasing the trail.
+  await choose('blizzard')
+  const switched = performance.now()
+  const storm = await snapshot()
+  await page.waitForTimeout(450)
+  const fading = await snapshot()
+  const remaining = await page.evaluate((point) => {
+    const bed = document.querySelector('.game').snowBed
+    const match = bed.project().find((mark) => mark.seed === point.seed)
+    if (bed.impressions !== 0 || !match || Math.hypot(match.u - point.u, match.v - point.v) > 0.0001)
+      throw Error('Skate mark lost or displaced by weather change')
+    return bed.residual
+  }, point)
+  assert(remaining > 0 && remaining <= residual, 'Invalid number of fading skate marks')
+  await page.waitForFunction(() => document.querySelector('.game').snowBed.residual === 0, null, {
+    timeout: Math.max(100, 2000 - (performance.now() - switched)),
+  })
+  const blizzardMs = Math.round(performance.now() - switched)
+  const settled = await snapshot()
+  await sharp([clear, storm, fading, settled], { join: { across: 1 } })
+    .png()
+    .toFile(dir + '/weather.png')
+  const { x: left, y: top, width, height } = clip
+  const pixels = (source) => source.greyscale().raw().toBuffer()
+  const bare = await pixels(sharp(untouched).extract({ left, top, width, height }))
+  const relief = async (frame) => {
+    const image = await pixels(sharp(frame))
+    return bare.reduce((sum, snow, i) => sum + Math.max(0, snow - image[i] - 1), 0)
+  }
+  const [start, middle, end] = await Promise.all([storm, fading, settled].map(relief))
+  const result = { clip, residual, remaining, blizzardMs, start, middle, end }
+  console.log('Skate trail after exit and clear → blizzard', result)
+  assert(start > 100 && middle > 0 && middle < start * 0.9, 'Missing gradual fade of the visible furrow')
+  assert(end < middle * 0.1, 'Visible snow relief left after the trail expired')
+  return result
+}
+
 const started = performance.now()
 const errors = []
 const browser = await launchGraphics({
@@ -335,11 +460,10 @@ try {
         errors.push(label + ' centre outside viewport')
       if (!prop && scene.kind === '3d' && !report.model) console.warn(label, 'used sprite fallback')
       const pixels = await page.screenshot({ clip: report.clip, timeout: 7000 })
-      await page.evaluate(async () => {
-        await window.stopReview()
-        if (document.querySelector('.game').snowBed.impressions)
-          throw Error('Stranded snow after closing scene')
-      })
+      report.residual = await page.evaluate(() => window.stopReview())
+      if (key === 'penguin-bells' && !report.residual) errors.push(label + ' lost skate trail on stop')
+      if (!prop && flights.includes(rows[index]) && report.residual)
+        errors.push(label + ' spurious residual print')
       tiles.push(await sharp(pixels).resize(270, 216).png().toBuffer())
       manifest[name].frames.push(report)
     }
@@ -349,6 +473,7 @@ try {
       await page.evaluate(() => window.stopReview())
       assert.equal(await page.locator('.snow-bed').count(), 1)
       console.log('Snow context fallback and recovery OK')
+      manifest[name].weather = await weatherPrints(page)
     }
     if (name !== 'flights') {
       assert(

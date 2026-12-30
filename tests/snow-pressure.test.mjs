@@ -46,7 +46,7 @@ test('Pressure responds to weight, travel, landing speed and the lift of an indi
 
 test('One landing releases particles once, from the original impact even as the subject moves', () => {
   const h = snowHistory('cat', 'right')
-  const tracks = snowTracks(undefined, h.impact)
+  const tracks = snowTracks(undefined, h)
   for (const key of ['kitten', 'kitten-other', 'cloud', 'model-cane']) {
     for (let i = 0; i <= 36; i++)
       tracks.touch(key, i / 60, 300 - i * 0.25, 210, 21, Math.max(0, 20 - i), 1)
@@ -96,7 +96,9 @@ test('Skate and snowball furrows are continuous, never bridge a jump, and have a
     for (let i = 0; i < 1000; i++) draw(600 + 11 * i, 2.2 + i * 0.05)
     assert.equal(h.marks.length, maxTracks)
     assert.equal(new Set(h.marks).size, maxTracks)
-    assert.ok(h.marks.every((mark) => mark.x > 11000))
+    const endOfRun = 600 + 11 * 999
+    const stride = 16 * 0.59
+    assert.ok(h.marks.every((mark) => mark.x > endOfRun - (maxTracks + 1) * stride))
   }
 })
 

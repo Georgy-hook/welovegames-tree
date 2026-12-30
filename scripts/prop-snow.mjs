@@ -7,7 +7,7 @@ import { launchGraphics } from './graphics-browser.mjs'
 import { pinchTree } from './camera-gestures.mjs'
 import { createGameServer } from '../server/app.mjs'
 
-const dir = 'work/prop-snow'
+const dir = 'work/prop-snow/' + Date.now()
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
 // Fix the canopy and wrapping seed so the same snow is sampled in every run.
 const me = app.store.me
@@ -145,6 +145,14 @@ async function supports(page, name) {
   await writeFile(dir + '/' + name + '-bases.png', result.data)
 }
 
+async function chooseWeather(page, touch, mode) {
+  const press = (selector) => (touch ? page.locator(selector).tap() : page.locator(selector).click())
+  if (touch) await press('.time-open')
+  await press('.time-caption')
+  await press('[data-weather-choice="' + mode + '"]')
+  await expect(page.locator('canvas.valley')).toHaveAttribute('data-weather', mode)
+}
+
 async function drag(page, touch, name) {
   const button = page.locator(selectors.figure + '[data-figure=lamb]')
   const box = await button.boundingBox()
@@ -185,9 +193,9 @@ async function drag(page, touch, name) {
     const peak = await trail(page)
     const bounds = clip([box, end])
     const snapshot = () => page.screenshot({ clip: bounds })
-    const moving = await snapshot()
     if (touch) await send('touchEnd')
     else await page.mouse.up()
+    const released = performance.now()
     await expect(page.locator('.figure-tools')).toHaveAttribute('aria-busy', 'false')
     expect(await trail(page)).toBeGreaterThan(0)
     if (touch) await page.touchscreen.tap(x, y)
@@ -196,23 +204,59 @@ async function drag(page, touch, name) {
     await page.waitForTimeout(280)
     const placed = await snapshot()
     await verify(page)
-    if (!touch) await writeFile(dir + '/lamb-in-snow.png', placed)
-    await page.waitForTimeout(520)
-    expect(await trail(page)).toBeGreaterThan(0)
-    await expect.poll(() => trail(page), { timeout: 3400, intervals: [1200, 400, 200] }).toBe(0)
+    // Let the same groove age well beyond the old fixed lifetime. A change
+    // in the weather must accelerate filling without clearing it on the spot.
+    await page.waitForTimeout(Math.max(0, 5000 - (performance.now() - released)))
+    const settling = await snapshot()
+    expect(await trail(page), 'still visible in clear weather').toBeGreaterThan(0)
+    const clearMs = Math.round(performance.now() - released)
+    await chooseWeather(page, touch, 'blizzard')
+    const switched = performance.now()
+    await page.waitForTimeout(120)
+    expect(await trail(page), 'survives the weather switch').toBeGreaterThan(0)
+    const storm = await snapshot()
+    // Five seconds of clear weather have already filled over 40% of the
+    // groove. Restarting a fresh 1.8 s lifetime here would miss this window.
+    await expect.poll(() => trail(page), { timeout: 1300, intervals: [75] }).toBe(0)
+    const blizzardMs = Math.round(performance.now() - switched)
+    const buried = await snapshot()
+    // Return to the original light for pixel comparisons. A buried groove
+    // must not reappear when the sky clears.
+    await chooseWeather(page, touch, 'clear')
+    await page.waitForTimeout(600)
     const clear = await snapshot()
+    expect(await trail(page)).toBe(0)
+    await verify(page)
     // Compare the middle of the path, clear of the model, editor and previous foot.
     // Submitted geometry can be occluded by an opaque background or a stale canvas.
     const midX = Math.floor((box.x + end.x + box.width) / 2 - bounds.x)
     const midY = Math.floor((box.y + end.y) / 2 + box.height - bounds.y - 8)
     const patch = { left: 2 * midX - 16, top: 2 * midY - 22, width: 32, height: 44 }
     const pixels = (frame) => sharp(frame).extract(patch).greyscale().raw().toBuffer()
-    const cut = await pixels(placed)
-    const snow = await pixels(clear)
-    const relief = snow.filter((value, i) => value - cut[i] >= 4).length
+    const [cut, aged, snow, blowing, covered] = await Promise.all(
+      [placed, settling, clear, storm, buried].map(pixels),
+    )
+    // The groove occupies a minority of this patch. Subtract the median
+    // change in illumination to exclude the glow of the lamps at night.
+    const contrast = (frame, base) => {
+      const delta = Array.from(base, (v, i) => v - frame[i]).sort((a, b) => a - b)
+      const ambient = delta[Math.floor(delta.length / 2)]
+      return delta.map((v) => Math.max(0, v - ambient - 2))
+    }
+    const fresh = contrast(cut, snow)
+    const relief = fresh.filter((v) => v >= 2).length
     expect(relief, 'visible furrow').toBeGreaterThan(snow.length * 0.04)
-    await sharp([moving, placed, clear], { join: { across: 1 } }).toFile(dir + '/' + name + '-trail.png')
-    console.log(name, { peak, relief, dx: Math.round(end.x - box.x), dy: Math.round(end.y - box.y) })
+    const sum = (values) => values.reduce((a, b) => a + b, 0)
+    const remaining = sum(contrast(aged, snow)) / sum(fresh)
+    expect(remaining, 'partly filled groove still visible').toBeGreaterThan(0.1)
+    expect(remaining, 'groove gradually softens').toBeLessThan(0.9)
+    expect(sum(contrast(blowing, covered)), 'still visible in the storm').toBeGreaterThan(
+      sum(fresh) * 0.04,
+    )
+    await sharp([placed, settling, storm, buried], { join: { across: 2 } }).toFile(
+      dir + '/' + name + '-trail.png',
+    )
+    console.log(name, { peak, relief, remaining, clearMs, blizzardMs })
     // The local trail must disappear immediately on another tree.
     const u = end.x + end.width / 2,
       v = end.y + end.height / 2
@@ -274,7 +318,6 @@ async function test(url, touch) {
       localStorage.setItem('motion', 'on')
       localStorage.setItem('paradeMode', 'off')
       localStorage.setItem('valley-time', 'manual:' + (touch ? 0 : 720))
-      localStorage.setItem('valley-weather', 'clear')
     },
     { id, touch },
   )
@@ -284,6 +327,7 @@ async function test(url, touch) {
   await page.locator('canvas.valley[data-ready]').waitFor()
   await page.locator(selectors.cabinet).waitFor()
   await expect(page.locator(selectors.figure)).toHaveCount(2)
+  await chooseWeather(page, touch, 'clear')
   await page.waitForTimeout(600)
   // Four gramophone feet and the plinth, three lanterns, three parcels, two figures.
   await expect.poll(async () => (await contacts(page)).length).toBe(13)
@@ -320,6 +364,7 @@ async function test(url, touch) {
 
 try {
   await mkdir(dir, { recursive: true })
+  console.log(dir)
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const url = 'http://127.0.0.1:' + app.server.address().port

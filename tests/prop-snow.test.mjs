@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  snowContact,
-  snowSources,
-  trailLimit,
-  trailLife,
-  trailPressure,
-} from '../src/valley/snowContact.js'
+import { snowContact, snowSources, trailLimit } from '../src/valley/snowContact.js'
+import { snowPressure } from '../src/valley/snowFill.js'
 
 const foot = (x, y = 210, id = 'lamb') => ({ id, x, y, width: 20, depth: 2 })
 function slide() {
@@ -99,15 +94,14 @@ test('A fast sweep has bounded memory and its snow settles smoothly', () => {
   for (let i = 0; i < 42; i++) figures.update([foot(i % 2 ? 10 : 800)], 'lamb')
   assert.equal(base.trail.length, trailLimit)
   assert.ok(base.trail.at(-1).x < 25)
-  assert.equal(trailPressure(0), 1)
-  assert.equal(trailPressure(0.34), 1)
+  assert.ok(base.trail.every((p) => Number.isFinite(p.cover)))
+  assert.equal(snowPressure(0), 1)
   let prior = 1
-  for (let ms = 0; ms <= 3400; ms += 16) {
-    const current = trailPressure(ms / 1000)
+  for (let i = 0; i <= 200; ++i) {
+    const current = snowPressure(i / 200)
     assert.ok(current <= prior && prior - current < 0.01)
     prior = current
   }
-  assert.equal(trailPressure(trailLife), 0)
   assert.equal(prior, 0)
   figures.dispose()
   assert.deepEqual(base.trail, [])

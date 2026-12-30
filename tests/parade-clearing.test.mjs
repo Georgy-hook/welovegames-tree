@@ -9,6 +9,8 @@ import { projection } from '../src/tree/cameraMath.js'
 import { fieldProjection } from '../src/tree/fieldCamera.js'
 import { packedSnow } from '../src/parade/forestMotion.js'
 import { snowTracks } from '../src/parade/snow.js'
+import { bearing, snowHistory } from '../src/parade/snowPressure.js'
+import { fillSeconds } from '../src/valley/snowFill.js'
 import { cloudFlight } from '../src/parade/cloudFlight.js'
 import { playCat } from '../src/parade/cat.js'
 import { playForest } from '../src/parade/forest.js'
@@ -306,23 +308,29 @@ test('The keeper clears the controls and boughs at fit and through a gentle zoom
 })
 
 test('Rolling snow and running paws cannot move each other’s live prints', () => {
-  const track = snowTracks()
+  const history = snowHistory('cat', 'left')
+  const track = snowTracks(undefined, history)
   const previous = new Map()
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 60; i++) {
     const time = i * 0.11
-    for (const [j, key] of ['kitten', 'snow'].entries())
-      track.touch(key, time, i * 19, 301 + j, 14, 0, 1)
+    for (const [j, key] of ['kitten', 'snow'].entries()) {
+      // The rolling snowball cuts a continuous furrow between impulses.
+      const x = i * (j ? 6 : 19)
+      track.touch(key, time, x, 301 + j, 20, 0, 1)
+      history.glide(key, { x, y: 301 + j, width: 20, lift: 0, opacity: 1, profile: bearing(key) }, time)
+    }
     const visible = new Map()
     track.paint(time, (id, texture, x, y) => {
       if (texture === 'hollow') visible.set(id, { x, y })
     })
     for (const [id, mark] of previous) {
-      if (time - mark.born < 0.89) assert.deepEqual(visible.get(id), { x: mark.x, y: mark.y })
+      if (time - mark.born < fillSeconds.snow - 1e-6)
+        assert.deepEqual(visible.get(id), { x: mark.x, y: mark.y })
       else previous.delete(id)
     }
     for (const [id, mark] of visible) if (!previous.has(id)) previous.set(id, { ...mark, born: time })
     if (i === 8) assert.equal(visible.size, 8)
-    assert.ok(visible.size <= 10)
+    assert.ok(visible.size <= 46)
   }
   track.clear()
 })
@@ -343,11 +351,14 @@ test('Powder appears at impact, stays on the snow, fades, and resets on rotation
   const mark = show(0.75)
   assert.equal(mark.length, 1)
   assert.deepEqual(mark[0].slice(1, 4), ['hollow', 74, 240])
-  assert.deepEqual(show(1.25), [])
+  assert.ok(show(1.25)[0][5] < mark[0][5])
+  assert.deepEqual(show(0.31 + fillSeconds.snow), [])
   track.clear()
   assert.deepEqual(show(0.3), [])
+  // A skate impact without blade movement throws dust but never stamps
+  // a second hollow on top of the continuous groove.
   for (let i = 0; i < 75; i++) track.touch('skater', i / 30, i * 5, 220, 35, 0, 1)
-  assert.ok(show(2.5).length <= 8)
+  assert.ok(show(2.5).length > 0 && show(2.5).every((item) => item[1] === 'powder'))
   track.clear()
   assert.deepEqual(show(2.5), [])
 })

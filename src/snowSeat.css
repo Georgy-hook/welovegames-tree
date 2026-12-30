@@ -124,7 +124,7 @@
 .snow-print {
   filter: brightness(0.84);
 }
-.village > .snow-print.figure-groove {
+.village > .snow-print {
   background-image: none;
   background-color: var(--cast-ink, #38446b);
 }

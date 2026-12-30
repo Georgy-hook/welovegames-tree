@@ -24,6 +24,8 @@ import { clearing, dockEntrance, onPath } from './clearing.js'
 import { standingSpace } from './visitorStop.js'
 import { bearing, snowHistory } from './snowPressure.js'
 import { snowTracks } from './snow.js'
+import { snowFill } from '../valley/snowFill.js'
+import { leaveTracks } from '../valley/snowContact.js'
 import { canopyShade } from '../fieldLight.js'
 import { paradeShadows } from './paradeShadows.js'
 import { foxLamp, rimLight, shineSprite } from './visitorLight.js'
@@ -466,8 +468,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     answer: replies.answer,
   })
   const feedback = sceneFeedback(stage, playFx)
-  const history = snowHistory(scene.actor, side)
-  const tracks = snowTracks(feedback.impact, history.impact)
+  const fill = snowFill(game)
+  let revision = fill.revision
+  const history = snowHistory(scene.actor, side, fill)
+  const tracks = snowTracks(feedback.impact, history)
   const grounded = usesSnow(scene)
   stage.sound = feedback.once
   stage.cue = feedback.cue
@@ -521,7 +525,6 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
       Object.assign(stage, layout)
       stage.trip = visitorTrip(stage)
       tracks.clear()
-      history.clear()
     }
     layer.style.clipPath = 'inset(0px ' + Math.max(0, game.clientWidth - stage.w) + 'px 0px 0px)'
     // ResizeObserver runs before paint. Project the same instant into the new
@@ -914,6 +917,10 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     if (stage.size > 0) {
       // The paw and glass share the camera transform. Sample the live
       // branch on the scene clock for growth, sway and the strike itself.
+      if (revision !== fill.revision) {
+        tracks.clear()
+        revision = fill.revision
+      }
       play(stage)
       if (grounded) {
         const bed = game.snowBed
@@ -981,6 +988,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
     close() {
       observer.disconnect()
       shadows.close()
+      if (grounded && revision === fill.revision) leaveTracks(game, history.marks)
       game.snowBed?.hide(cast)
       cast.remove()
       foreground(false)

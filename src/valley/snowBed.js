@@ -9,10 +9,10 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
-import { snowSources, trailLimit, trailLife, trailPressure } from './snowContact.js'
+import { snowSources, trailLimit, clearTraces, prune, recoverTracks } from './snowContact.js'
+import { snowFill, snowPressure } from './snowFill.js'
 import { webglOptions } from '../webglOptions.js'
 import { loadModel } from '../packedModel.js'
-import { ease } from '../parade/math.js'
 import { windAt } from '../parade/wind.js'
 import { depression, flight, maxGrains, maxTracks } from '../parade/snowPressure.js'
 
@@ -125,7 +125,7 @@ function snowMeshes(model, scene) {
     new ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false }),
     // Actor contacts plus the 5 cabinet, 3 lantern, up to 5 parcel
     // and 15 ceramic bases can all be visible during one slide.
-    maxTracks + 16 + 32 + trailLimit,
+    2 * maxTracks + 16 + 32 + trailLimit,
   )
   tracks.setColorAt(0, new Color())
   const chips = batch(
@@ -190,13 +190,16 @@ function drawBed(base, model) {
   const dust = {}
   const game = base.closest('.game')
   const sources = snowSources(game)
+  const fill = snowFill(game)
   const submitted = []
   let view, unit, light, top, actors, wind, stationary
   let fading = false,
     renderedAt = -1
   let dirty = true,
     request = 0,
+    timer = 0,
     impressions = 0,
+    residual = 0,
     trail = 0
   // Only the tree and its gifts stay visible in the compact placement UI.
   const compact = matchMedia('(orientation: landscape) and (max-height: 500px) and (max-width: 1040px)')
@@ -249,7 +252,7 @@ function drawBed(base, model) {
     camera.setViewOffset(width, height, 0, top, width, span)
     view = ground
   }
-  function emit(p, depth, opacity, age = 0) {
+  function emit(p, depth, opacity, age = 0, pressure = 1) {
     const { x, y, width, profile } = p
     if (
       !profile ||
@@ -291,7 +294,9 @@ function drawBed(base, model) {
     }
     if (!(unit > 0)) return
     if (!(p.spray && profile.trail) && tracks.count < tracks.instanceMatrix.count) {
-      const size = width * unit * (profile.spread ?? 1)
+      // Snow settles from the banks inward. Preserve the longitudinal
+      // overlap of a continuous track as it gets narrower and shallower.
+      const size = width * unit * (profile.spread ?? 1) * (0.65 + 0.35 * Math.sqrt(pressure))
       dummy.position.copy(hit)
       // Compacted snow sinks below the sole, with the near lip remaining
       // visible above the toe. Limit the exposed wall under a standing foot.
@@ -320,7 +325,25 @@ function drawBed(base, model) {
     }
   }
   function schedule() {
-    if (!request && !document.hidden) request = requestAnimationFrame(advance)
+    if (request || timer || document.hidden) return
+    // A clear night can leave a track for twelve seconds. Let the browser
+    // sleep between small changes in relief, waking immediately for input.
+    if (!dirty && !chips.count) {
+      const remaining = renderedAt + Math.min(100, fill.duration * 16) - performance.now()
+      if (remaining > 18) {
+        timer = setTimeout(() => {
+          timer = 0
+          if (!document.hidden && fading) request = requestAnimationFrame(advance)
+        }, remaining - 12)
+        return
+      }
+    }
+    request = requestAnimationFrame(advance)
+  }
+  function stop() {
+    clearTimeout(timer)
+    cancelAnimationFrame(request)
+    request = timer = 0
   }
   function advance(time) {
     request = 0
@@ -330,6 +353,7 @@ function drawBed(base, model) {
     else if (fading) schedule()
   }
   function invalidate() {
+    if (timer || document.hidden) stop()
     dirty = true
     schedule()
   }
@@ -339,19 +363,19 @@ function drawBed(base, model) {
     stationary = false
     prior.clear()
     if (cast) {
-      // A departing scene owns only its footprints.
+      // Drop the live supports and render the retained tracks in the same frame.
       dirty = true
       flush()
     } else {
-      cancelAnimationFrame(request)
-      request = 0
+      stop()
       wrapper.hidden = true
       fading = false
-      submitted.length = tracks.count = chips.count = impressions = trail = 0
+      submitted.length = tracks.count = chips.count = impressions = residual = trail = 0
     }
   }
   function reset() {
     hide()
+    recoverTracks(game)
   }
   canvas.addEventListener('webglcontextlost', reset)
   canvas.addEventListener('webglcontextrestored', invalidate)
@@ -376,17 +400,23 @@ function drawBed(base, model) {
     actors.supports = supports
     actors.serial = serial
     actors.marks = marks
+    actors.revision = fill.revision
     flush()
     return true
   }
-  function drawParade({ stage, supports, serial, marks }, lifetime) {
+  function drawTracks(marks, cover, stage) {
     for (const mark of marks) {
-      const age = stage.time - mark.time
-      if (age < 0 || age >= lifetime) continue
-      const fade = 1 - ease((age - 0.22) / (lifetime - 0.22))
-      const weight = fade * (mark.profile.trail ? 0.36 : 0.64) * (0.42 + mark.strength)
-      emit(mark, depression(mark.profile, mark.width, 0, 0, 1) * fade, weight, age)
+      mark.remove?.()
+      const age = stage ? stage.time - mark.time : Infinity
+      const pressure = snowPressure(cover - mark.cover)
+      if (age < 0 || !pressure) continue
+      const weight = pressure * (mark.profile.trail ? 0.36 : 0.64) * (0.42 + mark.strength)
+      emit(mark, depression(mark.profile, mark.width, 0, 0, 1) * pressure, weight, age, pressure)
     }
+  }
+  function drawParade({ stage, supports, serial, marks, revision }, cover) {
+    if (revision !== fill.revision) return
+    drawTracks(marks, cover, stage)
     for (const { point: p, serial: frame } of supports.values()) {
       if (frame !== serial || !p.profile) continue
       const reach = depression(p.profile, p.width, 0, 0, 1)
@@ -398,10 +428,9 @@ function drawBed(base, model) {
     }
   }
 
-  function drawProps(now) {
+  function drawProps(now, cover) {
     const hidden = compact.matches && tree?.hasAttribute('data-placing')
     submitted.length = trail = 0
-    fading = false
     for (const source of sources) {
       if (hidden && source.kind !== 'gift') continue
       for (const point of source.points) {
@@ -410,24 +439,21 @@ function drawBed(base, model) {
         if (tracks.count !== before) submitted.push(point)
       }
       const path = source.trail
-      while (path.length && now - path[0].time >= trailLife) path.shift()
+      prune(path, cover)
       if (path.length) path[0].head = true
       for (const mark of path) {
-        if (mark.node) {
-          mark.node.remove()
-          mark.node = null
-        }
+        mark.remove?.()
         const age = Math.max(0, now - mark.time)
-        const pressure = trailPressure(age)
+        const pressure = snowPressure(cover - mark.cover)
         const before = tracks.count
-        emit(mark, mark.depth * pressure, 0.68 * pressure, age)
+        emit(mark, mark.depth * pressure, 0.68 * pressure, age, pressure)
         if (tracks.count !== before) ++trail
       }
       // A resting prop needs no frame loop. Only the sliding powder
       // continues after release, even when the last actor has gone.
       fading ||= path.length > 0
     }
-    if (fading) schedule()
+    if (fading && !actors) schedule()
   }
   function flush() {
     const ground = game.snowGround
@@ -447,18 +473,24 @@ function drawBed(base, model) {
       uniforms.shade.value.set(light.shade)
       uniforms.direct.value = light.keyScale
     }
-    const lifetime = 2.45 - light.haze * 1.35
-    const settled = !actors?.marks.length || actors.stage.time - actors.marks.at(-1).time >= lifetime
-    if (settled && !dirty && !fading && actors && unchanged(actors.supports, actors.serial)) return
+    const now = performance.now()
+    const cover = fill.total(now / 1000)
+    const settled = !actors?.marks.length || cover - actors.marks.at(-1).cover >= 1
+    if (settled && !dirty && actors && unchanged(actors.supports, actors.serial)) {
+      if (!fading || now - renderedAt < Math.min(100, fill.duration * 16)) return
+    }
     dirty = false
     stationary = settled
-    const now = performance.now()
     renderedAt = document.timeline.currentTime ?? now
     wind = windAt(actors?.stage.now ?? now)
     tracks.count = chips.count = 0
-    if (actors) drawParade(actors, lifetime)
+    if (actors) drawParade(actors, cover)
     impressions = tracks.count
-    drawProps(now / 1000)
+    prune(fill.residual, cover)
+    drawTracks(fill.residual, cover)
+    residual = tracks.count - impressions
+    fading = fill.residual.length > 0
+    drawProps(now / 1000, cover)
     if (!tracks.count && !chips.count) {
       wrapper.hidden = true
       return
@@ -470,7 +502,7 @@ function drawBed(base, model) {
     renderer.render(scene, camera)
   }
   function dispose() {
-    cancelAnimationFrame(request)
+    stop()
     placing.disconnect()
     compact.removeEventListener('change', invalidate)
     document.removeEventListener('visibilitychange', invalidate)
@@ -508,6 +540,14 @@ function drawBed(base, model) {
     get available() {
       return !!game.snowGround?.light && !context.isContextLost()
     },
+    clearTraces() {
+      clearTraces(game)
+      dirty = true
+      flush()
+    },
+    get residual() {
+      return residual
+    },
     get impressions() {
       return impressions
     },
@@ -542,7 +582,10 @@ export function snowBed(canvas, signal) {
       if (!pending) warm()
       bed?.invalidate()
     },
-    hide: (cast) => bed?.hide(cast),
+    hide(cast) {
+      bed?.hide(cast)
+      if (!cast && !signal.aborted) recoverTracks(canvas.closest('.game'))
+    },
     paint(...args) {
       // The backdrop may have finished loading after the first character.
       if (!pending) warm()
@@ -559,6 +602,10 @@ export function snowBed(canvas, signal) {
     },
     get trail() {
       return bed?.trail ?? 0
+    },
+    clearTraces: () => bed?.clearTraces(),
+    get residual() {
+      return bed?.residual ?? 0
     },
     get impressions() {
       return bed?.impressions ?? 0
