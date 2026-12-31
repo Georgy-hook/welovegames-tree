@@ -12,11 +12,12 @@ import {
   swipeDirection,
 } from '../shared/snake.mjs'
 
-function round(t, medal = false) {
+function round(t, medal = false, random) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 })
   const g = { medal }
   const results = []
   snake(g, {
+    random,
     send() {},
     finish: (_, result, coins) => results.push({ result, coins }),
   })
@@ -72,7 +73,7 @@ for (const medal of [false, true]) {
   })
 }
 
-test('power appears after the first meal, expires, and rotates away from food and body', (t) => {
+test('a missed power expires and rotates only after another meal, away from food and body', (t) => {
   const { g, s, step } = round(t)
   for (let i = 0; i < 4; i++) step()
   assert.equal(s.power, null)
@@ -81,6 +82,10 @@ test('power appears after the first meal, expires, and rotates away from food an
   step()
   assert.equal(s.count, 1)
   for (const kind of ['shield', 'snow', 'leaf']) {
+    if (kind !== 'shield') {
+      s.food = ahead(s.body[0], s.dir)
+      step()
+    }
     assert.equal(s.power.kind, kind)
     assert.equal(s.power.steps, 20)
     assert.ok(!s.body.includes(s.power.cell))
@@ -92,12 +97,123 @@ test('power appears after the first meal, expires, and rotates away from food an
     assert.equal(s.power.steps, 1)
     step()
     assert.equal(s.power, null)
-    for (let i = 0; i < 4; i++) step()
-    assert.equal(s.power, null)
-    step()
+    for (let i = 0; i < 25; i++) {
+      step()
+      assert.equal(s.power, null)
+      assert.equal(s.food, 2)
+    }
   }
   assert.equal(s.powers, 0)
-  assert.equal(s.earned, 3)
+  assert.equal(s.earned, 11)
+})
+
+test('collecting a power needs another meal as well as a cooldown to unlock the next one', (t) => {
+  const { s, step, collect } = round(t)
+  s.count = 6
+  s.food = 0
+  collect('shield')
+  for (let i = 0; i < 30; i++) {
+    step()
+    assert.equal(s.power, null)
+    assert.equal(s.food, 0)
+  }
+  s.food = ahead(s.body[0], s.dir)
+  step()
+  assert.equal(s.count, 7)
+  assert.equal(s.power.kind, 'snow')
+  collect('snow')
+  s.food = ahead(s.body[0], s.dir)
+  step()
+  s.food = 0
+  assert.equal(s.count, 8)
+  for (let i = 0; i < 3; i++) {
+    step()
+    assert.equal(s.power, null)
+  }
+  step()
+  assert.equal(s.power.kind, 'leaf')
+})
+
+for (const medal of [false, true]) {
+  test('no new powers while circling at 9/10, medal=' + medal, (t) => {
+    const { s, step, results } = round(t, medal)
+    s.count = 9
+    s.earned = 33
+    s.food = 0
+    for (let i = 0; i < 120; i++) {
+      step()
+      assert.equal(s.power, null)
+      assert.equal(s.food, 0)
+    }
+    assert.equal(s.count, 9)
+    assert.deepEqual(results, [])
+  })
+
+  test(
+    'the last emote respects queued turns, wrapping, slowdown and the deadline, medal=' + medal,
+    (t) => {
+      const { g, s, step, results } = round(t, medal)
+      const pace = medal ? 190 : 215
+      Object.assign(s, {
+        body: [82, 81, 80, 79, 78, 77, 76, 75, 74, 73, 61, 62, 63],
+        count: 8,
+        earned: 28,
+        value: 5,
+        food: 83,
+        shield: 18,
+        slow: 3,
+        power: { kind: 'leaf', cell: 96, steps: 14 },
+      })
+      g.move(2, { seq: 1, tick: 2 })
+      g.move(1, { seq: 2, tick: 3 })
+      const predicted = glide(s, 1)
+      // Exactly three moves still fit. The fourth would land on the deadline.
+      const deadline = g.deadline
+      t.mock.timers.tick(deadline - Date.now() - 4 * pace - 2 * 90)
+      assert.equal(predicted.power, null)
+      assert.equal(s.count, 9)
+      assert.equal(s.power, null)
+      assert.equal(s.shield, 17)
+      assert.equal(s.slow, 2)
+      assert.deepEqual(s.queued, [2, 1])
+      // 83 -> 95 -> 84 across the right seam. Turning back up would
+      // place the snack just one cell from the previous one.
+      assert.ok([96, 85].includes(s.food))
+      step()
+      step()
+      assert.equal(s.body[0], 84)
+      if (s.food === 96) g.move(2)
+      step()
+      assert.equal(s.count, 10)
+      assert.equal(s.food, -1)
+      assert.equal(g.deadline, deadline)
+      t.mock.timers.tick(1000)
+      assert.deepEqual(results, [{ result: 'win', coins: 36 }])
+    },
+  )
+}
+
+test('the only route to the last emote can pass through the departing tail', (t) => {
+  const { g, s, step, results } = round(t, false, (limit) => limit - 1)
+  Object.assign(s, {
+    body: [25, 24, 12, 13, 14, 15, 27, 28, 40, 39, 38],
+    count: 8,
+    earned: 28,
+    value: 5,
+    food: 26,
+  })
+  t.mock.timers.tick(g.deadline - Date.now() - 3 * 215 - 1)
+  assert.equal(s.count, 9)
+  assert.equal(s.power, null)
+  assert.ok([36, 49, 51, 62].includes(s.food))
+  // The head is boxed in on three sides. Cell 38 frees up on the next step.
+  const route = { 36: [2, 3, 3], 49: [2, 2, 3], 51: [2, 2, 1], 62: [2, 2, 2] }
+  for (const dir of route[s.food]) {
+    if (s.dir !== dir) g.move(dir)
+    step()
+  }
+  assert.equal(g.deadline - Date.now(), 1)
+  assert.deepEqual(results, [{ result: 'win', coins: 36 }])
 })
 
 test('shield saves the last protected step, clears the loop and preserves the queued turn', (t) => {

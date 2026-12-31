@@ -3,6 +3,7 @@ import { motionAllowed } from '../motion.js'
 import SnakePower from './SnakePower'
 import { approachSnack, carryFace, swallowPose, swell } from './snakeBite'
 import coin from './previews/rule-coin.webp?inline'
+import duck from './previews/rule-duck.webp?inline'
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { ChevronsRight, Sparkles } from 'lucide-react'
 import { directionOf, VirtualPad } from './Controls'
@@ -352,7 +353,7 @@ function StreakMeter({ streak, fuse, t }) {
   )
 }
 
-function PowerStatus({ g, current, center, t, labels, hazard, streak, fuse }) {
+function PowerStatus({ g, current, center, t, labels, hazard, streak, fuse, last }) {
   const [notice, setNotice] = useState(null)
   useEffect(() => {
     const { saved, picked, trimmed, silent, tick } = current
@@ -392,6 +393,8 @@ function PowerStatus({ g, current, center, t, labels, hazard, streak, fuse }) {
           <span className="wg-streak-label">
             <span>{t('Серия ', 'Streak ')}</span>×{streak.chain}
           </span>
+        ) : last ? (
+          t('Последний!', 'Last one!')
         ) : center.power ? (
           <>
             <img src={g.pictures[center.power.kind]} alt="" />
@@ -421,11 +424,14 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
   const streak = mealStreak(lastMeal, current)
   if (streak !== lastMeal) setLastMeal(streak)
   const fuse = streakFuse(streak, current, center, frame, start, performance.now())
-  const snack = faces[current.count]
-  const failed = useRef(new Set())
-  const eaten = faces[current.count - 1]
-  const face = failed.current.has(current.count - 1) ? eaten.fallback : eaten?.image
+  // If a decoded image fails later, the same built-in face follows the
+  // snake through the swallow. No second network request during the round.
+  const [failed, setFailed] = useState({})
+  const faceAt = (index) => (failed[index] ? duck : faces[index]?.image || duck)
+  const snack = faceAt(current.count)
+  const snackName = snack === duck ? t('Утя', 'Duck') : faces[current.count].name
   const { goal } = rulesFor('snake', g.medal)
+  const last = current.count === goal - 1
   const bonus = current.value === 5
   const room = Math.max(0, left - current.earned)
   const gain = current.count ? rewardChange(current.earned, current.count % 3 === 0 ? 5 : 3, left) : 0
@@ -504,6 +510,9 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
       <div className="wg-playfield">
         <div
           className="wg-snake"
+          data-tick={g.tick}
+          data-head={g.body[0]}
+          data-ack={g.ack}
           style={{ backgroundImage: 'url(' + g.pictures.ice + ')' }}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
@@ -530,7 +539,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
               start={start}
               look={turns[0]}
               current={current}
-              face={face}
+              face={faceAt(current.count - 1)}
               food={food}
             />
             <SnakePower current={current} pictures={g.pictures} />
@@ -570,22 +579,20 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
                 <i style={{ width: (power.steps / powerSteps) * 100 + '%' }} />
               </span>
             )}
-            {center.food !== -1 && (
+            {center.food !== -1 && current.food >= 0 && (
               <span
                 key={'food' + current.count}
                 ref={food}
                 className={'wg-food' + (bonus ? ' bonus' : '')}
+                data-last={last || undefined}
                 style={position(current.food)}
               >
                 <img
-                  alt={snack.name + (room ? ' +' + Math.min(current.value, room) : '')}
-                  src={snack.image}
+                  alt={snackName + (room ? ' +' + Math.min(current.value, room) : '')}
+                  src={snack}
                   draggable="false"
-                  onError={(e) => {
-                    if (snack.fallback && e.currentTarget.getAttribute('src') !== snack.fallback) {
-                      failed.current.add(current.count)
-                      e.currentTarget.src = snack.fallback
-                    }
+                  onError={() => {
+                    if (snack !== duck) setFailed((prev) => ({ ...prev, [current.count]: true }))
                   }}
                 />
                 {bonus && <Sparkles size={16} aria-hidden />}
@@ -609,7 +616,7 @@ export default function Snake({ g, move, t, faces, ready, pad, left }) {
           )}
         </div>
       </div>
-      <PowerStatus {...{ g, current, center, t, labels, hazard, streak, fuse }} />
+      <PowerStatus {...{ g, current, center, t, labels, hazard, streak, fuse, last }} />
       {pad && <VirtualPad t={t} onDirection={steer} />}
       <small>
         <span className="wg-bonus-key">

@@ -442,13 +442,23 @@ async function exercise(url, index, width, height, lang, theme) {
       if (kind === 'catch') {
         await checkCatch()
       } else if (kind === 'snake') {
-        await oneMove(() => hit(slot(0)), 0)
-        await oneMove(() => press('d'), 1)
+        const before = moves().length
+        assert.equal(packets.filter(([event]) => event === 'game:start').at(-1)[4], 'local-snake-v1')
+        await hit(slot(0))
+        await press('d')
         // Layout checks may finish during the countdown. Both slots can
         // still be occupied. Wait for those turns to reach the board before
         // testing the next pair of inputs, regardless of renderer speed.
+        await expect(board).toHaveAttribute('data-ack', '2', { timeout: 4000 })
         await expect(get('.wg-turn:not(.wg-danger)')).toHaveCount(0, { timeout: 4000 })
-        await oneMove(() => press('ArrowDown'), 2)
+        // Give the five-cell body two straight steps out of the corner.
+        // Otherwise left on tick four deliberately bites the starting tail.
+        const corner = Number(await board.getAttribute('data-tick'))
+        await expect
+          .poll(async () => Number(await board.getAttribute('data-tick')))
+          .toBeGreaterThanOrEqual(corner + 2)
+        await press('ArrowDown')
+        await expect(board).toHaveAttribute('data-ack', '3')
         if (touch) {
           // A real touch drag, with the on-screen arrows hidden, should turn only once.
           await flip(false)
@@ -463,17 +473,17 @@ async function exercise(url, index, width, height, lang, theme) {
               touchPoints: type === 'touchEnd' ? [] : [{ x: x - dx, y }],
             })
           try {
-            await oneMove(async () => {
-              await drag('touchStart', 0)
-              await drag('touchMove', 20)
-              await drag('touchMove', 40)
-              await drag('touchEnd', 40)
-            }, 3)
+            await drag('touchStart', 0)
+            await drag('touchMove', 20)
+            await drag('touchMove', 40)
+            await drag('touchEnd', 40)
+            await expect(board).toHaveAttribute('data-ack', '4')
           } finally {
             await client.detach()
           }
           await flip(true)
         }
+        assert.equal(moves().length, before, 'Local turns must stay on the device')
       } else {
         const cells = get('.wg-grid button')
         await navigate({ memory: 4, snow: 3, match: 6, lights: 3 }[kind])

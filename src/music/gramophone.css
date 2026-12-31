@@ -242,10 +242,10 @@
 }
 /* The valley shades the depression itself. Match the raised edge to
    the surrounding snow and keep the bank behind the plinth subtle. */
-.game:has(> .village > .valley[data-ready]) .gramophone-snow .gramophone-bank {
+.game[data-valley-ready] .gramophone-snow .gramophone-bank {
   filter: opacity(0.4);
 }
-.game:has(> .village > .valley[data-ready]) .gramophone-snow .snow-rim[data-support='foot'] {
+.game[data-valley-ready] .gramophone-snow .snow-rim[data-support='foot'] {
   background-color: color-mix(in srgb, var(--snow-seat) 77%, var(--cast-ink));
   filter: none;
 }

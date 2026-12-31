@@ -44,6 +44,7 @@ export function bindShade(canvas) {
   function reset() {
     owner = source = pixels = null
     delete canvas.dataset.owner
+    game.removeAttribute('data-fir-shadow')
     delete canvas.dataset.light
   }
   function project() {
@@ -76,6 +77,7 @@ export function bindShade(canvas) {
     pixels = new Uint8ClampedArray(detail.pixels.buffer)
     context.putImageData(new ImageData(pixels, footprint.width, footprint.height), 0, 0)
     canvas.dataset.owner = owner
+    game.toggleAttribute('data-fir-shadow', true)
     canvas.dataset.light = detail.day ? 'day' : 'night'
     canvas.style.opacity = fieldLight(detail.day).opacity * 1.36
     project()
@@ -102,6 +104,9 @@ export function bindShade(canvas) {
   return () => {
     game.removeEventListener('fir-shadow', receive)
     game.removeEventListener('field-camera', project)
-    if (game.firShade === sample) delete game.firShade
+    if (game.firShade === sample) {
+      reset()
+      delete game.firShade
+    }
   }
 }

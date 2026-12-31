@@ -129,7 +129,7 @@
   background-color: var(--cast-ink, #38446b);
 }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 1040px) {
-  .game:has(> .view[data-placing]) .figure-groove {
+  .game[data-decorating] .figure-groove {
     visibility: hidden;
   }
 }

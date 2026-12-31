@@ -31,11 +31,11 @@
   opacity: 0;
   transition: none;
 }
-.game:has(> .village > .valley[data-ready]) :is(.snow-light, .snow-rim, .snow-print, .snow-spray) {
+.game[data-valley-ready] :is(.snow-light, .snow-rim, .snow-print, .snow-spray) {
   background-image: none;
   background-color: var(--snow-seat, #c3d6ff);
 }
-.game:has(> .village > .valley[data-ready]) .parade .snow-rim {
+.game[data-valley-ready] .parade .snow-rim {
   /* Match the shaded snow at the sole, with a softer edge on the light side. */
   background-color: color-mix(in srgb, var(--snow-seat) 75%, var(--cast-ink));
   filter: none;
@@ -44,7 +44,7 @@
 }
 /* Characters pass behind the near bank only. Keep the old image mask
    exclusive to the fallback panorama and apply the same cutout to shadows. */
-.game:has(> .village > .valley[data-ready]) > .parade[data-scene],
+.game[data-valley-ready] > .parade[data-scene],
 .game > .village:has(> .valley[data-ready]) .parade-shadows {
   mask: var(--valley-cutout, none) center / 100% 100% no-repeat;
 }

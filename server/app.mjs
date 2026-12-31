@@ -251,6 +251,9 @@ export function createGameServer({
     }
   }
   function publish(events, ackId) {
+    // HTTP-only visits need no pending roster. A returning socket always
+    // receives a fresh snapshot, including changes settled while offline.
+    if (!connected.size) return
     let self
     // Ornament positions are private to each tree view, not part of the roster.
     // Send the new revision so visitors refresh without resending every pin.
@@ -312,14 +315,14 @@ export function createGameServer({
     return self
   }
   // A transient SQLite write failure must not terminate all games from a timer callback.
-  function maintenance(callback, interval) {
-    return setInterval(() => {
-      try {
-        callback()
-      } catch (error) {
-        console.error('Maintenance failed', error.message)
-      }
-    }, interval)
+  function maintain(callback) {
+    try {
+      callback()
+      return true
+    } catch (error) {
+      console.error('Maintenance failed', error.message)
+      return false
+    }
   }
   // Keep the old 500 ms interval for clients needing full snapshots, but let
   // them catch up with the current room as soon as a large burst drains.
@@ -348,10 +351,12 @@ export function createGameServer({
       console.error('World update failed', error.message)
     }
   }
-  const worldTimer = setInterval(flushWorld, 160)
-  const flush = maintenance(() => {
+  function settleDeadlines() {
     const due = store.settle()
     if (due) publish(due)
+  }
+  function flushUpdates() {
+    settleDeadlines()
     flushLegacy()
     if (!dirty.size) return
     const rooms = io.sockets.adapter.rooms
@@ -371,14 +376,49 @@ export function createGameServer({
     }
     if (rooms.has(legacy) || rooms.has(statsRoom)) io.to([legacy, statsRoom]).emit('updates', cards)
     dirty.clear()
-  }, 500)
-  const sweep = maintenance(() => {
+  }
+  const idleSweepMs = 5 * 60_000
+  let sweepBy = Date.now() + idleSweepMs
+  function sweep() {
     allow.prune()
-    publish(store.cleanup())
+    if (store.cleanupDue()) publish(store.cleanup())
+    sweepBy = Date.now() + idleSweepMs
+  }
+  function checkSessions() {
+    sweep()
     for (const s of io.sockets.sockets.values()) {
       if (!store.session(token(s.request))) s.disconnect(true)
     }
-  }, 15000)
+  }
+  let worldTimer, flushTimer, sweepTimer, idleTimer
+  // No polling for world or roster changes in an empty room. Sleep until
+  // the next auction, vote or gift deadline. Retain the original sweep
+  // budget across short visits so repeated reconnects cannot defer pruning.
+  function scheduleIdle(minDelay = 1) {
+    const wait = Math.min(idleSweepMs, sweepBy - Date.now(), store.nextDeadline() - now())
+    idleTimer = setTimeout(idleMaintenance, Math.max(minDelay, wait))
+  }
+  function idleMaintenance() {
+    if (connected.size || lifetime.signal.aborted) return
+    scheduleIdle(maintain(sweep) ? 1 : 500)
+  }
+  function startRoom() {
+    clearTimeout(idleTimer)
+    maintain(Date.now() >= sweepBy ? sweep : settleDeadlines)
+    worldTimer = setInterval(flushWorld, 160)
+    flushTimer = setInterval(maintain, 500, flushUpdates)
+    sweepTimer = setInterval(maintain, 15000, checkSessions)
+  }
+  function stopRoom() {
+    clearInterval(worldTimer)
+    clearInterval(flushTimer)
+    clearInterval(sweepTimer)
+    clearImmediate(afterRush)
+    afterRush = undefined
+    queued = 0
+    dirty.clear()
+    worldDirty = legacyDirty = ornamentsDirty = false
+  }
 
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff')
@@ -405,6 +445,7 @@ export function createGameServer({
     return events.result.id
   }
   const lifetime = new AbortController()
+  scheduleIdle()
   const twitchEnabled = twitch(app, {
     login,
     signal: lifetime.signal,
@@ -425,6 +466,7 @@ export function createGameServer({
       return res.status(429).json({ error: 'RATE' })
     if (!id && !local && !allow('register:' + req.ip, 20, 600, res))
       return res.status(429).json({ error: 'RATE' })
+    if (!connected.size) maintain(settleDeadlines)
     if (!id) id = login(req, res)
     // The browser receives fresh roster and history snapshots on socket connect.
     const compact = req.query.compact === '1'
@@ -607,6 +649,7 @@ export function createGameServer({
     next()
   })
   io.on('connection', (s) => {
+    if (!connected.size) startRoom()
     const id = s.data.playerId
     const sid = token(s.request)
     const wantsStats = s.handshake.auth?.worldStats === true
@@ -679,6 +722,11 @@ export function createGameServer({
       if (count) connected.set(id, count)
       else {
         connected.delete(id)
+        if (!connected.size) {
+          stopRoom()
+          if (!lifetime.signal.aborted) scheduleIdle()
+          return
+        }
         mark(id)
         worldDirty = legacyDirty = true
       }
@@ -816,10 +864,8 @@ export function createGameServer({
     store,
     async close() {
       lifetime.abort()
-      clearInterval(flush)
-      clearInterval(worldTimer)
-      clearImmediate(afterRush)
-      clearInterval(sweep)
+      clearTimeout(idleTimer)
+      stopRoom()
       await io.close()
       store.close()
     },

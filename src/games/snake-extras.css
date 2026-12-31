@@ -31,6 +31,27 @@
 .wg-morsel[hidden] {
   display: none;
 }
+/* The round target remains legible on bright ice even without motion.
+   Power-ups have square tiles and a timer, never a target ring. */
+.wg-food:not(.wg-approach) {
+  border-radius: 50%;
+  background: #eafffaad;
+  box-shadow:
+    0 0 0 1px #0f517a,
+    0 0 0 2px #fff;
+}
+.wg-food.bonus:not(.wg-approach) {
+  background: #ffeda5;
+  box-shadow:
+    0 0 0 1px #835108,
+    0 0 0 2px #ffdb61;
+}
+.wg-food[data-last]:not(.wg-approach) {
+  background: #97ffcf;
+  box-shadow:
+    0 0 0 2px #085853,
+    0 0 0 4px #a5ffe9;
+}
 .wg-food.wg-approach {
   z-index: 6;
 }

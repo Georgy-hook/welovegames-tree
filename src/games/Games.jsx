@@ -1,6 +1,7 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { kinds } from '../../shared/arcade.mjs'
 import { commitDelay, contactDelay } from '../../shared/snake.mjs'
+import { playSnake } from './snakeClient.js'
 import { deferred } from '../deferred'
 import { useEffects } from '../music/useEffects.js'
 import { setChannelEnabled } from '../music/mix.js'
@@ -158,6 +159,7 @@ export default function Games({
     if (!run) return
     clearTimeout(run.watchdog)
     clearTimeout(run.outro)
+    run.snake?.stop()
     run.controller.abort()
     run.images.release()
     if (run.sent != null && connection?.connected) connection.emit('game:leave', run.request)
@@ -240,16 +242,27 @@ export default function Games({
         state.request !== run.request
       )
         return
-      clearTimeout(run.watchdog)
       const received = performance.now()
       const prev = run.previous
+      if (state.kind === 'snake' && state.snakeSeed != null && !state.result) {
+        // A sync response may repeat the initial board. Never rewind a live game.
+        if (run.snake) return
+        run.snake = playSnake(state, received, receive, (turns, elapsed) => {
+          if (active.current !== run || !socket.connected) return
+          watch(run, 3800)
+          socket.emit('game:snake', state.id, turns, elapsed)
+        })
+      }
+      clearTimeout(run.watchdog)
+      if (state.result) run.snake?.stop()
       // The initial board (or matchmaking status) is sent immediately. Measure
       // again every round in case the player switched from Wi-Fi to mobile.
       if (!prev) latency.current = Math.min(500, (received - (run.checking || run.sent)) / 2)
       // Preserve the clock across moves. A delayed packet should not rewind
       // falling objects or the countdown. A snow throw has its own deadline.
       const estimate = received + (state.remaining || 0) - latency.current
-      const end = state.kind === 'snow' || !prev ? estimate : Math.min(prev.end, estimate)
+      const end =
+        run.snake?.end ?? (state.kind === 'snow' || !prev ? estimate : Math.min(prev.end, estimate))
       const snapshot = {
         ...state,
         faces: run.assets.faces,
@@ -257,7 +270,7 @@ export default function Games({
         giftArt: run.assets.giftArt,
         ...((state.kind === 'snow' || state.kind === 'lights') && { decals: run.images }),
         received,
-        latency: latency.current,
+        latency: run.snake ? 0 : latency.current,
         end,
       }
       // Only a live move can finish its animation. Recovered results go
@@ -324,8 +337,10 @@ export default function Games({
         run.images.release()
       } else {
         run.previous = snapshot
-        const short = snapshot.blocked || snapshot.kind === 'snake' || snapshot.kind === 'catch'
-        watch(run, short ? 3800 : Math.max(2200, snapshot.end - received + 2200))
+        if (!run.snake) {
+          const short = snapshot.blocked || snapshot.kind === 'snake' || snapshot.kind === 'catch'
+          watch(run, short ? 3800 : Math.max(2200, snapshot.end - received + 2200))
+        }
       }
       // Results can survive a trip to Rankings. Keep the replay guard timestamp
       // but release the board sprites and the chat sample with the round.
@@ -470,7 +485,8 @@ export default function Games({
       watch(run, 5600)
       run.sent = performance.now()
       update({ kind, medal: mode, starting: true, sent: true })
-      socket.emit('game:start', kind, run.request, mode)
+      if (kind === 'snake') socket.emit('game:start', kind, run.request, mode, 'local-snake-v1')
+      else socket.emit('game:start', kind, run.request, mode)
     } catch {
       if (active.current !== run) return
       stop(socket)
@@ -494,6 +510,7 @@ export default function Games({
       audio.prepare(run.kind)
     }
     const token = continuous ? sequence : g.turn
+    if (run.snake) return run.snake.turn(i, token)
     // Also supports an older server that does not echo the chosen cell.
     if (g.kind === 'match') run.matchCell ??= i
     if (!continuous && !run.checking) watch(run, 3200)

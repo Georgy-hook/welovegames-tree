@@ -57,7 +57,7 @@
 }
 /* Keep the dark, close contact directly under the trunk separate from
    the soft shadows of the higher sprays. Keep the 2D fallback intact. */
-.game:has(> .village > .fir-shadow[data-owner]) .plant .ground {
+.game[data-fir-shadow] .plant .ground {
   left: 27%;
   right: 27%;
   /* The hollow fills the lower 65%. Its centre sits 4.55 units above

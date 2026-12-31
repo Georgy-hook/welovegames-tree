@@ -70,6 +70,68 @@ test('snake keeps its ten snacks but decodes each of eight local pictures just o
   ])
 })
 
+test('a decoded but invisible Twitch still cannot become the last snake target', async (t) => {
+  sprites(t)
+  // All ten CDN images return 200 and decode. One is the empty first
+  // frame of an animated emote, which never triggers an img error event.
+  const visible = await sharp('public/arcade/toy1.webp').resize(16, 16).ensureAlpha().raw().toBuffer()
+  const blank = Buffer.alloc(visible.length)
+  t.mock.method(globalThis, 'fetch', async (src) => ({ ok: true, blob: async () => ({ src }) }))
+  const create = t.mock.method(URL, 'createObjectURL', (blob) => 'blob:' + blob.src)
+  const revoke = t.mock.method(URL, 'revokeObjectURL', () => {})
+  const catalog = Array.from({ length: 10 }, (_, i) => twitch('wlgFace' + i))
+  const empty = catalog.at(-1)
+  let probe
+  const checks = []
+  globalThis.Image.prototype.ownerDocument = {
+    createElement: () => ({
+      getContext: () => ({
+        clearRect() {},
+        drawImage(image) {
+          probe = image.src
+        },
+        getImageData() {
+          checks.push(probe)
+          return { data: probe === 'blob:' + empty.image ? blank : visible }
+        },
+      }),
+    }),
+  }
+  const images = roundImages('snake')
+  const { faces } = await prepareRound('snake', catalog, images.signal, images)
+  assert.equal(checks.length, 10)
+  assert.equal(faces.length, 10)
+  assert(!faces.some((f) => f.name === empty.name))
+  assert.equal(faces.filter((f) => f.sprite).length, 9)
+  assert.equal(faces.at(-1).image, 'blob:/art/toy2.webp')
+  assert.equal(images.url(empty.image), empty.image)
+  assert.equal(revoke.mock.callCount(), 1)
+  images.release()
+  assert.equal(revoke.mock.callCount(), create.mock.callCount())
+})
+
+test('snake skips uncheckable emotes without losing the image-only path in other games', async (t) => {
+  sprites(t)
+  globalThis.Image.prototype.ownerDocument = {
+    createElement() {
+      throw new DOMException('Pixel readback disabled', 'SecurityError')
+    },
+  }
+  const src = '/emotes/blocked'
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path === src) throw new TypeError('No CORS')
+    return new Response('sprite')
+  })
+  const snake = roundImages('snake')
+  await assert.rejects(snake.emote(src, snake.signal), /No CORS/)
+  await assert.rejects(snake.emote('/emotes/denied', snake.signal), /Empty game emote/)
+  snake.release()
+  const memory = roundImages('memory')
+  assert.equal((await memory.emote(src, memory.signal)).src, src)
+  assert.match((await memory.emote('/emotes/denied', memory.signal)).src, /^blob:/)
+  memory.release()
+})
+
 test('lights and catch request only assets used in that game and never wait for Twitch', async (t) => {
   const images = sprites(t)
   for (const [kind, sources] of [

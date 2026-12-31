@@ -2,6 +2,7 @@ import { rulesFor } from './arcade.mjs'
 
 export const size = 12
 export const powerSteps = 20
+export const finalStretch = (count, medal) => count >= rulesFor('snake', medal).goal - 1
 // A new target spawns 3–9 cells away with wrapping. Leave a few moves for
 // going around the body. Slowing the snake does not consume any extra steps.
 export const streakSteps = 12
@@ -95,7 +96,9 @@ export function glide(g, dir) {
   const hit = g.body.slice(0, -1).indexOf(next)
   if (hit >= 0 && !g.shield) return g
   const grew = next === g.food
-  const picked = next === g.power?.cell ? g.power.kind : null
+  const count = grew ? g.count + 1 : g.count
+  const power = finalStretch(count, g.medal) ? null : g.power
+  const picked = next === power?.cell ? power.kind : null
   const body = [next, ...g.body]
   let previousTail = body.at(-1)
   if (!grew) body.pop()
@@ -109,8 +112,6 @@ export function glide(g, dir) {
     body.length -= trim
   }
   const slow = picked === 'snow' ? 16 : Math.max(0, g.slow - 1)
-  const count = grew ? g.count + 1 : g.count
-  const power = g.power
   const expired = power?.steps === 1 || (power?.kind === 'leaf' && !leafTrim(body))
   return {
     ...g,

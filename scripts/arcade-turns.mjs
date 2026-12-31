@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { expect } from '@playwright/test'
 import { createGameServer } from '../server/app.mjs'
+import { ahead } from '../shared/snake.mjs'
 import { launchGraphics } from './graphics-browser.mjs'
 
 const app = createGameServer({ dbPath: ':memory:', extras: [], twitch: () => false })
@@ -41,13 +42,12 @@ async function run({ mobile, delay, reduce }) {
   await page.route('**/*', (r) =>
     new URL(r.request().url()).origin === host ? r.continue() : r.abort(),
   )
-  let packets = [],
-    sent = []
+  const packets = []
+  const sent = []
   await page.routeWebSocket('**/socket.io/**', (client) => {
     const server = client.connectToServer()
     client.onMessage((msg) => {
-      if (typeof msg === 'string' && msg.startsWith('42["game:move",'))
-        sent.push(JSON.parse(msg.slice(2)).slice(2))
+      if (typeof msg === 'string' && msg.startsWith('42["game:')) sent.push(JSON.parse(msg.slice(2)))
       setTimeout(() => server.send(msg), delay)
     })
     server.onMessage((msg) => {
@@ -65,12 +65,42 @@ async function run({ mobile, delay, reduce }) {
   await get('.wg-medal').click()
   await get('.wg-choice[data-kind=snake]').click()
   await get('.wg-rink').waitFor()
+  assert.equal(packets.length, 1)
+  const [initial] = packets
+  assert.equal(initial.kind, 'snake')
+  assert.equal(initial.tick, 0)
+  assert.ok(Number.isInteger(initial.snakeSeed))
+  const start = sent.find(([event]) => event === 'game:start')
+  assert.deepEqual(start, ['game:start', 'snake', initial.request, true, 'local-snake-v1'])
   const rink = await get('.wg-rink').boundingBox()
   const pitch = rink.width / 12
   await get('.wg-part-head')
     .first()
     .evaluate((h) => {
       const region = h.closest('.wg-rink')
+      const board = h.closest('.wg-snake')
+      // Motion can lead the committed step. Read the actual committed board
+      // after React updates all three attributes instead of trusting a preview.
+      const steps = (window.snakeSteps = [])
+      let wake
+      window.waitStep = (seq) =>
+        new Promise((resolve) => {
+          wake = () => {
+            const arrival = seq ? steps.find((s) => s.ack === seq) : null
+            if (steps.at(-1).tick < (seq ? (arrival?.tick ?? Infinity) + 2 : 8)) return
+            wake = null
+            resolve(true)
+          }
+          wake()
+        })
+      const record = () => {
+        const { tick, head, ack } = board.dataset
+        steps.push({ tick: Number(tick), head: Number(head), ack: Number(ack) })
+        wake?.()
+      }
+      record()
+      const observe = new MutationObserver(record)
+      observe.observe(board, { attributes: true, attributeFilter: ['data-tick'] })
       const keys = []
       const trace = []
       const wrap = (v) => (v < 0 ? v + 12 : v >= 12 ? v - 12 : v)
@@ -81,11 +111,20 @@ async function run({ mobile, delay, reduce }) {
           e.type !== 'pointerdown'
         )
           return
-        keys.push({ time: e.timeStamp, at: performance.now(), initial: h.style.rotate })
+        keys.push({
+          time: e.timeStamp,
+          at: performance.now(),
+          initial: h.style.rotate,
+          tick: Number(board.dataset.tick),
+        })
       }
       window.addEventListener('keydown', down, true)
       window.addEventListener('pointerdown', down, true)
       const span = h.parentElement
+      const bounds = region.getBoundingClientRect()
+      const pitch = bounds.width / 12
+      const links = region.getElementsByClassName('wg-piece')
+      const delta = (d) => d - Math.round(d / 12) * 12
       let moved = false,
         frames = 0
       function sample() {
@@ -94,25 +133,21 @@ async function run({ mobile, delay, reduce }) {
         if (key && key.ms == null && h.style.rotate !== key.initial) key.ms = now - key.time
         // Only position spans matter. The decorative rotation, outline,
         // and the temporary exit copy must never change collision geometry.
-        const bounds = region.getBoundingClientRect()
-        const pitch = bounds.width / 12
-        const center = (el) => {
-          const r = el.getBoundingClientRect()
-          return [
-            wrap((r.x + r.width * 0.5 - bounds.x) / pitch),
-            wrap((r.y + r.height * 0.5 - bounds.y) / pitch),
-          ]
-        }
-        const [x, y] = center(span)
+        const head = span.getBoundingClientRect()
+        const x = wrap((head.x + head.width * 0.5 - bounds.x) / pitch)
+        const y = wrap((head.y + head.height * 0.5 - bounds.y) / pitch)
         if (Math.abs(x - 5.5) > 0.02 || Math.abs(y - 6.5) > 0.02) moved = true
         if (moved) {
-          const path = [...region.querySelectorAll('.wg-piece:not(.wg-exit,[hidden])')].map(center)
-          const delta = (d) => d - Math.round(d / 12) * 12
           let gap = 0
-          for (let i = 1; i < path.length; i++) {
-            const [a, b] = path[i],
-              [c, d] = path[i - 1]
-            gap = Math.max(gap, Math.hypot(delta(a - c), delta(b - d)))
+          let previous = head
+          for (let i = 1; i < links.length; i++) {
+            const node = links[i]
+            if (node.hidden || node.classList.contains('wg-exit')) continue
+            const box = node.getBoundingClientRect()
+            const dx = (box.x - previous.x + (box.width - previous.width) * 0.5) / pitch
+            const dy = (box.y - previous.y + (box.height - previous.height) * 0.5) / pitch
+            gap = Math.max(gap, Math.hypot(delta(dx), delta(dy)))
+            previous = box
           }
           trace.push({ x, y, gap, now })
         }
@@ -123,19 +158,16 @@ async function run({ mobile, delay, reduce }) {
       window.stopSample = () => {
         window.removeEventListener('keydown', down, true)
         window.removeEventListener('pointerdown', down, true)
+        observe.disconnect()
         cancelAnimationFrame(token)
         const part = region.querySelector('.wg-part-segment')
-        return { trace, keys, frames, body: parseFloat(getComputedStyle(part).width) }
+        return { trace, keys, steps, frames, body: parseFloat(getComputedStyle(part).width) }
       }
     })
   await get('.wg-countdown').waitFor({ state: 'hidden', timeout: 7000 })
-  const until = async (n) =>
-    expect
-      .poll(() => packets.at(-1)?.tick, { timeout: 3500, intervals: [10, 20, 30] })
-      .toBeGreaterThanOrEqual(n)
   // Repeated turns with space between them, including two wraparounds.
   // Aim away from the first bonus so all cases use the same path.
-  await until(8)
+  await page.waitForFunction(() => window.waitStep(0), null, { timeout: 3500 })
   const commands = [0, 3, 2, 1, 2, 3]
   for (const [j, dir] of commands.entries()) {
     if (mobile && j % 2 === 0) {
@@ -146,29 +178,41 @@ async function run({ mobile, delay, reduce }) {
       })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } else await page.keyboard.press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][dir])
-    await expect.poll(() => sent.length, { timeout: 1000, intervals: [8, 16] }).toBe(j + 1)
-    const { tick: target, seq } = sent.at(-1)[1]
-    const latest = packets.at(-1).tick
-    await until(target + 2)
-    const arrival = packets.find((p) => p.ack >= seq)
-    const arrived = packets.find((p) => p.tick === target)
-    assert.equal(
-      arrived?.dir,
-      dir,
-      'accepted turn reaches the marked cell ' +
-        JSON.stringify({
-          latest,
-          seq,
-          target,
-          ack: arrived?.ack,
-          receivedAt: arrival?.tick,
-          actual: arrival?.dir,
-          rtt: delay * 2,
-        }),
-    )
+    // At a corner the first acknowledgement can precede the reserved cell
+    // by one step. Also observe the subsequent straight step before turning.
+    await page.waitForFunction((seq) => window.waitStep(seq), j + 1, { timeout: 1800 })
   }
-  const { keys, trace, frames, body } = await page.evaluate(() => window.stopSample())
+  const { keys, trace, steps, frames, body } = await page.evaluate(() => window.stopSample())
+  assert.equal(steps[0].head, initial.body[0])
+  for (const [j, dir] of commands.entries()) {
+    const seq = j + 1
+    const ack = steps.findIndex((s) => s.ack === seq)
+    assert.ok(ack > 0 && steps[ack].tick <= keys[j].tick + 2, 'missing local turn ' + seq)
+    // Under CPU throttling React can commit two simulated steps together.
+    // Check every observed head against a complete legal path, including
+    // the following straight step, instead of assuming one tick per render.
+    const before = steps[ack - 1]
+    const after = steps.slice(ack).filter((s) => s.ack === seq)
+    const candidates = [before.tick + 1, before.tick + 2]
+    const turn = candidates.find((target) => {
+      let { head, tick } = before
+      for (const step of after) {
+        while (tick < step.tick) head = ahead(head, ++tick < target ? (commands[j - 1] ?? 1) : dir)
+        if (head !== step.head) return false
+      }
+      return tick > target
+    })
+    assert.ok(turn, 'turn ' + seq + ' at RTT ' + delay * 2 + ' ' + JSON.stringify({ before, after }))
+  }
+  // Abandoning a live round must stop its clock without sending a partial
+  // journal. Wait through a full round trip to catch a delayed server echo.
+  const inGame = () => sent.filter(([event]) => event !== 'game:balance')
+  assert.deepEqual(inGame(), [start])
   await get('.wg-back-button').click()
+  await expect(get('.wg-lobby')).toBeVisible()
+  await sleep(delay * 2 + 300)
+  assert.deepEqual(inGame(), [start, ['game:leave', initial.request]])
+  assert.equal(packets.length, 1, 'local steering must not stream ticks')
   const times = keys.map((k) => Math.round(k.ms))
   const delays = [],
     jumps = [],
@@ -190,6 +234,8 @@ async function run({ mobile, delay, reduce }) {
     viewport,
     reduce,
     rtt: delay * 2,
+    localTicks: steps.at(-1).tick,
+    turnPackets: sent.filter(([event]) => event === 'game:move').length,
     bodyRatio: +(body / pitch).toFixed(3),
     feedbackMs: times,
     dispatchMs: keys.map((k) => Math.round(k.at - k.time)),

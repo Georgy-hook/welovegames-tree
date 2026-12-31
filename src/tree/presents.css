@@ -63,13 +63,13 @@
 }
 /* The valley shades the depression itself. Keep only the contact shadow
    under the paper and feather the near bank into the shaded snow. */
-.game:has(> .village > .valley[data-ready]) .present-shadows .snow-contact::before {
+.game[data-valley-ready] .present-shadows .snow-contact::before {
   opacity: 0.39;
 }
-.game:has(> .village > .valley[data-ready]) .present-shadows .snow-contact::after {
+.game[data-valley-ready] .present-shadows .snow-contact::after {
   opacity: 0.12;
 }
-.game:has(> .village > .valley[data-ready]) .present-powder .snow-rim {
+.game[data-valley-ready] .present-powder .snow-rim {
   --bank: color-mix(in srgb, var(--snow-seat, #c3d6ff) 65%, var(--cast-ink));
   background-color: var(--bank);
   filter: none;

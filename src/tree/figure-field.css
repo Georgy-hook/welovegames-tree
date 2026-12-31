@@ -121,7 +121,7 @@
 .figure-field .snow-rim {
   filter: brightness(0.87);
 }
-.game:has(> .village > .valley[data-ready]) .figure-field .snow-rim {
+.game[data-valley-ready] .figure-field .snow-rim {
   --ridge: color-mix(in srgb, var(--snow-seat, #c3d6ff) 77%, var(--cast-ink, #38446b));
   background-color: var(--lit-ridge, var(--ridge));
   filter: none;

@@ -62,6 +62,42 @@ export function roundImages(kind, pixels, localBlobs) {
   const sources = new Map()
   const pending = new Map()
   let disposed = false
+  let probe
+
+  // Twitch can return HTTP 200 and a perfectly decodable PNG of the empty
+  // first frame of an animation. Check the static sprite once at tile size,
+  // before it counts towards the round's quota. Never read pixels during play.
+  function visibleEmote(image) {
+    if (!image.ownerDocument) return true
+    try {
+      if (!probe) {
+        const canvas = image.ownerDocument.createElement('canvas')
+        canvas.width = canvas.height = 16
+        probe = canvas.getContext('2d', { willReadFrequently: true })
+      }
+      if (!probe) return kind !== 'snake'
+      probe.clearRect(0, 0, 16, 16)
+      probe.drawImage(image, 0, 0, 16, 16)
+      const { data } = probe.getImageData(0, 0, 16, 16)
+      let solid = 0
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] >= 96 && ++solid >= 8) return true
+      }
+      return false
+    } catch {
+      // Some browsers block canvas readback. Snake needs a guaranteed
+      // visible destination, so use the local set if it can't be checked.
+      probe = null
+      return kind !== 'snake'
+    }
+  }
+
+  function discard(src) {
+    const url = sources.get(src)
+    if (!url) return
+    sources.delete(src)
+    URL.revokeObjectURL(url)
+  }
 
   async function load(src, signal, priority = 'high', asset = src) {
     signal.throwIfAborted()
@@ -101,11 +137,7 @@ export function roundImages(kind, pixels, localBlobs) {
     } catch (error) {
       if (disposed || signal.aborted) throw error
       // An older asset cache or a failed small decode may still have the original.
-      const bad = sources.get(src)
-      if (bad) {
-        sources.delete(src)
-        URL.revokeObjectURL(bad)
-      }
+      discard(src)
       return load(src, signal)
     }
   }
@@ -114,15 +146,27 @@ export function roundImages(kind, pixels, localBlobs) {
     signal: lifetime.signal,
     url: (src) => sources.get(src) ?? src,
     async emote(src, signal) {
-      // Some image hosts allow <img> but not CORS. Keep their established
-      // fallback, with the same overall timeout as the other emotes.
+      // An <img>-only CDN cannot supply readable pixels. Keep that fallback
+      // on boards that have their own visible cards or gift boxes.
+      let image
       try {
-        return await load(src, signal, 'auto')
+        image = await load(src, signal, 'auto')
       } catch (error) {
-        if (error instanceof TypeError && !disposed && !signal.aborted && !sources.has(src))
+        if (
+          kind !== 'snake' &&
+          error instanceof TypeError &&
+          !disposed &&
+          !signal.aborted &&
+          !sources.has(src)
+        )
           return readyImage(src, signal, 'auto')
         throw error
       }
+      if (!visibleEmote(image)) {
+        discard(src)
+        throw Error('Empty game emote')
+      }
+      return image
     },
     ready(list, signal) {
       return Promise.all(
@@ -135,6 +179,7 @@ export function roundImages(kind, pixels, localBlobs) {
     release() {
       disposed = true
       lifetime.abort()
+      probe = null
       for (const url of sources.values()) URL.revokeObjectURL(url)
       sources.clear()
       pending.clear()

@@ -1,5 +1,6 @@
 import { match } from './match.mjs'
 import { snake } from './snake.mjs'
+import { startLocalSnake } from './snakeReceipt.mjs'
 import { randomUUID } from 'node:crypto'
 import { memory } from './memory.mjs'
 import { duel, sampleTransport } from './duel.mjs'
@@ -152,7 +153,7 @@ export function attachGames(io, { player, reward, settle, restorePayments, arcad
       if (typeof ack === 'function') ack(entries, now)
       else socket.emit('game:wallet', entries, now)
     })
-    socket.on('game:start', (kind, request, medal = false) => {
+    socket.on('game:start', (kind, request, medal = false, protocol) => {
       if (page && pages.get(page) !== socket) return
       if (request != null && !Number.isSafeInteger(request)) return
       if (!kinds.includes(kind) || typeof medal !== 'boolean') return
@@ -177,6 +178,8 @@ export function attachGames(io, { player, reward, settle, restorePayments, arcad
       const g = { id: randomUUID(), pid, socket, kind, request, medal, state: {}, deadline: 0 }
       finalReplies.delete(socket)
       games.set(pid, g)
+      if (kind === 'snake' && protocol === 'local-snake-v1' && Number.isSafeInteger(request))
+        return startLocalSnake(g, hooks)
       if (kind !== 'snow') return solo[kind](g, hooks)
       sampleTransport(g, () => games.get(pid) === g)
       // A busy event loop can dispatch a new start before the queue timer runs.
@@ -205,6 +208,10 @@ export function attachGames(io, { player, reward, settle, restorePayments, arcad
     socket.on('game:move', (id, move, turn) => {
       const g = current()
       if (g && id === g.id && Number.isInteger(move)) g.move?.(move, turn)
+    })
+    socket.on('game:snake', (id, turns, elapsed) => {
+      const g = current()
+      if (g && id === g.id) g.verifySnake?.(turns, elapsed)
     })
   })
 }

@@ -11,7 +11,8 @@ import { createGameServer } from '../server/app.mjs'
 import { kinds, coinLimit } from '../shared/arcade.mjs'
 import { targetTheme } from '../shared/duel.mjs'
 import { HINT } from '../shared/lights.mjs'
-import { ahead, commitDelay, cornerGrace, project, steerAt } from '../shared/snake.mjs'
+import { ahead, project, steerAt } from '../shared/snake.mjs'
+import { snakeSimulation } from '../shared/snakeRound.mjs'
 import { clips } from '../src/music/fxClips.js'
 import { lightSamples } from '../src/games/lightsFeedback.js'
 import { matchSamples } from '../src/games/matchFeedback.js'
@@ -69,19 +70,24 @@ const take = async (name, delay = 0) => {
   await page.screenshot({ path: 'work/arcade/' + (desktop ? 'desktop-' : 'phone-') + name + '.png' })
 }
 
-let snakeReceived
 const snakeContacts = new Map()
+const snakeWire = { inbound: [], outbound: [], start: 0 }
+function outgoing(payload) {
+  if (typeof payload !== 'string' || !payload.startsWith('42["game:')) return
+  const [event, ...args] = JSON.parse(payload.slice(2))
+  if (
+    (event === 'game:start' && args[0] === 'snake') ||
+    event === 'game:snake' ||
+    (g?.kind === 'snake' && (event === 'game:move' || event === 'game:sync'))
+  )
+    snakeWire.outbound.push([event, ...args])
+}
 function inspect(payload) {
   if (typeof payload === 'string' && payload.startsWith('42["game",')) {
     g = JSON.parse(payload.slice(2))[1]
     if (g.kind === 'snake') {
-      snakeReceived = performance.now()
-      // Capture contacts here, even if a steering command is still in flight
-      // when the next packet arrives. An acknowledgement can repeat a tick.
-      if (g.grew || g.saved || g.picked) {
-        const name = g.grew ? (g.count % 3 ? 'eat' : 'gold') : g.saved ? 'save' : g.picked
-        snakeContacts.set(g.tick, { name, meal: g.grew ? g.count : 0, cell: g.body[0] })
-      }
+      if (!g.result) snakeWire.start = performance.now()
+      snakeWire.inbound.push(g)
     }
   }
 }
@@ -120,7 +126,10 @@ async function setup() {
   if (slow) {
     await page.routeWebSocket('**/socket.io/**', (client) => {
       const server = client.connectToServer()
-      client.onMessage((msg) => setTimeout(() => server.send(msg), 100))
+      client.onMessage((msg) => {
+        outgoing(msg)
+        setTimeout(() => server.send(msg), 100)
+      })
       server.onMessage((msg) =>
         setTimeout(() => {
           inspect(msg)
@@ -128,7 +137,11 @@ async function setup() {
         }, 100),
       )
     })
-  } else page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => inspect(payload)))
+  } else
+    page.on('websocket', (ws) => {
+      ws.on('framereceived', ({ payload }) => inspect(payload))
+      ws.on('framesent', ({ payload }) => outgoing(payload))
+    })
   const samples = [
     ...flavors.map((f) => 'catch-' + f),
     ...snakeClips,
@@ -291,9 +304,8 @@ async function rapidLights() {
 function turn({ body, food, power, shield, dir }) {
   const seen = new Set([...snakeContacts.values()].map(({ name }) => name))
   // With five or more cells, three right turns bite a non-departing link.
-  // Only do this on loopback, and only while a confirmed shield is live.
-  if (!slow && seen.has('shield') && !seen.has('save') && shield >= 4 && body.length >= 5)
-    return (dir + 1) % 4
+  // The shield must already be active before attempting this.
+  if (seen.has('shield') && !seen.has('save') && shield >= 4 && body.length >= 5) return (dir + 1) % 4
   // After a rescue the leaf may skip a rotation until the tail grows back.
   const goal = power && !seen.has(power.kind) ? power.cell : food
   const queue = [{ head: body[0], dir }]
@@ -311,12 +323,18 @@ function turn({ body, food, power, shield, dir }) {
   return queue[1]?.first ?? dir
 }
 
-// Keep observing through the winning glide. The socket receives the outcome
-// before the player sees the last face travel down the snake.
+// Only record what's painted. No game instance, input hook or mock clock in the page.
 function watchSnake(board) {
   const rink = board.querySelector('.wg-rink')
   const meals = new WeakMap()
   const effects = (window.snakeEffects = [])
+  const trace = (window.snakeTrace = { steps: [], lastVisible: false, lastWithPower: false })
+  const read = () => {
+    const { tick, head } = board.dataset
+    trace.steps.push({ tick: Number(tick), head: Number(head) })
+  }
+  read()
+  new MutationObserver(read).observe(board, { attributes: true, attributeFilter: ['data-tick'] })
   const food = []
   board.addEventListener('animationstart', ({ target, animationName, pseudoElement }) => {
     if (pseudoElement || !target.matches('.wg-power-token')) return
@@ -335,6 +353,14 @@ function watchSnake(board) {
     next = now + 40
     const snack = rink.querySelector('.wg-food img')
     if (snack && food.at(-1) !== snack) food.push(snack)
+    if (snack?.parentElement.hasAttribute('data-last')) {
+      trace.lastWithPower ||= !!rink.querySelector('.wg-power')
+      trace.lastVisible ||= !!(
+        snack.naturalWidth &&
+        snack.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        getComputedStyle(snack.parentElement).boxShadow !== 'none'
+      )
+    }
     for (const layer of rink.querySelectorAll('.wg-swallow')) {
       if (!meals.has(layer)) {
         const event = { ...layer.dataset, travel: 0 }
@@ -373,13 +399,76 @@ function watchSnake(board) {
   requestAnimationFrame(sample)
 }
 
+// The start seed determines the course. Track it independently in Node, but
+// drive the real UI with physical keys. Match observed steps after the round.
+async function playSnake(initial) {
+  const { snakeSeed, medal, request } = initial
+  assert.equal(snakeSeed, snakeSeed >>> 0, 'missing local snake seed')
+  assert.deepEqual(snakeWire.outbound, [['game:start', 'snake', request, medal, 'local-snake-v1']])
+  const sim = snakeSimulation(medal, snakeSeed)
+  const pressed = []
+  const heads = [sim.state.body[0]]
+  let shot
+  while (!sim.result) {
+    sim.advance(sim.next)
+    const s = sim.state
+    heads[s.tick] = s.body[0]
+    if (s.grew || s.saved || s.picked) {
+      const name = s.grew ? (s.count % 3 ? 'eat' : 'gold') : s.saved ? 'save' : s.picked
+      snakeContacts.set(s.tick, { name, meal: s.grew ? s.count : 0, cell: s.body[0] })
+    }
+    if (s.count >= 9) assert.equal(s.power, null)
+    if (sim.result) break
+    // Key timing follows the same clock as the round, starting at receipt of
+    // the initial packet. A slow paint must not shift the next press by a tick.
+    const board = { ...s, medal, end: sim.duration }
+    const when = sim.next - 75
+    const { frame, turns } = project(board, [], when)
+    if (turns.length) continue
+    const dir = turn(frame)
+    const tick = steerAt(board, [], when, dir)
+    if (tick == null) continue
+    await sleep(snakeWire.start + when - performance.now())
+    await press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][dir])
+    const seq = pressed.push([dir, pressed.length + 1, tick])
+    sim.move(dir, { seq, tick })
+    if (capture && !shot && s.power && s.count >= 2) shot = take('snake')
+  }
+  assert.equal(sim.result, 'win', 'snake path failed for seed ' + snakeSeed)
+  await shot
+  await until(() => g.result, 10000)
+  assert.equal(g.result, 'win', 'server rejected the local finish for seed ' + snakeSeed)
+  assert.deepEqual(snakeWire.inbound, [initial, g], 'unexpected per-step snapshots')
+  assert.deepEqual(
+    snakeWire.outbound.map(([name]) => name),
+    ['game:start', 'game:snake'],
+  )
+  const [, round, log, elapsed] = snakeWire.outbound[1]
+  assert.equal(round, initial.id)
+  assert.equal(elapsed, sim.time)
+  assert.deepEqual(
+    log.map(([, ...input]) => input),
+    pressed,
+    'keyboard/journal mismatch',
+  )
+  assert.equal(g.count, 10)
+  assert.equal(g.earned, 36)
+  assert.equal(g.food, -1)
+  assert.deepEqual(g.body, sim.state.body)
+  const trace = await page.evaluate(() => window.snakeTrace)
+  for (const { tick, head } of trace.steps) assert.equal(head, heads[tick], 'snake head at tick ' + tick)
+  assert(trace.lastVisible, 'the tenth emote was not highlighted')
+  assert(!trace.lastWithPower, 'a bonus was visible at 9/10')
+  console.log('Snake network:', heads.length - 1, 'steps, 2 requests, 2 replies,', log.length, 'turns')
+}
+
 async function checkSnake(heard) {
   const { decoded, effects } = await page.evaluate(() => ({
     decoded: window.decodedSamples.filter((name) => name.startsWith('snake-')),
     effects: window.snakeEffects,
   }))
   // Some rounds never consume the shield. Verify the whole bank decoded,
-  // but only expect playback and animations for real server contacts.
+  // but only expect playback and animations for real contacts.
   assert.deepEqual(decoded.toSorted(), snakeClips.toSorted())
   const expected = [...snakeContacts.values()].map(({ name }) => 'snake-' + name)
   const actual = heard.filter((c) => c.startsWith('snake-') || c === 'eat' || c === 'bonus')
@@ -540,7 +629,7 @@ async function play(kind) {
   const bulbImages = new Map()
   const start = Date.now()
   let took = false
-  let pendingTurn
+  if (kind === 'snake') await playSnake(g)
   while (!g.result) {
     const packet = g
     if (kind === 'lights') {
@@ -586,41 +675,6 @@ async function play(kind) {
         if (g.wave === 3 && !g.hits && g.streak === 3 && earned < coinLimit) {
           await expect(get('.catch-extra')).toBeVisible()
           await take('streak', 270)
-        }
-      }
-    } else if (kind === 'snake') {
-      if (packet.tick) {
-        // Aim during the next glide, safely beyond the late-turn window.
-        // On the fastest medal setting that glide is already underway when
-        // the packet arrives. Use the actual packet time, even after a capture.
-        const latency = slow ? 100 : 0
-        const end = snakeReceived + packet.remaining - latency
-        const boundary = end - packet.nextRemaining - commitDelay
-        const delay = boundary + cornerGrace + 45 - performance.now()
-        if (delay > 0) await sleep(Math.ceil(delay))
-        if (g !== packet) continue
-
-        // Recreate only what the player can see, including the last key
-        // still in flight. A confirmed turn is already in packet.queued.
-        const board = { ...packet, end, latency }
-        const sent = pendingTurn?.tick > packet.tick ? [pendingTurn] : []
-        const now = performance.now()
-        const { frame, turns } = project(board, sent, now)
-        if (!turns.length) {
-          const dir = turn(frame)
-          const tick = steerAt(board, sent, now, dir)
-          if (tick != null) {
-            await press(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][dir])
-            pendingTurn = { seq: Math.max(packet.ack, pendingTurn?.seq ?? 0) + 1, dir, tick }
-          }
-        }
-        // Show a full bend and the pickup together, away from a wrapping edge.
-        const visible = frame.body.every(
-          (cell) => cell % 12 > 0 && cell % 12 < 11 && cell >= 12 && cell < 132,
-        )
-        if (!took && g.power && g.count >= 2 && (visible || g.count >= 6)) {
-          await take(kind)
-          took = true
         }
       }
     } else {
@@ -800,13 +854,13 @@ async function run() {
   if (snakeOnly) {
     const outcome = await play('snake')
     assert.deepEqual(errors, [])
-    if (!outcome.badge) console.warn('Final swallow not exercised:', outcome.result)
+    assert(outcome.badge, 'the winning snake did not receive its medal')
     return
   }
   const outcomes = []
   for (const kind of ['lights', 'memory', 'catch', 'snow', 'snake', 'match']) {
     const result = await play(kind)
-    if (!['snake', 'match'].includes(kind)) assert.equal(result.result, 'win', kind)
+    if (kind !== 'match') assert.equal(result.result, 'win', kind)
     outcomes.push(result)
   }
   // Random refills, an early collision or a slow device may leave a

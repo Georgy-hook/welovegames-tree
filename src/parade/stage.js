@@ -938,6 +938,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
             : ''
         }
         layer.toggleAttribute('data-porch', !!stage.porch)
+        game.toggleAttribute('data-porch', !!stage.porch)
       }
       if (grounded) {
         const bed = game.snowBed
@@ -1022,6 +1023,7 @@ function projection(layer, view, scene, side, player, decoded, play, signal, pai
         canvas.style.removeProperty('clip-path')
         delete layer.dataset.door
         delete layer.dataset.porch
+        game.removeAttribute('data-porch')
       }
       shadows.close()
       if (grounded && revision === fill.revision) leaveTracks(game, history.marks)

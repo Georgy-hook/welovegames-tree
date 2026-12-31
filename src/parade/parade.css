@@ -30,7 +30,7 @@
 }
 /* The back crossing shares the village plane. The cabinet, the near
    branches and the figures stand in front of this path. */
-.game:has(> .parade[data-porch]) .clearing-art {
+.game[data-porch] .clearing-art {
   z-index: -1;
 }
 .parade[data-porch],

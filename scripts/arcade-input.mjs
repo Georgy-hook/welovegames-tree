@@ -1,5 +1,5 @@
 // Real touch contacts (including two thumbs), with 100 ms delay per direction.
-// All game state comes from the isolated server. No moves are injected over the wire.
+// Test the isolated server and local snake. No moves are injected over the wire.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -28,6 +28,7 @@ const press = (key) => page.keyboard.press(key)
 const tap = (s) => get(s).tap()
 const errors = [],
   sent = [],
+  receipts = [],
   packets = []
 let game, rival
 let oneWay = 100,
@@ -88,6 +89,8 @@ async function setup() {
     client.onMessage((msg) => {
       if (typeof msg === 'string' && msg.startsWith('42["game:move",'))
         sent.push(JSON.parse(msg.slice(2)).slice(2))
+      if (typeof msg === 'string' && msg.startsWith('42["game:snake",'))
+        receipts.push(JSON.parse(msg.slice(2)).slice(1))
       setTimeout(() => {
         server.send(msg)
         if (typeof msg === 'string' && msg.startsWith('42["game:leave",'))
@@ -614,7 +617,20 @@ async function sled() {
 }
 
 async function snake() {
+  const before = app.store.me(id).coins
   await play('snake')
+  const round = game.request
+  assert.equal(game.snakeSeed, game.snakeSeed >>> 0)
+  const board = get('.wg-snake')
+  await board.evaluate((node) => {
+    const steps = (window.snakeSteps = [])
+    const read = () => {
+      const { tick, head, ack } = node.dataset
+      steps[Number(tick)] = { head: Number(head), ack: Number(ack), at: performance.now() }
+    }
+    read()
+    new MutationObserver(read).observe(node, { attributes: true, attributeFilter: ['data-tick'] })
+  })
   // An L-shaped swipe during countdown reserves both turns. First up,
   // then right. On reaching the fourth tile on that row a physical key
   // or pad can request a second corner with 200 ms RTT.
@@ -624,39 +640,37 @@ async function snake() {
   await touch('touchMove', { ...center, x: center.x + 60, y: center.y - 55 })
   await release()
   await expect(get('.wg-turn:not(.wg-danger)')).toHaveCount(2)
-  await until(() => game.tick === 1)
-  assert.equal(game.dir, 0)
-  assert.deepEqual(game.queued, [1])
-  await until(() => game.tick === 2)
-  assert.equal(game.dir, 1)
   const [up] = await points('.wg-pad [data-slot="0"]')
-  await until(() => game.tick === 4)
-  // The key pair is sent after the upcoming tick's cutoff, to turn just
-  // as the head is vertically aligned with the first piece of food.
-  await sleep(175)
+  // The local clock runs without subtracting the 100 ms transport delay.
+  // Wait past the fifth glide's late-turn window to reserve ticks 6 and 7.
+  await page.waitForFunction(() => performance.now() - window.snakeSteps[4]?.at >= 205)
   await hit(up)
   await press('ArrowRight')
-  await until(() => game.tick >= 7)
-  const pickup = packets.find((s) => s.tick === 6)
-  assert.equal(pickup.count, 1)
-  assert(pickup.power)
+  await page.waitForFunction(() => window.snakeSteps[7])
+  const steps = await page.evaluate(() => window.snakeSteps.slice(0, 8))
+  assert.deepEqual(
+    steps.map((s) => s.head),
+    [77, 65, 66, 67, 68, 69, 57, 58],
+  )
+  assert.equal(steps[1].ack, 2)
+  assert.equal(steps[6].ack, 4)
+  await expect(get('.wg-track')).toContainText('1/10')
+  await expect(board.locator('.wg-power')).toBeVisible()
   const fuse = get('.wg-streak[role=meter]')
   await expect(fuse).toHaveAttribute('aria-valuemax', '12')
   await expect(fuse.locator('.wg-fuse-tip')).toBeVisible()
   const remaining = Number(await fuse.getAttribute('aria-valuenow'))
   assert.ok(remaining > 0 && remaining <= 12)
-  assert.deepEqual(pickup.queued, [1])
-  assert.equal(game.dir, 1)
-  assert.deepEqual(
-    sent.map(([dir, token]) => [dir, token.seq ?? token]),
-    [
-      [0, 1],
-      [1, 2],
-      [0, 3],
-      [1, 4],
-    ],
-  )
   await leave()
+  await until(() => lastLeave === round)
+  assert.deepEqual(sent, [], 'snake turns must remain local')
+  assert.deepEqual(receipts, [], 'leaving a round must not submit a score')
+  assert.deepEqual(
+    packets.map((p) => p.tick),
+    [0],
+    'only the initial board crosses the network',
+  )
+  assert.equal(app.store.me(id).coins, before)
 }
 
 async function snow() {
@@ -835,21 +849,29 @@ async function snow() {
 
 try {
   await setup()
-  await warmup()
-  await virtualPad()
-  if (!(await memory())) assert(await memory())
-  await lights()
-  await match()
-  await lampContacts()
-  await groupPreview()
-  await memoryMiss()
-  await sled()
-  await snake()
-  await snow()
-  assert.deepEqual(errors, [])
-  console.log(
-    'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, all four snow targets and sounds, mute, player and rival splashes, deadline and compensated duel',
-  )
+  if (process.argv.includes('--snake')) {
+    await snake()
+    assert.deepEqual(errors, [])
+    console.log(
+      'Snake passed at +200 ms RTT: L-swipe, pad, keyboard, 1 initial board, no turns or receipt on exit',
+    )
+  } else {
+    await warmup()
+    await virtualPad()
+    if (!(await memory())) assert(await memory())
+    await lights()
+    await match()
+    await lampContacts()
+    await groupPreview()
+    await memoryMiss()
+    await sled()
+    await snake()
+    await snow()
+    assert.deepEqual(errors, [])
+    console.log(
+      'Passed at +200 ms RTT: directional holds and slides, cancel, keyboard focus, reduced motion, two-thumb pairs, queued hint, replay guard, restore during tap, early group, edge release, drag rejection, lamp projection, double tap, group preview, buffered card after miss, network change, center lane, pad and drag takeover, L-swipe, queued pickup, all four snow targets and sounds, mute, player and rival splashes, deadline and compensated duel',
+    )
+  }
 } catch (error) {
   console.error('Browser errors:', errors)
   console.error('Visible panel:', await page.locator('.wg-games').allTextContents())

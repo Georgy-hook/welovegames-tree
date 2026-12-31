@@ -49,6 +49,12 @@ export async function makeValley(canvas, signal, read) {
   const glow = lanterns(scene)
   const buckets = new Map()
   const game = canvas.closest('.game')
+  // Keep the root selector independent of descendants. Otherwise inserting a
+  // single wrapped snake segment can invalidate the styles of the whole game.
+  function showValley(visible) {
+    canvas.toggleAttribute('data-ready', visible)
+    game.toggleAttribute('data-valley-ready', visible)
+  }
   const bank = foreground(game)
   const smoke = chimneySmoke(canvas, signal)
   const bed = (game.snowBed = snowBed(canvas, signal))
@@ -77,7 +83,7 @@ export async function makeValley(canvas, signal, read) {
     clearTimeout(resizeTask)
     clearTimeout(settle)
     observer.disconnect()
-    delete canvas.dataset.ready
+    showValley(false)
     if (ready) {
       captureValley(null)
       inputs()
@@ -176,7 +182,7 @@ export async function makeValley(canvas, signal, read) {
     renderer.render(scene, camera)
     if (lost || signal.aborted) return
     if (!frame || final) captureValley(canvas)
-    canvas.dataset.ready = ''
+    showValley(true)
     canvas.dataset.minute = String(state.minute)
     canvas.dataset.weather = state.weather
     canvas.dataset.frame = String(++frame)
@@ -213,7 +219,7 @@ export async function makeValley(canvas, signal, read) {
     (event) => {
       event.preventDefault()
       lost = true
-      delete canvas.dataset.ready
+      showValley(false)
       captureValley(null)
       inputs()
     },

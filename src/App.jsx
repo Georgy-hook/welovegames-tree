@@ -832,6 +832,7 @@ export default function App() {
       data-weather={scene.weather}
       data-modal={!!kind || undefined}
       data-arcade={kind === 'games' || undefined}
+      data-previewing={!!previewChoice || undefined}
       data-actions={showActions ? (meterAction ? 'split' : 'single') : undefined}
       data-first-steps={showGuide || undefined}
       data-decorating={valid || undefined}

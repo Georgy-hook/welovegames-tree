@@ -175,13 +175,13 @@
 }
 /* The live hollow already shades the ground. Keep a little contact under
    the brass and let the shaded ridge show through the foreground frost. */
-.game:has(> .village > .valley[data-ready]) .lamp-snow .snow-contact::before {
+.game[data-valley-ready] .lamp-snow .snow-contact::before {
   opacity: 0.25;
 }
-.game:has(> .village > .valley[data-ready]) .lamp-snow .snow-contact::after {
+.game[data-valley-ready] .lamp-snow .snow-contact::after {
   opacity: 0.08;
 }
-.game:has(> .village > .valley[data-ready]) .lamp-snow .snow-rim {
+.game[data-valley-ready] .lamp-snow .snow-rim {
   background-color: color-mix(in srgb, var(--snow-seat, #c3d6ff) 91%, var(--cast-ink));
   filter: opacity(0.81);
 }

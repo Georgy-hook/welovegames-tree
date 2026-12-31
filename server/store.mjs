@@ -1016,6 +1016,17 @@ export function createStore(
   function settle() {
     if (now() >= nextDeadline) return cleanup()
   }
+  // Session and receipt expiry are indexed. Avoid taking a SQLite write lock
+  // for an empty sweep, including on a server with no connected players.
+  function cleanupDue() {
+    const time = now()
+    return (
+      time >= nextDeadline ||
+      !!sql(
+        'SELECT 1 FROM sessions WHERE expires<=? UNION ALL SELECT 1 FROM requests WHERE expires<=? LIMIT 1',
+      ).get(time, time)
+    )
+  }
   function receipt(id, requestId, time) {
     checkRequestId(requestId)
     const row = sql('SELECT result FROM requests WHERE player=? AND id=? AND expires>?').get(
@@ -1626,6 +1637,8 @@ export function createStore(
       openingPayments.clear()
     },
     cleanup,
+    cleanupDue,
+    nextDeadline: () => nextDeadline,
     settle,
     players() {
       const roster = []
